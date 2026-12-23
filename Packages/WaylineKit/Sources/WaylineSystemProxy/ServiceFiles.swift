@@ -51,6 +51,21 @@ public enum ServiceFiles {
         return UUID(uuidString: id)
     }
 
+    /// Return the protected installation that the staged release can continue using.
+    public static func reusableInstallation(for app: URL) throws -> UUID? {
+        guard let id = installation(owner: getuid()) else { return nil }
+        let resources = app.appending(path: "Contents/Resources/" + HelperIdentity.label + ".plist")
+        guard try Data(contentsOf: resources) == Data(contentsOf: URL(fileURLWithPath: HelperIdentity.plist)) else {
+            return nil
+        }
+        do {
+            try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
+                                  bundled: app.appending(path: "Contents/Helpers/" + HelperIdentity.name),
+                                  requirement: HelperIdentity.requirement(client: false))
+        } catch HelperFailure.version { return nil }
+        return id
+    }
+
     private static func line(_ name: String) -> String? {
         try? String(contentsOfFile: root + "/" + name, encoding: .utf8).trimmingCharacters(in: .newlines)
     }

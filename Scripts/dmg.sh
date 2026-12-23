@@ -25,7 +25,7 @@ mkdir -p dist
 stage="$(mktemp -d "$PWD/.build/wayline-dist.XXXXXXXX")"
 trap 'rm -r "$stage"' EXIT
 sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" -e "s/@IDENTITY@/$leaf/g" \
-    "$layout/Install.txt" > "$stage/$base-安装说明.txt"
+    "$layout/Install.txt" > "$stage/$base-Install.txt"
 cp "$arm/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
 cp "$arm/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 
@@ -61,7 +61,7 @@ hdiutil create -quiet -size 220m -fs HFS+ -volname "$volume" "$work/write.dmg"
 hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$work/mount" "$work/write.dmg"
 mounted=true
 ditto --noextattr --noacl "$app" "$work/mount/Wayline.app"
-cp "$stage/$base-安装说明.txt" "$work/mount/安装说明.txt"
+cp "$stage/$base-Install.txt" "$work/mount/安装说明.txt"
 ln -s /Applications "$work/mount/Applications"
 mkdir "$work/mount/.background"
 cp "$stage/install.tiff" "$work/mount/.background/install.tiff"
@@ -76,7 +76,7 @@ hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" 
 mounted=true
 [[ "$(readlink "$work/mount/Applications")" == /Applications ]]
 [[ -s "$work/mount/.DS_Store" && ! -e "$work/mount/Wayline.pkg" ]]
-cmp "$stage/$base-安装说明.txt" "$work/mount/安装说明.txt"
+cmp "$stage/$base-Install.txt" "$work/mount/安装说明.txt"
 cmp "$stage/install.tiff" "$work/mount/.background/install.tiff"
 verify_app "$work/mount/Wayline.app"
 hdiutil detach -quiet "$work/mount"

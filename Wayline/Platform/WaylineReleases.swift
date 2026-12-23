@@ -22,7 +22,15 @@ enum WaylineReleases {
             if http.statusCode == 403, http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
                 return .rateLimited
             }
-            return ReleaseCheck.evaluate(local: version, status: http.statusCode, data: data)
+            #if arch(arm64)
+            let chip = "Apple-Silicon"
+            #else
+            var translated: Int32 = 0
+            var size = MemoryLayout.size(ofValue: translated)
+            let rosetta = sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0 && translated == 1
+            let chip = rosetta ? "Apple-Silicon" : "Intel"
+            #endif
+            return ReleaseCheck.evaluate(local: version, status: http.statusCode, data: data, chip: chip)
         } catch { return .failed }
     }
 }

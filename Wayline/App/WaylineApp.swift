@@ -86,7 +86,8 @@ final class AppSession {
         }
         overview.connect(subscriptions)
         startup = StartupPreferences(store: settings, service: environment.makeLoginItem(), power: power,
-                                     allowAutomatic: installation?.presenting != true)
+                                     allowAutomatic: installation?.presenting != true,
+                                     resumeUpdatedSystem: installation?.resumeUpdatedSystem == true)
         menuStatus = MenuBarStatus(model: overview)
         connectLogs()
         installation?.observe(self)
@@ -181,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await session.dns.stop()
             let power = session.overview.power
             await power.waitUntilStopped()
-            let wasSystem = power.capturing && !power.stopping
+            let wasSystem = session.installation?.resumeSystemOnExit == true || (power.capturing && !power.stopping)
             let wasLocal = power.phase == .localOnly && !power.stopping
             if power.localRuntime {
                 power.stop()

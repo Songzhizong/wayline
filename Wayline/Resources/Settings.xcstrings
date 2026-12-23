@@ -1473,6 +1473,38 @@
         }
       }
     },
+    "下载并安装" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download and Install"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载并安装"
+          }
+        }
+      }
+    },
+    "下载或验证更新失败，请重试或从发布页下载安装。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not download or verify the update. Try again or download the installer from the releases page."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载或验证更新失败，请重试或从发布页下载安装。"
+          }
+        }
+      }
+    },
     "与概览和菜单栏共享运行状态。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4203,6 +4235,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "安装异常"
+          }
+        }
+      }
+    },
+    "安装新版 Wayline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install the Wayline Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装新版 Wayline"
           }
         }
       }
@@ -7715,6 +7763,22 @@
         }
       }
     },
+    "更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline will back up the app and restart. If the system proxy service is unchanged, it keeps its authorization and reconnects if active before the update. A changed service needs authorization again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。"
+          }
+        }
+      }
+    },
     "更新未完成，仍可使用当前版本。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10987,6 +11051,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请仅恢复可信文件。确认后立即保存。"
+          }
+        }
+      }
+    },
+    "请从发布页下载安装包，并在访达中替换 Wayline。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the installer from the releases page and replace Wayline in Finder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请从发布页下载安装包，并在访达中替换 Wayline。"
           }
         }
       }

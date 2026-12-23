@@ -114,7 +114,7 @@ struct AboutSettingsView: View {
                             result = outcome
                             switch outcome {
                             case .current: session.log(.releaseCurrent)
-                            case .newer: session.log(.releaseAvailable)
+                            case .newer, .installable: session.log(.releaseAvailable)
                             case .rateLimited: session.log(.releaseFailed, reason: .rateLimited)
                             case .invalidVersion: session.log(.releaseFailed, reason: .invalid)
                             case .unavailable: session.log(.releaseFailed, reason: .unavailable)
@@ -128,6 +128,16 @@ struct AboutSettingsView: View {
                     Spacer(minLength: 0)
                     Link(String(localized: "发布页 ↗", table: "Settings"), destination: WaylineReleases.page).fixedSize()
                 }.setting(.update)
+                if case let .installable(tag, image) = result, let installation = session.installation, !installation.preview {
+                    Button(String(localized: "下载并安装", table: "Settings")) {
+                        Task { await installation.maintain(session, uninstall: false, deleteData: false,
+                                                           update: (tag, image)) }
+                    }.buttonStyle(.waylineSecondary).disabled(checking || installation.busy)
+                        .waylineLoading(installation.busy)
+                    Text("更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。", tableName: "Settings")
+                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    if let message = installation.message { WaylineNotice(message, kind: .error) }
+                }
             }
         }
     }
@@ -136,7 +146,7 @@ struct AboutSettingsView: View {
         switch result {
         case nil: String(localized: "手动查询 GitHub 正式版本", table: "Settings")
         case .current: String(localized: "当前版本已是最新或高于公开版本。", table: "Settings")
-        case .newer(let version): String(localized: "发现新版本 \(version)", table: "Settings")
+        case .newer(let version), .installable(let version, _): String(localized: "发现新版本 \(version)", table: "Settings")
         case .unavailable: String(localized: "没有可访问的公开正式版本。", table: "Settings")
         case .invalidVersion: String(localized: "无法比较版本，请查看发布页。", table: "Settings")
         case .rateLimited: String(localized: "GitHub 请求过于频繁，请稍后重试。", table: "Settings")

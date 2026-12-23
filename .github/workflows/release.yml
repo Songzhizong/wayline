@@ -1,0 +1,61 @@
+name: Build Wayline Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wayline-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment: release-signing
+    runs-on: [self-hosted, macOS, wayline-signing]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify release tag and signing identity
+        env:
+          WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
+        run: |
+          set -eu
+          test -n "$WAYLINE_BUILD_IDENTITY"
+          test "$(python3 -I Scripts/signing.py --release)" = "$WAYLINE_BUILD_IDENTITY"
+          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Test and build both disk images
+        env:
+          WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
+        run: |
+          ./Scripts/test.sh
+          ./Scripts/dmg.sh
+          ./Scripts/test-update-image.sh dist/*.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wayline-release
+          path: dist/Wayline-*
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wayline-release
+          path: dist
+      - name: Verify and create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c Wayline-*-SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Wayline ${GITHUB_REF_NAME#v}"

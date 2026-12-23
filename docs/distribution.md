@@ -60,3 +60,27 @@ go test -count=1 -mod=vendor .
 ## Build 12 本机记录
 
 在 Intel Mac、macOS 15.7.7、Swift 6.2.4 和 Go 1.27.5 上完成两种架构的正式构建和 DMG 只读回挂检查。解压后禁用 Go 模块下载，两种架构均编译成功，Go 测试通过。两份应用内的源码归档与测试归档逐字节一致。正式 Intel 内核通过合成规则离线 check。工程开发版已重启并核对版本、开源许可内容和 Esc 关闭。未在另一台 Mac 上测试下载隔离、首次放行、安装授权、系统代理接管恢复、升级或卸载，未运行 Apple Silicon 版。
+
+## GitHub Release 与在线升级
+
+公开仓库可直接在签名 Mac 上从干净的发布标签构建，运行下方命令创建同样的发布草稿。示例对应 0.1.2（Build 14），远程标签应已指向当前提交。
+
+```sh
+./Scripts/dmg.sh
+./Scripts/test-update-image.sh dist/Wayline-0.1.2-14-*.dmg
+gh release create v0.1.2 dist/Wayline-0.1.2-14-* --verify-tag --draft --generate-notes
+```
+
+采用 Actions 构建时，在隔离的正式签名 Mac 上以持有原证书的用户安装自托管 macOS Actions runner，添加标签 `wayline-signing`。运行环境需具备本地打包所用的 Swift、Go、Python 和可用的代码签名身份。为仓库配置 `release-signing` Environment，变量 `WAYLINE_RELEASE_FINGERPRINT` 填已有 DMG 对应的证书指纹。限制发布标签的创建者和环境的可部署标签，并确保签名 runner 仅接受可信工作流；runner 标签本身只负责调度。公开仓库的签名机隔离要求见 [GitHub Actions 安全说明](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)。该私钥不可导出。
+
+发布时同步更新 Configuration 下两份应用元数据的版本与构建号，每次正式发布递增三段版本号。推送对应的 `v主.次.修订` 标签后，通过 GitHub CLI 按标签启动工作流，例如 `gh workflow run release.yml --ref v0.1.2`。工作流需先存在于默认分支。签名机校验标签和指纹，测试、构建并回挂两份 DMG。GitHub 托管的发布任务复核校验和并生成草稿，含安装说明、校验文件、内核源码与许可，标签提供主工程源码。检查草稿后发布为最新正式版。已存在同名发布时工作流会失败，保留原附件。
+
+从「设置 → 关于 → 检查更新」查询最新公开正式版。安装在 /Applications 的正式版可下载与芯片匹配的 DMG，核对发布签名、版本、构建号和架构，备份当前应用并恢复网络，原子替换并重启。从 0.1.2 发起在线升级时，若已安装的 Helper 与新版各架构签名代码及任务配置一致，会保留原服务和授权。升级前正在接管的系统代理会在重启后按端口、权限与运行时检查重新接管，日常启动偏好保持原值。服务变化时仍注销旧服务并按新版提示重新授权。0.1.1 发起的升级沿用该旧版的注销流程。应用目录需允许当前用户替换文件，否则从发布页下载并使用 Finder 安装。首次从尚无在线安装功能的旧版升级时也需要手动安装。工程开发版只查询版本。更新链路尚待真实 GitHub Release 和两台目标架构的 Mac 联测。
+
+## Build 13 本机记录
+
+0.1.1 的两份 DMG 已在 Intel Mac 上构建、回挂并核对 SHA-256。应用的镜像提取逻辑已用两种架构的签名包验证，并拒绝错误的镜像身份、应用身份及版本标签。隔离应用已验证备份、原子替换与旧进程退出后重新启动。在中英文隔离窗口中，从检查更新进入安装确认。尚未发布线上版本，未对真实安装执行服务注销和跨版本覆盖升级。
+
+## Build 14 本机记录
+
+0.1.2 的两种架构 DMG 已在 Intel Mac 上回挂、验签并通过更新镜像测试。用本机受保护的服务和隔离的候选副本只读验证了 Helper 一致时识别原安装、启动配置变化时拒绝复用。隔离应用验证了替换后的首次设置记录和带服务 UUID 的重启交接。启动策略测试覆盖正常退出且先前接管、先前已停止和上次异常退出。未在这台 Mac 的实际接管会话中覆盖安装。

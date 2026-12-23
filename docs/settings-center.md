@@ -197,7 +197,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | 网络 · [网络接管](../Wayline/Features/Settings/NetworkCaptureView.swift) | 共用绕过、系统协议、只读枚举网络服务、切网和冲突偏好。[TUN](../Wayline/Features/Settings/TUNSettingsView.swift) 包括自动路由、出口网卡检测、DNS 劫持、IPv6、协议栈、MTU、接口名、严格路由与接管网段 | 方式写入 `captureMode`，参数显式保存到 `bypass`、`systemProxy`、`tun` |
 | 网络 · [内核设置](../Wayline/Features/Settings/KernelSettingsView.swift) | 连接、嗅探、网卡、测速、地理数据库、模拟引擎启停和重启。支持草稿校验、脱敏预览和模拟测速。菜单栏、代理和我的代理共用测速阈值。默认 ≤300 ms 绿色，301–799 ms 橙色，≥800 ms、失败和超时红色。旧版 100/300 ms 默认组合自动迁移，其余组合保留。测速和数据库地址限制为无凭据、查询参数或片段的公开 HTTP(S) 地址。GeoIP 卡片显示就绪状态、来源和版本，内置 DB-IP，在线更新固定使用 MetaCubeX 并执行隔离校验。旧版地址仅在已有值或定位相关字段时显示 | 参数显式保存到 `kernel` |
 | 其他 · [高级](../Wayline/Features/Settings/AdvancedSettingsView.swift) | 本地事件日志、参数诊断、数据占用和清理、全局重置、导入导出和备份。磁盘日志默认关闭。支持 Helper 管理与恢复状态查看 | 日志偏好即时保存到 `advanced`，数据操作单独执行 |
-| 其他 · [关于](../Wayline/Features/Settings/AboutSettingsView.swift) | 版本和环境摘要、随包更新记录及离线许可。手动匿名查询 GitHub Releases 最新正式版本，查询失败或无发布时不判为最新，不自动下载安装 | 信息与操作页 |
+| 其他 · [关于](../Wayline/Features/Settings/AboutSettingsView.swift) | 版本和环境摘要、随包更新记录及离线许可。手动匿名查询 GitHub Releases 最新正式版本，查询失败或无发布时不判为最新，在已安装的正式版中可确认[下载并安装更新](distribution.md#github-release-与在线升级) | 信息与操作页 |
 
 [启动偏好](../Packages/WaylineKit/Sources/WaylineApplication/StartupPreferences.swift)通过 `SMAppService.mainApp` 同步实际登录项状态。首次未注册按关闭显示，待批准或原先启用却无法确认时提示检查。静默启动抑制主窗口，菜单栏可打开管理面板。显式使用 `-OpenSubscriptions` 仍显示来源页。预览使用内存登录项。
 

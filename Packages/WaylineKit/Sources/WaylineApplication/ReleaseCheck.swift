@@ -3,8 +3,15 @@ import Foundation
 public enum ReleaseCheck: Equatable, Sendable {
     case current, newer(String), unavailable, invalidVersion, rateLimited, failed
 
-    public static func evaluate(local: String, status: Int, data: Data) -> Self {
-        struct Release: Decodable { let tag_name: String; let draft: Bool; let prerelease: Bool }
+    case installable(tag: String, image: String)
+
+    public static func evaluate(local: String, status: Int, data: Data, chip: String? = nil) -> Self {
+        struct Asset: Decodable { let name: String }
+        struct Release: Decodable {
+            let tag_name: String
+            let draft, prerelease: Bool
+            let assets: [Asset]?
+        }
         switch status {
         case 404: return .unavailable
         case 429: return .rateLimited
@@ -14,7 +21,19 @@ public enum ReleaseCheck: Equatable, Sendable {
         guard let release = try? JSONDecoder().decode(Release.self, from: data) else { return .failed }
         guard !release.draft, !release.prerelease else { return .unavailable }
         guard let installed = version(local), let published = version(release.tag_name) else { return .invalidVersion }
-        return installed.lexicographicallyPrecedes(published) ? .newer(release.tag_name) : .current
+        guard installed.lexicographicallyPrecedes(published) else { return .current }
+        let number = published.map(String.init).joined(separator: ".")
+        if let chip, release.tag_name == "v" + number {
+            let prefix = "Wayline-" + number + "-"
+            let suffix = "-" + chip + ".dmg"
+            let images = (release.assets ?? []).map(\.name).filter { name in
+                guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return false }
+                let build = name.dropFirst(prefix.count).dropLast(suffix.count)
+                return !build.isEmpty && build.allSatisfy { $0.isASCII && $0.isNumber }
+            }
+            if images.count == 1 { return .installable(tag: release.tag_name, image: images[0]) }
+        }
+        return .newer(release.tag_name)
     }
 
     private static func version(_ value: String) -> [Int]? {

@@ -151,3 +151,26 @@ import WaylineSystemProxy
         #expect(store.settings.general.proxyStartup == preference)
     }
 }
+
+@Test @MainActor func updatedSessionResumesOnlyCleanActiveSystemProxy() async throws {
+    for (clean, active) in [(true, true), (false, true), (true, false)] {
+        let power = PowerSession {}
+        let store = SettingsStore()
+        power.connectLocal {} stop: {}
+        power.acquire = {}
+        power.release = {}
+        store.attach(power)
+        store.update { $0.general.proxyStartup = .stopped }
+        store.updateState {
+            $0.cleanExit = clean
+            $0.lastProxyState = active ? .running : .stopped
+        }
+        store.beginSession(resumeUpdatedSystem: true)
+        await power.waitUntilStopped()
+        for _ in 0..<100 where clean && active && !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(power.capturing == (clean && active))
+        #expect(store.settings.general.proxyStartup == .stopped)
+        power.stop()
+        await power.waitUntilStopped()
+    }
+}

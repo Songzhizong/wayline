@@ -26,6 +26,8 @@ Wayline follows your macOS language preference and supports English and Simplifi
 3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, set the proxy host to `127.0.0.1` and use the corresponding port from Wayline’s settings. You can skip helper installation for this setup.
 4. Open a site in that app, then inspect the connection in Wayline. To use macOS system proxy settings, install and authorize WaylineHelper and enable the system proxy in Wayline.
 
+For subsequent releases, open **Settings → About → Check for Updates**, then choose **Download and Install**. Wayline backs up the current app before restarting. An unchanged helper keeps its authorization. If the system proxy was active, Wayline reconnects it after the restart.
+
 Wayline stores subscription URLs, configurations, and proxy credentials in local plaintext files. Release builds use `~/Library/Application Support/Wayline/` and development builds use `Local/` inside the checkout. Keep these directories out of bug reports and shared archives.
 
 ## Build from source

@@ -270,7 +270,7 @@ public final class SettingsStore {
         power = session
     }
 
-    func beginSession(allowAutomatic: Bool = true) {
+    func beginSession(allowAutomatic: Bool = true, resumeUpdatedSystem: Bool = false) {
         let previous = state
         if !stateReadable { logEvent?(.stateReadFailed) }
         if previous.cleanExit == false && settings.general.proxyStartup != .restorePrevious { logEvent?(.previousExit) }
@@ -279,6 +279,13 @@ public final class SettingsStore {
         guard allowAutomatic, loadError == nil, power?.phase == .stopped else { return }
         automaticStart = true
         defer { automaticStart = false }
+        if resumeUpdatedSystem {
+            guard marked, previous.cleanExit == true, previous.lastProxyState == .running,
+                  power?.supportsSystem == true else { return }
+            logEvent?(.startupRestore)
+            startCapture(.system)
+            return
+        }
         if power?.supportsSystem == true && settings.general.proxyStartup == .automatic {
             guard marked else { startupNotice = .historyUnavailable; return }
             guard previous.cleanExit != false else { startupNotice = .interrupted; return }

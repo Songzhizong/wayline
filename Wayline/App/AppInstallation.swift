@@ -11,6 +11,12 @@ final class AppInstallation {
     var servicePrepared: Bool { !preview && ServiceFiles.installation(owner: getuid()) != nil }
     var canRefreshService: Bool { !preview && !removed && !busy && watched?.isOriginal == true }
 
+    private(set) var resumeSystemOnExit = false
+    var resumeUpdatedSystem: Bool {
+        guard !preview, !presenting, let id = ServiceFiles.installation(owner: getuid()) else { return false }
+        return CommandLine.arguments.suffix(2).elementsEqual(["-WaylineResumeSystem", id.uuidString])
+    }
+
     let preview: Bool
     private let record: SetupRecord?
     private let root: URL?
@@ -157,7 +163,7 @@ final class AppInstallation {
         await session.overview.local?.capture?.stop()
     }
 
-    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false) async {
+    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false, update: (tag: String, image: String)? = nil) async {
         guard !busy, !removed, !preview, let capture = session.overview.local?.capture, !capture.managing,
               let root else { return }
         guard !session.hasChanges else { message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings"); return }
@@ -165,6 +171,33 @@ final class AppInstallation {
         message = nil
         stopApprovalWatch()
         defer { busy = false }
+        var staging: URL?
+        var candidate: URL?
+        var reusableService: UUID?
+        defer {
+            if let staging { try? FileManager.default.removeItem(at: staging) }
+        }
+        if let update {
+            do {
+                guard FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path) else {
+                    message = String(localized: "请从发布页下载安装包，并在访达中替换 Wayline。", table: "Settings")
+                    return
+                }
+                let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                            appropriateFor: Bundle.main.bundleURL, create: true)
+                staging = directory
+                let verified = try await OnlineUpdate.stage(tag: update.tag, image: update.image, directory: directory)
+                reusableService = try await Task.detached { try ServiceFiles.reusableInstallation(for: verified) }.value
+                candidate = verified
+                guard !session.hasChanges else {
+                    message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings")
+                    return
+                }
+            } catch {
+                message = String(localized: "下载或验证更新失败，请重试或从发布页下载安装。", table: "Settings")
+                return
+            }
+        }
         if !uninstall {
             do {
                 guard watched?.isOriginal == true else { throw HelperFailure.installation }
@@ -180,13 +213,16 @@ final class AppInstallation {
         }
         var stage = String(localized: "恢复系统代理", table: "Settings")
         do {
+            let wasCapturing = session.overview.power.capturing && !session.overview.power.stopping
             try await InstallationCleanup.perform {
                 await self.stop(session)
                 guard !capture.uncertain, session.overview.power.phase == .stopped else { throw HelperFailure.recovery }
             } unregister: {
+                guard reusableService == nil else { return }
                 stage = String(localized: "注销系统代理服务", table: "Settings")
                 try await capture.unregisterForRemoval()
             } login: {
+                guard reusableService == nil else { return }
                 stage = String(localized: "确认后台服务已退出", table: "Settings")
                 try await RemovalChecks.waitForExit()
                 guard ServiceFiles.absent else { throw HelperFailure.incomplete }
@@ -231,6 +267,22 @@ final class AppInstallation {
                 } else {
                     session.overview.settings.recordNormalExit()
                 }
+            }
+            if let candidate {
+                stage = String(localized: "安装新版 Wayline", table: "Settings")
+                guard watched?.isOriginal == true, !session.hasChanges else { throw HelperFailure.changed }
+                if let reusableService {
+                    guard try ServiceFiles.reusableInstallation(for: candidate) == reusableService else { throw HelperFailure.changed }
+                }
+                let resume = wasCapturing ? reusableService : nil
+                let completed = record?.completed
+                try OnlineUpdate.replace(Bundle.main.bundleURL, with: candidate, resumeSystem: resume)
+                if reusableService != nil, let completed {
+                    let next = InstalledFile(path: Bundle.main.bundlePath).installationID
+                    try? SetupRecord(root: root, installation: next).finish(completed)
+                }
+                resumeSystemOnExit = resume != nil
+                monitor?.cancel()
             }
             busy = false
             if uninstall {

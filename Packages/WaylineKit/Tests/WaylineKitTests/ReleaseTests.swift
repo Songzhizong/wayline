@@ -22,3 +22,17 @@ import WaylineApplication
         #expect(ReleaseCheck.evaluate(local: "0.1.0", status: status, data: Data()) == expected)
     }
 }
+
+@Test func installableReleaseRequiresUniqueMatchingImage() throws {
+    func evaluate(_ names: [String]) throws -> ReleaseCheck {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "tag_name": "v1.0.0", "draft": false, "prerelease": false,
+            "assets": names.map { ["name": $0] }
+        ])
+        return ReleaseCheck.evaluate(local: "0.9.9", status: 200, data: data, chip: "Intel")
+    }
+    let intel = "Wayline-1.0.0-13-Intel.dmg"
+    #expect(try evaluate([intel, "Wayline-1.0.0-13-Apple-Silicon.dmg"]) == .installable(tag: "v1.0.0", image: intel))
+    #expect(try evaluate([intel, "Wayline-1.0.0-14-Intel.dmg"]) == .newer("v1.0.0"))
+    #expect(try evaluate(["Wayline-1.0.0-../Intel.dmg", "Wayline-0.9.0-13-Intel.dmg"]) == .newer("v1.0.0"))
+}

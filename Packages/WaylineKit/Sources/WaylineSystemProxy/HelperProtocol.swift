@@ -27,6 +27,14 @@ public enum HelperIdentity {
     // Derive the peer pin from our own signed image. The root image is installed
     // only after verifying both signatures against the selected local leaf.
     public static func requirement(client: Bool, core: Bool = false) throws -> String {
+        try requirement(identifier: core ? coreID : client ? clientID : label)
+    }
+
+    public static func diskImageRequirement() throws -> String {
+        try requirement(identifier: "local.wayline.image")
+    }
+
+    private static func requirement(identifier id: String) throws -> String {
         var code: SecCode?
         var image: SecStaticCode?
         var info: CFDictionary?
@@ -37,7 +45,6 @@ public enum HelperIdentity {
               let certificate = chain.first else { throw HelperFailure.identity }
         let fingerprint = Insecure.SHA1.hash(data: SecCertificateCopyData(certificate) as Data)
             .map { String(format: "%02X", $0) }.joined()
-        let id = core ? coreID : client ? clientID : label
         return "identifier \"\(id)\" and certificate leaf = H\"\(fingerprint)\""
     }
 }

@@ -29,14 +29,15 @@ public final class StartupPreferences {
     @ObservationIgnored private var generation = 0
     public let silentLaunch: Bool
 
-    public init(store: SettingsStore, service: any LoginItemService, power: PowerSession, allowAutomatic: Bool = true) {
+    public init(store: SettingsStore, service: any LoginItemService, power: PowerSession, allowAutomatic: Bool = true,
+                resumeUpdatedSystem: Bool = false) {
         self.store = store
         self.service = service
         loginStatus = service.status
         // Changing a preference must never close the current window or toggle a running session.
         silentLaunch = store.settings.general.silentLaunch
         store.attach(power)
-        store.beginSession(allowAutomatic: allowAutomatic)
+        store.beginSession(allowAutomatic: allowAutomatic, resumeUpdatedSystem: resumeUpdatedSystem)
         reflect(loginStatus)
     }
 
