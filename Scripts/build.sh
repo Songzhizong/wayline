@@ -6,7 +6,6 @@ case "${1:-}" in
     ""|--universal)
         [[ $# == 0 || ( $# == 1 && "$1" == --universal ) ]] || exit 64
         product=.build/Wayline.app
-        options=(-D DEBUG)
         export WAYLINE_CONFIGURATION=debug
         if [[ $# == 0 ]]; then
             if [[ "$(sysctl -in hw.optional.arm64)" == 1 ]]; then
@@ -51,14 +50,18 @@ work="$(mktemp -d .build/wayline-build.XXXXXXXX)"
 product="$work/Wayline.app"
 out="$product/Contents"
 mkdir -p "$out/MacOS"
-# Compile both slices from one snapshot even when the editor saves during a build.
+# Both architectures compile the same app snapshot even if the editor saves mid-build.
 cp -R Wayline "$work/Wayline"
-for arch in "${slices[@]}"; do
-    build_modules "$arch" "$work/$arch"
-    sources=()
-    while IFS= read -r file; do sources+=("$file"); done < <(find "$work/Wayline" -name '*.swift' | sort)
-    xcrun swiftc -j 4 "${flags[@]}" "${options[@]}" -D COMMAND_LINE_BUILD -module-name Wayline "${sources[@]}" "${objects[@]}" -o "$dir/Wayline"
-done
+if [[ "$WAYLINE_CONFIGURATION" == debug ]]; then
+    python3 -I Scripts/build-debug-app.py "$work" "${slices[@]}"
+else
+    for arch in "${slices[@]}"; do
+        build_modules "$arch" "$work/$arch"
+        sources=()
+        while IFS= read -r file; do sources+=("$file"); done < <(find "$work/Wayline" -name '*.swift' | sort)
+        xcrun swiftc -j 4 "${flags[@]}" "${options[@]}" -D COMMAND_LINE_BUILD -module-name Wayline "${sources[@]}" "${objects[@]}" -o "$dir/Wayline"
+    done
+fi
 if [[ -n "${WAYLINE_SLICE:-}" ]]; then
     install -m 755 "$work/$WAYLINE_SLICE/Wayline" "$out/MacOS/Wayline"
     if [[ "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then
@@ -67,22 +70,6 @@ if [[ -n "${WAYLINE_SLICE:-}" ]]; then
 else
     xcrun lipo -create "$work"/{arm64,x86_64}/Wayline -output "$out/MacOS/Wayline"
 fi
-mkdir -p "$out/Resources"
-if catalog_tool="$(xcrun --find xcstringstool 2>/dev/null)"; then
-    for catalog in "$work"/Wayline/Resources/*.xcstrings; do
-        "$catalog_tool" compile --output-directory "$out/Resources" "$catalog"
-    done
-else
-    for catalog in "$work"/Wayline/Resources/*.xcstrings; do
-        python3 -I Scripts/compile-string-catalog.py "$catalog" "$out/Resources"
-    done
-fi
-cp Wayline/Resources/Flags/Flag-*.png Wayline/Resources/Flags/CircleFlags-LICENSE.txt "$out/Resources/"
-cp Wayline/Resources/Service-*.svg Wayline/Resources/SubscriptionFolder.png Wayline/Resources/WaylineBrand.png "$out/Resources/"
-cp Wayline/Resources/Icons/Personal/*.svg "$out/Resources/"
-mkdir -p "$work/AppIcon.iconset"
-cp Wayline/Resources/Assets.xcassets/AppIcon.appiconset/*.png "$work/AppIcon.iconset/"
-iconutil --convert icns "$work/AppIcon.iconset" --output "$out/Resources/WaylineCat.icns"
 cp Configuration/CommandLineInfo.plist "$out/Info.plist"
 appID=local.wayline.app
 if [[ "${1:-}" != --release ]]; then
@@ -90,8 +77,13 @@ if [[ "${1:-}" != --release ]]; then
     plutil -replace CFBundleIdentifier -string "$appID" "$out/Info.plist"
     plutil -insert WaylineDevelopmentRoot -string "$PWD/Local" "$out/Info.plist"
 fi
-./Scripts/embed-core.sh "$out"
-./Scripts/embed-helper.sh "$out"
+if [[ "$WAYLINE_CONFIGURATION" == debug ]]; then
+    python3 -I Scripts/package-debug.py "$work/Wayline/Resources" "$out"
+else
+    bash Scripts/package-resources.sh "$work/Wayline/Resources" "$out" "$work"
+    ./Scripts/embed-core.sh "$out"
+    ./Scripts/embed-helper.sh "$out"
+fi
 codesign --force --options runtime --timestamp=none --sign "$identity" "$product"
 codesign --verify --strict --all-architectures \
     -R="identifier \"$appID\" and certificate leaf = H\"$identity\"" "$product"

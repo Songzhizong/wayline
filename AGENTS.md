@@ -17,6 +17,7 @@
 - 领域和应用模块不引入 SwiftUI 或 AppKit。具体实现由 AppEnvironment 注入。新增业务逻辑配套测试。
 - 目前使用模拟引擎。模拟界面明确标注未接管网络，预览和测试隔离数据，避免读取用户配置。凭据、真实订阅和私钥不得进入日志、样例或版本库。
 - 包逻辑变更运行 ./Scripts/test.sh，界面或模块变更运行 ./Scripts/build.sh。完整 Xcode 环境另验证共享 Scheme。报告未能验证的项目。
+- 日常开发构建只运行本机架构的 `./Scripts/build.sh`。只有用户明确要求双架构验证，或本次改动直接影响双架构产物时，才运行 `./Scripts/build.sh --universal`。
 - 每次修改应用后，构建成功并完成验证时自动重启工程内的 `.build/Wayline.app`，确认新版已启动。遇到未保存的编辑时先保留现场，不强制退出。
 - 功能直接在 Wayline 与 Packages/WaylineKit 中开发。
 
