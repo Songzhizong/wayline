@@ -35,6 +35,12 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 ## 源码验证
 
+若不同签名的新版已经覆盖安装，先按[旧服务移除条件](system-proxy.md#更新与卸载)操作。原安装包的内外安装说明均含旧证书指纹。本机自行构建旧 DMG 时，也可向原构建者核实当时的发布记录 `~/Library/Application Support/WaylineBuild/release-identity`。
+
+没有旧 DMG 时，在装有旧服务的 Mac 上运行 `bash Scripts/retired-service.sh`。工具验证签名及正式服务标识，显示签名叶证书的 40 位指纹，并比对当前用户的历史构建记录。若来自其他机器，向当时的构建者核对。签名中提取的指纹用于识别设备上的二进制，发布者身份需要独立来源佐证。
+
+停止接管、确认网络恢复并停用旧 WaylineHelper 后，可把核实的指纹填入 Build 17 的「移除服务」。也可使用同一工具在终端移除已停止的服务。匹配本机构建记录时运行 `bash Scripts/retired-service.sh --remove`，其他情况下运行 `sudo /bin/bash Scripts/retired-service.sh --remove 已核实的旧证书指纹`。终端移除只清理固定的正式服务文件，保留 GUI、登录项与个人数据。恢复记录仍在时参见[独立应急恢复](system-proxy.md#独立应急恢复)。
+
 正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
 
 ```sh

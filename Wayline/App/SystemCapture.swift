@@ -143,7 +143,7 @@ final class SystemCapture {
                     return
                 }
                 connected = false
-                lastFailure = error as? HelperFailure
+                lastFailure = error is RetiredServiceError ? .identity : error as? HelperFailure
                 needsApproval = lastFailure == .approval
                 service = await client.status
                 if needsApproval {

@@ -309,6 +309,8 @@ final class AppInstallation {
             if let failure = error as? RemovalChecks.Failure { reason = failure.localizedDescription }
             else if uninstall, error as? HelperFailure == .approval {
                 reason = String(localized: "请先在“登录项与扩展”允许 Wayline 完成恢复检查，卸载后再关闭授权。", table: "Settings")
+            } else if let retired = error as? RetiredServiceError {
+                reason = retired.localizedDescription
             } else { reason = (error as? HelperFailure)?.localizedDescription ?? String(localized: "请检查授权状态后重试。", table: "Settings") }
             message = String(localized: "未能完成“\(stage)”。\(reason) 个人数据已保留。", table: "Settings")
         }

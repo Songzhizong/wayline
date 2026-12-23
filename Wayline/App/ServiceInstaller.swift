@@ -9,7 +9,15 @@ import WaylineSystemProxy
     static func perform(_ operation: ServiceOperation) throws {
         guard Bundle.main.bundlePath == HelperIdentity.app, getuid() >= 501,
               getuid() == geteuid() else { throw HelperFailure.installation }
-        let result = try authorize(script(operation))
+        var previousFingerprint: String?
+        if case .removeRetired = operation {
+            guard try RemovalChecks.isStopped() else { throw RetiredServiceError.stillLoaded }
+            previousFingerprint = try RetiredServiceConfirmation.requestFingerprint()
+        }
+        let result = try authorize(script(operation, previousFingerprint: previousFingerprint))
+        if result == "still-loaded" { throw RetiredServiceError.stillLoaded }
+        if result == "wrong-publisher" { throw RetiredServiceError.fingerprint }
+        if result == "recovery-pending" { throw HelperFailure.recovery }
         if result == "not-loaded" {
             let status = SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: HelperIdentity.plist))
             throw status == .requiresApproval ? HelperFailure.approval : .publication
@@ -21,7 +29,7 @@ import WaylineSystemProxy
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func script(_ operation: ServiceOperation) throws -> String {
+    private static func script(_ operation: ServiceOperation, previousFingerprint: String? = nil) throws -> String {
         #if DEBUG
         guard Bundle.main.bundleIdentifier == HelperIdentity.clientID,
               HelperIdentity.app.hasSuffix(".app"),
@@ -43,7 +51,18 @@ import WaylineSystemProxy
         ]
         guard let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? NSDictionary,
               values == expected else { throw HelperFailure.identity }
-        let pin = try HelperIdentity.requirement(client: false)
+        let pin: String
+        let retired: Bool
+        if case .removeRetired = operation {
+            guard let previousFingerprint, previousFingerprint.utf8.count == 40,
+                  previousFingerprint.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) })
+            else { throw RetiredServiceError.fingerprint }
+            pin = "identifier \"\(HelperIdentity.label)\" and certificate leaf = H\"\(previousFingerprint)\""
+            retired = true
+        } else {
+            pin = try HelperIdentity.requirement(client: false)
+            retired = false
+        }
         let common = """
         set -eu
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -65,7 +84,10 @@ import WaylineSystemProxy
         verify_pair() {
             test -f "$1" && test ! -L "$1" && test "$(stat -f '%u:%Lp:%l' "$1")" = 0:755:1 || exit 1
             test -f "$2" && test ! -L "$2" && test "$(stat -f '%u:%Lp:%l' "$2")" = 0:644:1 || exit 1
-            codesign --verify --strict --all-architectures -R='\(pin)' "$1"
+            if ! codesign --verify --strict --all-architectures -R='\(pin)' "$1"; then
+                if test \(retired ? 1 : 0) = 1; then echo wrong-publisher; exit 0; fi
+                exit 1
+            fi
             test "$(shasum -a 256 "$2" | cut -d' ' -f1)" = "\(digest(data))"
         }
         inspect() {
@@ -117,27 +139,34 @@ import WaylineSystemProxy
             fi
             \(publish)
             """
-        case .activate(let id), .remove(let id, _):
+        case .activate(let id), .remove(let id, _), .removeRetired(let id):
             let existing = common + """
             protected_dir "$root"
+            for record in application installation owner; do
+                test -f "$root/$record" && test ! -L "$root/$record" && test "$(stat -f '%u:%Lp:%l' "$root/$record")" = 0:644:1 || exit 1
+                test "$(ls -lde "$root/$record" | wc -l)" -eq 1
+            done
             test "$(cat "$root/application")" = "$app"
             test "$(cat "$root/installation")" = "\(id.uuidString)"
             test "$(cat "$root/owner")" = "$owner"
             verify_pair "$program" "$plist"
 
             """
-            guard case .remove(_, let drained) = operation else {
+            if case .activate = operation {
                 return existing + """
                 if test "$job" = 0; then echo ok; exit 0; fi
                 test "$job:$proc" = 113:1
                 \(publish)
                 """
             }
+            let drained: Bool
+            if case .remove(_, let confirmed) = operation { drained = confirmed } else { drained = false }
             return existing + """
+            if test \(retired ? 1 : 0) = 1 && test "$job:$proc" != 113:1; then echo still-loaded; exit 0; fi
             test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) -print -quit)"
             safe_to_remove() {
                 test ! -L "$root/Recovery"
-                absent "$root/Recovery/recovery.plist"
+                if ! absent "$root/Recovery/recovery.plist"; then echo recovery-pending; exit 0; fi
                 if test -e "$root/Recovery"; then
                     test -d "$root/Recovery"
                     test ! -L "$root/Recovery/transaction.lock"

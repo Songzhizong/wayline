@@ -18,6 +18,23 @@
         }
       }
     },
+    "40 位证书指纹" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "40-character certificate fingerprint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "40 位证书指纹"
+          }
+        }
+      }
+    },
     "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -183,6 +200,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "个人规则需要启用进程识别。"
+          }
+        }
+      }
+    },
+    "从原安装包的安装说明中复制证书 SHA-1 指纹。这次授权仅用于移除已停止的旧服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the SHA-1 certificate fingerprint from the original installation instructions. This authorization only removes the stopped service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从原安装包的安装说明中复制证书 SHA-1 指纹。这次授权仅用于移除已停止的旧服务。"
           }
         }
       }
@@ -543,6 +577,23 @@
         }
       }
     },
+    "已安装的服务由另一张证书签名。请用原版恢复并移除，或在服务停止后从高级设置移除旧服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The installed service was signed with a different certificate. Restore network settings and remove it with the original app, or remove the stopped service in Advanced settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装的服务由另一张证书签名。请用原版恢复并移除，或在服务停止后从高级设置移除旧服务。"
+          }
+        }
+      }
+    },
     "已安装的系统代理服务与当前应用版本不符。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -780,6 +831,23 @@
         }
       }
     },
+    "无法使用此指纹验证旧服务。请核对原安装包说明中的证书 SHA-1 指纹。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This fingerprint could not verify the old service. Check the SHA-1 certificate fingerprint in the original installation instructions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法使用此指纹验证旧服务。请核对原安装包说明中的证书 SHA-1 指纹。"
+          }
+        }
+      }
+    },
     "无法保证该子规则指定的出口不会回退。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -967,6 +1035,23 @@
         }
       }
     },
+    "旧服务仍已加载。请用原版停止接管并移除服务。若已恢复网络，可在「登录项与扩展」中关闭旧 WaylineHelper 后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The old service is still loaded. Stop network capture and remove the service with the original app. If network settings have already been restored, turn off the old WaylineHelper in Login Items & Extensions and retry."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧服务仍已加载。请用原版停止接管并移除服务。若已恢复网络，可在「登录项与扩展」中关闭旧 WaylineHelper 后重试。"
+          }
+        }
+      }
+    },
     "显式 DNS 劫持需要已准备的 DNS 方案。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1082,6 +1167,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务文件已安装，但系统未加载任务。请检查后台活动，允许后可点“启动服务”。"
+          }
+        }
+      }
+    },
+    "核对指纹" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify Fingerprint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核对指纹"
+          }
+        }
+      }
+    },
+    "核对旧服务的发布证书" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify the old service’s signing certificate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核对旧服务的发布证书"
           }
         }
       }

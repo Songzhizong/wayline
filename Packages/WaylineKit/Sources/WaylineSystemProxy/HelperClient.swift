@@ -161,6 +161,14 @@ public actor HelperClient {
         }
         // An unreachable service may only be removed if the privileged
         // preflight independently proves both job and process are absent.
+        do {
+            try HelperCode.verifyPublisher(at: URL(fileURLWithPath: HelperIdentity.executable),
+                                           requirement: HelperIdentity.requirement(client: false))
+        } catch RetiredServiceError.differentSigner {
+            try await perform(.removeRetired(target))
+            guard ServiceFiles.absent else { throw HelperFailure.service }
+            return
+        }
         let drained: Bool
         do {
             try await Exchange().run(.drain, installation: target)

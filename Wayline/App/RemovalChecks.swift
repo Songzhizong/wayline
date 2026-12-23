@@ -1,4 +1,5 @@
 import Foundation
+import WaylineSystemProxy
 
 /// These checks are scoped to the installation. An inactive BTM history entry
 /// is not a launchd job. Never reset shared databases or change a user's consent.
@@ -32,12 +33,16 @@ enum RemovalChecks {
         return job == 113 && process == 1
     }
 
+    static func isStopped() throws -> Bool {
+        let job = try run("/bin/launchctl", ["print", "system/" + HelperIdentity.label])
+        let helper = try run("/usr/bin/pgrep", ["-x", "-U", "0", HelperIdentity.name])
+        return try stopped(job: job, process: helper)
+    }
+
     static func waitForExit() async throws {
         for attempt in 0...20 {
             try Task.checkCancellation()
-            let job = try run("/bin/launchctl", ["print", "system/local.wayline.helper"])
-            let helper = try run("/usr/bin/pgrep", ["-x", "-U", "0", "WaylineHelper"])
-            if try stopped(job: job, process: helper) { return }
+            if try isStopped() { return }
             if attempt < 20 { try await Task.sleep(for: .milliseconds(250)) }
         }
         throw Failure.stillRunning

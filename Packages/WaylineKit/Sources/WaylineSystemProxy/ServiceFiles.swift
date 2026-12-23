@@ -4,7 +4,23 @@ import ServiceManagement
 
 /// Only explicit management commands can reach the app's authorization UI.
 public enum ServiceOperation: Sendable, Equatable {
-    case install, activate(UUID), remove(UUID, drained: Bool)
+    case install, activate(UUID), remove(UUID, drained: Bool), removeRetired(UUID)
+}
+
+/// Local maintenance errors never travel over the Helper's XPC protocol.
+public enum RetiredServiceError: LocalizedError {
+    case differentSigner, stillLoaded, fingerprint
+
+    public var errorDescription: String? {
+        switch self {
+        case .differentSigner:
+            String(localized: "已安装的服务由另一张证书签名。请用原版恢复并移除，或在服务停止后从高级设置移除旧服务。", table: "Runtime")
+        case .stillLoaded:
+            String(localized: "旧服务仍已加载。请用原版停止接管并移除服务。若已恢复网络，可在「登录项与扩展」中关闭旧 WaylineHelper 后重试。", table: "Runtime")
+        case .fingerprint:
+            String(localized: "无法使用此指纹验证旧服务。请核对原安装包说明中的证书 SHA-1 指纹。", table: "Runtime")
+        }
+    }
 }
 
 extension ServiceFiles {

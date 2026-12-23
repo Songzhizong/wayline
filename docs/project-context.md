@@ -14,6 +14,8 @@ Wayline 是个人自用的 macOS 原生代理与网络分流客户端。日常�
 
 ## 已实现
 
+0.1.4 的 macOS 27 Apple Silicon 现场已确认旧服务标识正确、签名完整，发布证书与下载版不同。当前实现可识别此状态。在用户核实旧证书、服务已停用且网络恢复检查通过后，可从原有移除及卸载入口清理。[终端工具](../Scripts/retired-service.sh)可在旧 DMG 缺失时核对已安装服务的签名及本机构建记录，并单独移除已停用的正式服务。[安装说明](distribution.md#安装)覆盖 DMG 首次打开时的系统提示。[跨签名移除](system-proxy.md#更新与卸载)待 macOS 27 实机复验。
+
 Helper 的编译依赖限于系统代理服务与共享网络值类型。订阅、应用设置和界面在应用侧编译。正式打包逐架构比对上一正式版的 Helper 签名代码与 launchd 配置，意外变化会中止打包。见[分发说明](distribution.md#helper-升级核对)。
 
 [命令行开发构建](development.md#命令行)默认按本机架构增量编译主应用，复用输入未变的已签名内核、Helper 和静态资源。可用 `--universal` 验证 Apple Silicon 和 Intel 两种架构。

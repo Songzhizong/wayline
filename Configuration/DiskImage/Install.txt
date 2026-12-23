@@ -26,6 +26,7 @@ Wayline @VERSION@（Build @BUILD@）安装说明
 卸载请在同一卡片中选择「卸载 Wayline…」，默认保留个人数据。仅把应用拖进废纸篓无法移除独立的系统服务。
 
 源码与许可
+若昨天的本地构建与新版使用不同的发布证书，优先使用原版恢复网络并移除旧服务。若已覆盖安装且网络已恢复，在「登录项与扩展」关闭旧 WaylineHelper，进入「设置 → 高级 → 系统服务 → 更多 → 移除服务…」，按提示填写原安装包说明中的旧证书指纹并确认管理员授权。移除后可安装新版服务并重新允许后台活动，也可继续卸载 Wayline。若有待恢复记录，请用原版完成恢复。
 Wayline 采用 GNU GPL 第 3 版（GPL-3.0-only），不提供担保。请从本版发布页获取完整对应源码：https://github.com/Songzhizong/wayline/releases 。
 WaylineCore 包含 MetaCubeX/mihomo v1.19.35，可在「关于 Wayline → 开源许可」定位随附的内核源码。也可在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
   WaylineCore-source.tar.gz    内核对应源码、依赖与构建脚本
