@@ -30,6 +30,7 @@ enum Destination: String, CaseIterable, Identifiable {
 
 struct MainSidebar: View {
     @Environment(\.wayline) private var theme
+    let updates: SoftwareUpdate
     @Binding var selection: Destination
 
     var body: some View {
@@ -46,6 +47,26 @@ struct MainSidebar: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 32)
+            if let status = updates.status {
+                VStack(alignment: .leading, spacing: 6) {
+                    switch updates.phase {
+                    case .ready, .failed:
+                        Button(status) { updates.activate() }.buttonStyle(.waylineSecondary)
+                    case .downloading(let percent):
+                        HStack {
+                            Text(status).monospacedDigit()
+                            Spacer(minLength: 0)
+                            Button { updates.cancel() } label: {
+                                Image(systemName: "xmark.circle")
+                            }.buttonStyle(.plain).accessibilityLabel(String(localized: "取消"))
+                        }
+                        ProgressView(value: percent.map(Double.init), total: 100).progressViewStyle(.linear)
+                    default:
+                        Text(status)
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                }.font(theme.fonts.compactBody).padding(.horizontal, 15).padding(.vertical, 10)
+            }
             Divider().padding(.horizontal, 15)
             Button { selection = .settings } label: {
                 Label(Destination.settings.localizedTitle, systemImage: Destination.settings.icon)

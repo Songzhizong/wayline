@@ -23,6 +23,12 @@ private struct MenuSessionTests {
                 try await localApp()
                 return
             }
+            if CommandLine.arguments.contains("--software-update") {
+                _ = NSApplication.shared
+                try await softwareUpdateChecks()
+                print("通过：更新提示、自动下载、共享进度、取消重试和跨启动缓存")
+                return
+            }
             if CommandLine.arguments.contains("--benchmark-proxies") {
                 try await benchmarkProxyWindow()
                 return

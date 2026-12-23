@@ -16,7 +16,7 @@ while IFS= read -r file; do
         Wayline/App/WaylineApp.swift)
             sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
         Wayline/Features/MenuBar/WaylineMenu.swift)
-            cat "$file" Tests/MenuSessionTests.swift Tests/ServerSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
+            cat "$file" Tests/MenuSessionTests.swift Tests/SoftwareUpdateTests.swift Tests/ServerSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
         Wayline/Features/Overview/OverviewModel.swift)
             sed '/let output = try await Task.detached/i\
             Self.testCompositionCount += 1
@@ -34,6 +34,20 @@ xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayl
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
 cp "$work"/Wayline/Resources/Service-*.svg "$work/"
 cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
+if [[ "${1:-}" == --software-update ]]; then
+    app="$work/UpdateTest.app/Contents"
+    mkdir -p "$app/MacOS" "$app/Resources"
+    cp "$work/MenuSessionTests" "$app/MacOS/Wayline"
+    cp Configuration/CommandLineInfo.plist "$app/Info.plist"
+    plutil -replace CFBundleIdentifier -string local.wayline.update-test "$app/Info.plist"
+    for catalog in Wayline/Resources/*.xcstrings; do
+        python3 -I Scripts/compile-string-catalog.py "$catalog" "$app/Resources"
+    done
+    for language in en zh-Hans; do
+        "$app/MacOS/Wayline" --software-update -AppleLanguages "($language)"
+    done
+    exit
+fi
 if [[ "${1:-}" == --benchmark-proxies ]]; then
     "$work/MenuSessionTests" --benchmark-proxies
     exit

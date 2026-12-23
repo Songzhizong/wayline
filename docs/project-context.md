@@ -14,9 +14,11 @@ Wayline 是个人自用的 macOS 原生代理与网络分流客户端。日常�
 
 ## 已实现
 
-[命令行开发构建](development.md#命令行)默认按本机架构生成应用，可用 `--universal` 验证 Apple Silicon 和 Intel 两种架构。
+Helper 的编译依赖限于系统代理服务与共享网络值类型。订阅、应用设置和界面在应用侧编译。正式打包逐架构比对上一正式版的 Helper 签名代码与 launchd 配置，意外变化会中止打包。见[分发说明](distribution.md#helper-升级核对)。
 
-[GitHub Release 与在线升级](distribution.md#github-release-与在线升级)使用已有发布证书。按版本标签手动运行 Actions，生成 Apple Silicon 和 Intel 安装镜像及发布草稿。已安装正式版可在「关于」检查、下载并验证新版，备份、恢复网络后替换并重启。从 0.1.2 发起的在线更新比对已安装 Helper 的各架构签名代码和 launchd 配置。相同时保留服务与首次设置状态，重启后恢复先前正在运行的系统代理；服务变化时仍按原流程移除。尚未验证线上发布与真实接管的跨版本升级。
+[命令行开发构建](development.md#命令行)默认按本机架构增量编译主应用，复用输入未变的已签名内核、Helper 和静态资源。可用 `--universal` 验证 Apple Silicon 和 Intel 两种架构。
+
+[GitHub Release 与在线升级](distribution.md#github-release-与在线升级)使用已有发布证书。按版本标签手动运行 Actions，生成 Apple Silicon 和 Intel 安装镜像及发布草稿。已安装正式版可在「关于」手动检查并确认下载，也可开启默认关闭的自动更新，每日后台检查和下载。侧栏及菜单栏共享进度。已验证的安装包跨启动保留，用户确认重启后复验、备份、恢复网络并替换。从 0.1.2 发起的在线更新比对已安装 Helper 的各架构签名代码和 launchd 配置。相同时保留服务与首次设置状态，重启后恢复先前正在运行的系统代理；服务变化时仍按原流程移除。尚未验证线上发布与真实接管的跨版本升级。
 
 主应用提供简体中文与英文，启动时由 macOS 按首选语言及单 App 语言设置选择，不匹配时使用英文。两种语言在[资源目录](../Wayline/Resources/)按功能共用同一份 String Catalog，跨功能文案集中在 [Localizable.xcstrings](../Wayline/Resources/Localizable.xcstrings)。设置搜索、日志和 DNS 诊断在展示内置标签时使用当前语言，DNS 自定义分域规则保留用户命名。新增界面、更新译文及清理旧 key 遵循[界面本地化](development.md#界面本地化)。
 

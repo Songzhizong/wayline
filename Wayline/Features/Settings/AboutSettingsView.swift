@@ -55,8 +55,7 @@ struct AboutSettingsView: View {
     @Environment(\.wayline) private var theme
     let session: AppSession
     private var info: BuildInfo { BuildInfo(core: session.overview.core.descriptor) }
-    @ViewState private var checking = false
-    @ViewState private var result: ReleaseCheck?
+    private var updates: SoftwareUpdate { session.softwareUpdate }
     @ViewState private var sheet: Detail?
 
     private enum Detail: String, Identifiable {
@@ -108,42 +107,42 @@ struct AboutSettingsView: View {
                 Divider()
                 HStack(spacing: theme.metrics.medium) {
                     Button(String(localized: "检查更新", table: "Settings"), systemImage: "arrow.triangle.2.circlepath") {
-                        checking = true
-                        Task {
-                            let outcome = await session.checkRelease(info.version)
-                            result = outcome
-                            switch outcome {
-                            case .current: session.log(.releaseCurrent)
-                            case .newer, .installable: session.log(.releaseAvailable)
-                            case .rateLimited: session.log(.releaseFailed, reason: .rateLimited)
-                            case .invalidVersion: session.log(.releaseFailed, reason: .invalid)
-                            case .unavailable: session.log(.releaseFailed, reason: .unavailable)
-                            case .failed: session.log(.releaseFailed, reason: .network)
-                            }
-                            checking = false
+                        updates.checkNow()
+                    }.buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(updates.checking)
+                        .disabled(updates.checking || (updates.phase != .idle && updates.phase != .failed)).fixedSize()
+                    if !updates.checking {
+                        if canOffer {
+                            Button(status) { updates.offer() }.buttonStyle(.link)
+                        } else {
+                            Text(status).foregroundStyle(theme.colors.muted)
                         }
-                    }.buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(checking).fixedSize()
-                    if !checking { Text(status).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                            .fixedSize(horizontal: false, vertical: true) }
+                    }
                     Spacer(minLength: 0)
                     Link(String(localized: "发布页 ↗", table: "Settings"), destination: WaylineReleases.page).fixedSize()
                 }.setting(.update)
-                if case let .installable(tag, image) = result, let installation = session.installation, !installation.preview {
-                    Button(String(localized: "下载并安装", table: "Settings")) {
-                        Task { await installation.maintain(session, uninstall: false, deleteData: false,
-                                                           update: (tag, image)) }
-                    }.buttonStyle(.waylineSecondary).disabled(checking || installation.busy)
-                        .waylineLoading(installation.busy)
-                    Text("更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。", tableName: "Settings")
-                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                    if let message = installation.message { WaylineNotice(message, kind: .error) }
+                Divider()
+                WaylineSettingsRow(title: String(localized: "自动更新")) {
+                    Toggle(String(localized: "自动更新"), isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) }))
+                        .labelsHidden().toggleStyle(.switch).disabled(!updates.canDownload)
                 }
+                Text(updates.canDownload ? String(localized: "后台检查并下载更新，重启时间由你决定。", table: "Settings") :
+                    String(localized: "安装到“应用程序”的正式版支持自动更新。", table: "Settings"))
+                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+
             }
         }
     }
 
+    private var canOffer: Bool {
+        guard updates.phase == .idle || updates.phase == .failed else { return false }
+        switch updates.result {
+        case .newer, .installable: return true
+        default: return false
+        }
+    }
+
     private var status: String {
-        switch result {
+        switch updates.result {
         case nil: String(localized: "手动查询 GitHub 正式版本", table: "Settings")
         case .current: String(localized: "当前版本已是最新或高于公开版本。", table: "Settings")
         case .newer(let version), .installable(let version, _): String(localized: "发现新版本 \(version)", table: "Settings")

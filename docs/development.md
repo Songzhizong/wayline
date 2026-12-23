@@ -26,7 +26,7 @@
 
 使用 Swift 6 工具链和 macOS SDK。在根目录执行 `./Scripts/test.sh` 测试本地包。独立命令行工具需要显式指定 Testing 框架路径，脚本会自动处理。执行 `./Scripts/build.sh` 按本机架构构建主程序、Helper 和 WaylineCore。需要验证两种架构时，执行 `./Scripts/build.sh --universal` 生成 Universal 2 开发版。两种命令均验证本地签名并输出到 `.build/Wayline.app`。运行 `open .build/Wayline.app`。首次运行需要等待系统模块缓存生成。
 
-命令行构建使用 SwiftPM 构建 WaylineStandalone 静态库，再用 swiftc 链接应用。首次构建或测试需要获取锁定版本的 Yams。构建脚本覆盖当前 Swift 源码和应用元数据。它不处理 Xcode Preview、资源目录编译和发行签名。新增图片、第三方依赖或服务时需复核构建路径。
+开发构建使用 SwiftPM 增量编译主应用，在 `.build/debug-app/` 中保留源码快照和各架构的编译产物。默认构建与 `--universal` 共用相同架构的缓存。首次按架构编译后，修改 Swift 文件会重编该文件及受影响的依赖方，再链接、打包并签名。开发打包在 `.build/debug-packaging/` 中按架构缓存已签名的 WaylineCore（含 GeoIP 和摘要）及 Helper，各架构共用静态资源。开发内核关闭 Go 的 Git 版本戳，主应用的修改不会触发内核重建。Helper 缓存保守地覆盖 WaylineKit 的整个 Sources 目录和包清单。脚本核对输入内容、构建环境和缓存产物，签名身份也参与内核与 Helper 的缓存判断。缺失、损坏或输入变化时重新生成对应部分。外层应用每次重新签名、校验并原子替换。正式构建使用 SwiftPM 构建 WaylineStandalone 静态库，再用 swiftc 编译并链接应用。首次构建或测试需要获取锁定版本的 Yams。构建脚本覆盖当前 Swift 源码和应用元数据。它不处理 Xcode Preview、资源目录编译和发行签名。新增图片、第三方依赖或服务时需复核构建路径。
 
 ### 本地代码签名
 
@@ -198,6 +198,8 @@ open -n .build/Wayline.app --args -MockSubscriptionCount 1
 - 此参数启用隔离的模拟环境，不访问真实订阅。订阅、更新设置与记录仅在内存中保存。重新启动恢复初始样例。
 
 ## 菜单栏
+
+运行 `./Scripts/test-menu-session.sh --software-update`，用中英文隔离窗口和原生菜单检查手动取消、自动下载、同一任务的进度、失败重试与跨启动缓存。
 
 在已登录图形桌面的 macOS 上执行 `./Scripts/test-menu-session.sh`，独立运行[菜单栏会话回归测试](../Tests/MenuSessionTests.swift)。脚本按当前架构编译临时程序，使用内存预览挂载主窗口。先检查概览与代理往返时复用上一页，切到日志或关窗时释放隐藏页。关闭窗口后，通过原生菜单切换接管、保留和停止本地服务，检查概览、菜单勾选、个人规则顺序和启用状态，再从菜单恢复暂停的规则。失败时命令返回非零状态。此项依赖 AppKit，未并入包测试。
 

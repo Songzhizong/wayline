@@ -48,7 +48,7 @@ struct AppEnvironment: Sendable {
     var subscriptions = MockEngine.subscriptions()
     var repository: (any SubscriptionRepository)?
 
-    var checkRelease: @Sendable (String) async -> ReleaseCheck = { _ in .unavailable }
+    var makeSoftwareUpdate: @MainActor @Sendable (Bool) -> SoftwareUpdate = { _ in SoftwareUpdate() }
     var interfaceNames: @Sendable () throws -> [String] = { ["en0", "en1"] }
     var networkServices: @Sendable () throws -> [ProxyNetworkService] = {
         [.init(id: "wifi", name: "Wi-Fi"), .init(id: "ethernet", name: "以太网")]
@@ -89,7 +89,11 @@ struct AppEnvironment: Sendable {
                         legacyRates: UserDefaults.standard.object(forKey: "Wayline.menuBar.showsRates") as? Bool),
                     subscriptions: [],
                     repository: SubscriptionFiles(data: paths.data, subscriptions: paths.subscriptions),
-                    checkRelease: WaylineReleases.check,
+                    makeSoftwareUpdate: { installed in
+                        SoftwareUpdate(check: WaylineReleases.check,
+                                       cache: installed ? URL.cachesDirectory.appending(path: "Wayline/SoftwareUpdate") : nil,
+                                       defaults: installed ? .standard : nil)
+                    },
                     interfaceNames: KernelInterfaces.names,
                     networkServices: ProxyNetworkServices.current,
                     showDockIcon: MacPanel.setDockVisible,

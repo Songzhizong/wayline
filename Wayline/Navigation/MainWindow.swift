@@ -37,7 +37,7 @@ struct MainWindow: View {
 
     private var navigation: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            MainSidebar(selection: Binding(get: { page }, set: { page = $0 }))
+            MainSidebar(updates: session.softwareUpdate, selection: Binding(get: { page }, set: { page = $0 }))
         } detail: {
             VStack(spacing: 0) {
                 Divider()

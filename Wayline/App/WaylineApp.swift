@@ -11,7 +11,7 @@ final class AppSession {
     let logs: LogJournal
     var logOperation = UUID()
     let navigation = SettingsNavigation()
-    let checkRelease: @Sendable (String) async -> ReleaseCheck
+    let softwareUpdate: SoftwareUpdate
     let maintenance: MaintenanceFiles?
     let startup: StartupPreferences
     let installation: AppInstallation?
@@ -42,7 +42,7 @@ final class AppSession {
 
     init(environment: AppEnvironment) {
         installation = environment.installation
-        checkRelease = environment.checkRelease
+        softwareUpdate = environment.makeSoftwareUpdate(environment.installation?.preview == false)
         maintenance = environment.maintenance
         logs = LogJournal(repository: environment.maintenance)
         let settings = SettingsStore(repository: environment.settingsRepository, checker: environment.portChecker,
@@ -89,6 +89,7 @@ final class AppSession {
                                      allowAutomatic: installation?.presenting != true,
                                      resumeUpdatedSystem: installation?.resumeUpdatedSystem == true)
         menuStatus = MenuBarStatus(model: overview)
+        softwareUpdate.attach(self)
         connectLogs()
         installation?.observe(self)
         if let capture = environment.capture {
@@ -108,8 +109,9 @@ final class AppSession {
                 }
             }
         }
-        updateTask = Task { [weak subscriptions, weak logs] in
+        updateTask = Task { [weak subscriptions, weak logs, weak softwareUpdate] in
             while !Task.isCancelled, subscriptions != nil {
+                softwareUpdate?.checkIfDue()
                 logs?.disk?.checkRetention()
                 subscriptions?.refreshDue(at: .now)
                 try? await Task.sleep(for: .seconds(30))
@@ -179,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         confirming = true
         session.overview.settings.cancelPortCheck()
         Task {
+            await session.softwareUpdate.stop()
             await session.dns.stop()
             let power = session.overview.power
             await power.waitUntilStopped()

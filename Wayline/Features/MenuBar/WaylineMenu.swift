@@ -49,6 +49,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
     private var pendingGroups: [ObjectIdentifier: (ProxyGroup, ProxySelection)] = [:]
     private var generation = 0
     private var measurements: [MeasurementMenu] = []
+    private weak var updateRow: NSMenuItem?
     private var refreshCapture: (() -> Void)?
 
     init(session: AppSession) {
@@ -63,6 +64,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         }
         updateIcon()
         observeMeasurements()
+        observeUpdate()
     }
 
     @objc private func statusItemClicked(_ button: NSStatusBarButton) {
@@ -91,6 +93,18 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             if tracking { measurements.forEach { $0.refresh() } }
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeMeasurements() }
+        }
+    }
+
+    private func observeUpdate() {
+        withObservationTracking {
+            let update = session.softwareUpdate
+            let title = update.status
+            updateRow?.title = title ?? ""
+            updateRow?.isHidden = title == nil
+            updateRow?.isEnabled = (update.phase == .ready || update.phase == .failed) && session.panel.canNavigateFromMenu
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeUpdate() }
         }
     }
 
@@ -198,6 +212,11 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         menu.command(String(localized: "打开管理面板", table: "MenuBar")) { panel.presentFromMenu() }
         menu.command(String(localized: "查看连接"), enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.connections) }
         menu.command(String(localized: "设置…"), key: ",", enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.settings) }
+        let update = session.softwareUpdate
+        updateRow = menu.command(update.status ?? "", enabled: (update.phase == .ready || update.phase == .failed) && panel.canNavigateFromMenu) {
+            update.activate()
+        }
+        updateRow?.isHidden = update.status == nil
         menu.divide()
         menu.command(String(localized: "显示实时网速"), checked: status.showsRates, enabled: store.loadError == nil) {
             status.showsRates.toggle()

@@ -163,7 +163,7 @@ final class AppInstallation {
         await session.overview.local?.capture?.stop()
     }
 
-    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false, update: (tag: String, image: String)? = nil) async {
+    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false, update: PreparedUpdate? = nil) async {
         guard !busy, !removed, !preview, let capture = session.overview.local?.capture, !capture.managing,
               let root else { return }
         guard !session.hasChanges else { message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings"); return }
@@ -186,7 +186,15 @@ final class AppInstallation {
                 let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                             appropriateFor: Bundle.main.bundleURL, create: true)
                 staging = directory
-                let verified = try await OnlineUpdate.stage(tag: update.tag, image: update.image, directory: directory)
+                let verified: URL
+                do {
+                    verified = try await Task.detached(priority: .utility) {
+                        try OnlineUpdate.extract(tag: update.tag, image: update.image, diskImage: update.diskImage, directory: directory)
+                    }.value
+                } catch {
+                    session.softwareUpdate.discardInvalidPackage()
+                    throw error
+                }
                 reusableService = try await Task.detached { try ServiceFiles.reusableInstallation(for: verified) }.value
                 candidate = verified
                 guard !session.hasChanges else {
@@ -210,6 +218,10 @@ final class AppInstallation {
                 message = String(localized: "无法验证或备份当前应用。请检查签名和磁盘空间，原有备份已保留。", table: "Settings")
                 return
             }
+        }
+        if update != nil, session.hasChanges {
+            message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings")
+            return
         }
         var stage = String(localized: "恢复系统代理", table: "Settings")
         do {
@@ -251,6 +263,7 @@ final class AppInstallation {
                 removed = true
                 monitor?.cancel()
                 session.pauseUpdates()
+                await session.softwareUpdate.stop(discardPackage: true)
                 if let disk = session.logs.disk { _ = await disk.finish() }
                 UNUserNotificationCenter.current().removeAllDeliveredNotifications()
                 UNUserNotificationCenter.current().removeAllPendingNotificationRequests()

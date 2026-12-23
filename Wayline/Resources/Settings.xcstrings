@@ -1099,6 +1099,23 @@
         }
       }
     },
+    "Wayline 将备份当前版本并重启，正在使用的代理连接会短暂中断。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline will back up the current version and restart. Active proxy connections will be interrupted briefly."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline 将备份当前版本并重启，正在使用的代理连接会短暂中断。"
+          }
+        }
+      }
+    },
     "Wayline 当前未接管系统代理。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1469,22 +1486,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下次自动启动时需要先处理端口。"
-          }
-        }
-      }
-    },
-    "下载并安装" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download and Install"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载并安装"
           }
         }
       }
@@ -3406,6 +3407,23 @@
         }
       }
     },
+    "后台下载并验证更新，准备就绪后由你决定何时重启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline will download and verify the update in the background. You choose when to restart."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台下载并验证更新，准备就绪后由你决定何时重启。"
+          }
+        }
+      }
+    },
     "后台权限" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3419,6 +3437,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "后台权限"
+          }
+        }
+      }
+    },
+    "后台检查并下载更新，重启时间由你决定。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for updates and download them in the background. You choose when to restart."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台检查并下载更新，重启时间由你决定。"
           }
         }
       }
@@ -4201,6 +4236,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字节 (B)"
+          }
+        }
+      }
+    },
+    "安装到“应用程序”的正式版支持自动更新。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic updates are available in the release version installed in Applications."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装到“应用程序”的正式版支持自动更新。"
           }
         }
       }
@@ -7763,18 +7815,36 @@
         }
       }
     },
-    "更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。" : {
+    "更新" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wayline will back up the app and restart. If the system proxy service is unchanged, it keeps its authorization and reconnects if active before the update. A changed service needs authorization again."
+            "value" : "Update"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新会备份应用并重启。系统代理服务未变时沿用已有授权，并恢复更新前开启的系统代理；服务变更时需重新授权。"
+            "value" : "更新"
+          }
+        }
+      }
+    },
+    "更新下载失败，重试" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update failed · Retry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新下载失败，重试"
           }
         }
       }
@@ -8833,6 +8903,40 @@
         }
       }
     },
+    "正在下载 %@ · %lld%%" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading %@ · %lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 %@ · %lld%%"
+          }
+        }
+      }
+    },
+    "正在下载 %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 %@…"
+          }
+        }
+      }
+    },
     "正在保存…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8897,6 +9001,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在安装"
+          }
+        }
+      }
+    },
+    "正在安装 %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装 %@…"
           }
         }
       }
@@ -9084,6 +9205,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重新安装服务"
+          }
+        }
+      }
+    },
+    "正在验证 %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifying %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在验证 %@…"
           }
         }
       }
@@ -11258,6 +11396,23 @@
         }
       }
     },
+    "请前往发布页查看适用的安装包。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visit the releases page for available installers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请前往发布页查看适用的安装包。"
+          }
+        }
+      }
+    },
     "请在“登录项与扩展”允许 WaylineHelper 在后台运行。\n批准后会自动检查服务连接。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12153,6 +12308,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。"
+          }
+        }
+      }
+    },
+    "重启并更新" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart and Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启并更新"
+          }
+        }
+      }
+    },
+    "重启并更新至 %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart and update to %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启并更新至 %@…"
           }
         }
       }
