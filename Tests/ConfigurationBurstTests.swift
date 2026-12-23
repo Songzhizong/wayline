@@ -78,8 +78,24 @@ private extension MenuSessionTests {
         model.profile = a
         model.mode = .rule
         model.settings.update { $0.proxy.mixedPort.port = port }
+        try await waitFor("初始配置未组合") { model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions) }
+        let nodes = model.nodes
+        let sample = ProxyNode(id: "sample", name: "示例节点 01", region: "", source: "", transport: "")
+        nodes.prepare = { _ in NodeMeasurement(latency: { _ in 42 }) }
+        _ = try await nodes.measure([sample], concurrency: 1)
+        guard let group = model.proxies.groups.first(where: { $0.name == "One" }) else { throw Failure("缺少示例组") }
+        let previous = model.generation
+        model.select(.reject, in: group, using: model.proxies)
+        try await waitFor("停止状态下未应用节点切换") { model.generation != previous && model.effective != nil }
+        guard nodes.delays[sample.id] == 42 else { throw Failure("停止状态下选组清除了测速结果") }
         model.settings.startLocal()
         try await waitFor("连续变更测试启动失败") { model.power.phase == .localOnly && model.local?.status?.profile == a }
+        let initialRevision = model.local?.status?.revision
+        model.select(.direct, in: group, using: model.proxies)
+        try await waitFor("运行中未应用节点切换") {
+            model.local?.status?.revision != initialRevision && model.local?.applying == false
+        }
+        guard nodes.delays[sample.id] == 42 else { throw Failure("运行中选组清除了测速结果") }
         let firstSession = model.local?.status?.session
         let computed = OverviewModel.testCompositionCount
         let submitted = probe.submissions, installed = probe.installs

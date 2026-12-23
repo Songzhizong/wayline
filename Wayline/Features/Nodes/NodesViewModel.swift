@@ -10,6 +10,8 @@ final class NodesViewModel {
     private(set) var favorites: Set<String> = []
     private(set) var delays: [String: Int] = [:]
     private var testedAt = [String: Date]()
+    private let cacheLifetime: TimeInterval
+    @ObservationIgnored private var expiration: Task<Void, Never>?
     // Keep click targets still during a batch, then sort once with the new results.
     private var batchOrder: [String: Int]?
     var sortingDelays: [String: Int] { batchOrder ?? delays }
@@ -17,10 +19,14 @@ final class NodesViewModel {
     @ObservationIgnored var logEvent: ((ApplicationEvent) -> Void)?
     var errorMessage: String?
 
-    init(service: NodeService, initialDelays: [String: Int] = [:]) {
+    init(service: NodeService, initialDelays: [String: Int] = [:], cacheLifetime: TimeInterval = 30 * 60) {
         self.service = service
+        self.cacheLifetime = cacheLifetime
         delays = initialDelays
         tested = Set(initialDelays.keys)
+        let now = Date()
+        testedAt = initialDelays.mapValues { _ in now }
+        scheduleExpiration()
     }
 
     @ObservationIgnored weak var personal: PersonalModel?
@@ -98,6 +104,27 @@ final class NodesViewModel {
         return result
     }
 
+    private func scheduleExpiration() {
+        guard expiration == nil, let oldest = testedAt.values.min() else { return }
+        let delay = max(0, oldest.addingTimeInterval(cacheLifetime).timeIntervalSinceNow)
+        expiration = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            expiration = nil
+            let cutoff = Date().addingTimeInterval(-cacheLifetime)
+            for (id, date) in testedAt where date <= cutoff {
+                delays[id] = nil
+                testedAt[id] = nil
+                tested.remove(id)
+                failed.remove(id)
+                skipped.remove(id)
+                chainResults[id] = nil
+                if !pending.contains(id) { connections[id] = nil }
+            }
+            scheduleExpiration()
+        }
+    }
+
     func clearPersonalDelays() {
         chainResults.removeAll()
         cancelMeasurement()
@@ -110,6 +137,8 @@ final class NodesViewModel {
     }
 
     func clearDelays() {
+        expiration?.cancel()
+        expiration = nil
         chainResults.removeAll()
         cancelMeasurement()
         connections.removeAll()
@@ -268,6 +297,7 @@ final class NodesViewModel {
                 }
                 if case .skipped = result { skipped.insert(id) } else { skipped.remove(id) }
                 testedAt[id] = Date()
+                scheduleExpiration()
                 enqueue()
             }
             return count

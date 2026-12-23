@@ -311,7 +311,6 @@ final class LocalProxy {
         try Task.checkCancellation()
         message = nil
         model.settings.runningListeners = ListenerPorts(result.listeners)
-        model.nodes.clearDelays()
         logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core,
                     preferences: saved.advanced)
     }

@@ -890,6 +890,19 @@ private extension WaylineMenu {
               DelayLabel(nodes: nodes, id: "fr", speed: speed).tint == .unavailable,
               nodes.delayText("de") == "失败", nodes.delayText("fr") == "超时",
               session.panel.activity.closed, tracking else { throw MenuSessionTests.Failure("节点结果或菜单状态不符") }
+        guard let next = group.members.first(where: { $0.node != nil && $0.id != snapshot.selected(group)?.id }) else {
+            throw MenuSessionTests.Failure("缺少可切换节点")
+        }
+        model.select(next, in: group, using: snapshot)
+        try await MenuSessionTests.waitFor("切换节点未更新配置") {
+            model.proxies.selected(group)?.id == next.id
+        }
+        let reopened = NSMenu()
+        populate(reopened, group: group, snapshot: model.proxies)
+        guard nodes.delays["hk"] == 100, nodes.needsRetry("de"), nodes.delayText("fr") == "超时",
+              reopened.items.contains(where: { $0.accessibilityLabel()?.hasSuffix("，100 ms") == true }) else {
+            throw MenuSessionTests.Failure("切换节点后代理页或重新展开的菜单丢失测速结果")
+        }
         var custom = speed
         custom.fastMilliseconds = 99
         custom.slowMilliseconds = 300
@@ -923,6 +936,13 @@ private extension WaylineMenu {
 
         let targets = (0..<40).map { ProxyNode(id: "mock-\($0)", name: "Mock", region: "", source: "", transport: "") }
         nodes.prepare = { _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .milliseconds(100)); return 100 }) }
+        let expiring = NodesViewModel(service: AppEnvironment.preview.service, cacheLifetime: 0.1)
+        expiring.prepare = { _ in NodeMeasurement(latency: { _ in nil }) }
+        _ = try await expiring.measure([targets[0]], concurrency: 1)
+        guard expiring.needsRetry(targets[0].id) else { throw MenuSessionTests.Failure("未缓存超时结果") }
+        try await MenuSessionTests.waitFor("过期测速仍显示在菜单或重试列表中") {
+            !expiring.needsRetry(targets[0].id) && DelayLabel(nodes: expiring, id: targets[0].id, speed: speed).text == "—"
+        }
         for limit in [5, speed.concurrency] {
             let start = ContinuousClock.now
             let batch = Task { try await nodes.measure(targets, concurrency: limit) }

@@ -301,9 +301,15 @@ final class OverviewModel {
         // Session state also changes on favorites, layout and power updates. Re-arm observation
         // without invalidating an in-flight composition for these unrelated changes.
         guard input != lastInput else { return }
+        if let old = lastInput,
+           !old.items.elementsEqual(input.items, by: { $0.id == $1.id && $0.cacheID == $1.cacheID }) ||
+           old.revisions != input.revisions ||
+           old.failed != input.failed || old.kernel.speedTest.url != input.kernel.speedTest.url ||
+           old.kernel.speedTest.timeout != input.kernel.speedTest.timeout {
+            nodes.clearDelays()
+        }
         lastInput = input
         generation = UUID()
-        if local?.status == nil { nodes.clearDelays() }
         effective = nil
         compositionIssue = nil
         local?.configurationChanged()
