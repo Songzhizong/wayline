@@ -36,10 +36,10 @@ const loopback = "127.0.0.1"
 type ports struct{ HTTP, SOCKS, Mixed int }
 type runtimePlan struct {
 	*config.Config
-	nodes       map[nodeKey]map[string]any
-	fixed       [32]byte
-	restartOnly bool
-	country     bool
+	fixed        [32]byte
+	restartOnly  bool
+	country      bool
+	processRules bool
 }
 type localRuntime struct {
 	C.Tunnel
@@ -54,6 +54,7 @@ type localRuntime struct {
 	ports      ports
 	listeners  []io.Closer
 	events     eventLog
+	peers      peerLookups
 }
 
 func runtimeConfig(data []byte) (*runtimePlan, ports, string) {
@@ -65,7 +66,7 @@ func runtimeConfig(data []byte) (*runtimePlan, ports, string) {
 		return nil, ports{}, d.Code
 	}
 	g := cfg.General
-	if g.AllowLan || g.Tun.Enable || g.Mode != tunnel.Rule || cfg.DNS.Enable || cfg.NTP.Enable || len(cfg.Listeners) != 0 || len(cfg.Tunnels) != 0 || g.Interface != "" {
+	if g.AllowLan || g.Tun.Enable || g.Mode != tunnel.Rule || cfg.DNS.Enable || cfg.NTP.Enable || len(cfg.Listeners) != 0 || len(cfg.Tunnels) != 0 {
 		return nil, ports{}, "unsafe_runtime"
 	}
 	for _, user := range cfg.Users {
@@ -133,7 +134,8 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 	// together. A worker already queued must never see old rules with new
 	// names (a missing adapter can fall through to DIRECT).
 	tunnel.UpdateRules([]C.Rule{rules.NewMatch("REJECT")}, nil, nil)
-	cfg.installProbeRoutes()
+	cfg.observeServices()
+	rt.peers.install(cfg)
 	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 	tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
 	closeProviders(rt.active)
@@ -178,6 +180,8 @@ func (rt *localRuntime) HandleTCPConn(conn net.Conn, m *C.Metadata) {
 		_ = conn.Close()
 		return
 	}
+	rt.peers.pending.Store(m, struct{}{})
+	defer rt.peers.pending.Delete(m)
 	rt.Tunnel.HandleTCPConn(conn, m)
 }
 
@@ -327,11 +331,22 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
 	unsubscribe := rt.events.subscribe()
 	defer unsubscribe()
-	cfg.installProbeRoutes()
+	if !delayOnly {
+		cfg.observeServices()
+		rt.peers.lookup = localTCPPeer
+		rt.peers.install(cfg)
+	}
 	executor.ApplyConfig(cfg.Config, true)
 	rt.active, rt.generation = cfg, 1
-	if !delayOnly && os.Getenv("WAYLINE_DNS_DIR") != "" {
-		link, err := linkDNS(rt)
+	if os.Getenv("WAYLINE_DNS_DIR") != "" {
+		var link *net.UnixListener
+		var err error
+		if delayOnly {
+			// A private sibling-only dial socket, with no resolver or listener takeover.
+			link, err = serveLink("dial", rt.dnsDial)
+		} else {
+			link, err = linkDNS(rt)
+		}
 		if err != nil {
 			return "controller_failed"
 		}

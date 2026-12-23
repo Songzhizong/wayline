@@ -114,7 +114,7 @@ private func server(_ name: String, index: Int? = nil) -> PersonalLibrary.Change
         try PersonalEditor.applying(.resource(.fragment(.nodes, nil, "{name: Test, type: socks5, port: 99999}")), to: lib)
     }
     #expect(throws: (any Error).self) {
-        try PersonalEditor.applying(.resource(.fragment(.groups, nil, "{name: Nested, type: select, proxies: [Select]}")), to: lib)
+        try PersonalEditor.applying(.resource(.fragment(.groups, nil, "{name: Nested, type: select, proxies: [Nested]}")), to: lib)
     }
 }
 

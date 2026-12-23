@@ -13,6 +13,7 @@ public struct ParsedRule: Sendable {
     public private(set) var providerRanges = [Range<String.Index>]()
     // Include nested predicates without searching the text of regexes or domain names.
     package private(set) var requiresGeodata = false
+    package private(set) var requiresOtherDatabase = false
     package private(set) var requiresProcess = false
     package private(set) var requiresRematch = false
     public var providers: [String] { providerRanges.map { String(raw[$0]) } }
@@ -39,7 +40,8 @@ public struct ParsedRule: Sendable {
         let first = input.firstIndex(of: ",") ?? input.endIndex
         let kind = input[..<first].trimmedField.uppercased()
         switch RuleSettings.base(kind) {
-        case "GEOSITE", "GEOIP", "IP-ASN": requiresGeodata = true
+        case "GEOIP": requiresGeodata = true
+        case "GEOSITE", "IP-ASN": requiresGeodata = true; requiresOtherDatabase = true
         case "REMATCH-NAME": requiresRematch = true
         default: if kind.hasPrefix("PROCESS-") { requiresProcess = true }
         }

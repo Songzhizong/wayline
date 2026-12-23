@@ -283,7 +283,7 @@ public struct MihomoBridge: CoreBridge {
     /// Called on a dedicated bridge, independent of the app's live session.
     public func measurement(_ input: RuntimeConfiguration, aliases: [String: String]) async throws -> NodeMeasurement {
         let test = input.settings.kernel.speedTest
-        guard let url = URL(string: test.url), input.target == .localOnly,
+        guard let url = URL(string: test.effectiveURL), input.target == .localOnly,
               input.configuration.mode == .direct, input.configuration.personal.isEmpty,
               input.settings.proxy.credentialID == nil else { throw RuntimeFailure.invalid }
         let output = try MihomoCompiler.compile(input)
@@ -294,25 +294,24 @@ public struct MihomoBridge: CoreBridge {
             guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {
                 throw RuntimeFailure.mismatch
             }
-            @Sendable func check(_ node: ProxyNode, _ address: String) async throws -> MihomoController.Report {
-                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
-                      ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
-                return try await controller.check(.init(address: address, method: "HEAD", proxy: name,
-                    timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
+            @Sendable func latency(_ name: String, _ target: URL) async throws -> Int? {
+                do { return try await controller.delay(name: name, url: target, timeout: test.timeout * 1000) }
+                catch ControllerError.rejected(504) { return nil }
+                catch { throw RuntimeFailure.sanitized(error) }
             }
             return NodeMeasurement(latency: { node in
                 guard let name = names[aliases[node.id] ?? node.id] else { throw RuntimeFailure.unavailable }
-                do { return try await controller.delay(name: name, url: url, timeout: test.timeout * 1000) }
-                catch ControllerError.rejected(504) { return nil }
-                catch { throw RuntimeFailure.sanitized(error) }
+                return try await latency(name, url)
             }, custom: { node, address in
-                let report = try await check(node, address)
-                if report.failure == "timeout" { return nil }
-                guard report.failure.isEmpty, report.code > 0 else { throw RuntimeFailure.communication }
-                // Even a login challenge or HEAD-not-allowed response proves HTTP reachability.
-                return report.milliseconds
+                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
+                      ServiceTarget("测速", address).valid, let target = URL(string: address) else { throw RuntimeFailure.invalid }
+                return try await latency(name, target)
             }, chain: { node, address in
-                let report = try await check(node, address)
+                // URLTest returns only the total. The chain view also needs the two hop timings.
+                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
+                      ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
+                let report = try await controller.check(.init(address: address, method: "HEAD", proxy: name,
+                    timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
                 return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
                     responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
                     timedOut: report.failure == "timeout")
@@ -325,7 +324,7 @@ public struct MihomoBridge: CoreBridge {
 
     public func latencyMilliseconds(for node: ProxyNode, in live: Active) async throws -> Int? {
         guard let name = live.candidate.output.names.forward[node.id],
-              let url = URL(string: live.candidate.kernel.speedTest.url) else { throw RuntimeFailure.unavailable }
+              let url = URL(string: live.candidate.kernel.speedTest.effectiveURL) else { throw RuntimeFailure.unavailable }
         do {
             return try await live.controller.delay(name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
         } catch ControllerError.rejected(504) { return nil }
@@ -362,7 +361,7 @@ public struct MihomoBridge: CoreBridge {
         default: .connection
         }
         return ServiceResult(state, milliseconds: report.milliseconds, code: report.code,
-                             outlet: outlet, rule: Self.checkedRule(report, live))
+                             outlet: outlet, rule: Self.checkedRule(report, live), samples: report.samples ?? [])
     }
 
     private static func checkedRule(_ report: MihomoController.Report, _ live: Active) -> String? {

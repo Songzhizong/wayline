@@ -178,7 +178,7 @@ enum ProxyProviderYAML {
                    let raw = port.string, !raw.hasPrefix("0"), let number = UInt16(raw) {
                     effective["port"] = Node(String(number))
                 }
-                do { try NodeYAML.validateKnown(effective, settings: settings, fields: NodeYAML.fields(effective), providerNode: true) }
+                do { try NodeYAML.validateKnown(effective, settings: settings, fields: NodeYAML.fields(effective)) }
                 catch let error as SourceIssue { issue = issue ?? "\(label) · " + error.message }
             } else if !settings.known { warning = warning ?? String(localized: "含表单未支持的节点协议，已保留原始字段。", table: "Subscriptions") }
         }
@@ -215,7 +215,7 @@ enum ProxyProviderYAML {
             var result = try SourceYAML.row(.nodes, i, node)
             let settings = NodeSettings(result.type)
             if validating && settings.known {
-                do { try NodeYAML.validateKnown(node, settings: settings, fields: result.values, providerNode: true) }
+                do { try NodeYAML.validateKnown(node, settings: settings, fields: result.values) }
                 catch let error as SourceIssue { throw SourceIssue.invalid(String(localized: "第 \(i + 1) 个节点 · \(error.message)", table: "Subscriptions")) }
             }
             if SourcePrivacy.sensitive(name) || node["name"]?.anchor != nil { result.title = "••••" }

@@ -334,7 +334,7 @@ private struct PayloadNodeEditor: View {
                     } catch { self.error = sourceMessage(error) }
                 }
                 return
-            } else {
+            } else if !ProxyProviderSettings.protocols.contains(node.type) {
                 guard let original, try store.draft(.nodes, yaml: original.yaml, fields: ["name":node.key(.nodes)]).yaml == node.yaml
                 else { throw SourceIssue.invalid(String(localized: "未知协议只允许保留原定义或复制改名。", table: "Subscriptions")) }
             }

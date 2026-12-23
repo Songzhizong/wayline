@@ -304,7 +304,7 @@ final class OverviewModel {
         if let old = lastInput,
            !old.items.elementsEqual(input.items, by: { $0.id == $1.id && $0.cacheID == $1.cacheID }) ||
            old.revisions != input.revisions ||
-           old.failed != input.failed || old.kernel.speedTest.url != input.kernel.speedTest.url ||
+           old.failed != input.failed || old.kernel.speedTest.effectiveURL != input.kernel.speedTest.effectiveURL ||
            old.kernel.speedTest.timeout != input.kernel.speedTest.timeout {
             nodes.clearDelays()
         }
@@ -423,7 +423,7 @@ final class OverviewModel {
         self.nodes = nodes
         self.settings = settings
         nodes.personal = personal
-        nodes.globalTestAddress = { [weak settings] in settings?.settings.kernel.speedTest.url ?? KernelSettings().speedTest.url }
+        nodes.globalTestAddress = { [weak settings] in settings?.settings.kernel.speedTest.effectiveURL ?? KernelSettings.SpeedTest.defaultURL }
         nodes.timeout = { [weak settings] in settings?.settings.kernel.speedTest.timeout ?? 5 }
         personal.invalidateDelays = { [weak nodes] in nodes?.clearPersonalDelays() }
 
@@ -462,6 +462,20 @@ final class OverviewModel {
     }
 
     var running: Bool { started != nil }
+    func measurementTargets(_ test: KernelSettings.SpeedTest) -> [ProxyNode] {
+        let proxies = self.proxies
+        let selected = Set(proxies.groups.compactMap { proxies.resolved($0.id)?.node?.id })
+        let pool = local == nil ? nodes.nodes : proxies.groups.flatMap { $0.members.compactMap(\.node) }
+        var seen = Set<String>()
+        return pool.filter { seen.insert($0.id).inserted }.filter { node in
+            switch test.scope {
+            case .profile: selected.contains(node.id)
+            case .all: true
+            case .favorites: nodes.favorites.contains(node.id)
+            }
+        }
+    }
+
     func togglePower() {
         if installation?.mode == .local && !power.capturing {
             if settings.checkingPorts { settings.cancelPortCheck() }

@@ -8,7 +8,7 @@ struct ChainTarget {
     var custom = ""
 
     static let presets: [ServiceTarget] = {
-        var google = ServiceTarget("Google", KernelSettings().speedTest.url)
+        var google = ServiceTarget("Google", "https://www.gstatic.com/generate_204")
         google.icon = "google"
         var cloudflare = ServiceTarget("Cloudflare", "https://cp.cloudflare.com/generate_204")
         cloudflare.icon = "cloud"

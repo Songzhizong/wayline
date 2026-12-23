@@ -32,6 +32,11 @@ public struct SubscriptionFiles: SubscriptionRepository {
     }
 
     private let snapshot = RawSnapshot()
+    private let providers = RuntimeProviders()
+
+    public func runtimeDocument(_ doc: SourceDocument, plan: EffectiveConfiguration) async throws -> SourceDocument {
+        try await providers.stage(doc, plan: plan, root: directory, origin: { try address(doc.id) })
+    }
     private final class RawSnapshot: Sendable {
         let raw = Mutex<SourceDocument?>(nil)
         let merged = Mutex<MergedDocument?>(nil)

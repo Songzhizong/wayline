@@ -29,7 +29,7 @@ func parseReplacement(data []byte, live *runtimePlan) (*config.Config, *diagnost
 	}
 	for _, name := range []string{"DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE"} {
 		p := live.Proxies[name]
-		if wrapped, ok := p.(probeRouter); ok {
+		if wrapped, ok := p.(serviceObserver); ok {
 			p = wrapped.Proxy
 		}
 		next.Proxies[name] = p

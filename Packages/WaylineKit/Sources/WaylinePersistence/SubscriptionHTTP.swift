@@ -52,7 +52,9 @@ struct SubscriptionPayload: Sendable {
 
     @discardableResult func validate(allowEmpty: Bool = false) throws -> Node {
         guard let text = String(data: data, encoding: .utf8),
-              let root = try? Yams.compose(yaml: text), let mapping = root.mapping else {
+              let parsed = try? Yams.compose(yaml: text) else { throw Subscription.Failure.invalid }
+        let root = try text.contains("<<") || (text.contains("&") && text.contains("*")) ? SourceYAML.expanded(parsed) : parsed
+        guard let mapping = root.mapping else {
             throw Subscription.Failure.invalid
         }
         var found = false
@@ -84,10 +86,12 @@ struct SubscriptionPayload: Sendable {
 }
 
 private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
+    let redirects: Bool
+    init(redirects: Bool) { self.redirects = redirects }
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        guard let url = request.url, subscriptionURL(url.absoluteString) != nil,
+        guard redirects, let url = request.url, subscriptionURL(url.absoluteString) != nil,
               url.scheme == "https" || response.url?.scheme == "http" else {
             completionHandler(nil)
             return
@@ -98,6 +102,10 @@ private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
 
 enum SubscriptionHTTP {
     static func download(_ url: URL) async throws -> SubscriptionPayload {
+        try await download(url, providerHeaders: nil)
+    }
+
+    static func download(_ url: URL, providerHeaders: [NodeHeader]?) async throws -> SubscriptionPayload {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 25
         configuration.timeoutIntervalForResource = 60
@@ -108,7 +116,15 @@ enum SubscriptionHTTP {
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url)
         request.setValue("clash.meta/Wayline", forHTTPHeaderField: "User-Agent")
-        let (bytes, response) = try await session.bytes(for: request, delegate: RedirectPolicy())
+        if let providerHeaders {
+            for field in providerHeaders {
+                guard !["host", "connection", "content-length", "transfer-encoding", "proxy-authorization", "upgrade"].contains(field.name.lowercased()) else {
+                    throw Subscription.Failure.invalid
+                }
+                request.addValue(field.value, forHTTPHeaderField: field.name)
+            }
+        }
+        let (bytes, response) = try await session.bytes(for: request, delegate: RedirectPolicy(redirects: providerHeaders == nil))
         guard let http = response as? HTTPURLResponse else { throw Subscription.Failure.network }
         if (300..<400).contains(http.statusCode) { throw Subscription.Failure.insecureRedirect }
         guard http.statusCode == 200 else { throw Subscription.Failure.http(http.statusCode) }

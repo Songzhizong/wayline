@@ -4050,7 +4050,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The number of concurrent speed tests"
+            "value" : "Concurrent tests"
           }
         },
         "zh-Hans" : {
@@ -6634,7 +6634,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speed test address"
+            "value" : "Test URL"
           }
         },
         "zh-Hans" : {

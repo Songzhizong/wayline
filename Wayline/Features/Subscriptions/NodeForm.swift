@@ -106,7 +106,7 @@ struct NodeForm: View {
                 WaylineDisclosure(title: String(localized: "高级设置"), expanded: $advanced)
                 if advanced { extra }
             } else {
-                WaylineNotice(String(localized: "未知协议，仅保留已有配置或原样复制。请在 YAML 中检查参数。", table: "Subscriptions"))
+                WaylineNotice(String(localized: "此协议没有专用表单，请在 YAML 中检查参数。", table: "Subscriptions"))
             }
         }
     }

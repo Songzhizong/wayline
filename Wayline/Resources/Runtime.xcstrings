@@ -1069,40 +1069,6 @@
         }
       }
     },
-    "暂不支持多段筛选重排策略组。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multi-segment filtering and rearassing proxy groups are not supported."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂不支持多段筛选重排策略组。"
-          }
-        }
-      }
-    },
-    "暂不支持重新匹配或可改变出口范围的内置策略。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in policies that can rematch or change the outbound range are not supported."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂不支持重新匹配或可改变出口范围的内置策略。"
-          }
-        }
-      }
-    },
     "暂时无法确认 %@ 的后台权限，未开启系统代理。请检查登录项与扩展。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1286,23 +1252,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "生成的规则、出口或依赖不完整。"
-          }
-        }
-      }
-    },
-    "目前仅支持主规则中的 GEOIP,CN。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "currently, only GEOIP, CN in the main rules is supported."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前仅支持主规则中的 GEOIP,CN。"
           }
         }
       }
@@ -1965,6 +1914,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认分流"
+          }
+        }
+      }
+    },
+    "缺少规则所需的 GeoSite 或 ASN 数据库。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GeoSite or ASN database required by this rule is unavailable."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少规则所需的 GeoSite 或 ASN 数据库。"
+          }
+        }
+      }
+    },
+    "暂不支持重新匹配规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rematch rules are not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持重新匹配规则。"
+          }
+        }
+      }
+    },
+    "无法加载配置所需的集合或规则集，请检查来源、权限和格式。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A required proxy or rule provider could not be loaded. Check the source, permissions, and format."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载配置所需的集合或规则集，请检查来源、权限和格式。"
           }
         }
       }

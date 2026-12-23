@@ -43,6 +43,52 @@ enum SourceYAML {
         return result
     }
 
+    // Yams resolves aliases while parsing. Materialize merge keys before
+    // indexing references so preview, overrides and runtime see identical rows.
+    // Charge repeated aliases to one document-wide budget before serialization.
+    static func expanded(_ root: Node) throws -> Node {
+        var remaining = SubscriptionPayload.byteLimit * 2
+        func visit(_ node: Node, depth: Int) throws -> Node {
+            remaining -= 8
+            guard depth <= 64, remaining >= 0 else { throw Subscription.Failure.tooLarge }
+            switch node {
+            case .alias: throw Subscription.Failure.invalid
+            case .scalar(var scalar):
+                remaining -= scalar.string.utf8.count
+                guard remaining >= 0 else { throw Subscription.Failure.tooLarge }
+                scalar.anchor = nil
+                return .scalar(scalar)
+            case .sequence(var items):
+                for i in items.indices { items[i] = try visit(items[i], depth: depth + 1) }
+                items.anchor = nil
+                return .sequence(items)
+            case .mapping(let map):
+                var direct = [(Node, Node)](), inherited = [(Node, Node)]()
+                var merged = false
+                for (key, value) in map {
+                    let field = try visit(key, depth: depth + 1)
+                    let entry = try visit(value, depth: depth + 1)
+                    if key.tag == Tag(.merge) {
+                        guard !merged else { throw Subscription.Failure.invalid }
+                        merged = true
+                        for base in entry.sequence.map(Array.init) ?? [entry] {
+                            guard let fields = base.mapping else { throw Subscription.Failure.invalid }
+                            var keys = Set<String>()
+                            for (k, v) in fields {
+                                guard let name = k.string, keys.insert(name).inserted else { throw Subscription.Failure.invalid }
+                                inherited.append((k, v))
+                            }
+                        }
+                    } else { direct.append((field, entry)) }
+                }
+                var seen = Set(direct.compactMap { $0.0.string })
+                direct += inherited.filter { seen.insert($0.0.string ?? "").inserted }
+                return .mapping(.init(direct, map.tag, map.style, map.mark))
+            }
+        }
+        return try visit(root, depth: 0)
+    }
+
     static func document(_ text: String, id: UUID, version: UUID, parsed: Node? = nil,
                          bindings: ConfigurationLinks = ConfigurationLinks(), indexReferences: Bool = true, retainRules: Bool = false,
                          hiddenNames: Set<String> = [],
@@ -50,7 +96,8 @@ enum SourceYAML {
                          cachedRuleRow: (Int) -> SourceRow? = { _ in nil },
                          cached: (Int) -> ParsedRule? = { _ in nil },
                          onMissing: (SourceUse, String, SourceReferences.Namespace) -> Void = { _, _, _ in }) throws -> SourceDocument {
-        let root = try parsed ?? parse(text)
+        let original = try parsed ?? parse(text)
+        let root = try text.contains("<<") || (text.contains("&") && text.contains("*")) ? expanded(original) : original
         guard let map = root.mapping, map.filter({ $0.key.string == "proxy-providers" }).count <= 1,
               root["proxy-providers"].map({ $0.mapping != nil }) ?? true else { throw Subscription.Failure.invalid }
         var resources = [ResourceKind: [SourceRow]]()

@@ -220,6 +220,40 @@
         }
       }
     },
+    "TCP 后的连接准备" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection setup after TCP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TCP 后的连接准备"
+          }
+        }
+      }
+    },
+    "TCP 建连" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TCP connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TCP 建连"
+          }
+        }
+      }
+    },
     "TUN 尚未开放。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -390,19 +424,19 @@
         }
       }
     },
-    "仅检测此网址的 HTTP 响应。请求成功不保证能登录或使用具体功能，也不验证应用专属规则。" : {
+    "代理握手与 TLS 首包" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only detect the HTTP response of this URL. The success of the request does not guarantee that you can log in or use specific functions, nor does it verify the exclusive rules of the application."
+            "value" : "Proxy setup and TLS reply"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅检测此网址的 HTTP 响应。请求成功不保证能登录或使用具体功能，也不验证应用专属规则。"
+            "value" : "代理握手与 TLS 首包"
           }
         }
       }
@@ -662,6 +696,23 @@
         }
       }
     },
+    "分流与解析" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routing and resolution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分流与解析"
+          }
+        }
+      }
+    },
     "分流概况" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -747,6 +798,23 @@
         }
       }
     },
+    "发送请求" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending request"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送请求"
+          }
+        }
+      }
+    },
     "启动后可选择已加载的出口。网址保存在本地，请勿填写密码或令牌。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -815,23 +883,6 @@
         }
       }
     },
-    "响应时间含重定向耗时。低于 1 秒为正常，1 秒至不足 3 秒为较慢，3 秒及以上为很慢。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The response time includes redirection time. Less than 1 second is normal, 1 second to less than 3 seconds is slow, and 3 seconds or more is slow."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "响应时间含重定向耗时。低于 1 秒为正常，1 秒至不足 3 秒为较慢，3 秒及以上为很慢。"
-          }
-        }
-      }
-    },
     "在代理页收藏策略组" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -862,6 +913,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "地区及组织未知"
+          }
+        }
+      }
+    },
+    "内核重试" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mihomo retry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核重试"
           }
         }
       }
@@ -934,6 +1002,23 @@
         }
       }
     },
+    "完成 TLS 握手" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing TLS handshake"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成 TLS 握手"
+          }
+        }
+      }
+    },
     "定时检测" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -997,6 +1082,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已返回的检测项均未命中风险"
+          }
+        }
+      }
+    },
+    "建立连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立连接"
           }
         }
       }
@@ -1713,6 +1815,23 @@
         }
       }
     },
+    "此处失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处失败"
+          }
+        }
+      }
+    },
     "此资源正在用作全局出口，请先更换出口或切换模式。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1831,6 +1950,40 @@
         }
       }
     },
+    "第 %lld 次重定向" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redirect %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 次重定向"
+          }
+        }
+      }
+    },
+    "等待 TLS 首包" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for TLS reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 TLS 首包"
+          }
+        }
+      }
+    },
     "等待内核就绪" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1844,6 +1997,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待内核就绪"
+          }
+        }
+      }
+    },
+    "等待响应头" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for headers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待响应头"
           }
         }
       }
@@ -2319,6 +2489,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "风险"
+          }
+        }
+      }
+    },
+    "首次请求" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initial request"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次请求"
           }
         }
       }

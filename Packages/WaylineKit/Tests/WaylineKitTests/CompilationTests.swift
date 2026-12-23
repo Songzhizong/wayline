@@ -204,14 +204,12 @@ func checkCompiledFixturesInIsolatedCore() async throws {
 }
 
 @Test func unresolvedScopeIsNeverCompiledAsPartialMembership() throws {
-    let profile = try compilationDocument("""
+    let profile = try SourceYAML.document("""
     proxies: [{name: A, type: http, server: a.invalid, port: 80}]
-    proxy-groups: [{name: Filter, type: select, proxies: [REJECT], include-all-proxies: true, filter: 'A.*'}]
+    proxy-groups: [{name: Filter, type: select, proxies: [REJECT], include-all-proxies: true, filter: '[invalid'}]
     rules: ['MATCH,Filter']
-    """)
-    let input = try compilationInput(profile)
-    #expect(input.configuration.unresolvedGroups.contains(input.configuration.fallback))
-    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+    """, id: UUID(), version: UUID())
+    #expect(try SourceOverrides().merge(profile).mergeBlocked)
 }
 
 @Test func explicitLocalAndOverrideExitsCannotFallThrough() throws {

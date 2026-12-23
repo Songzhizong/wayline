@@ -18,7 +18,7 @@ private extension MenuSessionTests {
         let model = session.overview, nodes = model.nodes
         try await waitFor("未载入服务器") { model.personal.catalog?.servers.count == 4 }
         guard let all = model.personal.catalog?.servers else { throw Failure("代理服务器目录为空") }
-        nodes.prepare = { targets in
+        nodes.prepare = { targets, _ in
             guard targets.map(\.id) == all.prefix(3).map(\.id) else { throw Failure("仅检测连接的服务器不应参与目标测速") }
             return NodeMeasurement(latency: { node in
                 if node.id == all[0].id { return 86 }
@@ -123,7 +123,7 @@ private extension MenuSessionTests {
         let global = ServiceTarget.defaults[1].address
         nodes.globalTestAddress = { global }
         guard model.settings.update({ $0.kernel.speedTest.url = global }) else { throw Failure("全局地址无效") }
-        nodes.prepare = { _ in
+        nodes.prepare = { _, _ in
             NodeMeasurement(latency: { _ in throw Failure("未使用链路测速") }, chain: { node, address in
                 guard let i = all.firstIndex(where: { $0.id == node.id }) else { throw Failure("未知代理链") }
                 if address == "https://override.example/" {
@@ -223,7 +223,7 @@ private extension MenuSessionTests {
         let nodes = model.nodes
         let prepare = nodes.prepare
         defer { nodes.prepare = prepare }
-        nodes.prepare = { _ in
+        nodes.prepare = { _, _ in
             NodeMeasurement(latency: { node in
                 let delays: [Int?] = [38, 67, 55, 312, 1366, nil]
                 return delays[targets.firstIndex(of: node)!]

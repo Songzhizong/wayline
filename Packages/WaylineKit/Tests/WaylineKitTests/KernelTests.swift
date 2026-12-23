@@ -6,11 +6,14 @@ import WaylinePersistence
 
 @Test func kernelValidation() throws {
     var value = KernelSettings()
+    value.speedTest.url = "https://speed.example.org/204?x=1"
     let valid = try value.validated(force: " Example.org\nexample.org\n*.test", skip: "+.local")
     #expect(valid.sniffer.forceDomains == ["example.org", "*.test"])
     #expect(!valid.redactedPreview.contains("example.org"))
     #expect(!valid.redactedPreview.contains(value.speedTest.url))
-    for invalid in ["", "file:///tmp/test", "https://user@example.org", "https://example.org?q=1", "https://example.org:70000"] {
+    for invalid in ["file:///tmp/test", "https://user@example.org",
+                    "http://example.org/#test", "https://example.org:70000", "http://example.org:0",
+                    "https://example.org/" + String(repeating: "x", count: 4096)] {
         value.speedTest.url = invalid
         #expect(throws: KernelSettings.Issue.self) { try value.validated(force: "", skip: "") }
     }
@@ -26,6 +29,21 @@ import WaylinePersistence
     value.sniffer.tls = false
     value.sniffer.quic = false
     #expect(throws: KernelSettings.Issue.self) { try value.validated(force: "", skip: "") }
+}
+
+@Test func speedTestAddress() throws {
+    let fallback = "http://cp.cloudflare.com/generate_204"
+    var value = KernelSettings()
+    #expect(value.speedTest.url.isEmpty)
+    #expect(value.speedTest.effectiveURL == fallback)
+    for address in ["", "  \n", fallback, "http://speed.example.org:8080/probe",
+                    "https://speed.example.org/check", "https://www.gstatic.com/generate_204"] {
+        value.speedTest.url = "  " + address + "  "
+        let expected = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validated = try value.validated(force: "", skip: "")
+        #expect(validated.speedTest.url == expected)
+        #expect(validated.speedTest.effectiveURL == (expected.isEmpty ? fallback : expected))
+    }
 }
 
 @Test @MainActor func kernelRoundTrip() throws {
@@ -44,6 +62,7 @@ import WaylinePersistence
     editor.draft.processMode = .strict
     editor.draft.geo.geoIP = "https://example.org/db"
     editor.draft.speedTest.automatic = true
+    editor.draft.speedTest.url = "http://speed.example.org/check"
     editor.force = "example.org"
     editor.skip = "EXAMPLE.ORG"
     editor.save()
@@ -58,6 +77,11 @@ import WaylinePersistence
     #expect(result.kernel.sniffer.forceDomains == ["example.org"])
     #expect(result.tun.mtu == 1400 && result.appearance.bits)
     #expect(!editor.changed)
+    editor.draft.speedTest.url = ""
+    editor.save()
+    let cleared = try files.loadSettings().kernel.speedTest
+    #expect(cleared.url.isEmpty)
+    #expect(cleared.effectiveURL == KernelSettings.SpeedTest.defaultURL)
     editor.load(KernelSettings())
     editor.save()
     #expect(try files.loadSettings().kernel == KernelSettings())
@@ -73,6 +97,10 @@ import WaylinePersistence
         try Data(#"{"schemaVersion":1,"kernel":{"speedTest":{"concurrency":\#(old)}}}"#.utf8).write(to: url)
         #expect(try files.loadSettings().kernel.speedTest.concurrency == expected)
     }
+    try Data(#"{"schemaVersion":1,"kernel":{"speedTest":{"concurrency":5,"url":"https://www.gstatic.com/generate_204"}}}"#.utf8).write(to: url)
+    let legacy = try files.loadSettings().kernel.speedTest
+    #expect(legacy.concurrency == 20)
+    #expect(legacy.effectiveURL == "https://www.gstatic.com/generate_204")
     var settings = try files.loadSettings()
     settings.kernel.speedTest.concurrency = 5
     try files.saveSettings(settings, login: nil)
@@ -110,4 +138,26 @@ import WaylinePersistence
     settings.kernel.speedTest.slowMilliseconds = 300
     try files.saveSettings(settings, login: nil)
     #expect(try files.loadSettings().kernel.speedTest == settings.kernel.speedTest)
+}
+
+@Test func automaticTestScheduleCombinesTriggers() {
+    var test = KernelSettings().speedTest
+    test.onLaunch = true
+    test.automatic = true
+    test.intervalMinutes = 1
+    var schedule = SpeedTestSchedule()
+    let time = Date()
+    func take(_ delta: TimeInterval) -> Bool { schedule.take(test, at: time.addingTimeInterval(delta)) }
+    #expect(take(0))
+    #expect(!take(0))
+    schedule.networkChanged(at: time.addingTimeInterval(56))
+    schedule.networkChanged(at: time.addingTimeInterval(57))
+    #expect(!take(59))
+    #expect(take(60))
+    #expect(!take(61))
+    #expect(take(120))
+    test.onNetworkChange = false
+    test.automatic = false
+    schedule.networkChanged(at: time.addingTimeInterval(121))
+    #expect(!take(300))
 }

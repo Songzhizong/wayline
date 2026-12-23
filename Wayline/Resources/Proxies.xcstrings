@@ -154,40 +154,6 @@
         }
       }
     },
-    "个人策略组支持服务器、代理链、直连和拒绝。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The personal proxy group supports server, proxy chain, direct connection and rejection."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人策略组支持服务器、代理链、直连和拒绝。"
-          }
-        }
-      }
-    },
-    "个人策略组暂不支持嵌套其他组。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personal proxy groups do not support nesting other groups."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人策略组暂不支持嵌套其他组。"
-          }
-        }
-      }
-    },
     "个人规则仍在使用此出口，请先更换规则出口或删除相关规则。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -437,23 +403,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代理协议已响应，不保证所有目标均可访问"
-          }
-        }
-      }
-    },
-    "代理服务器协议无效。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The proxy server protocol is invalid."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理服务器协议无效。"
           }
         }
       }
@@ -2353,6 +2302,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "集合待加载"
+          }
+        }
+      }
+    },
+    "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal groups support servers, chains, other personal groups, DIRECT, and REJECT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。"
           }
         }
       }

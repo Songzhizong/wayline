@@ -5,6 +5,7 @@ import WaylineDomain
 @testable import WaylineBridgeMihomo
 import WaylineRuntimeAPI
 import Yams
+@testable import WaylinePersistence
 
 private func root(_ input: RuntimeConfiguration) throws -> Node {
     let candidate = try MihomoCompiler.compile(input)
@@ -110,13 +111,14 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     """)
     let unsafe = try compilationDocument("""
     proxies: [{name: Node, type: socks5, server: node.invalid, port: 1080}]
-    proxy-groups: [{name: Auto, type: url-test, proxies: [Node], url: https://unapproved.invalid/}]
+    proxy-groups: [{name: Auto, type: url-test, proxies: [Node], url: https://user@example.org/}]
     """)
-    let unsafeFallback = try compilationDocument("""
+    let explicitFallback = try compilationDocument("""
     proxies: [{name: Node, type: socks5, server: node.invalid, port: 1080}]
     proxy-groups: [{name: Group, type: select, proxies: [Node], empty-fallback: DIRECT}]
     """)
-    for (source, code) in [(pool, "duplicate_pool_member"), (unsafe, "invalid_group"), (unsafeFallback, "unsafe_fallback")] {
+    _ = try root(compilationInput(explicitFallback))
+    for (source, code) in [(pool, "duplicate_pool_member"), (unsafe, "invalid_group")] {
         let input = try compilationInput(source)
         do {
             _ = try MihomoCompiler.compile(input)
@@ -212,4 +214,82 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     #expect(probe.rule == "Match" && probe.relayPaths.isEmpty && probe.isInternal)
     let ambiguous = observe(try active([first, second]))
     #expect(Set(ambiguous.relayPaths.compactMap(\.chain)) == ["First", "Second"])
+}
+
+@Test func templateAndTransportOptionsReachMihomo() throws {
+    let text = """
+    template: &base {type: vless, server: server.example.org, port: 443, uuid: sample, smux: {enabled: true}}
+    override: &override {port: 8443, tls: true}
+    proxies:
+      - {<<: [*base, *override], name: NodeA, client-fingerprint: randomized}
+      - {<<: *base, name: NodeB, port: 9443, network: ws, ws-opts: {headers: {Host: example.org}}}
+    proxy-groups:
+      - {name: Test, type: select, include-all-proxies: true, filter: '(?i)^nodeB$\u{60}^Node[A-Z]$', default-selected: Missing}
+    rules: ['MATCH,Test']
+    """
+    _ = try SubscriptionPayload(data: Data(text.utf8)).validate()
+    let source = try compilationDocument(text)
+    let yaml = try root(compilationInput(source))
+    let nodes = try #require(yaml["proxies"]?.sequence)
+    let first = try #require(nodes.first { $0["port"]?.string == "443" })
+    let second = try #require(nodes.first { $0["port"]?.string == "9443" })
+    #expect(first["tls"]?.bool == true)
+    #expect(first["client-fingerprint"]?.string == "randomized")
+    #expect(second["smux"]?["enabled"]?.bool == true)
+    #expect(yaml["proxy-groups"]?[0]?["default-selected"]?.string == second["name"]?.string)
+    #expect(try #require(NameExpression("^Node([A-Z])")).replacing("NodeB", with: "Group-$1") == "Group-B")
+}
+
+@Test func stagedProviderDependenciesAreIsolated() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let profile = try compilationDocument("""
+    proxy-providers:
+      Pool: {type: http, url: https://example.org/pool, interval: 3600, filter: '^Node.*', health-check: {enable: true, url: http://cp.cloudflare.com/generate_204}}
+    proxy-groups: [{name: Use, type: select, use: [Pool]}]
+    rule-providers:
+      Sites: {type: file, format: text, path: ./rules.txt, behavior: domain}
+    rules: ['RULE-SET,Sites,Use', 'MATCH,REJECT']
+    """)
+    let plan = try compilationInput(profile).configuration
+    let directory = folder.appending(path: profile.id.uuidString + "/Providers")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let file = directory.appending(path: "rules.txt")
+    try Data("# test\nexample.org\n".utf8).write(to: file)
+    let loader = RuntimeProviders { url, _ in
+        #expect(url.absoluteString == "https://example.org/pool")
+        return Data("proxies: [{name: Node, type: http, server: example.org, port: 8080}]".utf8)
+    }
+    func stage(_ origin: String) async throws -> SourceDocument {
+        try await loader.stage(profile, plan: plan, root: folder) { URL(string: origin)! }
+    }
+    await #expect(throws: Subscription.Failure.self) { try await stage("https://other.example.org") }
+    let doc = try await stage("https://example.org/source")
+    let runtime = try root(compilationInput(doc))
+    let pool = try #require(runtime["proxy-providers"]?.mapping?.first?.value)
+    #expect(pool["type"]?.string == "inline")
+    #expect(pool["health-check"]?["url"]?.string == "http://cp.cloudflare.com/generate_204")
+    #expect(pool["url"] == nil && pool["path"] == nil)
+    #expect(runtime["rule-providers"]?.mapping?.first?.value["payload"]?[0]?.string == "example.org")
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: folder)
+    await #expect(throws: Subscription.Failure.self) { try await stage("https://example.org/source") }
+}
+
+@Test func personalGroupsCanReferenceOtherGroupsWithoutCycles() throws {
+    var library = PersonalLibrary()
+    for (kind, yaml) in [
+        (ResourceKind.nodes, "{name: Sample, type: snell, server: example.org, port: 443, psk: sample}"),
+        (.groups, "{name: First, type: select, proxies: [Sample]}"),
+        (.groups, "{name: Second, type: select, proxies: [First, REJECT]}")
+    ] {
+        library = try PersonalEditor.applying(.resource(.fragment(kind, nil, yaml)), to: library)
+    }
+    let pin = "group:" + PersonalLibrary.key(library.groups[1].id)
+    let yaml = try root(compilationInput(library: library, mode: .global, pin: pin))
+    #expect(yaml["proxy-groups"]?.sequence?.count == 2)
+    #expect(yaml["proxies"]?[0]?["type"]?.string == "snell")
+    #expect(throws: (any Error).self) {
+        try PersonalEditor.applying(.resource(.fragment(.groups, 0, "{name: First, type: select, proxies: [Second]}")), to: library)
+    }
 }

@@ -69,7 +69,9 @@ final class ServiceChecks {
                             return (item, result ?? ServiceResult(.failed))
                         }
                         try? await Task.sleep(for: .milliseconds(300))
-                        return (item, ServiceResult(ServiceResult.classify(code: 200, expected: item.expected), milliseconds: 128, code: 200, outlet: .init(.proxy, String(localized: "模拟"))))
+                        return (item, ServiceResult(ServiceResult.classify(code: 200, expected: item.expected), milliseconds: 128, code: 200, outlet: .init(.proxy, String(localized: "模拟")),
+                            samples: [.init(steps: [.init(.prepare, 5), .init(.tcp, 20), .init(.tunnel, 15),
+                                                    .init(.tlsReply, 41), .init(.tls, 17), .init(.send, 1), .init(.headers, 29)])]))
                     }
                 }
                 for _ in 0..<3 { if let item = queue.next() { enqueue(item) } }

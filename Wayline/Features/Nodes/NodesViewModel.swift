@@ -30,7 +30,7 @@ final class NodesViewModel {
     }
 
     @ObservationIgnored weak var personal: PersonalModel?
-    @ObservationIgnored var globalTestAddress: () -> String = { KernelSettings().speedTest.url }
+    @ObservationIgnored var globalTestAddress: () -> String = { KernelSettings.SpeedTest.defaultURL }
     private(set) var chainResults = [String: (address: String, result: ChainMeasurement)]()
     @ObservationIgnored var timeout: () -> Int = { 5 }
     @ObservationIgnored var probeServer: ServerProbe.Run = { _, _ in ServerProbe(.unsupported) }
@@ -43,7 +43,7 @@ final class NodesViewModel {
     private(set) var pending: Set<String> = []
     private(set) var active: Set<String> = []
     private(set) var total = 0
-    @ObservationIgnored var prepare: (([ProxyNode]) async throws -> NodeMeasurement)?
+    @ObservationIgnored var prepare: (([ProxyNode], KernelSettings.SpeedTest?) async throws -> NodeMeasurement)?
     @ObservationIgnored private var batch: Task<Int, Error>?
 
     func cancelMeasurement() { batch?.cancel() }
@@ -166,7 +166,7 @@ final class NodesViewModel {
         }
     }
 
-    func measure(_ targets: [ProxyNode], concurrency: Int, chainOverride: String? = nil) async throws -> Int {
+    func measure(_ targets: [ProxyNode], concurrency: Int, chainOverride: String? = nil, test: KernelSettings.SpeedTest? = nil) async throws -> Int {
         guard !measuring else { throw CancellationError() }
         var seen = Set<String>()
         let nodes = targets.filter { seen.insert($0.id).inserted }
@@ -186,7 +186,7 @@ final class NodesViewModel {
         let task = Task {
             try Task.checkCancellation()
             let servers = personal?.servers ?? [:]
-            let global = globalTestAddress()
+            let global = test?.effectiveURL ?? globalTestAddress()
             let addresses = Dictionary(uniqueKeysWithValues: (personal?.value.chains ?? []).map {
                 (PersonalLibrary.key($0.id), chainOverride ?? $0.testAddress ?? global)
             })
@@ -195,7 +195,7 @@ final class NodesViewModel {
             let probe: NodeMeasurement?
             do {
                 if targets.isEmpty { probe = nil }
-                else if let prepare { probe = try await prepare(targets) }
+                else if let prepare { probe = try await prepare(targets, test) }
                 else {
                     probe = NodeMeasurement(latency: { [service] in try await service.latency(for: $0) },
                         custom: { [service] node, _ in try await service.latency(for: node) },
@@ -208,7 +208,7 @@ final class NodesViewModel {
                 guard !Task.isCancelled, nodes.contains(where: { servers[$0.id] != nil }) else { throw error }
                 probe = nil
             }
-            let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit)
+            let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit, seconds: test?.timeout ?? timeout())
             await probe?.close()
             try Task.checkCancellation()
             return count
@@ -224,8 +224,8 @@ final class NodesViewModel {
     // Refill a slot as soon as it finishes. One unavailable member must not
     // cancel the other requests or hold their results behind a slow node.
     private func collect(_ nodes: [ProxyNode], _ probe: NodeMeasurement?, servers: [String:PersonalServer],
-                         addresses: [String:String], limit: Int) async -> Int {
-        let run = probeServer, seconds = timeout()
+                         addresses: [String:String], limit: Int, seconds: Int) async -> Int {
+        let run = probeServer
         return await withTaskGroup(of: (String, Outcome).self) { group in
             var queue = nodes.makeIterator()
             var count = 0

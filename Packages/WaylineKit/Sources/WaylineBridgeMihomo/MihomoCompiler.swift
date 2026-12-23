@@ -119,8 +119,8 @@ enum MihomoCompiler {
         var fields = try MihomoSettings.compile(input)
         let proxies = try MihomoProxies.compile(input, resources: resources, names: &names)
         var country: CountrySnapshot?
-        let routes = try MihomoRules.compile(input, names: names, country: &country, loadCountry: loadCountry)
-        for section in [proxies, routes.fields] {
+        let routes = try MihomoRules.compile(input, names: names, country: &country, providerCountry: proxies.needsCountry, loadCountry: loadCountry)
+        for section in [proxies.fields, routes.fields] {
             try fields.merge(section) { _, _ in throw CompilationDiagnostic("duplicate_section", String(localized: "运行配置区块冲突。", table: "Runtime")) }
         }
         let text = try Yams.serialize(node: YAML.map(fields), width: -1, allowUnicode: true, sortKeys: true)

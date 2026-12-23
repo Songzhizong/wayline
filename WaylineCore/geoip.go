@@ -18,7 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var countryRule = regexp.MustCompile(`^GEOIP,[Cc][Nn],[^,]+(,no-resolve)?$`)
+var otherDatabase = regexp.MustCompile(`(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOSITE|IP-ASN)[[:space:]]*[:,]`)
 var invalidDatabase = errors.New("invalid country database")
 
 // Only the host can supply a snapshot. Neither the path nor the digest comes from YAML.
@@ -31,13 +31,30 @@ func countryRules(n *yaml.Node) (required, valid bool) {
 			return false, false
 		}
 		if geo.MatchString(row.Value) {
-			if !countryRule.MatchString(row.Value) {
+			if otherDatabase.MatchString(row.Value) {
 				return false, false
 			}
 			required = true
 		}
 	}
 	return required, true
+}
+
+// All three rule locations share the same verified, read-only MMDB.
+func countryNeeds(root *yaml.Node) bool {
+	required, _ := countryRules(field(root, "rules"))
+	for _, section := range []string{"sub-rules", "rule-providers"} {
+		children := field(root, section).Content
+		for i := 1; i < len(children); i += 2 {
+			rows := children[i]
+			if section == "rule-providers" {
+				rows = field(rows, "payload")
+			}
+			need, _ := countryRules(rows)
+			required = required || need
+		}
+	}
+	return required
 }
 
 func validateCountry(data []byte) error {

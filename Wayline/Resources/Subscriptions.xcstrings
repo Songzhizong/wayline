@@ -3609,23 +3609,6 @@
         }
       }
     },
-    "内核默认（COMPATIBLE）" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "core default (COMPATIBLE)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内核默认（COMPATIBLE）"
-          }
-        }
-      }
-    },
     "内联" : {
       "localizations" : {
         "en" : {
@@ -8936,23 +8919,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未知协议只允许保留原定义或复制改名。"
-          }
-        }
-      }
-    },
-    "未知协议，仅保留已有配置或原样复制。请在 YAML 中检查参数。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unknown protocol, only keep the existing configuration or copy as it is. Please check the parameters in YAML."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未知协议，仅保留已有配置或原样复制。请在 YAML 中检查参数。"
           }
         }
       }
@@ -14967,6 +14933,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "，已保留上次成功的配置。"
+          }
+        }
+      }
+    },
+    "此协议没有专用表单，请在 YAML 中检查参数。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This protocol has no dedicated form. Review the options in YAML."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此协议没有专用表单，请在 YAML 中检查参数。"
+          }
+        }
+      }
+    },
+    "默认拒绝（REJECT）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reject by default (REJECT)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认拒绝（REJECT）"
           }
         }
       }

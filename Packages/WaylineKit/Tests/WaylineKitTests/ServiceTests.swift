@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import WaylineDomain
+@testable import WaylineBridgeMihomo
 import WaylineRuntime
 import WaylineRuntimeAPI
 import WaylineMock
@@ -67,4 +68,19 @@ import WaylineMock
     #expect(ServiceResult(.connection, outlet: .reject).exitRegion == nil)
     #expect(ServiceResult(.failed).exit == nil)
     #expect(ServiceResult(.failed).exitRegion == nil)
+}
+
+@Test func serviceDiagnosticsRetainEachAttempt() throws {
+    let payload = """
+    {"Code":204,"Milliseconds":500,"Exit":"","Rule":"","Payload":"","Failure":"",
+     "Samples":[{"hop":0,"retry":false,"failed":true,"steps":[{"phase":"tcp","ms":23},{"phase":"tunnel","ms":277}]},
+                {"hop":0,"retry":true,"failed":false,"steps":[{"phase":"headers","ms":200}]}]}
+    """
+    let report = try JSONDecoder().decode(MihomoController.Report.self, from: Data(payload.utf8))
+    let samples = try #require(report.samples)
+    #expect(samples.count == 2)
+    #expect(samples.first?.failedPhase == .tunnel)
+    #expect(samples.last?.retry == true)
+    #expect(samples.last?.failedPhase == nil)
+    #expect(samples.last?.steps == [.init(.headers, 200)])
 }

@@ -167,6 +167,7 @@ public enum ConfigurationComposer {
             guard let active, let rules, rules.matches(active), preview != nil else { throw Issue.configuration }
             bound = rules
             if let end = rules.fallback { fallback = end }
+            else if !active.local && !rules.rows.isEmpty { fallback = ProxyMember.direct.id }
             else if groups.count == 1 { fallback = "group:" + groups[0].id }
             else { throw Issue.fallback }
             required = rules.required
@@ -260,7 +261,6 @@ public enum ConfigurationComposer {
                 // Keep the owner's switchable groups and definitions without importing other profiles wholesale.
                 required.formUnion(active.ownedNodes.map(\.id))
                 required.formUnion(groups.map { "group:" + $0.id })
-                required.formUnion(active.providerOrder)
                 if groups.count < active.definitions.count { throw Issue.configuration }
                 // An external pin must still be an independent node, even if the old ID survived an edit.
                 for token in active.links.ruleTargets.values where required.contains(token) {

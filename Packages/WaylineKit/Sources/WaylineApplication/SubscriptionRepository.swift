@@ -39,6 +39,7 @@ public struct SubscriptionDownload: Sendable {
 }
 
 public protocol SubscriptionRepository: Sendable {
+    func runtimeDocument(_ doc: SourceDocument, plan: EffectiveConfiguration) async throws -> SourceDocument
     func payloadNodes(_ yaml: String, validating: Bool) async throws -> [SourceRow]
     func draft(_ kind: ResourceKind, yaml: String, fields: [String: String]) throws -> SourceRow
     func document(_ item: Subscription) async throws -> SourceDocument
@@ -81,6 +82,8 @@ public func safeSourceName(_ name: String, address: URL? = nil) -> Bool {
 }
 
 extension SubscriptionRepository {
+    public func runtimeDocument(_ doc: SourceDocument, plan: EffectiveConfiguration) async throws -> SourceDocument { doc }
+
     public func catalog(_ item: Subscription, label: String, revision: Int) async throws -> ConfigurationCatalog {
         var doc = try await document(item, cacheForEditing: false)
         doc.revision = revision

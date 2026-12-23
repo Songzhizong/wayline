@@ -31,7 +31,13 @@ public struct KernelSettings: Codable, Equatable, Sendable {
 
     public struct SpeedTest: Codable, Equatable, Sendable {
         public enum Scope: String, Codable, Sendable { case profile, all, favorites }
-        public var url = "https://www.gstatic.com/generate_204"
+        public static let defaultURL = "http://cp.cloudflare.com/generate_204"
+        public var url = ""
+        public var effectiveURL: String {
+            let address = url.trimmingCharacters(in: .whitespacesAndNewlines)
+            return address.isEmpty ? Self.defaultURL : address
+        }
+
         public var timeout = 5
         public static let concurrencyRange = 1...64
         public var concurrency = 20
@@ -160,7 +166,7 @@ public struct KernelSettings: Codable, Equatable, Sendable {
             issues.append(Issue(String(localized: "低延迟阈值必须小于高延迟阈值。", table: "Settings"), .testing, .slow))
         }
         func address(_ raw: String, _ old: String?, _ name: String, _ field: SettingID) -> String {
-            do { return try Self.address(raw, name: name, field: field, optional: field != .url) }
+            do { return try Self.address(raw, name: name, field: field) }
             catch {
                 if raw != old { issues.append(error) }
                 return raw
@@ -175,14 +181,25 @@ public struct KernelSettings: Codable, Equatable, Sendable {
         return (value, issues)
     }
 
-    private static func address(_ raw: String, name: String, field: SettingID, optional: Bool) throws(Issue) -> String {
+    package static func validTestAddress(_ address: String) -> Bool {
+        (try? Self.address(address, name: "", field: .url)) == address
+    }
+
+    private static func address(_ raw: String, name: String, field: SettingID) throws(Issue) -> String {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if optional && text.isEmpty { return "" }
+        if text.isEmpty { return "" }
         guard let url = URLComponents(string: text, encodingInvalidCharacters: false),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil, (1...65535).contains(url.port ?? 443),
-              url.url != nil else { throw Issue(String(localized: "\(name)地址须为不含凭据、查询参数和片段的 HTTP(S) 网址。", table: "Settings"), optional ? .geography : .testing, field) }
+              (field == .url || url.query == nil), url.fragment == nil, (1...65535).contains(url.port ?? 443),
+              let address = url.url,
+              field != .url || (address.absoluteString.utf8.count <= 4096 && !host.contains("%"))
+        else {
+            if field == .url {
+                throw Issue(String(localized: "测速地址须为不含凭据和片段的 HTTP(S) 网址。", table: "Settings"), .testing, field)
+            }
+            throw Issue(String(localized: "\(name)地址须为不含凭据、查询参数和片段的 HTTP(S) 网址。", table: "Settings"), .geography, field)
+        }
         return text
     }
 

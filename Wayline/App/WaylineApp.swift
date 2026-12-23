@@ -79,9 +79,9 @@ final class AppSession {
             let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
             overview.local = local
             let makeMeasurement = environment.makeMeasurement
-            overview.nodes.prepare = { [weak local] nodes in
+            overview.nodes.prepare = { [weak local] nodes, test in
                 guard let local else { throw CancellationError() }
-                return try await local.measurement(nodes, make: makeMeasurement)
+                return try await local.measurement(nodes, test: test, make: makeMeasurement)
             }
         }
         overview.connect(subscriptions)
@@ -98,7 +98,9 @@ final class AppSession {
                 Task { @MainActor in
                     guard let self else { return }
                     self.existingDrafts?.capture.system.refresh()
+                    let network = self.overview.exitIP.network
                     self.overview.exitIP.invalidatePath(onlyIfChanged: true)
+                    if network != self.overview.exitIP.network { self.overview.local?.networkChanged() }
                 }
             }
             wakeTask = Task { [weak self] in

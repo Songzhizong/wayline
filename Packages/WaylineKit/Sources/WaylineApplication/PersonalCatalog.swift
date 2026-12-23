@@ -90,6 +90,9 @@ public struct PersonalCatalog: Sendable {
         var owners = [String: UUID]()
         var invalidGroups = Set<String>()
         var unverified = Set<String>()
+        let nested = Dictionary(uniqueKeysWithValues: zip(document[.groups], value.groups).map {
+            ($0.title, PersonalLibrary.key($1.id))
+        })
         groups = zip(document[.groups], value.groups).map { row, entry in
             let fields = row.values
             let mode = ProxyGroup.Mode(rawValue: GroupSettings.labels[row.type] ?? "") ?? .select
@@ -113,6 +116,7 @@ public struct PersonalCatalog: Sendable {
                 guard seen.insert(name).inserted else { return nil }
                 if name == "DIRECT" { return .direct }
                 if name == "REJECT" { return .reject }
+                if let child = nested[name] { return .group(id: child, name: name) }
                 guard let node = nodes[name], let definition = resolved[name] ?? definitions[name] else {
                     invalidGroups.insert(groupKey)
                     return nil

@@ -47,38 +47,32 @@ public enum GroupSettings {
         return nil
     }
 
-    // Never run arbitrary subscription regexes against every node. Only infer
-    // membership for literal alternatives and simple start/end anchors.
+    // Runtime names are opaque. Match the original names before resolving
+    // source IDs. Bound both backtracking and expansion of untrusted patterns.
     package static func matches(_ pattern: String, _ name: String) -> Bool? {
         if pattern.isEmpty { return true }
-        var uncertain = false
         for part in pattern.components(separatedBy: "\u{60}") {
-            let insensitive = part.hasPrefix("(?i)")
-            let body = insensitive ? String(part.dropFirst(4)) : part
-            if body.rangeOfCharacter(from: CharacterSet(charactersIn: "\\.*+?[](){}")) != nil {
-                uncertain = true
-                continue
-            }
-            for token in body.components(separatedBy: "|") {
-                var word = token
-                let start = word.hasPrefix("^"), end = word.hasSuffix("$")
-                if start { word.removeFirst() }
-                if end { word.removeLast() }
-                if word.contains("^") || word.contains("$") {
-                    uncertain = true
-                    continue
-                }
-                let target = insensitive ? name.lowercased() : name
-                if insensitive { word = word.lowercased() }
-                switch (start, end) {
-                case (true, true): if target == word { return true }
-                case (true, false): if target.hasPrefix(word) { return true }
-                case (false, true): if target.hasSuffix(word) { return true }
-                default: if word.isEmpty || target.contains(word) { return true }
-                }
-            }
+            guard let expression = NameExpression(part), let match = expression.matches(name) else { return nil }
+            if match { return true }
         }
-        return uncertain ? nil : false
+        return false
+    }
+
+    package static func ordered<Element>(_ items: [Element], by pattern: String, name: (Element) -> String) -> [Element]? {
+        guard pattern.contains("\u{60}") else { return items }
+        let parts = pattern.components(separatedBy: "\u{60}")
+        var remaining = items
+        var result: [Element] = []
+        for part in parts {
+            guard let expression = NameExpression(part) else { return nil }
+            var next: [Element] = []
+            for item in remaining {
+                guard let hit = expression.matches(name(item)) else { return nil }
+                if hit { result.append(item) } else { next.append(item) }
+            }
+            remaining = next
+        }
+        return result + remaining
     }
 
     public static func inclusion(of node: SourceRow, in fields: [String:String]) -> Bool? {
@@ -234,5 +228,51 @@ extension SourceRow {
     package func dependencies(_ kind: ResourceKind) -> [String] {
         if kind == .nodes { return GroupSettings.list(values["dialer-proxy"]) }
         return GroupSettings.list(values["proxies"]) + GroupSettings.list(values["empty-fallback"])
+    }
+}
+
+package struct NameExpression {
+    private let regex: NSRegularExpression
+
+    package init?(_ pattern: String) {
+        guard pattern.utf8.count <= 4096,
+              let compiled = try? NSRegularExpression(pattern: pattern.isEmpty ? "(?:)" : pattern) else { return nil }
+        regex = compiled
+    }
+
+    private func enumerate(_ name: String, visit: @escaping (NSTextCheckingResult) -> Bool) -> Bool {
+        guard name.utf8.count <= 4096 else { return false }
+        let deadline = ContinuousClock.now + .milliseconds(20)
+        var valid = true
+        regex.enumerateMatches(in: name, options: .reportProgress, range: NSRange(name.startIndex..., in: name)) { match, flags, stop in
+            if flags.contains(.internalError) || ContinuousClock.now >= deadline || Task.isCancelled {
+                valid = false
+                stop.pointee = true
+            } else if let match, !visit(match) {
+                stop.pointee = true
+            }
+        }
+        return valid
+    }
+
+    package func matches(_ name: String) -> Bool? {
+        var matched = false
+        let valid = enumerate(name) { _ in matched = true; return false }
+        return valid ? matched : nil
+    }
+
+    package func replacing(_ name: String, with template: String) -> String? {
+        guard template.utf8.count <= 4096 else { return nil }
+        var output = "", offset = 0
+        let text = name as NSString
+        let valid = enumerate(name) { match in
+            output += text.substring(with: NSRange(location: offset, length: match.range.location - offset))
+            output += regex.replacementString(for: match, in: name, offset: 0, template: template)
+            offset = NSMaxRange(match.range)
+            return output.utf8.count <= 4096
+        }
+        guard valid, output.utf8.count <= 4096 else { return nil }
+        output += text.substring(from: offset)
+        return output.utf8.count <= 4096 ? output : nil
     }
 }

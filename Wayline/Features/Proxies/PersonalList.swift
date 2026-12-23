@@ -17,7 +17,7 @@ struct PersonalList: View {
 
     private var overrideAddress: String? {
         guard paths, batchTarget.choice != .individual else { return nil }
-        return batchTarget.address ?? model.settings.settings.kernel.speedTest.url
+        return batchTarget.address ?? model.settings.settings.kernel.speedTest.effectiveURL
     }
 
     var body: some View {

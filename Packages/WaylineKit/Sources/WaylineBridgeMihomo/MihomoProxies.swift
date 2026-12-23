@@ -11,6 +11,7 @@ struct MihomoProxies {
     let resources: [String: SourceRow]
     var names: RuntimeNames
     var pools = [String: [PoolMember]]()
+    var needsCountry = false
     var providers = [String: Node]()
     private var local = [String: [String: String]]()
     private var proxies = [String: Node]()
@@ -18,11 +19,11 @@ struct MihomoProxies {
     private var plan: EffectiveConfiguration { input.configuration }
 
     static func compile(_ input: RuntimeConfiguration, resources: [String: SourceRow],
-                        names: inout RuntimeNames) throws -> [String: Node] {
+                        names: inout RuntimeNames) throws -> (fields: [String: Node], needsCountry: Bool) {
         var compiler = Self(input: input, resources: resources, names: names)
         let output = try compiler.compile()
         names = compiler.names
-        return output
+        return (output, compiler.needsCountry)
     }
 
     private mutating func compile() throws -> [String: Node] {
@@ -99,57 +100,22 @@ struct MihomoProxies {
         }
     }
 
-    // The allowlist excludes filesystem credentials, interface bindings, external DNS
-    // and transport extensions that can open an additional unverified connection.
-    private static let nodeKeys: Set<String> = [
-        "name", "type", "server", "port", "username", "password", "udp", "tls", "sni", "servername",
-        "skip-cert-verify", "name-cert-verify", "fingerprint", "client-fingerprint", "alpn", "dialer-proxy",
-        "tfo", "mptcp", "ip-version", "cipher", "uuid", "alterId", "flow", "encryption", "network",
-        "udp-over-tcp", "udp-over-tcp-version", "packet-encoding", "xudp", "packet-addr", "headers",
-        "global-padding", "authenticated-length", "plugin", "plugin-opts", "ws-opts", "grpc-opts",
-        "reality-opts", "h2-opts", "http-opts", "xhttp-opts", "ss-opts", "ports", "hop-interval", "up",
-        "down", "obfs", "obfs-password", "obfs-min-packet-size", "obfs-max-packet-size", "token", "ip",
-        "heartbeat-interval", "reduce-rtt", "request-timeout", "udp-relay-mode", "congestion-controller",
-        "disable-sni", "fast-open", "max-udp-relay-packet-size", "idle-session-check-interval",
-        "idle-session-timeout", "min-idle-session", "disable-reuse"
-    ]
-    private static let transportKeys: Set<String> = [
-        "headers", "path", "host", "mode", "method", "public-key", "short-id", "grpc-service-name",
-        "grpc-user-agent", "max-early-data", "early-data-header-name", "v2ray-http-upgrade",
-        "v2ray-http-upgrade-fast-open", "tls", "mux", "skip-cert-verify", "password", "enabled",
-        "version", "client-fingerprint", "fingerprint", "sni", "server-name", "no-grpc-header"
-    ]
-
-    func proxy(_ original: Node, name: String, id: String, inline: Bool = false) throws -> Node {
+    // Keep identities and dependencies scoped to the source. The signed core
+    // checks file access before Mihomo parses protocol-specific options.
+    func proxy(_ original: Node, name: String, id: String) throws -> Node {
         let invalid = CompilationDiagnostic("invalid_proxy", String(localized: "节点协议、参数或嵌套字段不受支持。", table: "Runtime"), resource: id)
         guard let type = original["type"]?.string, let mapping = original.mapping else { throw invalid }
         let settings = NodeSettings(type)
-        func scalarOrList(_ value: Node) -> Bool {
-            value.scalar != nil || value.sequence?.allSatisfy { $0.scalar != nil } == true
-        }
-        func validHeaders(_ value: Node) -> Bool {
-            value.mapping?.allSatisfy { scalarOrList($0.value) } == true
-        }
         var fields = [String: String]()
         for (field, value) in mapping {
-            guard let key = field.string, Self.nodeKeys.contains(key) else { throw invalid }
-            if key.hasSuffix("-opts") {
-                guard let options = value.mapping else { throw invalid }
-                for (option, item) in options {
-                    guard let subkey = option.string, Self.transportKeys.contains(subkey) else { throw invalid }
-                    guard subkey == "headers" ? validHeaders(item) : scalarOrList(item) else { throw invalid }
-                    fields[key + "." + subkey] = item.string
-                }
-            } else if key == "headers" {
-                guard validHeaders(value) else { throw invalid }
-            } else if key == "alpn" {
-                guard scalarOrList(value) else { throw invalid }
-            } else {
-                guard let text = value.string else { throw invalid }
-                fields[key] = value.tag == Tag(.bool) ? value.bool.map(String.init) : text
-            }
+            guard let key = field.string, !["certificate", "ca"].contains(key.lowercased()),
+                  key.lowercased() != "private-key" || type == "wireguard" else { throw invalid }
+            if key == "headers", value.mapping?.allSatisfy({ entry in
+                entry.value.scalar != nil || entry.value.sequence?.allSatisfy { $0.scalar != nil } == true
+            }) != true { throw invalid }
+            if key == "dialer-proxy", value.scalar == nil { throw invalid }
+            fields[key] = value.tag == Tag(.bool) ? value.bool.map(String.init) : value.string
         }
-        do { try settings.validate(fields, providerNode: inline) } catch { throw invalid }
         var node = original
         node["name"] = YAML.string(name)
         if let dialer = fields["dialer-proxy"] {
@@ -187,14 +153,14 @@ struct MihomoProxies {
         for (key, value) in source.mapping ?? [:] {
             guard let key = key.string else { throw invalid }
             if Self.rebuilt.contains(key) { continue }
-            guard Self.groupKeys.contains(key), value.scalar != nil else { throw invalid }
-            if key == "url", !["", "https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].contains(value.string) {
-                throw invalid
+            // Drop display metadata and deprecated group options. Only the
+            // settings read by the bundled group parser need to cross the bridge.
+            guard Self.groupKeys.contains(key) else { continue }
+            guard value.scalar != nil else { throw invalid }
+            if key == "url", let address = value.string, !address.isEmpty {
+                guard KernelSettings.validTestAddress(address) else { throw invalid }
             }
             fields[key] = value
-        }
-        if source["filter"]?.string?.contains("`") == true {
-            throw CompilationDiagnostic("unsupported_filter", String(localized: "暂不支持多段筛选重排策略组。", table: "Runtime"), resource: id)
         }
         let members = try (plan.members[id] ?? []).map { try names.resolve($0) }
         guard Set(members).count == members.count else {
@@ -203,14 +169,33 @@ struct MihomoProxies {
         if !members.isEmpty { fields["proxies"] = YAML.list(members.map(YAML.string)) }
         let (use, extras) = try groupPools(id, source: source)
         if !use.isEmpty { fields["use"] = YAML.list(use.map(YAML.string)) }
-        guard !members.isEmpty || !extras.isEmpty else {
-            throw CompilationDiagnostic("empty_group", String(localized: "策略组没有可用成员。", table: "Runtime"), resource: id)
+        // A provider may supply its own URL. Never send the user's private
+        // manual test URL to a subscription's health checker.
+        if (fields["url"]?.string ?? "").isEmpty && (type != "select" || (fields["interval"]?.int ?? 0) > 0),
+           !use.contains(where: { !(providers[$0]?["health-check"]?["url"]?.string ?? "").isEmpty }) {
+            fields["url"] = YAML.string(KernelSettings.SpeedTest.defaultURL)
         }
         let original = resources[id].map { row in
             guard let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid], doc.enabled else { return true }
             return doc.links.groups[row.title]?.keepOriginal != false
         } ?? true
-        if type == "select" {
+        var fallback = "REJECT"
+        if original, let target = source["empty-fallback"]?.string, !target.isEmpty {
+            if ["DIRECT", "REJECT", "REJECT-DROP"].contains(target) { fallback = target }
+            else if let token = local[owner(id)]?[target], !token.hasPrefix("group:"),
+                    plan.dependencies[id]?.contains(token) == true {
+                fallback = try names.resolve(token)
+            } else {
+                throw CompilationDiagnostic("unsafe_fallback", String(localized: "空组回退出口失效或可能造成意外直连。", table: "Runtime"), resource: id)
+            }
+        }
+        if members.isEmpty && extras.isEmpty {
+            guard original, !plan.pinnedGroups.contains(id), plan.pools[id]?.isEmpty == false else {
+                throw CompilationDiagnostic("empty_group", String(localized: "策略组没有可用成员。", table: "Runtime"), resource: id)
+            }
+            fields["proxies"] = YAML.list([YAML.string(fallback)])
+            if type == "select" { fields["default-selected"] = YAML.string(fallback) }
+        } else if type == "select" {
             let preferred = original && !plan.pinnedGroups.contains(id) ? source["default-selected"]?.string : nil
             let selected: String
             if let choice = plan.selections[id] {
@@ -222,22 +207,12 @@ struct MihomoProxies {
                 guard members.contains(selected) else { throw invalid }
             } else if let preferred, !preferred.isEmpty {
                 let hits = extras.filter { $0.title == preferred }
-                guard hits.count == 1, let match = hits.first else { throw invalid }
+                guard hits.count <= 1, let match = hits.first ?? extras.first else { throw invalid }
                 selected = match.name
             } else if let first = members.first ?? extras.first?.name {
                 selected = first
             } else { throw invalid }
             fields["default-selected"] = YAML.string(selected)
-        }
-        var fallback = "REJECT"
-        if original, let target = source["empty-fallback"]?.string, !target.isEmpty {
-            if ["REJECT", "REJECT-DROP"].contains(target) { fallback = target }
-            else if let token = local[owner(id)]?[target], !token.hasPrefix("group:"),
-                    plan.dependencies[id]?.contains(token) == true {
-                fallback = try names.resolve(token)
-            } else {
-                throw CompilationDiagnostic("unsafe_fallback", String(localized: "空组回退出口失效或可能造成意外直连。", table: "Runtime"), resource: id)
-            }
         }
         fields["empty-fallback"] = YAML.string(fallback)
         return YAML.map(fields)

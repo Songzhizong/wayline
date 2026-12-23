@@ -3,8 +3,12 @@ package main
 import (
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/rules/common"
+	"github.com/metacubex/mihomo/rules/wrapper"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -18,7 +22,7 @@ func TestRuntimePolicy(t *testing.T) {
 		{"duplicate", "mixed-port: 8000\nsocks-port: 8000", "invalid_port"},
 		{"lan", "port: 8000\nallow-lan: true", "unsafe_runtime"},
 		{"bind", "port: 8000\nbind-address: '*'", "unsafe_listener"},
-		{"interface", "port: 8000\ninterface-name: en0", "unsafe_runtime"},
+		{"interface", "mixed-port: 8000\ninterface-name: en0", ""},
 		{"tun", "port: 8000\ntun: {enable: true, dns-hijack: []}", "unsafe_runtime"},
 		{"controller", "port: 8000\nexternal-controller: 127.0.0.1:9090", "offline_unsupported"},
 		{"invalid_auth", "port: 8000\nauthentication: [invalid]", "invalid_authentication"},
@@ -83,6 +87,110 @@ func TestProcessGuard(t *testing.T) {
 		if !processPredicate.MatchString(s) {
 			t.Fatal("missed process predicate")
 		}
+	}
+}
+
+func TestLocalTCPPeer(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.Dial("tcp4", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	source := client.LocalAddr().(*net.TCPAddr).AddrPort().Port()
+	port := client.RemoteAddr().(*net.TCPAddr).AddrPort().Port()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pid, path := localTCPPeer(source, port); pid != os.Getpid() || path != exe {
+		t.Fatal("could not verify the live loopback pair")
+	}
+	if pid, path := localTCPPeer(source, source); pid != 0 || path != "" {
+		t.Fatal("source port alone must never identify an application")
+	}
+	client.Close()
+	if pid, path := localTCPPeer(source, port); pid != 0 || path != "" {
+		t.Fatal("stale process after close")
+	}
+}
+
+func TestPeerLookup(t *testing.T) {
+	const path = "/Applications/Example.app/Contents/MacOS/Example"
+	ip := netip.MustParseAddr(loopback)
+	peer := C.Metadata{NetWork: C.TCP, Type: C.SOCKS5, SrcIP: ip, InIP: ip, SrcPort: 50001, InPort: 8000}
+	predicate, err := common.NewProcess(path, "A", C.ProcessPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		always, want bool
+		calls        int
+	}{
+		{"always", true, true, 1},
+		{"strict", false, true, 1},
+		{"reported", true, false, 0},
+		{"reported-on-demand", false, false, 0},
+		{"unresolved", false, false, 1},
+		{"inner", true, false, 0},
+		{"udp", true, false, 0},
+		{"nonlocal", true, false, 0},
+		{"expired", true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, calls := peer, 0
+			h := C.RuleMatchHelper{FindProcess: func() {}}
+			switch tc.name {
+			case "reported":
+				m.ProcessPath = "/example/other"
+			case "reported-on-demand":
+				h.FindProcess = func() { m.ProcessPath = "/example/other" }
+			case "inner":
+				m.Type = C.INNER
+			case "udp":
+				m.NetWork = C.UDP
+			case "nonlocal":
+				m.InIP = netip.MustParseAddr("192.0.2.12")
+			}
+			p := &peerLookups{lookup: func(source, listener uint16) (int, string) {
+				calls++
+				if source != peer.SrcPort || listener != peer.InPort {
+					t.Fatal("wrong socket pair")
+				}
+				if tc.name == "unresolved" {
+					return 0, ""
+				}
+				return 42, path
+			}}
+			if tc.name != "expired" {
+				p.pending.Store(&m, struct{}{})
+			}
+			if !tc.always {
+				first := peerRule{wrapper.NewRuleWrapper(common.NewMatch("B")), false, p}
+				first.Match(&m, h)
+				if calls != 0 {
+					t.Fatal("eager process lookup in strict mode")
+				}
+			}
+			r := peerRule{wrapper.NewRuleWrapper(predicate), tc.always, p}
+			for range 2 {
+				if ok, _ := r.Match(&m, h); ok != tc.want || ok && m.Process != "Example" {
+					t.Fatal("unexpected application match")
+				}
+			}
+			if calls != tc.calls {
+				t.Fatalf("expected %d fallback calls, got %d", tc.calls, calls)
+			}
+		})
 	}
 }
 

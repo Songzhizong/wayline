@@ -149,8 +149,8 @@ struct GroupForm: View {
                     flag("hidden", String(localized: "隐藏策略组", table: "Subscriptions"))
                     if readOnly { field("empty-fallback", String(localized: "空组回退出口", table: "Subscriptions")) }
                     else {
-                        let choices = candidates.filter { (nodes[$0] != nil || GroupSettings.builtins.contains($0)) && !excluded.contains($0) }
-                        WaylineSearchPicker(title: String(localized: "空组回退出口", table: "Subscriptions"), placeholder: String(localized: "内核默认（COMPATIBLE）", table: "Subscriptions"),
+                        let choices = candidates.filter { (nodes[$0] != nil || ["DIRECT", "REJECT", "REJECT-DROP"].contains($0)) && !excluded.contains($0) }
+                        WaylineSearchPicker(title: String(localized: "空组回退出口", table: "Subscriptions"), placeholder: String(localized: "默认拒绝（REJECT）", table: "Subscriptions"),
                                     choices: choices, selection: binding("empty-fallback"),
                                     maskSelection: document.hidesName(values["empty-fallback"] ?? "")) { name, _ in AnyView(memberLabel(name)) }
                     }
@@ -162,7 +162,7 @@ struct GroupForm: View {
             var names = personalSources == nil ? GroupSettings.builtins : ["DIRECT", "REJECT"]
             var result = Dictionary(uniqueKeysWithValues: names.map { ($0, String(localized: "内置出口")) })
             var lookup = [String:SourceRow]()
-            for kind in [ResourceKind.groups, .nodes] where personalSources == nil || kind == .nodes {
+            for kind in [ResourceKind.groups, .nodes] {
                 for row in document[kind] where row.title != "••••" && GroupSettings.validName(row.title) && result[row.title] == nil {
                     if kind == .nodes { lookup[row.title] = row }
                     names.append(row.title)

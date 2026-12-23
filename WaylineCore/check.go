@@ -50,10 +50,7 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		return &diagnostic{Code: "invalid_configuration"}
 	}
 	if output != nil {
-		output.country, _ = countryRules(field(root, "rules"))
-		if field(root, "interface-name").Value != "" {
-			return &diagnostic{Code: "unsafe_runtime"}
-		}
+		output.country = countryNeeds(root)
 		if bind := field(root, "bind-address"); bind.Kind != 0 && bind.Value != "127.0.0.1" {
 			return &diagnostic{Code: "unsafe_listener"}
 		}
@@ -92,8 +89,7 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 	var parsed *config.Config
 	var err error
 	if live != nil {
-		required, _ := countryRules(field(root, "rules"))
-		if required != live.country {
+		if output.country != live.country {
 			return &diagnostic{Code: "restart_required"}
 		}
 		if live.restartOnly || output.restartOnly || live.fixed != output.fixed {
@@ -104,7 +100,7 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 			return failure
 		}
 	} else {
-		if required, _ := countryRules(field(root, "rules")); required {
+		if countryNeeds(root) {
 			if prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
 				return &diagnostic{Code: "invalid_country"}
 			}
@@ -128,7 +124,7 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 	// Selector.Now reads GetProxies(false), without touching health checks.
 	for i, group := range field(root, "proxy-groups").Content {
 		switch field(group, "empty-fallback").Value {
-		case "", "DIRECT", "COMPATIBLE", "GLOBAL", "PASS", "PASS-RULE":
+		case "", "COMPATIBLE", "GLOBAL", "PASS", "PASS-RULE":
 			return &diagnostic{Code: "unsafe_fallback", Section: "proxy-groups", Index: &i}
 		}
 		if target := field(group, "default-selected").Value; target != "" {
@@ -158,14 +154,10 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		}
 	}
 	if output != nil {
-		if needsProcess(root) && (parsed.General.FindProcessMode == process.FindProcessOff || !canIdentifyPeer()) {
+		output.processRules = needsProcess(root)
+		if output.processRules && (parsed.General.FindProcessMode == process.FindProcessOff || !canIdentifyPeer()) {
 			return &diagnostic{Code: "process_lookup_failed"}
 		}
-		var defs probeDefinitions
-		if root.Decode(&defs) != nil {
-			return &diagnostic{Code: "invalid_configuration"}
-		}
-		output.nodes = defs.index()
 		output.Config = parsed
 	}
 	return nil
@@ -286,7 +278,15 @@ func allowed(key string, n *yaml.Node) bool {
 		_, valid := countryRules(n)
 		return valid
 	case "sub-rules":
-		return n.Kind == yaml.MappingNode && noGeodata(n)
+		if n.Kind != yaml.MappingNode {
+			return false
+		}
+		for i := 1; i < len(n.Content); i += 2 {
+			if _, valid := countryRules(n.Content[i]); !valid {
+				return false
+			}
+		}
+		return true
 	case "proxies":
 		return safeProxies(n)
 	case "proxy-groups":
@@ -313,10 +313,10 @@ func allowed(key string, n *yaml.Node) bool {
 				return false
 			}
 			if key == "rule-providers" {
-				if !keys(provider, "type behavior payload") || !noGeodata(payload) {
+				if _, valid := countryRules(payload); !keys(provider, "type behavior payload") || !valid {
 					return false
 				}
-			} else if !keys(provider, "type payload") || !safeProxies(payload) {
+			} else if !keys(provider, "type payload health-check") || !safeHealth(field(provider, "health-check")) || !safeProxies(payload) {
 				return false
 			}
 		}
@@ -325,72 +325,60 @@ func allowed(key string, n *yaml.Node) bool {
 	return false
 }
 
+func safeHealth(h *yaml.Node) bool {
+	if h.Kind == 0 {
+		return true
+	}
+	return keys(h, "enable url interval timeout lazy expected-status") &&
+		groupURLAllowed("provider", field(h, "url").Value, field(h, "interval").Value)
+}
+
 func safeProxies(n *yaml.Node) bool {
 	if n.Kind != yaml.SequenceNode {
 		return false
 	}
 	for _, proxy := range n.Content {
-		switch field(proxy, "type").Value {
-		case "socks5", "http", "ss", "trojan", "vless", "vmess", "hysteria2", "tuic", "anytls":
-		default:
+		// Keep adapters that can create persistent state, change DNS/routing
+		// or re-enter the rule engine outside the local proxy process.
+		switch strings.ToLower(field(proxy, "type").Value) {
+		case "tailscale", "zerotier", "easytier", "openvpn", "dns", "rematch":
 			return false
 		}
-		if !keys(proxy, nodeKeys) || !safeOptions(proxy) {
+		if proxy.Kind != yaml.MappingNode || !safeOptions(proxy, true) {
 			return false
 		}
 	}
 	return true
 }
 
-// Keep the admission boundary aligned with MihomoProxies.swift.
-const nodeKeys = "name type server port username password udp tls sni servername skip-cert-verify name-cert-verify " +
-	"fingerprint client-fingerprint alpn dialer-proxy tfo mptcp ip-version cipher uuid alterId flow " +
-	"encryption network udp-over-tcp udp-over-tcp-version packet-encoding xudp packet-addr headers " +
-	"global-padding authenticated-length plugin plugin-opts ws-opts grpc-opts reality-opts h2-opts " +
-	"http-opts xhttp-opts ss-opts ports hop-interval up down obfs obfs-password obfs-min-packet-size " +
-	"obfs-max-packet-size token ip heartbeat-interval reduce-rtt request-timeout udp-relay-mode " +
-	"congestion-controller disable-sni fast-open max-udp-relay-packet-size " +
-	"idle-session-check-interval idle-session-timeout min-idle-session disable-reuse"
-const transportKeys = "headers path host mode method public-key short-id grpc-service-name grpc-user-agent " +
-	"max-early-data early-data-header-name v2ray-http-upgrade v2ray-http-upgrade-fast-open tls mux " +
-	"skip-cert-verify password enabled version client-fingerprint fingerprint sni server-name " +
-	"no-grpc-header"
-
-func safeOptions(n *yaml.Node) bool {
-	for i := 0; i < len(n.Content); i += 2 {
-		key, value := n.Content[i].Value, n.Content[i+1]
-		switch {
-		case strings.HasSuffix(key, "-opts"):
-			if !keys(value, transportKeys) || !safeOptions(value) {
+// Protocol and transport validation belongs to adapter.ParseProxy. File-backed
+// credentials and indirect references are forbidden even inside nested options.
+func safeOptions(n *yaml.Node, root bool) bool {
+	for i, item := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 {
+			key := strings.ReplaceAll(strings.ToLower(item.Value), "_", "-")
+			switch key {
+			case "private-key":
+				// WireGuard decodes an inline value. SSH and TLS also accept filenames.
+				if !root || field(n, "type").Value != "wireguard" {
+					return false
+				}
+			case "privatekey", "certificate", "ca", "ca-file", "key-file",
+				"client-key", "client-cert", "remote-dns-resolve", "dns", "routing-mark":
 				return false
-			}
-		case key == "headers":
-			if value.Kind != yaml.MappingNode {
-				return false
-			}
-			for j := 1; j < len(value.Content); j += 2 {
-				if !scalarOrList(value.Content[j]) {
+			case "path":
+				if root {
+					return false
+				}
+			case "name", "type", "dialer-proxy":
+				if root && key != item.Value || key == "dialer-proxy" && !root {
 					return false
 				}
 			}
-		default:
-			if !scalarOrList(value) {
+			if strings.HasSuffix(key, "-path") {
 				return false
 			}
-		}
-	}
-	return true
-}
-
-func scalarOrList(n *yaml.Node) bool {
-	if n.Kind == yaml.ScalarNode {
-		return true
-	}
-	if n.Kind != yaml.SequenceNode {
-		return false
-	}
-	for _, item := range n.Content {
-		if item.Kind != yaml.ScalarNode {
+		} else if !safeOptions(item, false) {
 			return false
 		}
 	}

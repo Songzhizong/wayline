@@ -219,8 +219,9 @@ struct KernelSettingsView: View {
     private var testing: some View {
         Group {
             WaylineSettingsSection(String(localized: "延迟测试", table: "Settings"), symbol: "speedometer") {
-                WaylineFormField(title: String(localized: "测速地址"), help: String(localized: "请使用不含凭据、查询参数和片段的 HTTP(S) 地址。", table: "Settings")) {
+                WaylineFormField(title: String(localized: "测速地址"), help: String(localized: "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。", table: "Settings")) {
                     WaylineTextField(title: String(localized: "测速地址"), text: $editor.draft.speedTest.url,
+                                     prompt: KernelSettings.SpeedTest.defaultURL,
                                      invalid: feedback.presentation.failure(for: .core)?.field == .url)
                 }.padding(.top, theme.metrics.medium).setting(.url)
                 step(.timeout, String(localized: "超时时间"), $editor.draft.speedTest.timeout, 1...60, String(localized: "秒")).setting(.timeout)
@@ -231,7 +232,7 @@ struct KernelSettingsView: View {
                     Button("测速") { Task { await measure() } }
                         .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(measuring)
                     .disabled(feedback.presentation.rows(for: .core).contains { $0.id == .kernel && $0.level == .error })
-                    note(result.isEmpty ? String(localized: "仅测试已加载的节点。使用生效的测速地址，仅支持默认地址、Cloudflare 或回环 HTTP。", table: "Settings") : result)
+                    note(result.isEmpty ? String(localized: "使用当前填写的地址和超时时间，无需先保存。", table: "Settings") : result)
                 }.setting(.measure)
             }
             WaylineSettingsSection(String(localized: "自动测速", table: "Settings"), symbol: "clock") {
@@ -239,7 +240,7 @@ struct KernelSettingsView: View {
                 timing(.testInterval, String(localized: "分钟"))
                 toggle(String(localized: "启动后测速", table: "Settings"), $editor.draft.speedTest.onLaunch).setting(.launch)
                 toggle(String(localized: "网络变化后重新测速", table: "Settings"), $editor.draft.speedTest.onNetworkChange).setting(.network)
-                note(String(localized: "自动测速仅保存偏好，不覆盖策略组的健康检查设置。", table: "Settings"))
+                note(String(localized: "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。", table: "Settings"))
             }
             WaylineSettingsSection(String(localized: "延迟颜色阈值", table: "Settings"), symbol: "paintpalette") {
                 step(.fast, String(localized: "低延迟上限"), $editor.draft.speedTest.fastMilliseconds, 1...9999, "ms").setting(.fast)
@@ -252,21 +253,15 @@ struct KernelSettingsView: View {
     private func measure() async {
         measuring = true
         defer { measuring = false }
-        let test = editor.draft.speedTest
-        let proxies = model.proxies
-        let selected = Set(proxies.groups.compactMap { proxies.resolved($0.id)?.node?.id })
-        let pool = model.local == nil ? model.nodes.nodes : proxies.groups.flatMap { $0.members.compactMap(\.node) }
-        var seen = Set<String>()
-        let targets = pool.filter { seen.insert($0.id).inserted }.filter { node in
-            switch test.scope {
-            case .profile: selected.contains(node.id)
-            case .all: true
-            case .favorites: model.nodes.favorites.contains(node.id)
-            }
-        }
+        var settings = KernelSettings()
+        settings.speedTest = editor.draft.speedTest
+        let test: KernelSettings.SpeedTest
+        do { test = try settings.validated(force: "", skip: "").speedTest }
+        catch { result = error.localizedDescription; return }
+        let targets = model.measurementTargets(test)
         guard !targets.isEmpty else { result = String(localized: "所选范围内没有节点。", table: "Settings"); return }
         do {
-            let count = try await model.nodes.measure(targets, concurrency: test.concurrency)
+            let count = try await model.nodes.measure(targets, concurrency: test.concurrency, test: test)
             result = String(localized: "已测 \(targets.count) 个节点，\(count) 个可用，\(targets.count - count) 个超时或失败。", table: "Settings")
         } catch { result = String(localized: "测速未完成，请检查运行状态和节点是否已加载。") }
     }

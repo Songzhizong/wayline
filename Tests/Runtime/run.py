@@ -32,6 +32,12 @@ SANDBOX = """(version 1)(allow default)(deny network*)
 (allow network-outbound (remote ip "localhost:*") (remote unix-socket))"""
 
 
+# Darwin 27 restricts sandbox errno values. Keep the loopback-only policy
+# and return a supported denial code for all other bind attempts.
+if int(os.uname().release.split('.')[0]) >= 27:
+    SANDBOX = SANDBOX.replace('errno EADDRNOTAVAIL', 'errno EACCES')
+
+
 def handshake(sock, number, host=HOST, cmd=1, password=None):
     method = 2 if password else 0
     sock.sendall(bytes([5, 1, method]))
@@ -271,6 +277,24 @@ def fixtures(program):
                 if case == 'app':
                     probe('B', DOMAIN, number=blocked)
         print('PASS Swift compiler → check → run → target:', case, flush=True)
+
+    # Add and remove application rules on a running core. The same target
+    # must change exits, including when the process check is nested.
+    path = buf.value.decode()
+    for mode in ('strict', 'always'):
+        base = routed('NETWORK,TCP,B')
+        base['find-process-mode'] = mode
+        with core(base):
+            probe('B', DOMAIN)
+            for predicate in (f'PROCESS-PATH,{path}', f'PROCESS-NAME,{Path(path).name}'):
+                rule = f'AND,((NETWORK,TCP),({predicate})),A'
+                reload(dict(base, rules=[rule, *base['rules']]))
+                probe('A', DOMAIN, process=path)
+            reload(dict(base, rules=['PROCESS-NAME,example.invalid,A', *base['rules']]))
+            probe('B', DOMAIN, process=path)
+            reload(base)
+            probe('B', DOMAIN)
+        print('PASS process rule reload, path, name and negative match:', mode, flush=True)
 
 
 def tcp_cases():

@@ -19,8 +19,9 @@ enum RuleOrigin: Equatable, Sendable {
 
 enum MihomoRules {
     static func compile(_ input: RuntimeConfiguration, names: RuntimeNames, country: inout CountrySnapshot?,
-                        loadCountry: () throws -> Data?) throws ->
+                        providerCountry: Bool, loadCountry: () throws -> Data?) throws ->
         (fields: [String: Node], rules: [RuleOrigin], subrules: [String: [RuleOrigin]]) {
+        var needsCountry = providerCountry
         let plan = input.configuration
         var rules = [Node]()
         var origins = [RuleOrigin]()
@@ -68,32 +69,20 @@ enum MihomoRules {
                 !binding.target.hasPrefix("builtin:") && rule.type != "SUB-RULE" &&
                     (doc.local || custom || external.contains(binding.target)) && !tcpOnly(rule)
             }
-            func countryLine(_ rule: ParsedRule, target: String) -> String {
-                "GEOIP,CN," + target + (rule.parameters.isEmpty ? "" : ",no-resolve")
-            }
-            func rewrite(_ rule: ParsedRule, _ binding: ConfigurationRules.Binding, main: Bool = false) throws -> String {
+            func rewrite(_ rule: ParsedRule, _ binding: ConfigurationRules.Binding) throws -> String {
                 guard rule.issue == nil, rule.providerRanges.count == binding.sets.count else {
                     throw CompilationDiagnostic("invalid_rule", String(localized: "规则或引用已失效。", table: "Runtime"), index: binding.index)
                 }
-                guard !rule.requiresRematch, !["builtin:PASS", "builtin:PASS-RULE", "builtin:GLOBAL", "builtin:COMPATIBLE"].contains(binding.target) else {
-                    throw CompilationDiagnostic("unsafe_rule", String(localized: "暂不支持重新匹配或可改变出口范围的内置策略。", table: "Runtime"), index: binding.index)
+                guard !rule.requiresRematch else {
+                    throw CompilationDiagnostic("unsafe_rule", String(localized: "暂不支持重新匹配规则。", table: "Runtime"), index: binding.index)
                 }
                 guard !rule.requiresProcess || !processOff else {
                     throw CompilationDiagnostic("process_disabled", String(localized: "配置规则需要启用进程识别。", table: "Runtime"), index: binding.index)
                 }
-                if rule.requiresGeodata {
-                    guard main, rule.type == "GEOIP", rule.payload.uppercased() == "CN",
-                          rule.parameters.isEmpty || rule.parameters == ["no-resolve"] else {
-                        throw CompilationDiagnostic("geodata_unsupported", String(localized: "目前仅支持主规则中的 GEOIP,CN。", table: "Runtime"), index: binding.index)
-                    }
-                    if country == nil {
-                        guard let bytes = try loadCountry() else {
-                            throw CompilationDiagnostic("geodata_required", String(localized: "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。", table: "Runtime"), index: binding.index)
-                        }
-                        country = CountrySnapshot(bytes)
-                    }
-                    return countryLine(rule, target: try names.resolve(binding.target))
+                if rule.requiresOtherDatabase {
+                    throw CompilationDiagnostic("geodata_unsupported", String(localized: "缺少规则所需的 GeoSite 或 ASN 数据库。", table: "Runtime"), index: binding.index)
                 }
+                needsCountry = needsCountry || rule.requiresGeodata
                 return try rule.replacing(target: names.resolve(binding.target), providers: binding.sets.map(names.resolve))
             }
             for binding in bound.rows {
@@ -101,14 +90,11 @@ enum MihomoRules {
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
                 guard rows.indices.contains(i) else { throw CompilationDiagnostic("stale_rule", String(localized: "配置规则已变更。", table: "Runtime"), index: i) }
                 let rule = doc.parsedRules.count == rows.count ? doc.parsedRules[i] : ParsedRule(rows[i].yaml)
-                let line = try rewrite(rule, binding, main: true)
+                let line = try rewrite(rule, binding)
                 append(line, .configuration(doc.id, i))
                 if needsGuard(binding, rule, custom: rows[i].origin.custom) {
                     // An adjacent identical predicate preserves regex commas, nesting and flags.
-                    // With PASS and rematch disabled only a skipped adapter can reach it.
-                    let reject = rule.requiresGeodata
-                        ? countryLine(rule, target: "REJECT")
-                        : try rule.replacing(target: "REJECT", providers: binding.sets.map(names.resolve))
+                    let reject = try rule.replacing(target: "REJECT", providers: binding.sets.map(names.resolve))
                     append(reject, .configurationProtection(doc.id, i))
                 }
             }
@@ -135,6 +121,12 @@ enum MihomoRules {
             }
         }
 
+        if needsCountry {
+            guard let bytes = try loadCountry() else {
+                throw CompilationDiagnostic("geodata_required", String(localized: "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。", table: "Runtime"))
+            }
+            country = CountrySnapshot(bytes)
+        }
         let fallback = try names.resolve(plan.fallback)
         let configured = plan.rules.flatMap { bound in bound.fallbackIndex.map { (bound.source, $0) } }
         let origin = configured.map { RuleOrigin.configuration($0.0, $0.1) } ?? .fallback

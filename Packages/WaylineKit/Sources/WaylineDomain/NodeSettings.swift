@@ -17,7 +17,7 @@ public struct NodeSettings: Sendable {
     public static let plugins = ["obfs", "v2ray-plugin", "gost-plugin", "shadow-tls", "restls", "kcptun", "jls"]
     public static let congestion = ["bbr", "cubic", "new_reno"]
     public static let relay = ["native", "quic"]
-    public static let fingerprints = ["chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random"]
+    public static let fingerprints = ["chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "none"]
     public static let obfuscation = ["salamander", "gecko"]
 
     public let type: String
@@ -72,7 +72,7 @@ public struct NodeSettings: Sendable {
     }
 
     // Validate only explicit edits. Reading a subscription must not rewrite or reject legacy entries.
-    public func validate(_ fields: [String: String], providerNode: Bool = false) throws {
+    public func validate(_ fields: [String: String]) throws {
         guard known else { throw SourceIssue.invalid(String(localized: "无法识别节点协议，请检查 type。", table: "Subscriptions")) }
         func text(_ key: String) -> String { (fields[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         func option(_ key: String, _ choices: [String]) throws {
@@ -107,11 +107,11 @@ public struct NodeSettings: Sendable {
         if token && (!text("uuid").isEmpty || !text("password").isEmpty) {
             throw SourceIssue.invalid(String(localized: "TUIC 请选择 Token 或 UUID 与密码中的一种认证方式。", table: "Subscriptions"))
         }
-        if providerNode && usesUUID {
+        if usesUUID {
             // Mihomo maps non-UUID VMess/VLESS identifiers with UUIDMap.
             guard !text("uuid").isEmpty else { throw SourceIssue.invalid(String(localized: "请填写节点 UUID 或自定义标识。", table: "Subscriptions")) }
             if type == "vmess", fields["alterId"] == nil { throw SourceIssue.invalid(String(localized: "VMess 需要 alterId，通常为 0。", table: "Subscriptions")) }
-        } else if usesUUID || (type == "tuic" && !token) {
+        } else if type == "tuic" && !token {
             guard UUID(uuidString: text("uuid")) != nil else { throw SourceIssue.invalid(String(localized: "请填写有效的 UUID。", table: "Subscriptions")) }
         }
         if ["trojan", "ss", "hysteria2", "anytls", "tuic"].contains(type) && !token && text("password").isEmpty {

@@ -4,22 +4,37 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/metacubex/mihomo/adapter"
-	"github.com/metacubex/mihomo/adapter/outbound"
-	"github.com/metacubex/mihomo/config"
-	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/tunnel"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/metacubex/mihomo/adapter"
+	"github.com/metacubex/mihomo/adapter/outbound"
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
-func TestServiceHTTP(t *testing.T) {
-	rt := &localRuntime{active: &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"DIRECT": adapter.NewProxy(outbound.NewDirect())}}}}
+func serviceTestRuntime(t *testing.T, cfg *runtimePlan) *localRuntime {
+	t.Helper()
+	cfg.observeServices()
+	prev, providers := tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
+	r, s, p := tunnel.UpdateRules(cfg.Rules, nil, nil)
+	t.Cleanup(func() {
+		tunnel.UpdateRules(r, s, p)
+		tunnel.UpdateProxies(prev, providers)
+	})
+	tunnel.OnRunning()
+	rt := &localRuntime{Tunnel: tunnel.Tunnel, active: cfg, delays: make(chan struct{}, 1)}
 	rt.ready.Store(true)
+	return rt
+}
+
+func TestServiceHTTP(t *testing.T) {
+	rt := serviceTestRuntime(t, &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"DIRECT": adapter.NewProxy(outbound.NewDirect())}}})
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/start":
@@ -49,6 +64,19 @@ func TestServiceHTTP(t *testing.T) {
 		{server.URL + "/wait", true, 0, "timeout"},
 	} {
 		report := rt.service(context.Background(), serviceRequest{Address: tc.url, Method: "GET", Follow: tc.follow, Timeout: 1, Proxy: "DIRECT"})
+		if len(report.Samples) == 0 {
+			t.Fatal("missing service diagnostics")
+		}
+		last := report.Samples[len(report.Samples)-1]
+		if len(last.Steps) == 0 || last.Hop != len(report.Samples)-1 {
+			t.Fatalf("missing hop timing: %+v", report.Samples)
+		}
+		phase := last.Steps[len(last.Steps)-1].Phase
+		if (tc.failure == "timeout" && (!last.Failed || phase != "headers")) ||
+			(tc.failure == "tls" && (!last.Failed || phase != "tls")) ||
+			(tc.failure == "" && (last.Failed || phase != "headers")) {
+			t.Fatalf("wrong terminal phase: %+v", last)
+		}
 		if report.Code != tc.code || report.Failure != tc.failure {
 			t.Errorf("expected %d %s, got %+v", tc.code, tc.failure, report)
 		}
@@ -75,7 +103,7 @@ func TestServiceHTTP(t *testing.T) {
 			t.Fatalf("unexpected status: %d", w.Code)
 		}
 		var result serviceResponse
-		if tc.status == 200 && (json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Code != 302 || result.Milliseconds < 1) {
+		if tc.status == 200 && (json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Code != 302 || result.Milliseconds < 1 || len(result.Samples) != 0) {
 			t.Fatal("expected one proxied HEAD response without redirect")
 		}
 	}

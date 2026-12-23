@@ -119,6 +119,8 @@ enum NodeYAML {
         let settings = NodeSettings(draft.type)
         let root = try SourceYAML.parse(draft.yaml)
         if !settings.known {
+            // The structured form covers fewer protocols than the bundled adapter parser.
+            if ProxyProviderSettings.protocols.contains(draft.type) { return }
             // Preserve an existing unknown protocol, or an exact copy with a new name.
             for source in old.map({ [$0] }) ?? document[.nodes] where source.type == draft.type {
                 var original = try SourceYAML.parse(source.yaml)
@@ -130,7 +132,7 @@ enum NodeYAML {
         try validateKnown(root, settings: settings, fields: draft.values)
     }
 
-    static func validateKnown(_ root: Node, settings: NodeSettings, fields: [String:String], providerNode: Bool = false) throws {
+    static func validateKnown(_ root: Node, settings: NodeSettings, fields: [String:String]) throws {
         let strings: Set<String> = ["name", "type", "server", "username", "password", "token", "uuid", "cipher",
             "obfs-password", "network", "sni", "servername", "dialer-proxy", "client-fingerprint", "fingerprint",
             "reality-opts.public-key", "reality-opts.short-id", "name-cert-verify", "plugin", "flow", "obfs"]
@@ -178,6 +180,6 @@ enum NodeYAML {
             }
         }
         try check(root)
-        try settings.validate(fields, providerNode: providerNode)
+        try settings.validate(fields)
     }
 }

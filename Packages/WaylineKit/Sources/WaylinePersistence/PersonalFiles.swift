@@ -122,15 +122,10 @@ public enum PersonalEditor {
                 let builtin = Set(GroupSettings.builtins).subtracting(["DIRECT", "REJECT"])
                 guard !GroupSettings.includes("include-all-providers", fields), GroupSettings.list(fields["use"]).isEmpty,
                       builtin.isDisjoint(with: GroupSettings.list(fields["proxies"])) else {
-                    throw SourceIssue.invalid(String(localized: "个人策略组支持服务器、代理链、直连和拒绝。", table: "Proxies"))
+                    throw SourceIssue.invalid(String(localized: "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。", table: "Proxies"))
                 }
                 let position = index ?? value.groups.count - 1
                 value.groups[position].memberSources = GroupSettings.includes("include-all-proxies", fields) ? sources : nil
-                let nested = Set(doc[.groups].map(\.title))
-                guard GroupSettings.list(draft.values["proxies"]).allSatisfy({ !nested.contains($0) }),
-                      !nested.contains(draft.values["empty-fallback"] ?? "") else {
-                    throw SourceIssue.invalid(String(localized: "个人策略组暂不支持嵌套其他组。", table: "Proxies"))
-                }
             }
             try edits.apply(action, to: doc)
         case .link(let link):
@@ -184,7 +179,6 @@ public enum PersonalEditor {
         for i in value.servers.indices {
             let position = i < old.servers.count ? i : next[.nodes].count - 1
             let row = next[.nodes][position]
-            guard NodeSettings(row.type).known else { throw SourceIssue.invalid(String(localized: "代理服务器协议无效。", table: "Proxies")) }
             value.servers[i].yaml = row.yaml
         }
         for i in value.groups.indices { value.groups[i].yaml = next[.groups][i].yaml }

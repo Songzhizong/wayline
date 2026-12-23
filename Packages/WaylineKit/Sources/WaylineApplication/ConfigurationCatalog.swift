@@ -164,7 +164,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             let selected: String?
             if let preferred, !preferred.isEmpty {
                 let hits = unique.filter { $0.name == preferred || $0.id == "builtin:" + preferred }
-                selected = hits.count == 1 ? hits.first?.id : nil
+                selected = hits.isEmpty && !pending ? unique.first?.id : (hits.count == 1 ? hits.first?.id : nil)
             } else { selected = unique.first?.id }
             output.append(.init(id: id, name: name, mode: mode, members: unique,
                                 currentID: mode == .select && !invalid ? selected : nil,
@@ -261,7 +261,15 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
                     pools[groupID] = mapped
                 }
             }
+            if let ordered = GroupSettings.ordered(list, by: fields["filter"] ?? "", name: { $0.name }) {
+                list = ordered
+            } else { unverified.insert(groupID) }
             let pending = pools[groupID]?.isEmpty == false
+            if !pending && list.isEmpty && !invalidPin && scope == nil && options.keepOriginal,
+               GroupSettings.includes("include-all-proxies", row.values) {
+                let fallback = fields["empty-fallback"] ?? "REJECT"
+                if let member = own[fallback] { list.append(member) }
+            }
             if !pending && list.isEmpty { issues.append(name + String(localized: " 暂无可用成员。", table: "Subscriptions")) }
             append(name, fields["id"]!, ProxyGroup.Mode(rawValue: GroupSettings.labels[row.type]!)!, list,
                    options.keepOriginal ? fields["default-selected"] : nil, pending: pending, invalid: invalidPin, additions: options.additions)

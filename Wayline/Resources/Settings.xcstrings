@@ -1693,23 +1693,6 @@
         }
       }
     },
-    "仅测试已加载的节点。使用生效的测速地址，仅支持默认地址、Cloudflare 或回环 HTTP。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only test the loaded nodes. Use the effective speed measurement address, and only support the default address, Cloudflare or loopback HTTP."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅测试已加载的节点。使用生效的测速地址，仅支持默认地址、Cloudflare 或回环 HTTP。"
-          }
-        }
-      }
-    },
     "仅解压并重命名，数据内容未修改。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5211,7 +5194,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld nodes have been measured, %lld are available, and %lld times out or fail."
+            "value" : "Tested %lld nodes. %lld responded and %lld timed out or failed."
           }
         },
         "zh-Hans" : {
@@ -5398,7 +5381,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delayed test"
+            "value" : "Latency Test"
           }
         },
         "zh-Hans" : {
@@ -5891,7 +5874,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Currently configure the selected node"
+            "value" : "Selected nodes"
           }
         },
         "zh-Hans" : {
@@ -9521,7 +9504,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speed measurement range"
+            "value" : "Nodes to test"
           }
         },
         "zh-Hans" : {
@@ -10717,23 +10700,6 @@
         }
       }
     },
-    "自动测速仅保存偏好，不覆盖策略组的健康检查设置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic speed measurement only saves preferences and does not overwrite the health check settings of the proxy group."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动测速仅保存偏好，不覆盖策略组的健康检查设置。"
-          }
-        }
-      }
-    },
     "自动清理过期日志" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11222,23 +11188,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请从菜单栏打开管理面板。Wayline 不显示在 Dock 和 ⌘Tab 切换器中，也不显示标准应用菜单。"
-          }
-        }
-      }
-    },
-    "请使用不含凭据、查询参数和片段的 HTTP(S) 地址。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please use the HTTP(S) address without credentials, query parameters and fragments."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用不含凭据、查询参数和片段的 HTTP(S) 地址。"
           }
         }
       }
@@ -12732,6 +12681,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（未确认）"
+          }
+        }
+      }
+    },
+    "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave blank to use the default. Custom HTTP(S) URLs cannot include credentials or fragments."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。"
+          }
+        }
+      }
+    },
+    "使用当前填写的地址和超时时间，无需先保存。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test with the current URL and timeout without saving."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用当前填写的地址和超时时间，无需先保存。"
+          }
+        }
+      }
+    },
+    "测速地址须为不含凭据和片段的 HTTP(S) 网址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an HTTP(S) test URL without credentials or a fragment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速地址须为不含凭据和片段的 HTTP(S) 网址。"
+          }
+        }
+      }
+    },
+    "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic tests run only while the core is running and leave group health checks unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。"
           }
         }
       }

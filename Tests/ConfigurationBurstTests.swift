@@ -81,7 +81,7 @@ private extension MenuSessionTests {
         try await waitFor("初始配置未组合") { model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions) }
         let nodes = model.nodes
         let sample = ProxyNode(id: "sample", name: "示例节点 01", region: "", source: "", transport: "")
-        nodes.prepare = { _ in NodeMeasurement(latency: { _ in 42 }) }
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 42 }) }
         _ = try await nodes.measure([sample], concurrency: 1)
         guard let group = model.proxies.groups.first(where: { $0.name == "One" }) else { throw Failure("缺少示例组") }
         let previous = model.generation

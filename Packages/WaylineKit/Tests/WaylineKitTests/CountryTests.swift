@@ -31,7 +31,9 @@ import WaylineRuntimeAPI
     #expect(direct.country == nil)
     for row in ["GEOIP,US,DIRECT", "SRC-GEOIP,CN,DIRECT", "GEOIP,CN,DIRECT,src", "AND,((GEOIP,CN),(NETWORK,TCP)),DIRECT"] {
         let other = try compilationInput(compilationDocument("rules: ['\(row)', 'MATCH,REJECT']"))
-        #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(other) { Data([1]) } }
+        let compiled = try MihomoCompiler.compile(other) { Data([1]) }
+        #expect(compiled.country != nil)
+        #expect(String(decoding: compiled.yaml, as: UTF8.self).contains(row))
     }
 }
 

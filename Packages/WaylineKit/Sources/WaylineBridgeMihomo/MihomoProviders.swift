@@ -17,7 +17,7 @@ extension MihomoProxies {
             guard row.type == "inline" else {
                 throw CompilationDiagnostic("external_provider", String(localized: "外部集合或规则集尚未准备，不能离线编译。", table: "Runtime"), resource: id)
             }
-            guard row.providerIssue == nil, let source = try YAML.parse(row.yaml)[key],
+            guard let source = try YAML.parse(row.yaml)[key],
                   let payload = source["payload"]?.sequence, !payload.isEmpty else {
                 throw CompilationDiagnostic("invalid_provider", String(localized: "请检查内联资源的定义及内容。", table: "Runtime"), resource: id)
             }
@@ -27,23 +27,23 @@ extension MihomoProxies {
             } else {
                 let members = try pool(source, id: id)
                 pools[id] = members
-                providers[name] = Self.inline(members)
+                providers[name] = Self.inline(members, health: source["health-check"])
             }
         }
         return sets
     }
 
-    private func ruleProvider(_ source: Node, id: String, behavior: String) throws -> Node {
+    private mutating func ruleProvider(_ source: Node, id: String, behavior: String) throws -> Node {
         let invalid = CompilationDiagnostic("invalid_rule_provider", String(localized: "规则集内容、格式或依赖不支持离线校验。", table: "Runtime"), resource: id)
         guard RuleProviderSettings.behaviors.contains(behavior),
               ["yaml", "text"].contains(source["format"]?.string ?? "yaml"),
-              source.mapping?.allSatisfy({ ["type","behavior","payload","format"].contains($0.key.string) }) == true,
               let payload = source["payload"]?.sequence else { throw invalid }
         let rows = try payload.map { node in
             guard let text = node.string, !text.isEmpty, !text.contains(where: \.isNewline) else { throw invalid }
             if behavior == "classical" {
                 let rule = ParsedRule(text, context: .classical)
-                guard rule.issue == nil, !rule.requiresGeodata, !rule.requiresRematch,
+                needsCountry = needsCountry || rule.requiresGeodata
+                guard rule.issue == nil, !rule.requiresOtherDatabase, !rule.requiresRematch,
                       !(rule.requiresProcess && input.settings.kernel.processMode == .off) else { throw invalid }
             }
             return text
@@ -53,35 +53,36 @@ extension MihomoProxies {
         return YAML.map(["type": "inline", "behavior": YAML.string(behavior), "payload": YAML.list(rows.map(YAML.string))])
     }
 
-    private static func inline(_ members: [PoolMember]) -> Node {
-        YAML.map(["type": "inline", "payload": YAML.list(members.map(\.node))])
+    private static func inline(_ members: [PoolMember], health: Node?) -> Node {
+        var fields: [String: Node] = ["type": "inline", "payload": YAML.list(members.map(\.node))]
+        if var health {
+            if health["enable"]?.bool == true, (health["url"]?.string ?? "").isEmpty {
+                health["url"] = YAML.string(KernelSettings.SpeedTest.defaultURL)
+            }
+            fields["health-check"] = health
+        }
+        return YAML.map(fields)
     }
 
-    private static let poolFields: Set<String> = [
-        "type", "filter", "exclude-filter", "exclude-type", "payload", "dialer-proxy", "override"
-    ]
     private static let overrideFields: Set<String> = [
         "tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
-        "skip-cert-verify", "name-cert-verify", "ip-version", "additional-prefix", "additional-suffix", "proxy-name"
+        "skip-cert-verify", "name-cert-verify", "ip-version", "interface-name", "additional-prefix", "additional-suffix", "proxy-name"
     ]
 
     private mutating func pool(_ source: Node, id: String) throws -> [PoolMember] {
         let invalid = CompilationDiagnostic("unsupported_pool", String(localized: "集合筛选、覆写或节点无法可靠展开。", table: "Runtime"), resource: id)
         let options = source["override"] ?? [:]
-        guard source.mapping?.allSatisfy({ Self.poolFields.contains($0.key.string ?? "") }) == true,
-              let fields = options.mapping, fields.allSatisfy({ Self.overrideFields.contains($0.key.string ?? "") }),
+        guard let fields = options.mapping, fields.allSatisfy({ Self.overrideFields.contains($0.key.string ?? "") }),
               let payload = source["payload"]?.sequence else { throw invalid }
-        // A literal substring with a literal replacement has the same meaning in regexp2.
-        // Leave anchors, captures and other regex syntax to a future engine-backed expansion.
         let replacements = try (options["proxy-name"]?.sequence ?? []).map { item in
-            guard item.mapping?.count == 2, let pattern = item["pattern"]?.string, !pattern.isEmpty,
-                  pattern.rangeOfCharacter(from: CharacterSet(charactersIn: #"\.*+?[](){}|^$"#)) == nil,
-                  let replacement = item["target"]?.string, !replacement.contains("$") else { throw invalid }
-            return (pattern, replacement)
+            guard let pattern = item["pattern"]?.string, let regex = NameExpression(pattern),
+                  let replacement = item["target"]?.string else { throw invalid }
+            return (regex, replacement)
         }
         var members = [PoolMember]()
         var original = Set<String>(), renamed = Set<String>()
-        for (index, item) in payload.enumerated() {
+        guard let ordered = GroupSettings.ordered(Array(payload), by: source["filter"]?.string ?? "", name: { $0["name"]?.string ?? "" }) else { throw invalid }
+        for (index, item) in ordered.enumerated() {
             if index.isMultiple(of: 128) { try Task.checkCancellation() }
             guard let title = item["name"]?.string, let type = item["type"]?.string else { throw invalid }
             guard try accepts(title, type: type, source: source, id: id, group: false) else { continue }
@@ -94,8 +95,8 @@ extension MihomoProxies {
             }
             var alias = title
             for (pattern, replacement) in replacements {
-                guard alias.utf8.count <= 4096, replacement.utf8.count <= 4096 else { throw invalid }
-                alias = alias.replacingOccurrences(of: pattern, with: replacement, options: .literal)
+                guard let result = pattern.replacing(alias, with: replacement) else { throw invalid }
+                alias = result
             }
             alias = (options["additional-prefix"]?.string ?? "") + alias + (options["additional-suffix"]?.string ?? "")
             guard alias.utf8.count <= 4096 else { throw invalid }
@@ -104,7 +105,7 @@ extension MihomoProxies {
             }
             let digest = Data(SHA256.hash(data: Data(title.utf8))).base64EncodedString()
             let name = try names.register(id + ":member:" + digest, prefix: "n")
-            let compiled = try proxy(node, name: name, id: id, inline: true)
+            let compiled = try proxy(node, name: name, id: id)
             members.append(.init(title: alias, name: name, type: type, node: compiled))
         }
         guard !members.isEmpty else { throw invalid }
@@ -115,8 +116,7 @@ extension MihomoProxies {
         let include = source["filter"]?.string ?? ""
         let exclude = source["exclude-filter"]?.string ?? ""
         let types = source["exclude-type"]?.string ?? ""
-        // Multiple ordered expressions can reorder explicit members too.
-        guard !include.contains("`"), let matches = GroupSettings.matches(include, title),
+        guard let matches = GroupSettings.matches(include, title),
               let removed = exclude.isEmpty ? false : GroupSettings.matches(exclude, title) else {
             throw CompilationDiagnostic("unsupported_filter", String(localized: "集合的复杂筛选无法在离线编译中确认。", table: "Runtime"), resource: id)
         }
@@ -141,7 +141,11 @@ extension MihomoProxies {
             }
             var included = try members.filter { try accepts($0.title, type: $0.type, source: source, id: id, group: true) }
             if included.isEmpty { continue }
-            if included.count == members.count {
+            guard let ordered = GroupSettings.ordered(included, by: source["filter"]?.string ?? "", name: { $0.title }) else {
+                throw CompilationDiagnostic("unsupported_filter", String(localized: "集合的复杂筛选无法在离线编译中确认。", table: "Runtime"), resource: id)
+            }
+            included = ordered
+            if included.map(\.name) == members.map(\.name) {
                 use.append(try names.resolve(pool))
             } else {
                 let subset = id + ":subset:" + pool
@@ -152,7 +156,7 @@ extension MihomoProxies {
                     node["name"] = YAML.string(key)
                     return PoolMember(title: member.title, name: key, type: member.type, node: node)
                 }
-                providers[name] = Self.inline(included)
+                providers[name] = Self.inline(included, health: providers[try names.resolve(pool)]?["health-check"])
                 use.append(name)
             }
             extras += included

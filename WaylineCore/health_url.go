@@ -2,10 +2,25 @@
 
 package main
 
+import (
+	"net/netip"
+	"net/url"
+	"strings"
+)
+
 func groupURLAllowed(_ string, address string, _ string) bool {
-	switch address {
-	case "", "https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204":
+	if address == "" {
 		return true
 	}
-	return false
+	if !allowedDelay(address) {
+		return false
+	}
+	// Unlike manual tests, a subscription can initiate these requests.
+	u, _ := url.Parse(address)
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return ip.IsGlobalUnicast() && !ip.IsPrivate()
+	}
+	return strings.Contains(host, ".") && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".local")
 }

@@ -872,7 +872,7 @@ private extension WaylineMenu {
               list.items.dropLast().last?.isSeparatorItem == true else {
             throw MenuSessionTests.Failure("缺少原位测速控件")
         }
-        nodes.prepare = { _ in
+        nodes.prepare = { _, _ in
             NodeMeasurement(latency: { node in
                 switch node.id {
                 case "hk": return 100
@@ -927,12 +927,12 @@ private extension WaylineMenu {
                   colors.latencyColor(nodes.latencyLevel("untested", speed: speed)) == colors.muted
             else { throw MenuSessionTests.Failure("节点列表延迟颜色不一致") }
         }
-        nodes.prepare = { _ in NodeMeasurement(latency: { _ in 25 }) }
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 25 }) }
         _ = retry.accessibilityPerformPress()
         try await MenuSessionTests.waitFor("重测失败项未更新") { nodes.delays["de"] == 25 && nodes.delays["fr"] == 25 }
         try await MenuSessionTests.waitFor("重测成功后仍显示重测") { retryItem.isHidden }
         guard nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("重测范围错误") }
-        nodes.prepare = { _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
         _ = test.accessibilityPerformPress()
         try await MenuSessionTests.waitFor("测速未开始") { nodes.measuring && !retryItem.isHidden && test.isAccessibilityEnabled() == false }
         guard nodes.latencyLevel("hk", speed: speed) == nil else { throw MenuSessionTests.Failure("测速中残留旧颜色") }
@@ -941,9 +941,9 @@ private extension WaylineMenu {
         guard nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("取消后覆盖了结果") }
 
         let targets = (0..<40).map { ProxyNode(id: "mock-\($0)", name: "Mock", region: "", source: "", transport: "") }
-        nodes.prepare = { _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .milliseconds(100)); return 100 }) }
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .milliseconds(100)); return 100 }) }
         let expiring = NodesViewModel(service: AppEnvironment.preview.service, cacheLifetime: 0.1)
-        expiring.prepare = { _ in NodeMeasurement(latency: { _ in nil }) }
+        expiring.prepare = { _, _ in NodeMeasurement(latency: { _ in nil }) }
         _ = try await expiring.measure([targets[0]], concurrency: 1)
         guard expiring.needsRetry(targets[0].id) else { throw MenuSessionTests.Failure("未缓存超时结果") }
         try await MenuSessionTests.waitFor("过期测速仍显示在菜单或重试列表中") {

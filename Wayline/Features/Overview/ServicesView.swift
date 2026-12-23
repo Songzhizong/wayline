@@ -157,7 +157,18 @@ private struct ServiceTile: View {
             .help(target.name + " · " + (result == nil ? String(localized: "检测服务", table: "Overview") : String(localized: "查看结果", table: "Overview")))
         .popover(isPresented: $detail) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack { ServiceIcon(item: target); Text(target.name).font(theme.fonts.cardTitle) }
+                HStack {
+                    ServiceIcon(item: target)
+                    Text(target.name).font(theme.fonts.cardTitle)
+                        .lineLimit(2).truncationMode(.middle).help(target.name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("重新检测") {
+                        detail = false
+                        model.checks.run(model, targets: [target])
+                    }
+                    .buttonStyle(.waylineSecondary).controlSize(.small).fixedSize()
+                    .disabled(!model.canCheck || !model.checks.pending.isEmpty)
+                }
                 Text(target.address).textSelection(.enabled).foregroundStyle(theme.colors.muted).lineLimit(3)
                 WaylineInfoRow(String(localized: "检测路径", table: "Overview")) {
                     MemberLabel.loadedOutlet(target.outlet, name: model.pathName(target), local: model.local)
@@ -172,21 +183,68 @@ private struct ServiceTile: View {
                     } else if result.milliseconds > 0 {
                         WaylineInfoRow(String(localized: "失败前耗时", table: "Overview"), value: "\(result.milliseconds) ms")
                     }
+                    if !result.samples.isEmpty { ServiceTimings(samples: result.samples) }
                     if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
                     WaylineInfoRow(String(localized: "实际出口", table: "Overview")) { result.exitLabel(fallback: String(localized: "未知")) }
                     WaylineInfoRow(String(localized: "检测时间", table: "Overview")) { Text(result.date, style: .time) }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    if result?.responseSpeed != nil {
-                        Text("响应时间含重定向耗时。低于 1 秒为正常，1 秒至不足 3 秒为较慢，3 秒及以上为很慢。", tableName: "Overview")
+            }.padding(20).frame(width: 350)
+        }
+    }
+}
+
+private struct ServiceTimings: View {
+    @Environment(\.wayline) private var theme
+    let samples: [ServiceSample]
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows.fixedSize(horizontal: false, vertical: true)
+            ScrollView { rows.padding(.trailing, 8) }
+        }
+        .frame(maxHeight: 172)
+        .font(theme.fonts.caption)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(samples.indices, id: \.self) { index in
+                let sample = samples[index]
+                if index > 0 { Divider() }
+                Text(title(sample)).fontWeight(.semibold)
+                ForEach(sample.steps.indices, id: \.self) { stepIndex in
+                    let step = sample.steps[stepIndex]
+                    let failed = step.phase == sample.failedPhase
+                    WaylineInfoRow(step.phase.title) {
+                        if failed {
+                            Text("此处失败", tableName: "Overview").foregroundStyle(theme.colors.error)
+                        }
+                        Text(verbatim: "\(step.ms) ms").monospacedDigit()
                     }
-                    Text("仅检测此网址的 HTTP 响应。请求成功不保证能登录或使用具体功能，也不验证应用专属规则。", tableName: "Overview")
-                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("重新检测") { detail = false; model.checks.run(model, targets: [target]) }
-                    .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    .disabled(!model.canCheck || !model.checks.pending.isEmpty)
-            }.padding(20).frame(width: 330)
+                }
+            }
+        }
+    }
+
+    private func title(_ sample: ServiceSample) -> String {
+        if sample.retry { return String(localized: "内核重试", table: "Overview") }
+        if sample.hop > 0 { return String(localized: "第 \(sample.hop) 次重定向", table: "Overview") }
+        return String(localized: "首次请求", table: "Overview")
+    }
+}
+
+private extension ServiceSample.Phase {
+    var title: String {
+        switch self {
+        case .prepare: String(localized: "分流与解析", table: "Overview")
+        case .tcp: String(localized: "TCP 建连", table: "Overview")
+        case .tunnel: String(localized: "TCP 后的连接准备", table: "Overview")
+        case .connect: String(localized: "建立连接", table: "Overview")
+        case .tlsReply: String(localized: "等待 TLS 首包", table: "Overview")
+        case .tls: String(localized: "完成 TLS 握手", table: "Overview")
+        case .tunnelTLS: String(localized: "代理握手与 TLS 首包", table: "Overview")
+        case .send: String(localized: "发送请求", table: "Overview")
+        case .headers: String(localized: "等待响应头", table: "Overview")
         }
     }
 }

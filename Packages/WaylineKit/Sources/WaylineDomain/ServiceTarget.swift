@@ -45,6 +45,35 @@ public struct ServiceTarget: Codable, Sendable, Equatable, Identifiable {
     public static let defaults = Array(presets.prefix(4))
 }
 
+public struct ServiceSample: Decodable, Sendable, Equatable {
+    public enum Phase: String, Decodable, Sendable {
+        case prepare, tcp, tunnel, connect, tlsReply, tls, tunnelTLS, send, headers
+    }
+
+    public struct Step: Decodable, Sendable, Equatable {
+        public let phase: Phase
+        public let ms: Int
+
+        public init(_ phase: Phase, _ ms: Int) {
+            self.phase = phase
+            self.ms = ms
+        }
+    }
+
+    public let hop: Int
+    public let retry: Bool
+    public let failed: Bool
+    public let steps: [Step]
+    public var failedPhase: Phase? { failed ? steps.last?.phase : nil }
+
+    public init(hop: Int = 0, retry: Bool = false, failed: Bool = false, steps: [Step]) {
+        self.hop = hop
+        self.retry = retry
+        self.failed = failed
+        self.steps = steps
+    }
+}
+
 public struct ServiceResult: Sendable, Equatable {
     public enum State: String, Sendable {
         case normal = "请求成功", forbidden = "访问受限", login = "需要认证"
@@ -73,10 +102,11 @@ public struct ServiceResult: Sendable, Equatable {
     public let exit: String?
     public let exitRegion: ServerRegion?
     public let rule: String?
+    public let samples: [ServiceSample]
     public let date = Date()
 
     public init(_ state: State, milliseconds: Int = 0, code: Int = 0,
-                outlet: Connection.Exit = .unknown, rule: String? = nil) {
+                outlet: Connection.Exit = .unknown, rule: String? = nil, samples: [ServiceSample] = []) {
         let exit: String? = switch outlet.result {
         case .proxy: outlet.name
         case .direct, .reject: NSLocalizedString(outlet.result.rawValue, comment: "")
@@ -88,6 +118,7 @@ public struct ServiceResult: Sendable, Equatable {
         self.exit = exit
         self.exitRegion = outlet.region
         self.rule = rule
+        self.samples = samples
     }
 
     public static func classify(code: Int, expected: Int?) -> State {

@@ -258,6 +258,7 @@ public struct SettingsFiles: SettingsRecoveryRepository {
             }
             var legacy = defaults
             legacy.concurrency = 5
+            if speed.url == "https://www.gstatic.com/generate_204" { legacy.url = speed.url }
             if test["concurrencyVersion"] == nil && speed == legacy { speed.concurrency = defaults.concurrency }
             settings.kernel.speedTest = speed
         }

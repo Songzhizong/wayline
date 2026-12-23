@@ -164,7 +164,7 @@ rules: ['MATCH,Base']
         #expect(try SourceOverrides().merge(source).mergeBlocked == blocked)
     }
     let possible = try SourceOverrides().merge(groupsSource(dynamic + ", filter: '^H.*'}]"))
-    #expect(!possible.mergeBlocked && possible.notices.contains { $0.contains("可能") })
+    #expect(possible.mergeBlocked)
     let afterRefresh = try overrides.merge(groupsSource("proxies: [\(dialer)]"))
     #expect(afterRefresh.mergeBlocked && afterRefresh.addedCount == 1)
 }

@@ -16,7 +16,7 @@
 
 - 端口检测、网卡读取和凭据文件存储使用实际系统能力。端口可用仅表示检测时可以绑定。复制的地址来自设置，实际监听以生效状态为准。端口冲突和认证异常保持原有警告与处理入口。
 - 系统代理与 TUN 参数可校验和保存，不会写入系统网络。下文涉及接管的切换表仅适用于预览。
-- 正式运行可手动测试已加载的节点。应用层自动测速仅保存偏好，自动组按内核策略执行健康检查。[GeoIP](local-runtime.md#geoip-国家数据库) 内置离线库。新配置默认每 7 天后台检查，可手动检查，旧设置沿用保存的开关与间隔。高级页区分应用磁盘日志、内核日志与连接历史偏好，提供 WaylineHelper 管理与恢复提示。
+- 正式运行可手动测试已加载的节点。应用层自动测速在内核运行时按启动、定时和网络变化触发。组健康检查按内核策略独立执行。[GeoIP](local-runtime.md#geoip-国家数据库) 内置离线库。新配置默认每 7 天后台检查，可手动检查，旧设置沿用保存的开关与间隔。高级页区分应用磁盘日志、内核日志与连接历史偏好，提供 WaylineHelper 管理与恢复提示。
 
 ### 启停、接管和路由各自独立
 
@@ -195,7 +195,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | 应用 · [外观](../Wayline/Features/Settings/AppearanceSettingsView.swift) | 系统或指定深浅色、降低透明度、流量单位、菜单栏预览与刷新。可显示节点和路由模式，网速支持单行或双行、1/2/5 秒刷新。菜单栏无其他内容时保留猫咪入口 | 即时保存到 `appearance` |
 | 网络 · [本地代理](../Packages/WaylineKit/Sources/WaylineApplication/ProxyEditor.swift) | 端口、停止后的本地服务、地址与命令复制、局域网访问、单组认证 | 草稿显式保存到 `proxy`，凭据单独保存到 `Credentials/<UUID>.json` |
 | 网络 · [网络接管](../Wayline/Features/Settings/NetworkCaptureView.swift) | 共用绕过、系统协议、只读枚举网络服务、切网和冲突偏好。[TUN](../Wayline/Features/Settings/TUNSettingsView.swift) 包括自动路由、出口网卡检测、DNS 劫持、IPv6、协议栈、MTU、接口名、严格路由与接管网段 | 方式写入 `captureMode`，参数显式保存到 `bypass`、`systemProxy`、`tun` |
-| 网络 · [内核设置](../Wayline/Features/Settings/KernelSettingsView.swift) | 连接、嗅探、网卡、测速、地理数据库、模拟引擎启停和重启。支持草稿校验、脱敏预览和模拟测速。菜单栏、代理和我的代理共用测速阈值。默认 ≤300 ms 绿色，301–799 ms 橙色，≥800 ms、失败和超时红色。旧版 100/300 ms 默认组合自动迁移，其余组合保留。测速和数据库地址限制为无凭据、查询参数或片段的公开 HTTP(S) 地址。GeoIP 卡片显示就绪状态、来源和版本，内置 DB-IP，在线更新固定使用 MetaCubeX 并执行隔离校验。旧版地址仅在已有值或定位相关字段时显示 | 参数显式保存到 `kernel` |
+| 网络 · [内核设置](../Wayline/Features/Settings/KernelSettingsView.swift) | 连接、嗅探、网卡、测速、地理数据库、模拟引擎启停和重启。支持草稿校验、脱敏预览和模拟测速。菜单栏、代理和我的代理共用测速阈值。默认 ≤300 ms 绿色，301–799 ms 橙色，≥800 ms、失败和超时红色。旧版 100/300 ms 默认组合自动迁移，其余组合保留。测速地址支持查询参数，数据库地址不接受查询参数。两者都使用不含凭据或片段的 HTTP(S) 地址。设置页可直接试测草稿。测速地址可留空，输入框以占位文字显示[默认地址](local-runtime.md#节点延迟测速)。已保存的地址继续生效。GeoIP 卡片显示就绪状态、来源和版本，内置 DB-IP，在线更新固定使用 MetaCubeX 并执行隔离校验。旧版地址仅在已有值或定位相关字段时显示 | 参数显式保存到 `kernel` |
 | 其他 · [高级](../Wayline/Features/Settings/AdvancedSettingsView.swift) | 本地事件日志、参数诊断、数据占用和清理、全局重置、导入导出和备份。磁盘日志默认关闭。支持 Helper 管理与恢复状态查看 | 日志偏好即时保存到 `advanced`，数据操作单独执行 |
 | 其他 · [关于](../Wayline/Features/Settings/AboutSettingsView.swift) | 版本和环境摘要、随包更新记录及离线许可。手动匿名查询 GitHub Releases 最新正式版本，查询失败或无发布时不判为最新，已安装正式版支持确认下载、独立的自动更新开关及[手动重启安装](distribution.md#github-release-与在线升级) | 信息与操作页 |
 

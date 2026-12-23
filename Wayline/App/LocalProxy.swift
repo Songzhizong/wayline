@@ -30,6 +30,7 @@ final class LocalProxy {
     private(set) var totals: (down: Int64, up: Int64) = (0, 0)
     private var baseline: (down: Int64, up: Int64) = (0, 0)
     private(set) var outlets: [String:String] = [:]
+    private(set) var chainHops: [String:[String]] = [:]
     private(set) var outletRegions: [String: ServerRegion] = [:]
 
     func resetTotals() {
@@ -97,25 +98,32 @@ final class LocalProxy {
 
     func rate(_ tick: Int) -> (down: Double, up: Double) { rates[tick] ?? (0, 0) }
 
-    func measurement(_ nodes: [ProxyNode],
+    func measurement(_ nodes: [ProxyNode], test: KernelSettings.SpeedTest?,
                      make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
         guard let model, !tearingDown, !applying, !model.power.stopping else { throw RuntimeFailure.unavailable }
         // A custom target is bound to its own compiled proxy in a listener-free core.
         let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
         let custom = nodes.contains { chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom }
-        if !custom && status != nil && nodes.allSatisfy({ outlets[$0.id] != nil }) {
+        if test == nil && !custom && status != nil && nodes.allSatisfy({ outlets[$0.id] != nil }) {
             return NodeMeasurement(latency: { [engine] in try await engine.latencyMilliseconds(for: $0) })
         }
-        let stamp = model.generation
-        let library = model.personal.value, personal = model.personal.catalog
-        let route = model.global, active = model.current, sources = model.configurations
-        var settings = AppSettings()
-        settings.kernel = model.settings.settings.kernel
         let aliases = Dictionary(uniqueKeysWithValues: nodes.compactMap { node -> (String, String)? in
             guard let key = model.globalID(for: .node(node)), key != node.id else { return nil }
             return (node.id, key)
         })
         let ids = Set(nodes.map { aliases[$0.id] ?? $0.id })
+        let input = try await measurementInput(ids, test: test)
+        return try await make(input, aliases)
+    }
+
+    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil) async throws -> RuntimeConfiguration {
+        guard let model, !tearingDown else { throw RuntimeFailure.unavailable }
+        let stamp = model.generation
+        let library = model.personal.value, personal = model.personal.catalog
+        let route = model.global, active = model.current, sources = model.configurations
+        var settings = AppSettings()
+        settings.kernel = model.settings.settings.kernel
+        if let test { settings.kernel.speedTest = test }
         let plan = try await Task.detached {
             let preview = active?.preview(in: sources, personal: personal)
             return try ConfigurationComposer.compose(route: route, preview: preview, rules: nil,
@@ -129,9 +137,8 @@ final class LocalProxy {
         }
         try Task.checkCancellation()
         guard stamp == model.generation else { throw CancellationError() }
-        let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-                                         settings: settings, target: .localOnly)
-        return try await make(input, aliases)
+        return RuntimeConfiguration(configuration: plan, documents: docs, library: library,
+                                    settings: settings, target: .localOnly)
     }
 
     private func start() async throws {
@@ -157,8 +164,11 @@ final class LocalProxy {
         }
     }
 
+    private enum ResourceFailure: Error { case unavailable }
+
     private func reason(_ error: Error) -> String {
         switch error {
+        case ResourceFailure.unavailable: String(localized: "无法加载配置所需的集合或规则集，请检查来源、权限和格式。", table: "Runtime")
         case let e as CompilationDiagnostic: e.message
         case let e as RuntimeFailure: e.localizedDescription
         case let e as ConfigurationComposer.Issue: e.message
@@ -279,7 +289,12 @@ final class LocalProxy {
         for id in plan.versions.keys {
             try Task.checkCancellation()
             guard let item = sources.items.first(where: { $0.id == id }) else { throw RuntimeFailure.invalid }
-            let doc = try await sources.document(for: item, cacheForEditing: false)
+            let doc: SourceDocument
+            do { doc = try await sources.runtimeDocument(for: item, plan: plan) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                throw ResourceFailure.unavailable
+            }
             docs[id] = doc
             for row in doc[.nodes] { labels[ConfigurationCatalog.identity(doc, row, .nodes)] = row.title }
         }
@@ -305,6 +320,13 @@ final class LocalProxy {
         guard !tearingDown, saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
         appliedGeneration = stamp
         outlets = labels.filter { plan.dependencies[$0.key] != nil }
+        chainHops = [:]
+        for chain in library.chains {
+            let key = PersonalLibrary.key(chain.id)
+            if let hops = plan.dependencies[key], hops.count == 2 {
+                chainHops[key] = hops
+            }
+        }
         self.outletRegions = outletRegions
         status = result
         if model.power.capturing { await capture?.reconcile(result.listeners) }
@@ -313,6 +335,31 @@ final class LocalProxy {
         model.settings.runningListeners = ListenerPorts(result.listeners)
         logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core,
                     preferences: saved.advanced)
+    }
+
+    @ObservationIgnored private var speedSchedule = SpeedTestSchedule()
+    @ObservationIgnored private var automaticTest: Task<Void, Never>?
+
+    func networkChanged() {
+        if status != nil { speedSchedule.networkChanged() }
+    }
+
+    private func checkMeasurements(_ model: OverviewModel) {
+        guard !applying, !tearingDown, appliedGeneration == model.generation,
+              automaticTest == nil, !model.nodes.measuring else { return }
+        let test = model.settings.settings.kernel.speedTest
+        guard speedSchedule.take(test) else { return }
+        let generation = model.generation
+        automaticTest = Task { [weak self, weak model] in
+            defer { self?.automaticTest = nil }
+            guard let self, let model else { return }
+            if test.scope == .favorites && !model.nodes.ready { await model.nodes.load() }
+            guard !Task.isCancelled, !applying, !tearingDown, status != nil,
+                  generation == model.generation, !model.nodes.measuring else { return }
+            let targets = model.measurementTargets(test).filter { outlets[$0.id] != nil }
+            guard !targets.isEmpty else { return }
+            _ = try? await model.nodes.measure(targets, concurrency: test.concurrency)
+        }
     }
 
     private func watch() async {
@@ -336,7 +383,10 @@ final class LocalProxy {
                     baseline = (0, 0)
                 }
                 totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
-                if sample.status.revision == status?.revision { model.checks.refresh(model) }
+                if sample.status.revision == status?.revision {
+                    model.checks.refresh(model)
+                    checkMeasurements(model)
+                }
                 for event in sample.events where event.id > eventID {
                     eventID = event.id
                     let text: StaticString
@@ -403,6 +453,8 @@ final class LocalProxy {
         token = stopID
         monitor?.cancel()
         monitor = nil
+        automaticTest?.cancel()
+        speedSchedule = SpeedTestSchedule()
         update?.cancel()
         update = nil
         applying = false
@@ -418,6 +470,7 @@ final class LocalProxy {
         totals = (0, 0)
         baseline = (0, 0)
         outlets = [:]
+        chainHops = [:]
         outletRegions = [:]
         status = nil
         message = nil

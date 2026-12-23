@@ -38,8 +38,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                 await bridge.stop()
                 try Task.checkCancellation()
             }
-            guard input.target == .localOnly, !input.settings.proxy.allowLan,
-                  input.settings.kernel.interfaceName.isEmpty else { throw RuntimeFailure.scope }
+            guard input.target == .localOnly, !input.settings.proxy.allowLan else { throw RuntimeFailure.scope }
             let result = try await bridge.prepare(input, profile: profile, labels: labels,
                                                   reusing: restart ? nil : active)
             try Task.checkCancellation()
