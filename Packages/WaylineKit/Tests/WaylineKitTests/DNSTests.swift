@@ -1,10 +1,29 @@
 import Foundation
 import Testing
+import WaylineBridgeMihomo
 import WaylineDomain
 import WaylinePersistence
 @testable import WaylineSystemProxy
 
 struct DNSTests {
+    @Test func presetRoutesRespectSavedChoices() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DNSFiles(root: dir)
+        var settings = try store.read()
+        #expect(settings.server("cloudflare")?.route == "main")
+        #expect(settings.server("google")?.route == "main")
+        #expect(settings.server("ali")?.route == "direct")
+        #expect(settings.server("tencent")?.route == "direct")
+        #expect(DNSServer().route == "direct")
+        try settings.validate()
+
+        let index = try #require(settings.servers.firstIndex { $0.id == "google" })
+        settings.servers[index].route = "direct"
+        try store.save(settings)
+        #expect(try store.read().server("google")?.route == "direct")
+    }
+
     @Test func proxyTransitionDoesNotInterruptDNSLease() {
         for state in [HelperClient.Transition.idle, .proxy, .maintenance] {
             #expect(state.allowsDNS(port: 0))
@@ -74,4 +93,31 @@ struct DNSTests {
         h.name = "www.example.org"; h.addresses = "192.0.2.8 2001:db8::8"; h.expiry = 1
         #expect(!h.active)
     }
+}
+
+@Test func dnsDiagnosticsUseConfirmedChainAndHideUnknownRuntimeIDs() throws {
+    let labels = DNSProbeReport.labels(
+        routes: ["primary":"group", "main":"group", "chain":"exit", "relay":"hop", "server":"last"],
+        outlets: ["primary":"示例策略组", "chain":"示例代理链", "relay":"示例节点 01", "server":"示例代理"],
+        chainHops: ["chain":["relay","server"]])
+    let raw = """
+        {"Policy":true,"Attempts":[
+          {"Server":"Example","Route":"group","Stage":"proxy","Failure":"timeout","Code":0,"MS":5000},
+          {"Server":"Example","Route":"group","Stage":"tls","Failure":"certificate","Code":0,"MS":200,
+           "Chain":["exit","group"]},
+          {"Server":"Example","Route":"group","Stage":"body","Failure":"http","Code":503,"MS":300,
+           "Chain":["unmapped","group"]}],
+         "HTTPS":{"Server":"","Route":"direct","Stage":"tcp","Failure":"refused","Code":0,"MS":1}}
+        """
+    let report = try JSONDecoder().decode(DNSProbeReport.self, from: Data(raw.utf8))
+    let attempts = try #require(report.attempts)
+    #expect(report.policy)
+    #expect(!attempts[0].confirmed)
+    #expect(attempts[0].path(labels: labels) == "示例策略组")
+    #expect(attempts[0].failureTitle != attempts[1].failureTitle)
+    #expect(attempts[1].confirmed)
+    #expect(attempts[1].path(labels: labels) == "示例策略组 → 示例代理链 (示例节点 01 → 示例代理)")
+    #expect(!attempts[2].path(labels: labels).contains("unmapped"))
+    #expect(attempts[2].failureTitle == "HTTP 503")
+    #expect(report.https?.path(labels: labels) == String(localized: "直连"))
 }

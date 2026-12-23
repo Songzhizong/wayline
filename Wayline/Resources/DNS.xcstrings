@@ -1,6 +1,380 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "示例节点 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example Node %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "示例节点 %@"
+          }
+        }
+      }
+    },
+    "示例订阅 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example Subscription %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "示例订阅 %@"
+          }
+        }
+      }
+    },
+    "延迟从高到低" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highest latency first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟从高到低"
+          }
+        }
+      }
+    },
+    "延迟从低到高" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lowest latency first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟从低到高"
+          }
+        }
+      }
+    },
+    "测速时自动按延迟从低到高排序" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tests automatically show the fastest nodes first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速时自动按延迟从低到高排序"
+          }
+        }
+      }
+    },
+    "返回" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回"
+          }
+        }
+      }
+    },
+    "选择查询出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Query Route"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择查询出口"
+          }
+        }
+      }
+    },
+    "测速域名受内网保护，已跳过查询。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The test domain is protected. No query was sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速域名受内网保护，已跳过查询。"
+          }
+        }
+      }
+    },
+    "搜索节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search nodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索节点"
+          }
+        }
+      }
+    },
+    "仅收藏" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorites only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅收藏"
+          }
+        }
+      }
+    },
+    "重置筛选" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset filters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置筛选"
+          }
+        }
+      }
+    },
+    "全部地区" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All regions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部地区"
+          }
+        }
+      }
+    },
+    "全选当前结果" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select all filtered results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选当前结果"
+          }
+        }
+      }
+    },
+    "勾选测速 · %@ · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include %@ from %@ in test"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "勾选测速 · %@ · %@"
+          }
+        }
+      }
+    },
+    "已选 %lld 个节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected nodes: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld 个节点"
+          }
+        }
+      }
+    },
+    "测速 · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test latency via %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速 · %@"
+          }
+        }
+      }
+    },
+    "测速 (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速 (%lld)"
+          }
+        }
+      }
+    },
+    "已选 %lld 项" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld 项"
+          }
+        }
+      }
+    },
+    "清空选择" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear selection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空选择"
+          }
+        }
+      }
+    },
+    "使用此节点需运行本地代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the local proxy to use this node."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此节点需运行本地代理。"
+          }
+        }
+      }
+    },
+    "测速中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速中"
+          }
+        }
+      }
+    },
+    "同时测量选中节点的 DNS 查询耗时" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measure DNS query times for the selected nodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时测量选中节点的 DNS 查询耗时"
+          }
+        }
+      }
+    },
     "   ·   TTL %lld 秒   ·   %lld ms" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52,6 +426,91 @@
         }
       }
     },
+    "%@失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@失败"
+          }
+        }
+      }
+    },
+    "%@时网络不可达" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Network unreachable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@时网络不可达"
+          }
+        }
+      }
+    },
+    "%@时连接中断" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Connection closed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@时连接中断"
+          }
+        }
+      }
+    },
+    "%@时连接被拒绝" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Connection refused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@时连接被拒绝"
+          }
+        }
+      }
+    },
+    "%@超时" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ timed out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@超时"
+          }
+        }
+      }
+    },
     "%lld 条已启用  ›" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82,6 +541,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "DNS 保护"
+          }
+        }
+      }
+    },
+    "DNS 响应无效或与查询不匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid or mismatched DNS response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 响应无效或与查询不匹配"
+          }
+        }
+      }
+    },
+    "DNS 响应被截断" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truncated DNS response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 响应被截断"
           }
         }
       }
@@ -388,6 +881,74 @@
         }
       }
     },
+    "QUIC 握手" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QUIC handshake"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QUIC 握手"
+          }
+        }
+      }
+    },
+    "TCP 连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TCP connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TCP 连接"
+          }
+        }
+      }
+    },
+    "TLS 握手" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS handshake"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 握手"
+          }
+        }
+      }
+    },
+    "TLS 证书验证失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS certificate verification failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 证书验证失败"
+          }
+        }
+      }
+    },
     "UDP 与 DoQ 目前仅支持直连。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -401,6 +962,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "UDP 与 DoQ 目前仅支持直连。"
+          }
+        }
+      }
+    },
+    "VPN DNS 查询" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN DNS query"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN DNS 查询"
           }
         }
       }
@@ -479,7 +1057,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Different addresses may come from CDN scheduling, and DNS pollution cannot be determined by IP differences alone."
+            "value" : "CDNs can return different addresses. This alone does not prove DNS tampering."
           }
         },
         "zh-Hans" : {
@@ -638,6 +1216,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。"
+          }
+        }
+      }
+    },
+    "代理拨号" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理拨号"
           }
         }
       }
@@ -1138,7 +1733,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create sub-domain rules"
+            "value" : "Create DNS Rule"
           }
         },
         "zh-Hans" : {
@@ -1223,7 +1818,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "At the same time, query this domain name to the local network DNS"
+            "value" : "Also query the local DNS server in plaintext"
           }
         },
         "zh-Hans" : {
@@ -1247,6 +1842,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启用缓存"
+          }
+        }
+      }
+    },
+    "命中 Hosts，未连接上游" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matched Hosts without contacting an upstream server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命中 Hosts，未连接上游"
           }
         }
       }
@@ -1404,19 +2016,53 @@
         }
       }
     },
+    "实际出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actual outbound"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实际出口"
+          }
+        }
+      }
+    },
     "对比解析结果和直连 HTTPS，检查系统 Hosts 覆盖。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compare the analysis results with the direct connection to HTTPS, and check the system Hosts coverage."
+            "value" : "Compare DNS answers, test direct HTTPS, and check system Hosts."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "对比解析结果和直连 HTTPS，检查系统 Hosts 覆盖。"
+          }
+        }
+      }
+    },
+    "尝试出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attempted outbound"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尝试出口"
           }
         }
       }
@@ -1631,7 +2277,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start the diagnosis"
+            "value" : "Run Diagnostics"
           }
         },
         "zh-Hans" : {
@@ -1954,13 +2600,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to complete the DNS speed test, please check the server and query the exit."
+            "value" : "DNS test failed. Check the server and query route."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法完成 DNS 测速，请检查服务器和查询出口。"
+          }
+        }
+      }
+    },
+    "无法解析 DNS 服务器地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not resolve the DNS server address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法解析 DNS 服务器地址"
           }
         }
       }
@@ -2012,6 +2675,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取系统 Hosts。"
+          }
+        }
+      }
+    },
+    "无法连接本地代理内核" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not reach the local proxy core"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接本地代理内核"
           }
         }
       }
@@ -2271,6 +2951,23 @@
         }
       }
     },
+    "服务器未返回 DNS 格式的响应" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server returned a non-DNS response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器未返回 DNS 格式的响应"
+          }
+        }
+      }
+    },
     "服务器重复或过多。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2373,6 +3070,23 @@
         }
       }
     },
+    "未知出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown outbound"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知出口"
+          }
+        }
+      }
+    },
     "未获取地址。请检查查询类型、出口、内网路由和上游可用性。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2441,6 +3155,23 @@
         }
       }
     },
+    "本轮 DNS 查询超时" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overall DNS query timed out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本轮 DNS 查询超时"
+          }
+        }
+      }
+    },
     "条" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2481,7 +3212,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the exit"
+            "value" : "Query Route"
           }
         },
         "zh-Hans" : {
@@ -2600,7 +3331,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The simulation mode does not take over the network and cannot perform real queries."
+            "value" : "Simulation only. Network settings are unchanged and live queries are unavailable."
           }
         },
         "zh-Hans" : {
@@ -2658,6 +3389,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有冲突的映射"
+          }
+        }
+      }
+    },
+    "没有可用的本地或专用 DNS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No local or private DNS server available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的本地或专用 DNS"
           }
         }
       }
@@ -2883,6 +3631,23 @@
         }
       }
     },
+    "直连 HTTPS · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct HTTPS · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直连 HTTPS · %@"
+          }
+        }
+      }
+    },
     "直连出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2906,7 +3671,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Directly connect to the first IP of each result, verify the certificate and request the HTTPS homepage"
+            "value" : "Test HTTPS and verify the certificate at each first IP address"
           }
         },
         "zh-Hans" : {
@@ -2934,6 +3699,23 @@
         }
       }
     },
+    "第 %lld 次" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attempt %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 次"
+          }
+        }
+      }
+    },
     "等待代理启动" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2947,6 +3729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待代理启动"
+          }
+        }
+      }
+    },
+    "等待响应" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for a response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待响应"
           }
         }
       }
@@ -3279,7 +4078,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analysis and comparison"
+            "value" : "DNS Results"
           }
         },
         "zh-Hans" : {
@@ -3630,6 +4429,23 @@
         }
       }
     },
+    "读取响应" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取响应"
+          }
+        }
+      }
+    },
     "跟随策略" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3772,7 +4588,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Re-diagnose"
+            "value" : "Run Again"
           }
         },
         "zh-Hans" : {
@@ -3840,7 +4656,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default query outbound"
+            "value" : "Default Query Route"
           }
         },
         "zh-Hans" : {

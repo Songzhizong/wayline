@@ -9,6 +9,9 @@ struct DNSEditor: View {
     let panel: DNSPanel
     @ViewState var draft: DNSSettings
     @ViewState var server = DNSServer()
+    @ViewState private var choosingOutlet = false
+    @ViewState private var outletTests = DNSOutletMeasurements()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState var host = DNSHost()
     @ViewState var rule = DNSRule()
     @ViewState var section = "保护与解析"
@@ -42,6 +45,34 @@ struct DNSEditor: View {
     }
 
     var body: some View {
+        Group {
+            if case .server = panel {
+                // Keep the editor as the sheet's sizing view so search, progress
+                // and empty states never move or resize the attached sheet.
+                editor
+                    .disabled(choosingOutlet)
+                    .allowsHitTesting(!choosingOutlet)
+                    .accessibilityHidden(choosingOutlet)
+                    .opacity(choosingOutlet ? 0 : 1)
+                    .offset(x: choosingOutlet && !reduceMotion ? -24 : 0)
+                    .overlay {
+                        if choosingOutlet {
+                            DNSOutletPanel(model: model, draft: draft, server: $server, tests: outletTests) {
+                                choosingOutlet = false
+                            }
+                            .transition(.offset(x: 36).combined(with: .opacity))
+                        }
+                    }
+                    .clipped()
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: choosingOutlet)
+            } else {
+                editor
+            }
+        }
+        .onAppear { model.refresh(); model.reloadHosts() }
+    }
+
+    private var editor: some View {
         FrostDialog(size: .large,title: panel.title,subtitle: subtitle,symbol: symbol,
                     error: error,busy: testing,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {
@@ -53,8 +84,8 @@ struct DNSEditor: View {
             default: EmptyView()
             }
         }
-        .onAppear { model.refresh(); model.reloadHosts() }
     }
+
     private var symbol: String {
         switch panel {
         case .advanced: "slider.horizontal.3"
@@ -132,7 +163,10 @@ struct DNSEditor: View {
         sectionTitle(String(localized: "解析协议", table: "DNS"))
         segments(String(localized: "协议"),$server.transport,["UDP","TCP","DoH","DoT","DoQ"])
         DialogField(title:String(localized: "服务地址", table: "DNS"),text:$server.address,prompt:server.transport == "DoH" ? "https://dns.example.com/dns-query" : String(localized: "主机或 IP，可带端口", table: "DNS"))
-        routePicker($server.route)
+        DNSOutletPicker(model: model, server: server, tests: outletTests, open: $choosingOutlet)
+        if !model.preview, model.local?.status == nil, !["main", "direct"].contains(server.route) {
+            hint(String(localized: "使用此节点需运行本地代理。", table: "DNS"))
+        }
         DialogField(title:String(localized: "引导地址（可选）", table: "DNS"),text:$server.bootstrap,prompt:String(localized: "IP 地址，多个用空格分隔", table: "DNS"))
         hint(String(localized: "填入 IP 可跳过引导查询，TLS 仍校验证书。UDP 和 DoQ 仅支持直连。", table: "DNS"))
         if ["TCP","UDP"].contains(server.transport) {
@@ -140,6 +174,14 @@ struct DNSEditor: View {
         }
         testBar(String(localized: "测试解析", table: "DNS")) {
             let data = try configuration()
+            if model.outlets[server.route] == nil, model.sourceNodeName(server.route) != nil {
+                var sample: DNSOutletMeasurements.Sample?
+                try await model.measure([server.route], server: server, config: data) { _, row in
+                    sample = .init(row)
+                }
+                if let ms = sample?.ms { return "NOERROR · \(ms) ms" }
+                return sample?.detail ?? String(localized: "失败")
+            }
             let rows = try await model.probe("example.com",servers:[server],draft:data)
             return rows.first.map { "\($0.status) · \($0.ms) ms" } ?? String(localized: "测试失败", table: "DNS")
         }

@@ -64,7 +64,7 @@ struct DNSPage: View {
         case "direct": String(localized: "直连")
         case "main": String(localized: "跟随主要出口")
         case "": String(localized: "跟随服务器")
-        default: model.outlets[id] ?? String(localized: "出口不可用")
+        default: model.sourceNodeName(id) ?? model.outlets[id] ?? String(localized: "出口不可用")
         }
     }
 

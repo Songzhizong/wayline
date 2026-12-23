@@ -30,6 +30,19 @@ type dnsResult struct {
 	OK                      bool
 }
 
+// Each request measures one explicit route. Do not let a reserved server
+// ID, policy fallback or protected name replace the selected test target.
+func (cmd *dnsCommand) measure() dnsResult {
+	if len(cmd.Tests) != 1 || cmd.HTTPS || cmd.Domain != "example.com" || cmd.Kind != "A" || cmd.Config.Network.Conflict {
+		return dnsResult{}
+	}
+	if _, protected := cmd.Config.private(cmd.Domain); protected {
+		return dnsResult{}
+	}
+	cmd.Tests[0].ID = "measurement"
+	return dnsResult{Records: cmd.probe(), OK: true}
+}
+
 func (cmd *dnsCommand) probe() []dnsEntry {
 	c := &cmd.Config
 	if c.Network.Conflict || len(cmd.Tests) > 32 {
@@ -49,20 +62,31 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 		go func() {
 			defer group.Done()
 			start := time.Now()
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			budget := dnsQueryBudget
+			if cmd.Op == "measure" {
+				budget = dnsAttempt
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), budget)
 			defer cancel()
 			q := new(dns.Msg).SetQuestion(dns.Fqdn(cmd.Domain), kind)
-			e := dnsEntry{Name: cmd.Domain, Kind: cmd.Kind, Source: s.Name, Transport: s.Transport, Route: s.Route, Status: "失败"}
+			e := dnsEntry{Name: cmd.Domain, Kind: cmd.Kind, Source: s.Name, Transport: s.Transport, Route: s.Route, Status: "失败", Probe: &dnsReport{Policy: s.ID == "policy"}}
 			var r *dns.Msg
 			switch s.ID {
 			case "private", "policy":
 				r = c.resolve(ctx, q, cmd.Domain, "system", &e)
 			case "baseline":
+				e.Transport, e.Route = "UDP/TCP", "系统网络"
 				for _, ip := range c.Network.LAN {
 					if net.ParseIP(ip) == nil {
 						continue
 					}
-					r, _ = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+					if ctx.Err() != nil {
+						break
+					}
+					trace := e.Probe.begin(dnsServer{Route: "system"}, "response")
+					var err error
+					r, err = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+					e.Probe.finish(trace, err)
 					if r != nil {
 						break
 					}
@@ -72,10 +96,23 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 					s.Route = c.Routes[s.Route]
 				}
 				if s.Route != "" {
-					r, _ = c.exchange(ctx, q, s)
+					r, _ = c.exchange(ctx, q, s, e.Probe)
+				} else {
+					e.Status = "出口或服务器不可用"
+					s.Route = e.Route
+					e.Probe.finish(e.Probe.begin(s, "proxy"), dnsFailure{kind: "route"})
 				}
 			}
 			e.MS = time.Since(start).Milliseconds()
+			if r == nil && len(e.Probe.Attempts) == 0 {
+				failure := "route"
+				if ctx.Err() != nil {
+					failure = "budget"
+				} else if s.ID == "baseline" || s.ID == "private" {
+					failure = "private"
+				}
+				e.Probe.finish(e.Probe.begin(dnsServer{}, "response"), dnsFailure{kind: failure})
+			}
 			if r != nil {
 				e.Status = dns.RcodeToString[r.Rcode]
 				e.TTL = ttlOf(r)
@@ -87,7 +124,10 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 					e.Address += ip
 				}
 				if cmd.HTTPS && len(ips) > 0 && s.ID != "private" {
-					e.Status += " · " + httpsProbe(ctx, cmd.Domain, ips[0])
+					// Testing the destination is a separate direct request, outside DNS timing.
+					web, stop := context.WithTimeout(context.Background(), dnsAttempt)
+					e.Status += " · " + httpsProbe(web, cmd.Domain, ips[0], e.Probe)
+					stop()
 				}
 			}
 			entries[i] = e
@@ -97,20 +137,23 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 	return entries
 }
 
-func httpsProbe(ctx context.Context, name, ip string) string {
+func httpsProbe(ctx context.Context, name, ip string, report *dnsReport) string {
 	addr := net.ParseIP(ip)
 	if addr == nil || addr.IsPrivate() || !addr.IsGlobalUnicast() || addr.IsLoopback() {
 		return "跳过 HTTPS"
 	}
+	trace := report.begin(dnsServer{Route: "direct"}, "tcp")
 	t := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
+		return (&net.Dialer{Timeout: dnsAttempt}).DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
 	}}
 	req, err := http.NewRequestWithContext(ctx, "HEAD", "https://"+name+"/", nil)
 	if err != nil {
 		return "域名无效"
 	}
-	resp, err := t.RoundTrip(req)
+	resp, err := t.RoundTrip(trace.request(req))
 	if err != nil {
+		info := trace.snapshot(err)
+		report.HTTPS = &info
 		return "HTTPS 失败"
 	}
 	resp.Body.Close()
@@ -170,6 +213,12 @@ func serveDNS(out io.Writer) {
 		cmd.Config.Network = cmd.Network
 		cmd.Config.Routes = cmd.Routes
 		cmd.Config.Canary = cmd.Canary
+		if cmd.Op == "measure" {
+			if enc.Encode(cmd.measure()) != nil {
+				return
+			}
+			continue
+		}
 		if cmd.Op == "probe" {
 			enc.Encode(dnsResult{Records: cmd.probe(), OK: true})
 			return
@@ -203,9 +252,9 @@ func serveDNS(out io.Writer) {
 			}
 		case "check":
 			// Prove the default pool can answer before publishing a system resolver.
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
 			q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
-			r, _ := e.cfg.upstream(ctx, q, e.cfg.plan("example.com", "system"))
+			r, _ := e.cfg.upstream(ctx, q, e.cfg.plan("example.com", "system"), nil)
 			cancel()
 			if enc.Encode(dnsResult{OK: len(answerIPs(r)) > 0}) != nil {
 				return

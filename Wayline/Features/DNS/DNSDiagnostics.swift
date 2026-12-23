@@ -16,6 +16,7 @@ struct DNSDiagnostics: View {
     @ViewState private var error: String?
     @ViewState private var rows = [DNSRecord]()
     @ViewState private var selected: UUID?
+    @ViewState private var outletLabels = [String:String]()
     private var name: String { DNSSettings.clean(domain) }
     private var local: Bool { !name.isEmpty && model.settings.isProtected(name,network:model.network) }
     private var system: DNSHost? { model.systemHosts.first { $0.name == name } }
@@ -38,22 +39,27 @@ struct DNSDiagnostics: View {
             if let system { WaylineNotice(String(localized: "系统 Hosts 已固定地址 \(system.addresses)。使用系统解析的应用可能跳过下方结果。", table: "DNS")) }
             if !rows.isEmpty {
                 verdict
-                Text("解析对比", tableName: "DNS").font(theme.fonts.section)
-                ForEach(rows) { row in
-                    Button { selected = row.id } label: {
-                        HStack {
-                            Text(row.source).frame(width:118,alignment:.leading)
-                            Text(row.address.isEmpty ? "—" : row.address).frame(maxWidth:.infinity,alignment:.leading)
-                            Text("\(row.ms) ms").monospacedDigit()
-                            WaylineStatusBadge(DNSPage.diagnosticStatus(row.status), style: .text)
-                                .frame(width: 162, alignment: .leading).help(DNSRecord.statusTitle(row.status))
-                        }.padding(8).contentShape(Rectangle())
-                    }.buttonStyle(.plain).background(selected == row.id ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius:8))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("解析对比", tableName: "DNS").font(theme.fonts.section)
+                    ForEach(rows) { row in
+                        Button { selected = row.id } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.sourceTitle)
+                                    if row.probe?.policy == true {
+                                        Text("当前策略", tableName: "DNS").font(.caption).foregroundStyle(theme.colors.muted)
+                                    }
+                                }.frame(width:118,alignment:.leading)
+                                Text(row.address.isEmpty ? "—" : row.address).frame(maxWidth:.infinity,alignment:.leading)
+                                Text("\(row.ms) ms").monospacedDigit()
+                                WaylineStatusBadge(DNSPage.diagnosticStatus(row.status), style: .text)
+                                    .frame(width: 162, alignment: .leading).help(DNSRecord.statusTitle(row.status))
+                            }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+                        }.buttonStyle(.plain).background(selected == row.id ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius:8))
+                    }
                 }
                 if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
-                    Text("连接详情 · \(row.source)", tableName: "DNS").font(theme.fonts.section)
-                    Text(row.address.isEmpty ? DNSRecord.statusTitle(row.status) : String(localized: "\(row.address)   ·   TTL \(row.ttl) 秒   ·   \(DNSRecord.statusTitle(row.status))", table: "DNS")).textSelection(.enabled)
-                    Text("仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。", tableName: "DNS").foregroundStyle(theme.colors.muted)
+                    details(row)
                 }
             }
         }
@@ -63,6 +69,61 @@ struct DNSDiagnostics: View {
         .onChange(of: https) { reset() }
         .onDisappear { reset() }
         .onAppear { model.refresh() }
+    }
+
+    private func details(_ row: DNSRecord) -> some View {
+        let attempts = row.probe?.attempts ?? []
+        let paths = attempts.map { $0.path(labels: outletLabels) }
+        let shared = Set(paths).count == 1 && Set(attempts.map(\.confirmed)).count == 1
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("连接详情 · \(row.sourceTitle)", tableName: "DNS").font(theme.fonts.section)
+            if !row.address.isEmpty {
+                Text(String(localized: "\(row.address)   ·   TTL \(row.ttl) 秒   ·   \(DNSRecord.statusTitle(row.status))", table: "DNS"))
+            } else if attempts.isEmpty || attempts.last?.failure.isEmpty == true {
+                Text(DNSRecord.statusTitle(row.status))
+            }
+            if attempts.isEmpty {
+                if row.rule == "Hosts" && row.builtinRule == true {
+                    Text("命中 Hosts，未连接上游", tableName: "DNS")
+                } else if row.rule == "IPv6 已关闭" && row.builtinRule == true {
+                    Text(row.ruleTitle)
+                }
+            }
+            if shared, let first = attempts.first { outlet(first) }
+            ForEach(attempts.indices, id: \.self) { index in
+                let attempt = attempts[index]
+                if !shared { outlet(attempt) }
+                if attempts.count > 1 || !attempt.failure.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if attempts.count > 1 {
+                            Text("第 \(index + 1) 次", tableName: "DNS").foregroundStyle(theme.colors.muted)
+                        }
+                        if !attempt.server.isEmpty && attempt.server != row.source { Text(attempt.server) }
+                        Text(attempt.failure.isEmpty ? String(localized: "成功") : attempt.failureTitle)
+                            .foregroundStyle(attempt.failure.isEmpty ? theme.colors.success : theme.colors.error)
+                        Spacer(minLength: 0)
+                        Text("\(attempt.ms) ms").monospacedDigit().fixedSize()
+                    }
+                }
+            }
+            if let web = row.probe?.https {
+                Text("直连 HTTPS · \(web.failureTitle)", tableName: "DNS").foregroundStyle(theme.colors.error)
+            }
+            if https && !row.address.isEmpty {
+                Text("仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。", tableName: "DNS").foregroundStyle(theme.colors.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .textSelection(.enabled)
+    }
+
+    private func outlet(_ attempt: DNSProbeAttempt) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(attempt.confirmed ? String(localized: "实际出口", table: "DNS") : String(localized: "尝试出口", table: "DNS"))
+                .foregroundStyle(theme.colors.muted).fixedSize()
+            Text(attempt.path(labels: outletLabels))
+        }
     }
 
     @ViewBuilder private var verdict: some View {
@@ -90,6 +151,7 @@ struct DNSDiagnostics: View {
         request = nil
         testing = false
         rows = []
+        outletLabels = [:]
         selected = nil
         error = nil
     }
@@ -104,8 +166,11 @@ struct DNSDiagnostics: View {
             if compare { servers.append(DNSServer("baseline",String(localized: "本地 DNS", table: "DNS"))) }
             servers += model.settings.servers.filter { $0.enabled && ["DoH","DoT","DoQ"].contains($0.transport) }.prefix(12)
             do {
+                let labels = DNSProbeReport.labels(routes: model.routes, outlets: model.outlets,
+                                                   chainHops: model.local?.chainHops ?? [:])
                 let result = try await model.probe(name, kind: kind, servers: servers, https: https)
                 guard !Task.isCancelled else { return }
+                outletLabels = labels
                 rows = result
                 selected = rows.first?.id
             } catch {
@@ -122,6 +187,7 @@ extension DNSPage {
     static func diagnosticStatus(_ result: String) -> WaylineStatus {
         let title = DNSRecord.statusTitle(result)
         if result == "NOERROR" { return .init(title, .success) }
+        if result == "出口或服务器不可用" { return .init(String(localized: "不可用"), .error) }
         if result == "已保护" || result == "NXDOMAIN" { return .init(title, .warning) }
         guard result.hasPrefix("NOERROR · ") else { return .init(title, .error) }
         if result.hasSuffix("跳过 HTTPS") { return .init(title, .neutral) }

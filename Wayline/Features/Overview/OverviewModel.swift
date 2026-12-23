@@ -227,7 +227,10 @@ final class OverviewModel {
         observeCatalog(store)
     }
 
+    // Persisted DNS choices may need a node outside the active profile.
+    var dnsOutlets = Set<String>()
     private struct CompositionInput: Equatable {
+        let dnsOutlets: Set<String>
         let proxy: ProxySettings
         let credentialGeneration: UInt64
         let kernel: KernelSettings
@@ -283,7 +286,7 @@ final class OverviewModel {
 
     private func compositionInput(_ store: SubscriptionStore) -> CompositionInput {
         let state = desiredState
-        return CompositionInput(proxy: settings.settings.proxy, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
+        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
                                 mode: state.mockMode, pin: state.globalExits?[profile],
                                 selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
                                 personal: personal.catalog?.snapshotID, library: personal.value.revision,
@@ -397,7 +400,8 @@ final class OverviewModel {
             let rules = ruleCache
             let output = try await Task.detached {
                 try ConfigurationComposer.compose(route: route, preview: result, rules: rules,
-                    library: library, personal: catalog, paused: input.paused, mode: selectedMode)
+                    library: library, personal: catalog, paused: input.paused, mode: selectedMode,
+                    measurementNodes: DNSOutlet.independent(input.dnsOutlets, in: route.sources))
             }.value
             guard !Task.isCancelled, generation == token else { return }
             effective = output

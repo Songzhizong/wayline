@@ -16,6 +16,9 @@ struct AppEnvironment: Sendable {
     var runtime: (any RuntimeService)?
     var inspectExit: ExitFetch = sampleExit
     var exitPath: @Sendable () -> Int? = { nil }
+    var makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement = {
+        try await AppEnvironment.bundledBridge(root: nil).dnsMeasurement($0)
+    }
     var makeMeasurement: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement = {
         try await AppEnvironment.bundledBridge(root: nil).measurement($0, aliases: $1)
     }

@@ -1,0 +1,152 @@
+import Foundation
+import Observation
+import WaylineApplication
+import WaylineBridgeMihomo
+import WaylineDomain
+
+extension DNSModel {
+    func sourceNodeName(_ id: String) -> String? {
+        guard let sources = overview?.configurations else { return nil }
+        for source in sources where !source.blocked {
+            if let node = source.node(id: id) { return node.name + " · " + source.label }
+        }
+        return nil
+    }
+
+    var outletCandidates: [DNSOutlet] {
+        if preview {
+            return ["HK","HK","JP","JP","SG","US"].enumerated().map { index, code in
+                let key = index.isMultiple(of: 2) ? "A" : "B"
+                let number = String(format: "%02d", index + 1)
+                return DNSOutlet(id: "sample-\(index)", name: String(localized: "示例节点 \(number)", table: "DNS"),
+                                 sourceID: key, source: String(localized: "示例订阅 \(key)", table: "DNS"), region: .country(code))
+            }
+        }
+        return DNSOutlet.candidates(in: overview?.configurations ?? [], loaded: outlets,
+                                    regions: local?.outletRegions ?? [:], chains: Set((local?.chainHops ?? [:]).keys))
+    }
+
+    var favoriteOutlets: Set<String> {
+        if preview { return ["sample-0", "sample-1"] }
+        guard let overview else { return [] }
+        return overview.nodes.favorites.union(overview.proxies.favorites.map { "group:" + $0.id })
+    }
+
+    func measure(_ ids: Set<String>, server: DNSServer, config: DNSSettings,
+                 receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async throws {
+        guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
+        try config.validate()
+        let state = try snapshot()
+        guard !config.isProtected("example.com", network: state) else {
+            throw DNSIssue(String(localized: "测速域名受内网保护，已跳过查询。", table: "DNS"))
+        }
+        let live = routes
+        let extra = DNSOutlet.independent(ids.subtracting(live.keys), in: overview?.configurations ?? [])
+        let loaded = ids.subtracting(extra)
+        if !loaded.isEmpty {
+            await DNSMeasurement(liveRoutes: live).run(loaded.sorted(), server: server, config: config, network: state, receive: receive)
+        }
+        try Task.checkCancellation()
+        if !extra.isEmpty {
+            guard let local else { throw DNSIssue(String(localized: "出口不可用")) }
+            let input = try await local.measurementInput(extra)
+            let session = try await makeDNSMeasurement(input)
+            await session.run(extra.sorted(), server: server, config: config, network: state, receive: receive)
+            await session.close()
+        }
+    }
+}
+
+@MainActor @Observable
+final class DNSOutletMeasurements {
+    struct Sample {
+        let date = Date.now
+        let ms: Int?
+        let detail: String
+        let timeout: Bool
+
+        init(_ row: DNSRecord?) {
+            let attempts = row?.probe?.attempts ?? []
+            ms = row.flatMap { $0.status == "NOERROR" && !$0.address.isEmpty ? $0.ms : nil }
+            timeout = ["budget", "timeout"].contains(attempts.last?.failure ?? "")
+            if let failure = attempts.last, !failure.failure.isEmpty {
+                detail = failure.failureTitle
+            } else if let row, row.status != "NOERROR" {
+                detail = DNSRecord.statusTitle(row.status)
+            } else if ms != nil {
+                detail = "example.com · A"
+            } else {
+                detail = String(localized: "没有可用的测试结果。", table: "DNS")
+            }
+        }
+    }
+
+    var filter = DNSOutletFilter()
+    var selected = Set<String>()
+    var order = DNSOutletOrder.original
+    var rows = [DNSOutlet]()
+    private(set) var samples = [String:Sample]()
+    private(set) var pending = Set<String>()
+    private(set) var total = 0
+    private(set) var error: String?
+    private var task: Task<Void,Never>?
+    var running: Bool { task != nil }
+    private var initialized = false
+
+    func load(model: DNSModel, server: DNSServer) {
+        rows = model.outletCandidates
+        if !initialized && !rows.isEmpty {
+            initialized = true
+            if let saved = model.outletFilters[server.id] {
+                filter = saved
+            } else if let current = rows.first(where: { $0.id == server.route }) {
+                filter.sources = [current.sourceID]
+            } else if server.route == "main", let source = model.overview?.current?.key {
+                filter.sources = [source]
+            }
+        }
+        filter.reconcile(rows)
+        selected.formIntersection(rows.map(\.id))
+        expire()
+    }
+
+    func visible(favorites: Set<String>) -> [DNSOutlet] {
+        let matches = filter.matches(rows, favorites: favorites)
+        return order.sorted(matches) { samples[$0]?.ms }
+    }
+
+    func start(_ ids: Set<String>, model: DNSModel, server: DNSServer, config: DNSSettings) {
+        guard !running, !ids.isEmpty else { return }
+        if !ids.isSubset(of: ["direct", "main"]) { order.beginMeasurement() }
+        error = nil
+        for id in ids { samples.removeValue(forKey: id) }
+        total = ids.count
+        pending = ids
+        task = Task {
+            do {
+                try await model.measure(ids, server: server, config: config) { id, row in
+                    guard !Task.isCancelled else { return }
+                    self.samples[id] = Sample(row)
+                    self.pending.remove(id)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = (error as? DNSIssue)?.localizedDescription ??
+                    String(localized: "无法完成 DNS 测速，请检查服务器和查询出口。", table: "DNS")
+            }
+            guard !Task.isCancelled else { return }
+            pending.removeAll()
+            task = nil
+        }
+    }
+
+    func expire() { samples = samples.filter { $0.value.date.timeIntervalSinceNow > -300 } }
+
+    func stop(reset: Bool = false) {
+        task?.cancel()
+        task = nil
+        pending.removeAll()
+        error = nil
+        if reset { samples.removeAll() }
+    }
+}

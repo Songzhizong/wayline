@@ -124,6 +124,9 @@ Helper 的编译依赖限于系统代理服务与共享网络值类型。订阅�
 ## 设计与协作偏好
 
 - **[DNS 管理](dns.md)已接入独立页面和本地解析服务。** 默认关闭，可选仅 Wayline 或由新版系统服务临时接管 macOS 默认 DNS，无需 TUN。保留系统分域，支持手动指定 VPN 后缀和隧道 DNS。Intel Mac 上本地代理配合 DoH 的无 TUN 接管已通过六轮公网解析与 TLS 复测。无有效 Hosts 映射时，两次 Codex 新对话均通过 WebSocket 首次握手，无重试。停用后恢复原 DNS。OpenVPN 在线时，已有 Hosts 映射的内网目标仍可达，企业分域 DNS 尚未实证。Fake-IP 只保存预设。
+  - Cloudflare 和 Google 预设默认跟随主要出口，阿里和腾讯默认直连。已保存的出口选择保持不变。
+  - DNS 服务器编辑器内切换[查询出口与跨订阅测速](dns.md#查询出口测速)，沿用[选择器设计稿](design/dns-outlet-picker.jpg)的筛选与列表布局。测速时默认实时按延迟升序排列，保留手选方向。返回或 Esc 保留原出口，点击名称才更改草稿。
+  - [诊断详情](dns.md#诊断详情)区分当前策略与单独测试，按连接显示出口、各次尝试耗时和失败原因。每个上游地址限时 5 秒。
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，可切换至[服务器](design/dns-servers.jpg)、[分域规则](design/dns-rules.jpg)、[Hosts](design/dns-hosts.jpg)和[查询记录](design/dns-queries.jpg)，顶栏提供[诊断弹窗](design/dns-diagnostics.jpg)。
   - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)和 [Hosts 映射](design/dns-hosts-editor.jpg)。
   - 高级设置包含[保护与解析](design/dns-advanced-protection.jpg)、[VPN 与局域网](design/dns-advanced-vpn.jpg)、[缓存与记录](design/dns-advanced-cache.jpg)和 [TUN 与 Fake-IP](design/dns-advanced-tun.jpg)。

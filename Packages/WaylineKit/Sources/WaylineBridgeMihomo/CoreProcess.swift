@@ -24,13 +24,13 @@ actor CoreProcess {
 
     var isRunning: Bool { child?.process.isRunning == true }
 
-    func start(yaml: Data, country: CountrySnapshot? = nil, delayOnly: Bool = false, timeout: Duration = .seconds(15)) async throws -> MihomoController {
+    func start(yaml: Data, country: CountrySnapshot? = nil, delayOnly: Bool = false, measureDNS: Bool = false, timeout: Duration = .seconds(15)) async throws -> MihomoController {
         try Task.checkCancellation()
         if let child, !child.process.isRunning { await waitForExit() }
         guard child == nil else { throw CoreProcessError.alreadyRunning }
         guard !yaml.isEmpty, yaml.count <= 16 << 20 else { throw CoreProcessError.failed }
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly)
+        let instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly, measureDNS: measureDNS)
         child = instance
         do {
             var length = UInt32(yaml.count).bigEndian
@@ -126,7 +126,7 @@ final class Child {
 
     deinit { try? input.close() }
 
-    static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, dns: Bool = false) throws -> Child {
+    static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, dns: Bool = false, measureDNS: Bool = false, probeDirectory: String? = nil) throws -> Child {
         let lock: FileHandle?
         if let directory = lockDirectory {
             let path = directory.appendingPathComponent(".wayline-core.lock").path
@@ -147,8 +147,11 @@ final class Child {
             process.arguments = [dns ? "dns" : (delayOnly ? "measure" : "run")]
             process.currentDirectoryURL = root
             process.environment = ["HOME": root.path, "TMPDIR": root.path, "PATH": "/usr/bin:/bin"]
-            if dns || (!delayOnly && lockDirectory != nil) {
-                guard let path = Child.linkDirectory else { throw CoreProcessError.unavailable }
+            if delayOnly && measureDNS {
+                // Private to this measurement. Never bind or replace the live DNS links.
+                process.environment?["WAYLINE_DNS_DIR"] = root.path
+            } else if dns || (!delayOnly && lockDirectory != nil) {
+                guard let path = probeDirectory ?? Child.linkDirectory else { throw CoreProcessError.unavailable }
                 process.environment?["WAYLINE_DNS_DIR"] = path
             }
             try country?.stage(root, for: process)

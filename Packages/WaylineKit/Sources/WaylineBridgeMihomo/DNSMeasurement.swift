@@ -1,0 +1,57 @@
+import Foundation
+import WaylineDomain
+
+/// Each worker owns one sequential DNS child. A separate measurement core may
+/// provide its own private dial socket without publishing any live route names.
+public struct DNSMeasurement: Sendable {
+    let routes: [String:String]
+    let directory: String?
+    public let close: @Sendable () async -> Void
+
+    init(routes: [String:String], directory: String?, close: @escaping @Sendable () async -> Void) {
+        self.routes = routes
+        self.directory = directory
+        self.close = close
+    }
+
+    public init(liveRoutes: [String:String]) {
+        self.init(routes: liveRoutes, directory: nil, close: {})
+    }
+
+    public func run(_ ids: [String], server: DNSServer, config: DNSSettings, network: DNSNetwork,
+                    receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async {
+        let workers = (0..<min(5, ids.count)).map { _ in DNSProcess(probeDirectory: directory) }
+        await withTaskGroup(of: (Int, String, DNSRecord?).self) { group in
+            var queue = ids.makeIterator()
+            func schedule(_ slot: Int) {
+                guard !Task.isCancelled, let id = queue.next() else { return }
+                let worker = workers[slot]
+                group.addTask {
+                    var target = server
+                    target.route = id
+                    var request = DNSRequest("measure", config: config, network: network,
+                                             routes: routes[id].map { [id: $0] } ?? [:])
+                    request.domain = "example.com"
+                    request.tests = [target]
+                    do {
+                        let result = try await worker.send(request)
+                        let row = result.records?.first
+                        return (slot, id, row?.route == id ? row : nil)
+                    } catch {
+                        await worker.stop()
+                        return (slot, id, nil)
+                    }
+                }
+            }
+            for slot in workers.indices { schedule(slot) }
+            while let (slot, id, row) = await group.next() {
+                guard !Task.isCancelled else { continue }
+                await receive(id, row)
+                schedule(slot)
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for worker in workers { group.addTask { await worker.stop() } }
+        }
+    }
+}

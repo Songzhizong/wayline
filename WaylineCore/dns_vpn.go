@@ -5,7 +5,6 @@ import (
 	"net"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/miekg/dns"
 	"golang.org/x/sys/unix"
@@ -53,7 +52,7 @@ func vpnDialer(ip string) (*net.Dialer, error) {
 	if dst.To4() == nil {
 		level, opt = unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF
 	}
-	return &net.Dialer{Timeout: 2 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
+	return &net.Dialer{Timeout: dnsAttempt, Control: func(_, _ string, c syscall.RawConn) error {
 		var fail error
 		if err := c.Control(func(fd uintptr) { fail = unix.SetsockoptInt(int(fd), level, opt, index) }); err != nil {
 			return err
@@ -62,13 +61,18 @@ func vpnDialer(ip string) (*net.Dialer, error) {
 	}}, nil
 }
 func vpnDNS(ctx context.Context, q *dns.Msg, ip string) (*dns.Msg, error) {
+	ctx, cancel := context.WithTimeout(ctx, dnsAttempt)
+	defer cancel()
 	dialer, err := vpnDialer(ip)
 	if err != nil {
 		return nil, err
 	}
 	for _, network := range []string{"udp", "tcp"} {
-		r, _, err := (&dns.Client{Net: network, Dialer: dialer, Timeout: 2 * time.Second}).ExchangeContext(ctx, q, net.JoinHostPort(ip, "53"))
-		if err != nil || !validReply(q, r) {
+		r, _, err := (&dns.Client{Net: network, Dialer: dialer, Timeout: dnsAttempt}).ExchangeContext(ctx, q, net.JoinHostPort(ip, "53"))
+		if err != nil {
+			return nil, err
+		}
+		if !validReply(q, r) {
 			return nil, unavailable
 		}
 		if !r.Truncated {

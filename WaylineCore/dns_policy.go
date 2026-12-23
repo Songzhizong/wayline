@@ -39,7 +39,8 @@ type dnsConfig struct {
 	Canary                                                                         string
 }
 type dnsEntry struct {
-	BuiltinRule                                                 bool `json:",omitempty"`
+	Probe                                                       *dnsReport `json:",omitempty"`
+	BuiltinRule                                                 bool       `json:",omitempty"`
 	Name, Kind, Rule, Source, Route, Transport, Status, Address string
 	MS, Time                                                    int64
 	TTL                                                         uint32
@@ -181,10 +182,11 @@ func (c *dnsConfig) pick(id, route string) (dnsServer, bool) {
 			s.Route = route
 		}
 		if s.Route != "direct" {
-			s.Route = c.Routes[s.Route]
-			if s.Route == "" {
+			resolved := c.Routes[s.Route]
+			if resolved == "" {
 				return s, false
 			}
+			s.Route = resolved
 		}
 		if (s.Transport == "UDP" || s.Transport == "TCP") && (!c.Plaintext || c.Strategy == "secure") {
 			return s, false
@@ -193,26 +195,32 @@ func (c *dnsConfig) pick(id, route string) (dnsServer, bool) {
 	}
 	return dnsServer{}, false
 }
-func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan) (*dns.Msg, dnsServer) {
+func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report *dnsReport) (*dns.Msg, dnsServer) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		msg *dns.Msg
-		s   dnsServer
+		msg   *dns.Msg
+		s     dnsServer
+		probe *dnsReport
 	}
 	run := func(id string) result {
+		// Parallel resolvers must not share a mutable trace.
+		var probe *dnsReport
+		if report != nil {
+			probe = &dnsReport{}
+		}
 		s, ok := c.pick(id, p.route)
-		if !ok {
-			return result{}
+		if !ok || p.rule == "代理节点" && s.Route != "direct" {
+			probe.finish(probe.begin(s, "proxy"), dnsFailure{kind: "route"})
+			return result{s: s, probe: probe}
 		}
-		if p.rule == "代理节点" && s.Route != "direct" {
-			return result{}
+		r, _ := c.exchange(ctx, q, s, probe)
+		return result{r, s, probe}
+	}
+	collect := func(v result) {
+		if report != nil {
+			report.Attempts = append(report.Attempts, v.probe.Attempts...)
 		}
-		r, err := c.exchange(ctx, q, s)
-		if err != nil {
-			return result{nil, s}
-		}
-		return result{r, s}
 	}
 	var last dnsServer
 	if c.Parallel && len(p.ids) > 1 && len(p.ids) <= 8 {
@@ -223,6 +231,7 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan) (*dns.M
 		for range p.ids {
 			select {
 			case v := <-results:
+				collect(v)
 				if v.msg != nil {
 					return v.msg, v.s
 				}
@@ -233,15 +242,20 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan) (*dns.M
 		}
 	} else {
 		for _, id := range p.ids {
+			if ctx.Err() != nil {
+				break
+			}
 			v := run(id)
+			collect(v)
 			if v.msg != nil {
 				return v.msg, v.s
 			}
 			last = v.s
 		}
 	}
-	if p.backup != "" {
+	if p.backup != "" && ctx.Err() == nil {
 		v := run(p.backup)
+		collect(v)
 		return v.msg, v.s
 	}
 	return nil, last
@@ -277,17 +291,26 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 		e.Source = "专用 DNS"
 		e.Route = "系统网络"
 		e.Transport = "UDP/TCP"
+		if len(ips) == 0 {
+			e.Probe.finish(e.Probe.begin(dnsServer{Route: "system"}, "response"), dnsFailure{kind: "private"})
+		}
 		for _, ip := range ips {
+			if ctx.Err() != nil {
+				break
+			}
+			var r *dns.Msg
+			var err error
+			trace := e.Probe.begin(dnsServer{Route: "system"}, "response")
 			if strings.HasPrefix(ip, "vpn:") {
-				if r, err := vpnDNS(ctx, q, ip[4:]); err == nil {
-					return r
-				}
+				trace.stage("vpn")
+				r, err = vpnDNS(ctx, q, ip[4:])
+			} else if net.ParseIP(ip) != nil {
+				r, err = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+			} else {
 				continue
 			}
-			if net.ParseIP(ip) == nil {
-				continue
-			}
-			if r, err := plainDNS(ctx, q, net.JoinHostPort(ip, "53")); err == nil {
+			e.Probe.finish(trace, err)
+			if err == nil {
 				return r
 			}
 		}
@@ -306,13 +329,13 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 		}
 	}
 	plan := c.plan(name, role)
-	r, s := c.upstream(ctx, q, plan)
+	r, s := c.upstream(ctx, q, plan, e.Probe)
 	e.BuiltinRule = !plan.customRule
 	e.Rule = plan.rule
 	e.Source = s.Name
 	e.Transport = s.Transport
 	e.Route = s.Route
-	if r == nil && s.Name == "" {
+	if r == nil && (s.Name == "" || e.Probe.routeUnavailable()) {
 		e.Status = "出口或服务器不可用"
 	}
 	return r
@@ -381,7 +404,7 @@ func (e *dnsEngine) answer(q *dns.Msg, role string) *dns.Msg {
 			entry dnsEntry
 		}
 		resolve := func() (any, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
 			defer cancel()
 			// Strip untrusted client-supplied extra records, including EDNS client subnet.
 			m := new(dns.Msg).SetQuestion(question.Name, question.Qtype)

@@ -10,14 +10,14 @@ public struct DNSServer: Codable, Identifiable, Equatable, Sendable {
     public init(_ id: String = UUID().uuidString, _ name: String = "", _ address: String = "", _ bootstrap: String = "") {
         self.id = id; self.name = name; self.address = address; self.bootstrap = bootstrap
     }
-    private static var cloudflare: Self {
-        var server = Self("cloudflare","Cloudflare","https://cloudflare-dns.com/dns-query","1.1.1.1 1.0.0.1")
+    private static func viaMain(_ id: String, _ name: String, _ address: String, _ bootstrap: String) -> Self {
+        var server = Self(id, name, address, bootstrap)
         server.route = "main"
         return server
     }
     public static let presets = [
-        cloudflare,
-        Self("google","Google","https://dns.google/dns-query","8.8.8.8 8.8.4.4"),
+        viaMain("cloudflare","Cloudflare","https://cloudflare-dns.com/dns-query","1.1.1.1 1.0.0.1"),
+        viaMain("google","Google","https://dns.google/dns-query","8.8.8.8 8.8.4.4"),
         Self("ali","阿里 DNS","https://dns.alidns.com/dns-query","223.5.5.5 223.6.6.6"),
         Self("tencent","腾讯 DNS","https://doh.pub/dns-query","1.12.12.12 120.53.53.53")
     ]

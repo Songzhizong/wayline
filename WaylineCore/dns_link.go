@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net"
@@ -50,7 +51,11 @@ func serveLink(name string, handle func(*net.UnixConn)) (*net.UnixListener, erro
 				conn.Close()
 				continue
 			}
-			go func() { defer conn.Close(); conn.SetDeadline(time.Now().Add(8 * time.Second)); handle(conn) }()
+			go func() {
+				defer conn.Close()
+				conn.SetDeadline(time.Now().Add(dnsQueryBudget + 2*time.Second))
+				handle(conn)
+			}()
 		}
 	}()
 	return listener, nil
@@ -75,20 +80,54 @@ type dnsDial struct {
 	Pooled         bool
 }
 
-func dialViaCore(ctx context.Context, addr, route string, pooled bool) (net.Conn, error) {
+// Frame the reply so the reader cannot consume any tunneled bytes.
+type dnsDialReply struct {
+	Failure string
+	Chain   []string
+}
+
+func (r dnsDialReply) write(w io.Writer) error {
+	data, err := json.Marshal(r)
+	if err != nil || len(data) > 65535 {
+		return unavailable
+	}
+	_, err = w.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(data))), data...))
+	return err
+}
+
+func readDNSDialReply(r io.Reader) (dnsDialReply, error) {
+	var size uint16
+	var reply dnsDialReply
+	if err := binary.Read(r, binary.BigEndian, &size); err != nil {
+		return reply, err
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return reply, err
+	}
+	err := json.Unmarshal(data, &reply)
+	return reply, err
+}
+
+func dialViaCore(ctx context.Context, addr, route string, pooled bool, trace *dnsTrace) (net.Conn, error) {
 	c, err := openLink(ctx, "dial")
 	if err != nil {
-		return nil, err
+		return nil, dnsFailure{kind: "core"}
 	}
-	var ok [1]byte
 	if json.NewEncoder(c).Encode(dnsDial{addr, route, pooled}) != nil {
 		c.Close()
-		return nil, unavailable
+		return nil, dnsFailure{kind: "core"}
 	}
-	if _, err := io.ReadFull(c, ok[:]); err != nil || ok[0] != 1 {
+	reply, err := readDNSDialReply(c)
+	if err != nil {
 		c.Close()
-		return nil, unavailable
+		return nil, err
 	}
+	if reply.Failure != "" {
+		c.Close()
+		return nil, dnsFailure{kind: reply.Failure}
+	}
+	trace.connected(reply.Chain)
 	// The per-request dial deadline must not kill subsequent DoH streams.
 	if pooled {
 		if err := c.SetDeadline(time.Time{}); err != nil {
@@ -111,13 +150,15 @@ func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 	proxy := rt.active.Proxies[req.Route]
 	rt.gate.RUnlock()
 	if proxy == nil || !rt.ready.Load() {
+		_ = (dnsDialReply{Failure: "route"}).write(conn)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dnsAttempt)
 	defer cancel()
 	m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "WaylineDNS", DstIP: addr.Addr(), DstPort: addr.Port()}
 	out, err := proxy.DialContext(ctx, m)
 	if err != nil {
+		_ = (dnsDialReply{Failure: classifyDNSFailure(err).kind}).write(conn)
 		return
 	}
 	defer out.Close()
@@ -128,7 +169,7 @@ func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 		conn.SetDeadline(time.Now().Add(lifetime))
 	}
 	out.SetDeadline(time.Now().Add(lifetime))
-	if _, err = conn.Write([]byte{1}); err != nil {
+	if err = (dnsDialReply{Chain: out.Chains()}).write(conn); err != nil {
 		return
 	}
 	go func() { io.Copy(out, conn); out.Close() }()
@@ -150,7 +191,7 @@ func (l linkedResolver) ExchangeContext(ctx context.Context, m *dns.Msg) (*dns.M
 		return nil, err
 	}
 	defer conn.Close()
-	r, _, err := (&dns.Client{Net: "tcp", Timeout: 6 * time.Second}).ExchangeWithConnContext(ctx, m, &dns.Conn{Conn: conn})
+	r, _, err := (&dns.Client{Net: "tcp", Timeout: dnsQueryBudget + time.Second}).ExchangeWithConnContext(ctx, m, &dns.Conn{Conn: conn})
 	if err != nil || !validReply(m, r) {
 		return nil, unavailable
 	}

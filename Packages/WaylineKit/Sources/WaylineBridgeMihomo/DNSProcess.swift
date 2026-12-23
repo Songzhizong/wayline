@@ -7,7 +7,8 @@ public enum DNSChannel {
     static let names = OSAllocatedUnfairLock(initialState: [String:String]())
     public static func routes(_ ids: [String], primary: String?) -> [String:String] {
         names.withLock { names in
-            var result = names.filter { ids.contains($0.key) }
+            let allowed = Set(ids)
+            var result = names.filter { allowed.contains($0.key) }
             if let primary { result["main"] = result[primary] }
             return result
         }
@@ -33,10 +34,11 @@ public struct DNSRecord: Decodable, Sendable, Identifiable {
     public let ms, time, ttl: Int
     public let hit: Bool
     public let builtinRule: Bool?
+    public let probe: DNSProbeReport?
     enum CodingKeys: String, CodingKey {
         case name = "Name", kind = "Kind", rule = "Rule", source = "Source", route = "Route"
         case transport = "Transport", status = "Status", address = "Address"
-        case ms = "MS", time = "Time", ttl = "TTL", hit = "Hit", builtinRule = "BuiltinRule"
+        case ms = "MS", time = "Time", ttl = "TTL", hit = "Hit", builtinRule = "BuiltinRule", probe = "Probe"
     }
 }
 
@@ -87,23 +89,33 @@ public struct DNSResponse: Decodable, Sendable {
 public actor DNSProcess {
     private var child: Child?
     private var ownsListeners = false
-    public init() {}
+    private let probeDirectory: String?
+    public init() { probeDirectory = nil }
+    init(probeDirectory: String?) { self.probeDirectory = probeDirectory }
     public var pid: Int32 { child?.process.processIdentifier ?? 0 }
 
     public func send(_ request: DNSRequest) throws -> DNSResponse {
-        if request.op == "start" || request.op == "probe" {
+        try Task.checkCancellation()
+        if request.op == "start" || request.op == "probe" || (request.op == "measure" && child == nil) {
             guard child == nil else { throw DNSIssue(String(localized: "已有 DNS 服务运行。", table: "DNS")) }
             let contents = Bundle.main.bundleURL.appending(path: "Contents")
             let hash = try Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))
             child = try Child.launch(contents.appending(path: "Helpers/WaylineCore"), digest: hash,
-                                     lockDirectory: nil, country: nil, delayOnly: false, dns: true)
+                                     lockDirectory: nil, country: nil, delayOnly: false, dns: true, probeDirectory: probeDirectory)
             ownsListeners = request.op == "start"
         }
         guard let child else { throw DNSIssue(String(localized: "DNS 服务未启动。", table: "DNS")) }
         let failure = DNSIssue(String(localized: "DNS 服务连接中断或超时。", table: "DNS"))
         var data = try JSONEncoder().encode(request)
         data.append(10)
-        let deadline = ContinuousClock.now.advanced(by: .seconds(["probe","check"].contains(request.op) ? 9 : 4))
+        // Core allows 12 s for DNS plus an independent 5 s HTTPS probe.
+        let timeout: Int = switch request.op {
+        case "probe": request.https ? 20 : 15
+        case "check": 15
+        case "measure": 7
+        default: 4
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
         var buffer = [UInt8](repeating: 0, count: 65536)
         var response = Data()
         var offset = 0

@@ -280,6 +280,27 @@ public struct MihomoBridge: CoreBridge {
                       rules: Dictionary(grouping: rules, by: \.payload))
     }
 
+    /// Only the explicitly selected, independent source nodes are compiled.
+    public func dnsMeasurement(_ input: RuntimeConfiguration) async throws -> DNSMeasurement {
+        guard input.target == .localOnly, input.configuration.mode == .direct,
+              input.configuration.personal.isEmpty, input.settings.proxy.credentialID == nil else {
+            throw RuntimeFailure.invalid
+        }
+        let output = try MihomoCompiler.compile(input)
+        let controller = try await process.start(yaml: output.yaml, delayOnly: true, measureDNS: true)
+        do {
+            let state = try await controller.configs()
+            guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {
+                throw RuntimeFailure.mismatch
+            }
+            let directory = URL(fileURLWithPath: controller.socketPath).deletingLastPathComponent().path
+            return DNSMeasurement(routes: output.names.forward, directory: directory, close: { [process] in await process.stop() })
+        } catch {
+            await process.stop()
+            throw RuntimeFailure.sanitized(error)
+        }
+    }
+
     /// Called on a dedicated bridge, independent of the app's live session.
     public func measurement(_ input: RuntimeConfiguration, aliases: [String: String]) async throws -> NodeMeasurement {
         let test = input.settings.kernel.speedTest

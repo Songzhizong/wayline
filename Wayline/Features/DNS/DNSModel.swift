@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import WaylineDomain
+import WaylineApplication
+import WaylineRuntimeAPI
 import WaylinePersistence
 import WaylineSystemProxy
 import WaylineBridgeMihomo
@@ -9,7 +11,13 @@ import WaylineBridgeMihomo
 final class DNSModel {
     private let files: DNSFiles?
     private let helper: HelperClient?
-    private weak var overview: OverviewModel?
+    private(set) weak var overview: OverviewModel?
+    let makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement
+    var outletFilters = [String: DNSOutletFilter]()
+    private func updateDependencies() {
+        let ids = Set(settings.servers.filter(\.enabled).map(\.route) + settings.rules.filter(\.enabled).map(\.route))
+        overview?.dnsOutlets = ids.subtracting(["", "main", "direct"])
+    }
     private let process = DNSProcess()
     private var task: Task<Void,Never>?
     private(set) var unreadable = false
@@ -37,6 +45,7 @@ final class DNSModel {
         files = environment.dnsFiles
         helper = environment.dnsHelper
         self.overview = overview
+        makeDNSMeasurement = environment.makeDNSMeasurement
         readSettings()
     }
 
@@ -44,6 +53,7 @@ final class DNSModel {
         guard let files, task == nil else { return }
         do {
             settings = try files.read()
+            updateDependencies()
             unreadable = false
             notice = nil
         } catch { unreadable = true }
@@ -84,6 +94,7 @@ final class DNSModel {
         try next.validate()
         try files?.save(next)
         settings = next
+        updateDependencies()
         if !settings.record { erase() }
         notice = nil
     }
@@ -111,7 +122,7 @@ final class DNSModel {
         await task.value
     }
 
-    private func snapshot() throws -> DNSNetwork {
+    func snapshot() throws -> DNSNetwork {
         let value = try MacDNS.current()
         if value.conflict {
             throw DNSIssue(String(localized: "检测到 VPN 或其他服务接管了默认 DNS，已让系统继续解析。请检查 VPN 分域配置。", table: "DNS"))

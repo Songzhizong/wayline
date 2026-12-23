@@ -1,0 +1,85 @@
+import Foundation
+import Testing
+import WaylineApplication
+import WaylineDomain
+
+struct DNSOutletTests {
+    private func sources() throws -> [ConfigurationCatalog] {
+        try ["A","B"].map { key in
+            let doc = try compilationDocument("""
+            proxies:
+              - {name: Example, type: http, server: example.invalid, port: 80}
+              - {name: Example2, type: http, server: example.invalid, port: 81}
+            """)
+            return ConfigurationCatalog(doc, label: key)
+        }
+    }
+
+    @Test func sameNameSeparateSubscriptions() throws {
+        let sources = try sources()
+        let first = try #require(sources[0].nodes.first?.id)
+        let second = try #require(sources[1].nodes.first?.id)
+        let rows = DNSOutlet.candidates(in: sources, loaded: [first:"Example", "group:test":"Example"],
+                                        regions: [first:.country("JP"), second:.country("HK")], chains: [])
+        #expect(rows.count == 5)
+        #expect(Set(rows.map(\.id)).count == rows.count)
+        var filter = DNSOutletFilter()
+        filter.sources = [sources[0].key]
+        filter.regions = ["JP"]
+        var selected = Set(filter.matches(rows, favorites: []).map(\.id))
+        #expect(selected == [first])
+        filter.sources = [sources[1].key]
+        filter.regions = ["HK"]
+        selected.formUnion(filter.matches(rows, favorites: []).map(\.id))
+        #expect(selected == [first,second])
+        filter.sources.insert(sources[0].key)
+        filter.regions.insert("JP")
+        filter.search = "EXAMPLE"
+        #expect(Set(filter.matches(rows, favorites: []).map(\.id)) == selected)
+        filter.favoritesOnly = true
+        #expect(filter.matches(rows, favorites: [second]).map(\.id) == [second])
+        filter.reconcile(rows.filter { $0.id == first })
+        #expect(filter.sources == [sources[0].key])
+        #expect(filter.regions == ["JP"])
+        #expect(filter.matches(rows, favorites: [second]).isEmpty)
+    }
+
+    @Test func latencyOrderUpdatesAsRepliesArrive() throws {
+        let rows = DNSOutlet.candidates(in: try sources(), loaded: [:], regions: [:], chains: [])
+        let ids = rows.map(\.id)
+        try #require(ids.count == 4)
+        var order = DNSOutletOrder.original
+        var replies = [String:Int]()
+        func visible() -> [String] { order.sorted(rows) { replies[$0] }.map(\.id) }
+        order.beginMeasurement()
+        #expect(order == .fastestFirst)
+        #expect(visible() == ids)
+        replies[ids[3]] = 102
+        #expect(visible() == [ids[3], ids[0], ids[1], ids[2]])
+        replies[ids[1]] = 47
+        replies[ids[2]] = 47
+        #expect(visible() == [ids[1], ids[2], ids[3], ids[0]])
+        order.toggle()
+        order.beginMeasurement()
+        #expect(visible() == [ids[3], ids[1], ids[2], ids[0]])
+        replies[ids[3]] = nil
+        #expect(visible() == [ids[1], ids[2], ids[0], ids[3]])
+        order.toggle()
+        replies[ids[3]] = 0
+        #expect(visible().first == ids[3])
+    }
+
+    @Test func composeOnlySelectedSourceNodes() throws {
+        let catalogs = try sources()
+        let ids = Set(catalogs.compactMap { $0.nodes.first?.id })
+        let filtered = DNSOutlet.independent(ids.union(["missing","group:test","direct","main"]), in: catalogs)
+        #expect(filtered == ids)
+        let selection = ProxySelection(profile: "", groups: [], state: .init())
+        let global = GlobalRoute(selection: selection, sources: catalogs, library: nil, primary: nil, pin: nil)
+        let plan = try ConfigurationComposer.compose(route: global, preview: nil, rules: nil, library: .init(),
+                                                     personal: nil, paused: true, mode: .direct, measurementNodes: filtered)
+        #expect(Set(plan.versions.keys) == Set(catalogs.map(\.id)))
+        #expect(Set(plan.dependencies.keys) == ids)
+        #expect(DNSOutlet.independent(ids, in: [catalogs[0]]).count == 1)
+    }
+}
