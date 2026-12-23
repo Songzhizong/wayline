@@ -56,9 +56,25 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         super.init()
         menu.autoenablesItems = false
         menu.delegate = self
-        item.menu = menu
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
+        }
         updateIcon()
         observeMeasurements()
+    }
+
+    @objc private func statusItemClicked(_ button: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp ||
+            (event?.type == .leftMouseDown && event?.modifierFlags.contains(.control) == true) {
+            session.panel.presentFromMenu()
+            return
+        }
+        // Temporarily attach the native menu so AppKit handles anchoring and keyboard navigation.
+        item.menu = menu
+        button.performClick(nil)
     }
 
     // Update only the affected native rows. Rebuilding an open menu drops its submenu.
@@ -101,6 +117,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        item.menu = nil
         tracking = false
         // AppKit can dispatch the selected command after this delegate callback.
         let token = generation
