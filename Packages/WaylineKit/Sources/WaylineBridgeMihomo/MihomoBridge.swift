@@ -298,7 +298,7 @@ public struct MihomoBridge: CoreBridge {
                 guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
                       ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
                 return try await controller.check(.init(address: address, method: "HEAD", proxy: name,
-                    timeout: min(30, test.timeout), generation: state.generation, follow: false), measurement: true)
+                    timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
             }
             return NodeMeasurement(latency: { node in
                 guard let name = names[aliases[node.id] ?? node.id] else { throw RuntimeFailure.unavailable }
@@ -327,7 +327,7 @@ public struct MihomoBridge: CoreBridge {
         guard let name = live.candidate.output.names.forward[node.id],
               let url = URL(string: live.candidate.kernel.speedTest.url) else { throw RuntimeFailure.unavailable }
         do {
-            return try await live.controller.delay(name: name, url: url, timeout: min(30, live.candidate.kernel.speedTest.timeout) * 1000)
+            return try await live.controller.delay(name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
         } catch ControllerError.rejected(504) { return nil }
         catch { throw RuntimeFailure.sanitized(error) }
     }

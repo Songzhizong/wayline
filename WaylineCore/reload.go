@@ -28,7 +28,11 @@ func parseReplacement(data []byte, live *runtimePlan) (*config.Config, *diagnost
 		RuleProviders: make(map[string]P.RuleProvider),
 	}
 	for _, name := range []string{"DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE"} {
-		next.Proxies[name] = live.Proxies[name]
+		p := live.Proxies[name]
+		if wrapped, ok := p.(probeRouter); ok {
+			p = wrapped.Proxy
+		}
+		next.Proxies[name] = p
 	}
 	for _, mapping := range raw.Proxy {
 		proxy, err := adapter.ParseProxy(mapping, adapter.WithTunnelForAPI(tunnel.Tunnel))

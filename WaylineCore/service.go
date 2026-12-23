@@ -8,9 +8,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	N "github.com/metacubex/mihomo/common/net"
@@ -146,8 +148,12 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	var spec serviceRequest
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	d.DisallowUnknownFields()
+	maxTimeout := 30
+	if rt.delayOnly {
+		maxTimeout = maxNodeTimeoutSeconds
+	}
 	if d.Decode(&spec) != nil || d.Decode(&struct{}{}) != io.EOF ||
-		spec.Timeout < 1 || spec.Timeout > 30 || (spec.Method != "GET" && spec.Method != "HEAD") ||
+		spec.Timeout < 1 || spec.Timeout > maxTimeout || (spec.Method != "GET" && spec.Method != "HEAD") ||
 		len(spec.Address) > 4096 || (spec.Proxy != "" && spec.Proxy != "DIRECT" && !strings.HasPrefix(spec.Proxy, "wl_")) {
 		w.WriteHeader(400)
 		return
@@ -180,7 +186,7 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 
 // Resolve explicit overrides against the verified graph under the same
 // lock as reload. Never hold that lock for the outbound network operation.
-func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, addr string, route chan serviceResponse) (net.Conn, error) {
+func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, addr string, route chan serviceResponse, attempt *probeAttempt) (net.Conn, error) {
 	m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "Wayline"}
 	if m.SetRemoteAddress(addr) != nil || m.DstPort == 0 {
 		return nil, unavailable
@@ -190,7 +196,13 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		rt.gate.RUnlock()
 		return nil, unavailable
 	}
+	if attempt != nil {
+		attempt.cfg = rt.active
+	}
 	if spec.Proxy == "" {
+		if attempt != nil {
+			m.RawSrcAddr = attempt
+		}
 		client, server := net.Pipe()
 		go rt.HandleTCPConn(&serviceConn{Conn: server, metadata: m, route: route}, m)
 		rt.gate.RUnlock()
@@ -201,7 +213,13 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 	if proxy == nil {
 		return nil, unavailable
 	}
-	conn, err := proxy.DialContext(ctx, m)
+	var conn C.Conn
+	var err error
+	if attempt != nil {
+		conn, err = attempt.dial(proxy, m)
+	} else {
+		conn, err = proxy.DialContext(ctx, m)
+	}
 	if timing, ok := ctx.Value(timingKey{}).(*chainTiming); ok {
 		timing.finish(conn, err)
 	}
@@ -216,7 +234,9 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 
 func (rt *localRuntime) service(parent context.Context, spec serviceRequest) serviceResponse {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(spec.Timeout)*time.Second)
-	defer cancel()
+	defer func() { cancel() }()
+	retryHop := -1
+	var retry *probeRetry
 	var timing *chainTiming
 	if rt.delayOnly {
 		// A measurement plan is immutable, with no reload endpoint.
@@ -227,7 +247,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 	}
 	start := time.Now()
 	address := spec.Address
-	for hop := 0; hop <= 5; hop++ {
+	for hop := 0; hop <= 5; {
 		req, err := http.NewRequestWithContext(ctx, spec.Method, address, nil)
 		if err != nil || !validServiceURL(req.URL) {
 			return serviceResponse{Failure: "redirect"}
@@ -235,9 +255,18 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		route := make(chan serviceResponse, 1)
 		// A fresh transport per hop: no ambient HTTP proxy, cookies, system
 		// fallback or connection pooling across routes. INNER has no app identity.
+		var attempt *probeAttempt
+		if !spec.ExitLookup {
+			attempt = &probeAttempt{ctx: ctx, ready: make(chan probeRetry, 1), retry: retry, redirected: retry != nil && hop != retryHop}
+		}
+		var handshakeFailed atomic.Bool
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			TLSHandshakeDone: func(_ tls.ConnectionState, e error) { handshakeFailed.Store(e != nil) },
+		}))
+		hopContext := ctx
 		transport := &http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 128 << 10,
 			DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
-				return rt.serviceDial(ctx, spec, addr, route)
+				return rt.serviceDial(hopContext, spec, addr, route, attempt)
 			}}
 		if spec.ExitLookup {
 			req.Header.Set("User-Agent", "Wayline/1.0")
@@ -253,9 +282,32 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		}
 		result.Milliseconds = max(1, time.Since(start).Milliseconds())
 		if err != nil {
+			// RoundTrip can return on cancellation while its detached TLS dial
+			// is still waiting for the peer. Each hop owns this transport.
+			timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded) || isTimeout(err)
+			transport.CloseIdleConnections()
+			if attempt != nil && retry == nil && parent.Err() == nil && (timedOut || handshakeFailed.Load() || handshakeError(err) || retryableTransport(err)) {
+				select {
+				case choice := <-attempt.ready:
+					retryCtx, stop := context.WithTimeout(parent, time.Duration(spec.Timeout)*time.Second)
+					if choice.other = choice.alternate(retryCtx); choice.other.IsValid() && rt.sameGeneration(spec.Generation) {
+						cancel()
+						ctx, cancel = retryCtx, stop
+						if timing != nil {
+							timing = &chainTiming{name: timing.name}
+							ctx = context.WithValue(ctx, timingKey{}, timing)
+						}
+						retry = &choice
+						retryHop = hop
+						continue
+					}
+					stop()
+				default:
+				}
+			}
 			var cert *tls.CertificateVerificationError
 			switch {
-			case ctx.Err() != nil:
+			case timedOut:
 				result.Failure = "timeout"
 			case errors.As(err, &cert):
 				result.Failure = "tls"
@@ -281,6 +333,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 					return serviceResponse{Failure: "redirect"}
 				}
 				address = next.String()
+				hop++
 				continue
 			}
 		}

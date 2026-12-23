@@ -247,8 +247,8 @@ final class NodesViewModel {
                             else { result = ServerProbe(.unsupported) }
                             try Task.checkCancellation()
                             await self?.connected(result, id: node.id)
-                            if server.preferences.mode == .connection ||
-                                (!result.state.positive && result.state != .unsupported) {
+                            // A preflight can reach a different DNS address than the full probe.
+                            if server.preferences.mode == .connection {
                                 return (node.id, .skipped)
                             }
                             if server.preferences.mode == .custom {

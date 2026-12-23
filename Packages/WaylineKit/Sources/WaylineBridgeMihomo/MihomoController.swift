@@ -84,12 +84,12 @@ struct MihomoController: Sendable {
 
     func delay(name: String, url: URL, timeout: Int = 5000) async throws -> Int {
         struct Delay: Decodable { let delay: Int }
-        guard (1...30000).contains(timeout), ["http", "https"].contains(url.scheme),
+        guard (1...60000).contains(timeout), ["http", "https"].contains(url.scheme),
               url.host != nil, url.user == nil, url.password == nil,
               let target = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { throw ControllerError.invalidRequest }
         let path = try "/proxies/" + resource(name) + "/delay?timeout=\(timeout)&url=" + target
-        return try await get(path, Delay.self, timeout: timeout + 1000).delay
+        return try await get(path, Delay.self, timeout: timeout * 2 + 1000).delay
     }
 
     struct Check: Encodable {
@@ -112,7 +112,7 @@ struct MihomoController: Sendable {
     }
     func check(_ check: Check, measurement: Bool = false) async throws -> Report {
         let data = try await request(measurement ? "/wayline/probe" : "/wayline/check", method: "POST", body: JSONEncoder().encode(check),
-                                     timeout: check.timeout * 1000 + 1500)
+                                     timeout: check.timeout * (check.exitLookup ? 1000 : 2000) + 1500)
         return try JSONDecoder().decode(Report.self, from: data)
     }
 

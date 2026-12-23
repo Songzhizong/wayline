@@ -36,6 +36,7 @@ const loopback = "127.0.0.1"
 type ports struct{ HTTP, SOCKS, Mixed int }
 type runtimePlan struct {
 	*config.Config
+	nodes       map[nodeKey]map[string]any
 	fixed       [32]byte
 	restartOnly bool
 	country     bool
@@ -132,6 +133,7 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 	// together. A worker already queued must never see old rules with new
 	// names (a missing adapter can fall through to DIRECT).
 	tunnel.UpdateRules([]C.Rule{rules.NewMatch("REJECT")}, nil, nil)
+	cfg.installProbeRoutes()
 	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 	tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
 	closeProviders(rt.active)
@@ -325,6 +327,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
 	unsubscribe := rt.events.subscribe()
 	defer unsubscribe()
+	cfg.installProbeRoutes()
 	executor.ApplyConfig(cfg.Config, true)
 	rt.active, rt.generation = cfg, 1
 	if !delayOnly && os.Getenv("WAYLINE_DNS_DIR") != "" {

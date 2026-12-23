@@ -283,13 +283,13 @@ def tcp_cases():
             dict(graph, **{'port': port(h), 'socks-port': port(s), 'mixed-port': port(m)}), command='measure'):
         info = api('/configs')
         assert not any(info[k] for k in ('mixed-port', 'port', 'socks-port'))
-        path = f'/proxies/A/delay?url=http://{HOST}:{target}/204&timeout=3000'
+        path = f'/proxies/A/delay?url=http://{HOST}:{target}/204&timeout=60000'
         with ThreadPoolExecutor(max_workers=20) as workers:
             assert all(result['delay'] > 0 for result in workers.map(api, [path] * 20))
         api('/connections', status=403)
         api('/wayline/check', 'POST', {}, status=403)
         custom = dict(address=f'http://{HOST}:{target}/204', method='HEAD', proxy='wl_n_probe',
-                      timeout=2, generation=info['wayline-generation'])
+                      timeout=60, generation=info['wayline-generation'])
         start = len(lab.attempts)
         response = api('/wayline/probe', 'POST', custom)
         assert response['Code'] == 204 and response['Milliseconds'] > 0

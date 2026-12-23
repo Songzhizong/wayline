@@ -11,8 +11,12 @@ import (
 	"github.com/metacubex/mihomo/log"
 )
 
-func TestOffline(t *testing.T) {
+func TestMain(m *testing.M) {
 	log.SetLevel(log.SILENT)
+	os.Exit(m.Run())
+}
+
+func TestOffline(t *testing.T) {
 	C.SetHomeDir(t.TempDir())
 	for _, tc := range []struct{ name, input, code string }{
 		{"empty", "{}", "invalid_configuration"},

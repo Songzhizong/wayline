@@ -75,8 +75,20 @@ private extension MenuSessionTests {
         editor.layoutSubtreeIfNeeded()
         try capture(editor, "server-editor")
         guard window.attachedSheet === sheet else { throw Failure("未挂载服务器编辑器") }
-        nodes.probeServer = { _, _ in ServerProbe(.refused) }
-        _ = try await nodes.measure([all[3]], concurrency: 1)
+        nodes.probeServer = { _, _ in ServerProbe(.timedOut) }
+        _ = try await nodes.measure(all, concurrency: 2)
+        guard nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
+              nodes.skipped == [all[3].id], nodes.connections[all[3].id] == .timedOut else {
+            throw Failure("连接预检超时后应继续通过节点检测目标")
+        }
+        for state in [ServerProbe.State.dns, .refused] {
+            nodes.probeServer = { _, _ in ServerProbe(state) }
+            _ = try await nodes.measure(all, concurrency: 2)
+            guard nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
+                  nodes.skipped == [all[3].id], nodes.connections[all[3].id] == state else {
+                throw Failure("系统预检失败不应跳过已选择的目标测速")
+            }
+        }
         let refused = nodes.summary(for: [all[3]], speed: model.settings.settings.kernel.speedTest)
         guard refused.failures == 1, refused.timeouts == 0, refused.retry == [all[3]] else {
             throw Failure("重测列表应限定在当前可见成员，连接拒绝不计为超时")

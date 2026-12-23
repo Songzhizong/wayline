@@ -10,7 +10,6 @@ import (
 
 func TestRuntimePolicy(t *testing.T) {
 	C.SetHomeDir(t.TempDir())
-	log.SetLevel(log.SILENT)
 	const base = "mode: rule\nrules: ['MATCH,REJECT']\n"
 	for _, tc := range []struct{ name, body, want string }{
 		{"no_listener", "", "listener_required"},

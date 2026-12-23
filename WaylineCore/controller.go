@@ -25,6 +25,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const maxNodeTimeoutSeconds = 60
+
 var unavailable = errors.New("controller unavailable")
 
 // Upstream's Unix server ignores secret, chmods 0666, and exposes arbitrary
@@ -121,7 +123,7 @@ func (rt *localRuntime) controller(parent int) (*http.Server, error) {
 		s.Close()
 		return nil, err
 	}
-	server := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
+	server := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: (2*maxNodeTimeoutSeconds + 5) * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { rt.handle(client, w, r) })}
 	go func() {
 		if err := server.Serve(parentSocket{s, parent}); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -142,7 +144,7 @@ func allowedDelay(s string) bool {
 	return err == nil && u.Scheme == "http" && u.Hostname() == loopback && u.Port() != "" && u.User == nil
 }
 
-// Use the same public URLTest as upstream getProxyDelay, with cancellation.
+// Measure the approved target through the selected outbound.
 // A slow node must never hold a configuration lock or a private HTTP slot.
 func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name string) {
 	q := r.URL.Query()
@@ -152,7 +154,7 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 		w.WriteHeader(403)
 		return
 	}
-	if err != nil || ms < 1 || ms > 30000 {
+	if err != nil || ms < 1 || ms > maxNodeTimeoutSeconds*1000 {
 		w.WriteHeader(400)
 		return
 	}
@@ -164,22 +166,38 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 	rt.gate.RLock()
+	cfg, generation := rt.active, rt.generation
 	proxy := tunnel.Proxies()[name]
 	rt.gate.RUnlock()
 	if proxy == nil {
 		w.WriteHeader(404)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(ms)*time.Millisecond)
-	defer cancel()
-	delay, err := proxy.URLTest(ctx, target, nil)
+	limit := time.Duration(ms) * time.Millisecond
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	attempt := &probeAttempt{ctx: ctx, cfg: cfg, ready: make(chan probeRetry, 1)}
+	delay, err := measureDelay(attempt, proxy, target)
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded) || isTimeout(err)
+	cancel()
+	if err != nil && r.Context().Err() == nil && (timedOut || retryableTransport(err) || handshakeError(err)) {
+		select {
+		case retry := <-attempt.ready:
+			ctx, cancel = context.WithTimeout(r.Context(), limit)
+			defer cancel()
+			if retry.other = retry.alternate(ctx); retry.other.IsValid() && rt.sameGeneration(generation) {
+				delay, err = measureDelay(&probeAttempt{ctx: ctx, cfg: cfg, retry: &retry}, proxy, target)
+				timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded) || isTimeout(err)
+			}
+		default:
+		}
+	}
 	switch {
-	case ctx.Err() != nil:
-		w.WriteHeader(504)
-	case err != nil || delay == 0:
-		w.WriteHeader(502)
-	default:
+	case err == nil && delay > 0:
 		_ = json.NewEncoder(w).Encode(map[string]uint16{"delay": delay})
+	case timedOut:
+		w.WriteHeader(504)
+	default:
+		w.WriteHeader(502)
 	}
 }
 

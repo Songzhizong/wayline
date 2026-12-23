@@ -161,6 +161,11 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		if needsProcess(root) && (parsed.General.FindProcessMode == process.FindProcessOff || !canIdentifyPeer()) {
 			return &diagnostic{Code: "process_lookup_failed"}
 		}
+		var defs probeDefinitions
+		if root.Decode(&defs) != nil {
+			return &diagnostic{Code: "invalid_configuration"}
+		}
+		output.nodes = defs.index()
 		output.Config = parsed
 	}
 	return nil
