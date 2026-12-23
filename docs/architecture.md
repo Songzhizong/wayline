@@ -28,7 +28,7 @@ Wayline 将 Clash 的订阅、策略组和默认分流与 Proxifier 的精细分
 
 | 领域 | 决策 | 理由及成本 |
 | --- | --- | --- |
-| 平台 | macOS 15.0+，Swift 6，Xcode，SwiftPM | 开发版为 Universal 2，发布版分 x86_64 与 arm64。较新 API 需提供 macOS 15 可用的实现 |
+| 平台 | macOS 15.0+，Swift 6，Xcode，SwiftPM | 命令行开发版默认使用本机架构，可选 Universal 2，发布版分 x86_64 与 arm64。较新 API 需提供 macOS 15 可用的实现 |
 | 界面 | SwiftUI，AppKit 补足菜单栏、窗口行为和高频表格 | 共用一个状态源。先用原生 Table，测出瓶颈再换 NSTableView |
 | 业务 | MainActor 管理视图状态，actor 串行协调会话，AsyncStream 传快照 | 异步等待期间仍可重入，所有操作携带会话代号并过滤过期结果 |
 | 数据面 | 方案 A+，独立进程 `WaylineCore` 引用固定版本的官方 mihomo Go Module | 随应用打包，校验摘要和签名。增强按需启用，官方二进制仅用于回归对照 |
@@ -63,7 +63,7 @@ Wayline 使用[本地代码签名](development.md#本地代码签名)，不依�
 
 ### 平台与交互约定
 
-正式接入后，应用嵌入已签名的 Universal 2 `WaylineCore`，由系统选择原生架构，构建时校验两个切片。检查所有可执行文件、依赖架构与最低系统版本。在 Intel 与 Apple silicon 真机分别验证安装授权、内核启动、TUN、休眠恢复和卸载。Rosetta 仅作补充测试。
+正式接入后，应用嵌入与目标架构匹配的已签名 `WaylineCore`，Universal 2 构建覆盖两种架构。检查所有可执行文件、依赖架构与最低系统版本。在 Intel 与 Apple silicon 真机分别验证安装授权、内核启动、TUN、休眠恢复和卸载。Rosetta 仅作补充测试。
 
 遵循 [Apple macOS 设计指南](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/) 和 [通用二进制构建说明](https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary)。侧边栏导航，主区用可搜索、多选的原生列表或表格，检查器按需展开。规则支持拖拽排序以及键盘移动，排序视图不改变实际优先级。菜单栏提供常用操作，复杂编辑留在主窗口。支持撤销、标准快捷键、深浅外观、VoiceOver 和减少动态效果。状态使用文字与图标，避免仅用颜色区分。
 

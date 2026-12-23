@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the dual-architecture check/run host without starting any services.
+# Build the check/run host without starting any services.
 set -euo pipefail
 cd "$(dirname "$0")"
 export GOWORK=off GOOS=darwin CGO_ENABLED=1
@@ -9,6 +9,12 @@ export CGO_LDFLAGS="-mmacosx-version-min=15.0"
 mkdir -p .build
 work=$(mktemp -d .build/core.XXXXXXXX)
 trap 'rm -r "$work"' EXIT
+debug_slice=
+if [[ "${1:-}" == --debug ]]; then
+    [[ $# == 2 && ( "$2" == arm64 || "$2" == x86_64 ) ]] || exit 64
+    debug_slice="$2"
+    shift
+fi
 case "${1:-}" in
     "") slices=(arm64 amd64) ;;
     arm64) slices=(arm64) ;;
@@ -16,11 +22,15 @@ case "${1:-}" in
     *) exit 64 ;;
 esac
 identity="$(python3 -I ../Scripts/signing.py --initialize)"
-if [[ $# == 0 ]]; then
+if [[ $# == 0 || -n "$debug_slice" ]]; then
     for arch in "${slices[@]}"; do
         GOARCH="$arch" go build -mod=readonly -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
     done
-    xcrun lipo -create "$work"/WaylineCore-{arm64,amd64} -output "$work/WaylineCore"
+    if [[ -n "$debug_slice" ]]; then
+        mv "$work/WaylineCore-${slices[0]}" "$work/WaylineCore"
+    else
+        xcrun lipo -create "$work"/WaylineCore-{arm64,amd64} -output "$work/WaylineCore"
+    fi
 else
     mkdir "$work/source"
     python3 -I source.py "$work/source"
@@ -29,11 +39,15 @@ else
 fi
 
 coreID=local.wayline.core
-if [[ $# == 0 && "${CONFIGURATION:-Debug}" != Release && "${WAYLINE_CONFIGURATION:-debug}" == debug ]]; then
+if [[ -n "$debug_slice" || ( $# == 0 && "${CONFIGURATION:-Debug}" != Release && "${WAYLINE_CONFIGURATION:-debug}" == debug ) ]]; then
     coreID=local.wayline.core.dev
 fi
 codesign --force -i "$coreID" --timestamp=none --sign "$identity" "$work/WaylineCore"
 codesign --verify --strict --all-architectures -R="certificate leaf = H\"$identity\"" "$work/WaylineCore"
+if [[ -n "$debug_slice" ]]; then
+    mv "$work/WaylineCore" ".build/WaylineCore-debug-$debug_slice"
+    exit 0
+fi
 if [[ $# != 0 ]]; then
     mv "$work/WaylineCore" ".build/WaylineCore-release-$1"
     mv "$work/source/WaylineCore-source.tar.gz" ".build/WaylineCore-release-$1.tar.gz"

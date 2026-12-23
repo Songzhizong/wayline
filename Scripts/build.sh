@@ -3,7 +3,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/modules.sh
 case "${1:-}" in
-    "") product=.build/Wayline.app; options=(-D DEBUG); slices=(x86_64 arm64); export WAYLINE_CONFIGURATION=debug; unset WAYLINE_SLICE ;;
+    ""|--universal)
+        [[ $# == 0 || ( $# == 1 && "$1" == --universal ) ]] || exit 64
+        product=.build/Wayline.app
+        options=(-D DEBUG)
+        export WAYLINE_CONFIGURATION=debug
+        if [[ $# == 0 ]]; then
+            if [[ "$(sysctl -in hw.optional.arm64)" == 1 ]]; then
+                export WAYLINE_SLICE=arm64
+            else
+                export WAYLINE_SLICE=x86_64
+            fi
+            slices=("$WAYLINE_SLICE")
+        else
+            unset WAYLINE_SLICE
+            slices=(x86_64 arm64)
+        fi
+        ;;
     --release)
         if [[ $# == 1 ]]; then
             "$0" --release arm64
@@ -16,7 +32,7 @@ case "${1:-}" in
         options=(-O -whole-module-optimization -num-threads 4)
         export WAYLINE_CONFIGURATION=release
         ;;
-    *) echo "usage: $0 [--release [arm64|x86_64]]" >&2; exit 64 ;;
+    *) echo "usage: $0 [--universal | --release [arm64|x86_64]]" >&2; exit 64 ;;
 esac
 destination="$product"
 work=
@@ -45,7 +61,9 @@ for arch in "${slices[@]}"; do
 done
 if [[ -n "${WAYLINE_SLICE:-}" ]]; then
     install -m 755 "$work/$WAYLINE_SLICE/Wayline" "$out/MacOS/Wayline"
-    xcrun strip -S "$out/MacOS/Wayline"
+    if [[ "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then
+        xcrun strip -S "$out/MacOS/Wayline"
+    fi
 else
     xcrun lipo -create "$work"/{arm64,x86_64}/Wayline -output "$out/MacOS/Wayline"
 fi

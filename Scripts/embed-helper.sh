@@ -39,7 +39,9 @@ fi
 daemon="$out/Helpers/$name"
 if [[ -n "${WAYLINE_SLICE:-}" ]]; then
     install -m 755 "$work/$WAYLINE_SLICE" "$daemon"
-    xcrun strip -S "$daemon"
+    if [[ "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then
+        xcrun strip -S "$daemon"
+    fi
 else
     xcrun lipo -create "$work"/{arm64,x86_64} -output "$daemon"
 fi

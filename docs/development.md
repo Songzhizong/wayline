@@ -24,7 +24,7 @@
 
 [系统代理与 WaylineHelper](system-proxy.md)包含独立恢复、安装、更新、卸载和实机验收说明。普通构建与回归不注册服务或写入系统代理。`./Scripts/test-approval.sh` 静态检查后台检测边界和服务清单，`./Scripts/test-uninstall.sh` 在临时目录检查卸载保护。两者均不代替实机授权、退出和立即重装。构建后运行 `./Scripts/test-update-archive.sh` 可在临时目录验证更新备份和失败保护。
 
-使用 Swift 6 工具链和 macOS SDK。在根目录执行 `./Scripts/test.sh` 测试本地包。独立命令行工具需要显式指定 Testing 框架路径，脚本会自动处理。执行 `./Scripts/build.sh` 编译两份原生程序、合并为 Universal 2 并验证本地签名。运行 `open .build/Wayline.app`。首次运行需要等待系统模块缓存生成。
+使用 Swift 6 工具链和 macOS SDK。在根目录执行 `./Scripts/test.sh` 测试本地包。独立命令行工具需要显式指定 Testing 框架路径，脚本会自动处理。执行 `./Scripts/build.sh` 按本机架构构建主程序、Helper 和 WaylineCore。需要验证两种架构时，执行 `./Scripts/build.sh --universal` 生成 Universal 2 开发版。两种命令均验证本地签名并输出到 `.build/Wayline.app`。运行 `open .build/Wayline.app`。首次运行需要等待系统模块缓存生成。
 
 命令行构建使用 SwiftPM 构建 WaylineStandalone 静态库，再用 swiftc 链接应用。首次构建或测试需要获取锁定版本的 Yams。构建脚本覆盖当前 Swift 源码和应用元数据。它不处理 Xcode Preview、资源目录编译和发行签名。新增图片、第三方依赖或服务时需复核构建路径。
 
