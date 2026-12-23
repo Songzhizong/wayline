@@ -2,15 +2,17 @@
 
 ## 安装
 
-适用于 macOS 15 及更高版本。接收者选择和自己电脑匹配的 Apple-Silicon 或 Intel 镜像，无需开发工具、构建证书或私钥。请通过独立可信渠道核对 SHA-256。安装说明在 DMG 和同版本的外置文本中，内容由[安装模板](../Configuration/DiskImage/Install.txt)生成。
+适用于 macOS 15 及更高版本。若发布附件中有 ZIP，可直接选择对应芯片的 ZIP，核对 SHA-256 后双击解压，阅读安装说明，再将 Wayline 拖入「应用程序」。ZIP 与 DMG 包含同一份已签名应用。接收者选择和自己电脑匹配的 Apple-Silicon 或 Intel 镜像，无需开发工具、构建证书或私钥。请通过独立可信渠道核对 SHA-256。安装说明在 DMG 和同版本的外置文本中，内容由[安装模板](../Configuration/DiskImage/Install.txt)生成。
 
 Wayline 使用本地自签名，未获 Apple Developer ID 签名或公证。系统可能拦截从网上下载的应用或后台服务。确认来源、文件完整性及警告原因后，按 [Apple 的单应用放行说明](https://support.apple.com/zh-cn/102445)操作。请勿关闭 Gatekeeper、移除隔离属性或安装信任根。若明确报告损坏、恶意软件、签名不匹配或管理策略禁止，请停止安装。主应用放行不代表后台服务获准运行。详见[授权与恢复](system-proxy.md#首次安装正式版)。
+
+如果首次拦截发生在打开 DMG 时，先点「完成」，用镜像旁的校验文件核对下载，然后查看「隐私与安全性」是否为这个镜像提供「仍要打开」。复制到「应用程序」后，系统还可能单独评估应用。缺少例外选项时联系发布者或设备管理员。自签名分发无法保证免提示打开。
 
 ## 生成和分享
 
 在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`。两份应用的版本、内核源码和许可必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明与数据库。两份镜像均通过后再写入 `dist/`。
 
-分享对应架构的 DMG、同名 .sha256 及安装说明。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
+分享对应架构的 ZIP、DMG、各自的 .sha256 及安装说明。GitHub Actions 创建的发布草稿在正文开头链接本标签的安装指南。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
 
 ```sh
 cd dist
@@ -33,13 +35,13 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 确需更换身份时，保留原版并通知接收者先通过旧版恢复网络、移除服务。记录并核对新旧证书指纹，归档本机旧 release-identity，显式选择新身份后重新打包。新证书即便同名也无法继承旧版 Helper 的信任。
 
-## 源码验证
-
 若不同签名的新版已经覆盖安装，先按[旧服务移除条件](system-proxy.md#更新与卸载)操作。原安装包的内外安装说明均含旧证书指纹。本机自行构建旧 DMG 时，也可向原构建者核实当时的发布记录 `~/Library/Application Support/WaylineBuild/release-identity`。
 
 没有旧 DMG 时，在装有旧服务的 Mac 上运行 `bash Scripts/retired-service.sh`。工具验证签名及正式服务标识，显示签名叶证书的 40 位指纹，并比对当前用户的历史构建记录。若来自其他机器，向当时的构建者核对。签名中提取的指纹用于识别设备上的二进制，发布者身份需要独立来源佐证。
 
 停止接管、确认网络恢复并停用旧 WaylineHelper 后，可把核实的指纹填入 Build 17 的「移除服务」。也可使用同一工具在终端移除已停止的服务。匹配本机构建记录时运行 `bash Scripts/retired-service.sh --remove`，其他情况下运行 `sudo /bin/bash Scripts/retired-service.sh --remove 已核实的旧证书指纹`。终端移除只清理固定的正式服务文件，保留 GUI、登录项与个人数据。恢复记录仍在时参见[独立应急恢复](system-proxy.md#独立应急恢复)。
+
+## 源码验证
 
 正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
 

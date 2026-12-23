@@ -63,4 +63,6 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum -c Wayline-*-SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Wayline ${GITHUB_REF_NAME#v}"
+          guide="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/distribution.md"
+          printf '首次安装可下载对应芯片的 ZIP，解压后将 Wayline 拖入「应用程序」。本版使用自签名，首次打开应用时 macOS 可能提示无法验证。\n\n[在线阅读安装说明（无需打开 DMG）](%s)\n' "$guide" > "$RUNNER_TEMP/wayline-notes.md"
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${GITHUB_REF_NAME#v}"
