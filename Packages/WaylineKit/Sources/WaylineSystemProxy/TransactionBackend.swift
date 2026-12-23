@@ -1,0 +1,30 @@
+import Foundation
+
+/// A lock covers selection, comparison and staging. Unlocking discards uncommitted changes.
+public protocol ProxyBackend: AnyObject {
+    func lock() throws
+    func unlock()
+    func preflight() throws
+    func targets(_ plan: ProxyPlan) throws -> [String]
+    func read(_ service: String) throws -> ProxySnapshot?
+    func write(_ snapshot: ProxySnapshot, service: String) throws
+    func commit() throws
+    func effective(_ plan: ProxyPlan) throws -> Bool
+    func restored(_ plan: ProxyPlan, services: [String]) throws -> Bool
+}
+
+public struct ProxySnapshot {
+    public var present: Bool
+    public var enabled: Bool
+    public var configuration: [String: Any]?
+
+    public init(present: Bool, enabled: Bool, configuration: [String: Any]?) {
+        self.present = present
+        self.enabled = enabled
+        self.configuration = configuration
+    }
+}
+
+public enum ProxyTransactionError: Error {
+    case conflict, busy, journal, unavailable, changed, targetsChanged, recovery
+}

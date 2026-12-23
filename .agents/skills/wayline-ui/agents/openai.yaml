@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wayline 原生界面开发与验收"
+  short_description: "按现有界面规范设计、实现和检查 Wayline 原生 macOS 界面"
+  default_prompt: "使用 $wayline-ui 对照现有界面规范检查当前页面，列出可复现的问题。"

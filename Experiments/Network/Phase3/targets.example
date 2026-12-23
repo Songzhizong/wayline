@@ -1,0 +1,5 @@
+# Replace "-" and 0 together. Numeric IPv4 and one TCP port only.
+# T1 = personal public test endpoint. T2 = VPN-only endpoint.
+# Leave an unused row unchanged. This file grants no network access.
+T1 - 0
+T2 - 0

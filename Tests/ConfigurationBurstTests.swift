@@ -1,0 +1,151 @@
+import WaylinePersistence
+
+// Pause a real signed session at precise boundaries. The app and its observer
+// keep running while the test delivers independent edits on the main actor.
+@MainActor private final class BurstRuntime: RuntimeService {
+    enum Boundary { case beforeInstall, afterInstall }
+    nonisolated let base: any RuntimeService
+    nonisolated var core: any CoreDefinition.Type { base.core }
+    var status: RuntimeStatus? { get async { await base.status } }
+    var boundary: Boundary?
+    var release: CheckedContinuation<Void, Never>?
+    var submissions = 0
+    var installs = 0
+    var stops = 0
+    var lastPlan: EffectiveConfiguration?
+
+    init(_ base: any RuntimeService) { self.base = base }
+
+    private func pause(_ here: Boundary) async {
+        guard boundary == here else { return }
+        boundary = nil
+        await withCheckedContinuation { release = $0 }
+    }
+
+    func resume() {
+        release?.resume()
+        release = nil
+    }
+
+    func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String], restart: Bool,
+               isCurrent: @escaping @Sendable () async -> Bool) async throws -> RuntimeStatus {
+        submissions += 1
+        let verified = try await base.apply(input, profile: profile, labels: labels, restart: restart) {
+            await self.pause(.beforeInstall)
+            return await isCurrent()
+        }
+        installs += 1
+        lastPlan = input.configuration
+        await pause(.afterInstall)
+        return verified
+    }
+
+    func stop() async { await base.stop(); stops += 1 }
+    func sample() async throws -> RuntimeSample { try await base.sample() }
+    func close(_ ids: Set<UUID>) async throws { try await base.close(ids) }
+    func latencyMilliseconds(for node: ProxyNode) async throws -> Int? { try await base.latencyMilliseconds(for: node) }
+    func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
+        try await base.checkService(target, revision: revision)
+    }
+}
+
+private extension MenuSessionTests {
+    static func configurationBurst(port: Int, web: Int) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var environment = AppEnvironment.localTest
+        guard let engine = environment.runtime else { throw Failure("缺少测试内核") }
+        let probe = BurstRuntime(engine)
+        environment.runtime = probe
+        environment.repository = SubscriptionFiles(data: root, subscriptions: root.appending(path: "sources"))
+        environment.settingsRepository = SettingsFiles(directory: root, legacyRates: false)
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let yaml = """
+        proxy-groups:
+          - {name: One, type: select, proxies: [DIRECT, REJECT]}
+          - {name: Two, type: select, proxies: [DIRECT, REJECT]}
+        rules: ['DOMAIN,one.invalid,One', 'MATCH,Two']
+        """
+        for name in ["Alpha", "Beta"] {
+            let url = root.appending(path: name + ".yaml")
+            try Data(yaml.utf8).write(to: url)
+            await session.subscriptions.importFiles([url])
+        }
+        try await waitFor("两份测试配置未就绪") { model.configurations.count == 2 && model.effective != nil }
+        let a = model.configurations[0].key, b = model.configurations[1].key
+        model.profile = a
+        model.mode = .rule
+        model.settings.update { $0.proxy.mixedPort.port = port }
+        model.settings.startLocal()
+        try await waitFor("连续变更测试启动失败") { model.power.phase == .localOnly && model.local?.status?.profile == a }
+        let firstSession = model.local?.status?.session
+        let computed = OverviewModel.testCompositionCount
+        let submitted = probe.submissions, installed = probe.installs
+        probe.boundary = .beforeInstall
+        model.profile = b
+        try await waitFor("未到达编译后写入前") { probe.release != nil }
+        model.profile = a
+        await Task.yield()
+        model.profile = b
+        guard let one = model.proxies.groups.first(where: { $0.name == "One" }),
+              let two = model.proxies.groups.first(where: { $0.name == "Two" }) else { throw Failure("缺少策略组") }
+        for i in 0..<1000 {
+            model.select(i.isMultiple(of: 2) ? .direct : .reject, in: one, using: model.proxies)
+            await Task.yield()
+        }
+        model.select(.reject, in: two, using: model.proxies)
+        var rule = PersonalRule()
+        rule.name = "Loopback"
+        rule.addresses = ["127.0.0.1"]
+        rule.exit = .direct
+        try await model.personal.saveRules([rule], revision: model.personal.value.revision)
+        try await waitFor("个人规则目录未就绪") { model.personal.catalog?.revision == model.personal.value.revision && !model.personal.busy }
+        guard OverviewModel.testCompositionCount == computed + 1, probe.submissions == submitted + 1,
+              probe.installs == installed else { throw Failure("刷新中重复组合或提交了过期配置") }
+        probe.resume()
+        try await waitFor("最终配置未生效") {
+            model.local?.status?.profile == b && model.local?.applying == false &&
+                model.proxies.selected(one)?.id == ProxyMember.reject.id
+        }
+        guard OverviewModel.testCompositionCount == computed + 2, probe.submissions == submitted + 2,
+              probe.installs == installed + 1, model.local?.status?.session == firstSession,
+              let plan = probe.lastPlan, plan.personal.map(\.id) == [rule.id],
+              [one, two].allSatisfy({ plan.selections["group:" + $0.id] == ProxyMember.reject.id }),
+              let revision = model.local?.status?.revision else { throw Failure("最终组合次数、配置或两个选组不正确") }
+        let result = try await engine.checkService(ServiceTarget("loopback", "http://127.0.0.1:\(web)/"), revision: revision)
+        guard result.code == 204, result.exit == "直连" else { throw Failure("个人直连规则未覆盖拒绝兜底") }
+        print("PASS burst: 1000 selections plus profile/rule edits; 2 compositions, 2 preparations, 1 verified install")
+
+        // Hold an already acknowledged write, then rotate credentials. The old
+        // listener must disappear while ordinary refresh work is still blocked.
+        probe.boundary = .afterInstall
+        model.select(.direct, in: two, using: model.proxies)
+        try await waitFor("未到达写入后") { probe.release != nil }
+        let stops = probe.stops
+        let login = try ProxyLogin(username: "local-test", password: "test-only")
+        guard model.settings.saveProxy(model.settings.settings.proxy, newLogin: login) else { throw Failure("未保存测试认证") }
+        try await waitFor("认证撤销排在刷新之后") { probe.stops > stops }
+        guard await engine.status == nil else { throw Failure("旧监听仍在运行") }
+        probe.resume()
+        try await waitFor("新认证未生效") {
+            model.local?.status?.listeners.credentialID == model.settings.settings.proxy.credentialID &&
+            model.local?.applying == false
+        }
+
+        probe.boundary = .afterInstall
+        model.select(.reject, in: two, using: model.proxies)
+        try await waitFor("未开始停止竞态检查") { probe.release != nil }
+        model.profile = a
+        model.settings.stopPower()
+        await model.power.waitUntilStopped()
+        guard await engine.status == nil else { throw Failure("停止未及时关闭监听") }
+        let writes = probe.installs
+        probe.resume()
+        try await waitFor("停止后的静态预览未就绪") { model.effective != nil && model.current?.key == a }
+        guard model.power.phase == .stopped, await engine.status == nil,
+              probe.installs == writes else { throw Failure("刷新在停止后重启了内核") }
+        print("PASS priority: credential revocation and stop completed with the refresh still suspended")
+    }
+}

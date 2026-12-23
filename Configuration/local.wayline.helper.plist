@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+    <key>Label</key><string>local.wayline.helper</string>
+    <key>ProgramArguments</key><array><string>/Library/Wayline/WaylineHelper</string></array>
+    <key>AssociatedBundleIdentifiers</key><array><string>local.wayline.app</string></array>
+    <key>MachServices</key><dict><key>local.wayline.helper.proxy</key><true/></dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+    <key>ThrottleInterval</key><integer>5</integer>
+</dict></plist>

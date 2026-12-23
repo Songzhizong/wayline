@@ -1,0 +1,34 @@
+Wayline @VERSION@（Build @BUILD@）安装说明
+适用于 macOS 15 或更高版本
+
+选择安装包
+在苹果菜单的「关于本机」查看芯片或处理器。Apple 芯片选择 Apple-Silicon，Intel 处理器选择 Intel。无需安装开发工具或导入证书。
+
+核对来源
+这是本地自签名版本，未经 Apple 公证。请从你信任的发布者获取安装包，并通过独立可信渠道核对 SHA-256。将 DMG 和同名 .sha256 文件放在一起，打开终端，进入下载目录后执行对应的一行。
+
+  shasum -a 256 -c Wayline-@VERSION@-@BUILD@-Apple-Silicon.dmg.sha256
+  shasum -a 256 -c Wayline-@VERSION@-@BUILD@-Intel.dmg.sha256
+
+结果应为 OK。如果校验失败、系统报告恶意软件或文件损坏，请停止安装并向发布者核实。不要关闭系统安全保护。
+本次签名证书 SHA-1 指纹（用于识别签名身份）为 @IDENTITY@。
+
+首次打开
+1. 双击 DMG，将 Wayline 拖入「应用程序」，推出磁盘镜像，再从「应用程序」打开 Wayline。
+2. 如果系统仅提示无法验证开发者或无法检查是否包含恶意软件，在核实来源和校验值后，可到「系统设置 → 隐私与安全性」找到 Wayline，点「仍要打开」并确认。受管理的 Mac 可能不允许此操作。
+   Apple 的说明 https://support.apple.com/zh-cn/102445
+3. 选「稍后设置」可使用本地代理。导入自己的配置并启动本地监听，按应用需要配置代理端口。不要把自己的订阅、备份或诊断发给陌生人。
+4. 需要系统代理时，在引导中点「安装并授权」，由这台 Mac 的管理员确认。若系统限制后台服务，请在「登录项与扩展」中允许 WaylineHelper。安装完成后仍需单独开启接管。只影响遵循系统代理的应用，TUN 尚未开放。
+
+更新与卸载
+如果新版仅用同一证书重新签名 Helper，正常退出原应用，再将新版拖入「应用程序」覆盖安装即可复用已授权的服务。若新版更新了 Helper 代码或更换签名身份，请先在原应用「设置 → 高级 → 应用管理」选择「准备更新…」，确认已退出和恢复网络后再替换，并按需重新安装服务。若恢复失败，保留原应用并停止替换。若已覆盖安装且提示服务版本不符，可点「重新安装」，按系统提示授权。若提示旧服务协议不兼容，请用原版恢复并移除服务。
+卸载请在同一卡片中选择「卸载 Wayline…」，默认保留个人数据。仅把应用拖进废纸篓无法移除独立的系统服务。
+
+源码与许可
+Wayline 采用 GNU GPL 第 3 版（GPL-3.0-only），不提供担保。请从本版发布页获取完整对应源码：https://github.com/Songzhizong/wayline/releases 。
+WaylineCore 包含 MetaCubeX/mihomo v1.19.35，可在「关于 Wayline → 开源许可」定位随附的内核源码。也可在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
+  WaylineCore-source.tar.gz    内核对应源码、依赖与构建脚本
+  GPL-3.0.txt                  GPLv3 许可全文
+  WaylineCore-SOURCE.txt       编译说明
+  GeoIP-Attribution.txt        DB-IP Country Lite 数据库署名和 CC BY 4.0 许可
+Yams 和 LibYAML 的 MIT 许可见应用内「开源许可」。重新分享时请保留完整应用、上述文件及本版完整源码的获取方式。

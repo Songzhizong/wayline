@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+bin="$PWD/../.build/phase2"
+case "$1" in
+  paths|nw) bin="$PWD/../.build/phase3"; program="$bin/$1" ;;
+  refresh|probe|native|guard) program="$bin/$1" ;;
+  *) exit 2 ;;
+esac
+shift
+home=$(mktemp -d "$bin/home.XXXXXX")
+trap 'rm -rf "$home"' EXIT
+profile="$PWD/loop.sb"
+cd "$home"
+env -i HOME="$home" TMPDIR="$home" PATH=/usr/bin:/bin LAB_LOCAL=1 GODEBUG=netdns=go /usr/bin/sandbox-exec -f "$profile" "$program" "$@"

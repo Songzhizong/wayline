@@ -1,0 +1,83 @@
+"""Signed isolated UI harness. A real client and target verify a live rule edit."""
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import secrets
+import select
+import socket
+import subprocess
+import sys
+
+host = '127.0.0.1'
+with socket.socket() as reservation, socket.socket(type=socket.SOCK_DGRAM) as udp:
+    reservation.bind((host, 0))
+    address = reservation.getsockname()
+    udp.bind(address)
+    with socket.socket() as extra, socket.socket(type=socket.SOCK_DGRAM) as extra_udp:
+        extra.bind((host, 0))
+        extra_udp.bind(extra.getsockname())
+        second = extra.getsockname()[1]
+
+def marker(name):
+    assert select.select([app.stdout], [], [], 45)[0]
+    line = app.stdout.readline()
+    assert line.strip() == name, (line, app.poll())
+
+def client():
+    s = socket.create_connection(address, 4)
+    s.sendall(f'CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n'.encode() + token)
+    return s
+
+class Website(BaseHTTPRequestHandler):
+    def do_CONNECT(self):
+        # A synthetic proxy pair on one socket. Never opens outbound connections.
+        if self.path != "127.0.0.1:23456":
+            return self.send_error(400)
+        self.connection.settimeout(5)
+        self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+        for expected in (b"CONNECT 127.0.0.1:34567 ", b"HEAD /chain-test "):
+            if not self.rfile.readline(4096).startswith(expected):
+                return
+            while True:
+                line = self.rfile.readline(4096)
+                if not line:
+                    return
+                if line == b"\r\n":
+                    break
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as target:
+    Thread(target=website.serve_forever, daemon=True).start()
+    target.bind((host, 0))
+    target.listen()
+    target.settimeout(5)
+    port = target.getsockname()[1]
+    token = secrets.token_bytes(24)
+    app = subprocess.Popen([sys.argv[1], '--local-runtime', str(website.server_port), str(second), str(address[1])], stdout=subprocess.PIPE)
+    try:
+        marker(b'LISTENING')
+        with client() as old, target.accept()[0] as incoming:
+            incoming.settimeout(5)
+            assert incoming.recv(len(token), socket.MSG_WAITALL) == token
+            marker(b'RELOADED')
+            old.sendall(token)
+            assert incoming.recv(len(token), socket.MSG_WAITALL) == token
+            with client():
+                assert not select.select([target], [], [], 1)[0], 'new request bypassed REJECT'
+        assert app.wait(timeout=40) == 0
+        result = app.stdout.read().decode().strip()
+        assert "PASS signed AppSession" in result, result
+        print(result)
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            app.wait(timeout=10)
+    subprocess.run([sys.argv[1], '--configuration-burst', str(address[1]), str(website.server_port)],
+                   timeout=120, check=True)

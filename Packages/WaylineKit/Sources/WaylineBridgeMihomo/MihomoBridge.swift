@@ -1,0 +1,471 @@
+import Foundation
+import Network
+import Synchronization
+import WaylineApplication
+import WaylineCoreSPI
+import WaylineRuntimeAPI
+import WaylineDomain
+import Yams
+
+private extension CoreProcessError {
+    var failure: RuntimeFailure {
+        switch self {
+        case .alreadyRunning: .alreadyRunning
+        case .untrustedCore: .untrustedCore
+        case .unavailable: .environmentUnavailable
+        case .timeout: .startupTimeout
+        case .processLookup: .processLookup
+        case .failed: .startupFailed
+        }
+    }
+}
+
+public struct MihomoBridge: CoreBridge {
+    /// Allow the host to detach consumers before a listener is replaced.
+    public var beforeListenerStop: (@Sendable () async -> Void)?
+    public static let descriptor = CoreDescriptor(name: "mihomo", version: CoreProcess.expectedVersion)
+
+    public static func preview(_ rule: PersonalRule, target: String) -> String? {
+        try? rule.expression(target: target)
+    }
+
+    public struct Candidate: Sendable, CustomStringConvertible {
+        public var description: String { "MihomoBridge.Candidate(已隐藏)" }
+        let output: MihomoCompilation
+        let listeners: ProxySettings
+        let login: ProxyLogin?
+        let kernel: KernelSettings
+        let profile: String
+        let labels: [String:String]
+        let outletRegions: [String: ServerRegion]
+        let personalNames: [UUID:String]
+        var pins: [String:String] { output.pins }
+        let fallback: String
+
+        private struct Dial: Hashable, Sendable {
+            let relay: String
+            let host: String
+            let port: Int
+
+            init(_ relay: String, _ host: String, _ port: Int) {
+                self.relay = relay
+                let name = host.lowercased()
+                self.host = IPv6Address(name)?.debugDescription ?? (name.hasSuffix(".") ? String(name.dropLast()) : name)
+                self.port = port
+            }
+        }
+        private let paths: [Dial: [Connection.RelayPath]]
+
+        init(_ input: RuntimeConfiguration, profile: String, labels: [String:String], loadCountry: () throws -> Data? = { nil }) throws {
+            let result = try MihomoCompiler.compile(input, loadCountry: loadCountry)
+            output = result
+            listeners = input.settings.proxy
+            login = input.login?.value
+            kernel = input.settings.kernel
+            self.profile = profile
+            self.labels = labels
+            self.outletRegions = input.outletRegions
+            personalNames = Dictionary(input.library.rules.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            fallback = try result.names.resolve(input.configuration.fallback)
+            // Index the exact dialer names and endpoints installed in this generation.
+            // Keep collisions, including source nodes that also use dialer-proxy.
+            let chains = Dictionary(uniqueKeysWithValues: input.library.chains.map { (PersonalLibrary.key($0.id), $0.name) })
+            var paths = [Dial: [Connection.RelayPath]]()
+            for endpoint in result.dialerEndpoints {
+                let id = endpoint.id
+                let chain = chains[id]
+                let finalID = chain == nil ? id : input.configuration.dependencies[id]?.last
+                let region = input.outletRegions[id] ?? finalID.flatMap { input.outletRegions[$0] }
+                paths[Dial(endpoint.relay, endpoint.host, endpoint.port), default: []].append(
+                    .init(chain: chain, finalNode: finalID.flatMap { labels[$0] }, region: region))
+            }
+            self.paths = paths
+        }
+
+        func relayPaths(_ item: MihomoController.Connection) -> [Connection.RelayPath] {
+            let meta = item.metadata
+            guard meta.type == "Inner", meta.inboundName.isEmpty, item.rule.isEmpty, item.rulePayload.isEmpty,
+                  let dialer = item.chains?.last, let port = Int(meta.destinationPort), !paths.isEmpty else { return [] }
+            let host = meta.host.isEmpty ? meta.destinationIP : meta.host
+            return paths[Dial(dialer, host, port)] ?? []
+        }
+
+        // Mihomo reports the actual outlet first. Later entries may be selectors, not physical hops.
+        func connectionExit(_ chain: [String], known: Bool) -> Connection.Exit {
+            switch chain.first {
+            case "DIRECT": return .direct
+            case "REJECT", "REJECT-DROP": return .reject
+            default: break
+            }
+            guard known, let first = chain.first, let ids = output.names.reverse[first],
+                  let id = ids.first(where: { labels[$0] != nil }), let name = labels[id] else { return .unknown }
+            let hops = chain.compactMap { key in
+                output.names.reverse[key]?.compactMap { labels[$0] }.first
+            }
+            // A subscription node can have several aliases. Never borrow a conflicting alias's flag.
+            let regions = ids.compactMap { outletRegions[$0] }
+            let region = regions.allSatisfy { $0 == regions.first } ? regions.first : .unknown
+            return .init(.proxy, name, hops: hops, region: id.hasPrefix("group:") ? .unknown : region)
+        }
+
+        // Only change a live selector when the exact bytes differ solely in its default.
+        func selectionChange(from old: Candidate) -> (String, String)? {
+            let changed = pins.filter { old.pins[$0.key] != $0.value }
+            guard output.country?.digest == old.output.country?.digest, changed.count == 1, let (group, member) = changed.first, let previous = old.pins[group],
+                  var tree = try? Yams.compose(yaml: String(decoding: old.output.yaml, as: UTF8.self)),
+                  let i = tree["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }),
+                  tree["proxy-groups"]?[i]?["default-selected"]?.string == previous else { return nil }
+            tree["proxy-groups"]?[i]?["default-selected"] = Node(member, .implicit, .doubleQuoted)
+            guard let encoded = try? Yams.serialize(node: tree, width: -1, allowUnicode: true, sortKeys: true),
+                  Data(encoded.utf8) == output.yaml else { return nil }
+            return (group, member)
+        }
+    }
+    public struct Active: CoreState {
+        public func sameAuthentication(_ input: RuntimeConfiguration) -> Bool {
+            input.matchesAuthentication(listeners: candidate.listeners, login: candidate.login)
+        }
+        let candidate: Candidate
+        let controller: MihomoController
+        public let status: RuntimeStatus
+        let generation: Int
+        let rules: [String: [MihomoController.Rule]]
+    }
+    private let process: CoreProcess
+    private let checker: CoreChecker
+    // This bridge is bound to one pinned core binary. Keep only digests of
+    // successful offline checks, never credentials, YAML or failed results.
+    private final class ValidationCache: Sendable {
+        struct Key: Equatable {
+            let content: Data
+            let country: Data?
+        }
+        let keys = Mutex<[Key]>([])
+    }
+    private let validated = ValidationCache()
+
+    private let loadCountry: @Sendable () throws -> Data?
+
+    public func countries(_ addresses: [String], data: Data) async throws -> [String] {
+        try await checker.countries(addresses, data: data)
+    }
+
+    public func validateCountry(_ data: Data) async throws {
+        try await checker.validateCountry(data)
+    }
+
+    public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil,
+                loadCountry: @escaping @Sendable () throws -> Data? = { nil }) {
+        self.loadCountry = loadCountry
+        process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory)
+        checker = CoreChecker(executable: executable, expectedSHA256: expectedSHA256)
+    }
+
+    public func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
+                        reusing active: Active?) async throws -> Preparation<Candidate, Active> {
+        do {
+            let next = try Candidate(input, profile: profile, labels: labels) {
+                if let current = active?.candidate.output.country { return current.data }
+                return try loadCountry()
+            }
+            if let old = active, old.candidate.output.yaml == next.output.yaml,
+               old.candidate.output.country?.digest == next.output.country?.digest {
+                let verified = try await verify(next, old.controller, old.status.session, old.generation, previous: old)
+                try Task.checkCancellation()
+                if old.candidate.kernel == next.kernel, old.candidate.listeners == next.listeners,
+                   old.candidate.output.revision.mode == next.output.revision.mode,
+                   old.candidate.output.revision.sources == next.output.revision.sources,
+                   old.candidate.output.revision.library == next.output.revision.library,
+                   old.candidate.profile == next.profile, old.candidate.labels == next.labels,
+                   old.candidate.outletRegions == next.outletRegions {
+                    return .verified(old)
+                }
+                return .verified(verified)
+            }
+            let key = ValidationCache.Key(content: next.output.revision.contentDigest, country: next.output.country?.digest)
+            if !validated.keys.withLock({ $0.contains(key) }) {
+                let check = try await checker.check(next.output)
+                guard check.valid else { throw RuntimeFailure.invalid }
+                validated.keys.withLock {
+                    if !$0.contains(key) {
+                        if $0.count == 8 { $0.removeFirst() }
+                        $0.append(key)
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            return .ready(next)
+        } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    public func install(_ next: Candidate, replacing old: Active?, restart: Bool) async throws -> Active {
+        do {
+            let api: MihomoController, session: UUID, generation: Int
+            if !restart, let old, old.candidate.output.country?.digest == next.output.country?.digest,
+               old.candidate.listeners == next.listeners, old.candidate.kernel == next.kernel {
+                do {
+                    if let (group, member) = next.selectionChange(from: old.candidate) {
+                        try await old.controller.select(group: group, member: member)
+                    } else {
+                        try await old.controller.reload(yaml: next.output.yaml)
+                    }
+                    api = old.controller
+                    session = old.status.session
+                    generation = old.generation + 1
+                } catch ControllerError.rejected(409) {
+                    // The host cannot replace this graph safely while traffic is active.
+                    try Task.checkCancellation()
+                    await stop()
+                    api = try await process.start(yaml: next.output.yaml, country: next.output.country)
+                    session = UUID()
+                    generation = 1
+                }
+            } else {
+                if old != nil { await stop() }
+                try Task.checkCancellation()
+                api = try await process.start(yaml: next.output.yaml, country: next.output.country)
+                session = UUID()
+                generation = 1
+            }
+            return try await verify(next, api, session, generation, previous: old)
+        } catch {
+            if let old, case ControllerError.rejected(let code) = error,
+               [400, 409, 422].contains(code),
+               (try? await verify(old.candidate, old.controller, old.status.session, old.generation, previous: old)) != nil {
+                if code == 422 { throw CoreRejection(.processLookup) }
+                throw CoreRejection(RuntimeFailure.invalid)
+            }
+            if let failure = error as? CoreProcessError { throw failure.failure }
+            throw RuntimeFailure.sanitized(error)
+        }
+    }
+
+    public func stop() async {
+        await beforeListenerStop?()
+        await process.stop()
+    }
+
+    public func restore(_ previous: Active) async throws -> Active {
+        do {
+            let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country)
+            return try await verify(previous.candidate, api, UUID(), 1, previous: nil)
+        } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    private func verify(_ candidate: Candidate, _ api: MihomoController, _ session: UUID, _ generation: Int, previous: Active?) async throws -> Active {
+        let listener = candidate.listeners
+        func port(_ item: ProxyPort) -> Int { item.enabled ? item.port : 0 }
+        async let version = api.version()
+        async let ruleReport = api.rules()
+        let config = try await api.configs()
+        let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
+        guard config.mode.lowercased() == "rule", !config.allowLan, !config.tun.enable,
+              config.bindAddress == "127.0.0.1", config.generation == generation, config.udp == expectedUDP,
+              config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
+              config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
+        else { throw RuntimeFailure.mismatch }
+        let proxies = candidate.pins.isEmpty ? [:] : try await api.proxies()
+        for (name, member) in candidate.pins {
+            guard proxies[name]?.now == member, proxies[name]?.all?.contains(member) == true else { throw RuntimeFailure.mismatch }
+        }
+        let rules = try await ruleReport
+        guard rules.count == candidate.output.rules.count, rules.last?.proxy == candidate.fallback,
+              rules.enumerated().allSatisfy({ $0.offset == $0.element.index }),
+              await process.isRunning else { throw RuntimeFailure.mismatch }
+        let status = RuntimeStatus(session: session, revision: UUID(), mode: candidate.output.revision.mode,
+            listeners: listener, udp: config.udp, profile: candidate.profile, since: .now,
+            sessionStarted: previous.flatMap { $0.status.session == session ? $0.status.sessionStarted : nil } ?? .now)
+        DNSChannel.names.withLock { $0 = candidate.output.names.forward }
+        return Active(candidate: candidate, controller: api, status: status, generation: generation,
+                      rules: Dictionary(grouping: rules, by: \.payload))
+    }
+
+    /// Called on a dedicated bridge, independent of the app's live session.
+    public func measurement(_ input: RuntimeConfiguration, aliases: [String: String]) async throws -> NodeMeasurement {
+        let test = input.settings.kernel.speedTest
+        guard let url = URL(string: test.url), input.target == .localOnly,
+              input.configuration.mode == .direct, input.configuration.personal.isEmpty,
+              input.settings.proxy.credentialID == nil else { throw RuntimeFailure.invalid }
+        let output = try MihomoCompiler.compile(input)
+        let names = output.names.forward
+        let controller = try await process.start(yaml: output.yaml, delayOnly: true)
+        do {
+            let state = try await controller.configs()
+            guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {
+                throw RuntimeFailure.mismatch
+            }
+            @Sendable func check(_ node: ProxyNode, _ address: String) async throws -> MihomoController.Report {
+                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
+                      ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
+                return try await controller.check(.init(address: address, method: "HEAD", proxy: name,
+                    timeout: min(30, test.timeout), generation: state.generation, follow: false), measurement: true)
+            }
+            return NodeMeasurement(latency: { node in
+                guard let name = names[aliases[node.id] ?? node.id] else { throw RuntimeFailure.unavailable }
+                do { return try await controller.delay(name: name, url: url, timeout: test.timeout * 1000) }
+                catch ControllerError.rejected(504) { return nil }
+                catch { throw RuntimeFailure.sanitized(error) }
+            }, custom: { node, address in
+                let report = try await check(node, address)
+                if report.failure == "timeout" { return nil }
+                guard report.failure.isEmpty, report.code > 0 else { throw RuntimeFailure.communication }
+                // Even a login challenge or HEAD-not-allowed response proves HTTP reachability.
+                return report.milliseconds
+            }, chain: { node, address in
+                let report = try await check(node, address)
+                return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
+                    responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
+                    timedOut: report.failure == "timeout")
+            }, close: { [process] in await process.stop() })
+        } catch {
+            await process.stop()
+            throw RuntimeFailure.sanitized(error)
+        }
+    }
+
+    public func latencyMilliseconds(for node: ProxyNode, in live: Active) async throws -> Int? {
+        guard let name = live.candidate.output.names.forward[node.id],
+              let url = URL(string: live.candidate.kernel.speedTest.url) else { throw RuntimeFailure.unavailable }
+        do {
+            return try await live.controller.delay(name: name, url: url, timeout: min(30, live.candidate.kernel.speedTest.timeout) * 1000)
+        } catch ControllerError.rejected(504) { return nil }
+        catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    public func exitLookup(_ query: ExitQuery, in live: Active) async throws -> ExitReply {
+        guard let url = query.url else { throw RuntimeFailure.unavailable }
+        let report = try await live.controller.check(.init(address: url.absoluteString, method: "GET", proxy: "",
+            timeout: 8, generation: live.generation, follow: false, exitLookup: true))
+        guard report.code == 200, let data = report.body else { throw RuntimeFailure.unavailable }
+        let names = live.candidate.output.names
+        let chain = (report.chain ?? []).reversed().compactMap { item in
+            item == "DIRECT" ? "直连" : names.reverse[item]?.compactMap { live.candidate.labels[$0] }.first
+        }
+        return ExitReply(data, route: chain.isEmpty ? nil : chain.joined(separator: " → "))
+    }
+
+    public func checkService(_ target: ServiceTarget, in live: Active) async throws -> ServiceResult {
+        let names = live.candidate.output.names
+        let proxy: String
+        if target.outlet.isEmpty { proxy = "" }
+        else if let value = names.forward[target.outlet],
+                value == "DIRECT" || live.candidate.labels[target.outlet] != nil { proxy = value }
+        else { return ServiceResult(.unavailable) }
+        let report = try await live.controller.check(.init(address: target.address, method: target.method,
+            proxy: proxy, timeout: target.timeout, generation: live.generation, follow: target.follow))
+        let outlet = live.candidate.connectionExit([report.exit], known: true)
+        let state: ServiceResult.State = switch report.failure {
+        case "timeout": .timeout
+        case "tls": .tls
+        case "redirect": .redirect
+        case "": ServiceResult.classify(code: report.code, expected: target.expected)
+        default: .connection
+        }
+        return ServiceResult(state, milliseconds: report.milliseconds, code: report.code,
+                             outlet: outlet, rule: Self.checkedRule(report, live))
+    }
+
+    private static func checkedRule(_ report: MihomoController.Report, _ live: Active) -> String? {
+        guard !report.rule.isEmpty else { return nil }
+        let matches = matchingRules(live, type: report.rule, payload: report.payload, chain: report.chain ?? [])
+        guard matches.count == 1, let index = matches.first?.index else { return report.rule }
+        switch live.candidate.output.rules[index] {
+        case .personal(let id), .personalProtection(let id):
+            let name = live.candidate.personalNames[id] ?? ""
+            return name.isEmpty ? String(localized: "个人规则") : String(localized: "个人规则 · ", table: "Runtime") + name
+        case .configuration, .configurationProtection: return String(localized: "配置规则 · ", table: "Runtime") + report.rule
+        case .fallback, .fallbackProtection: return String(localized: "默认分流", table: "Runtime")
+        default: return report.rule
+        }
+    }
+
+    private static func matchingRules(_ live: Active, type: String, payload: String, chain: [String]) -> [MihomoController.Rule] {
+        guard live.candidate.output.subrules.isEmpty else { return [] }
+        return (live.rules[payload] ?? []).filter { $0.type == type && chain.contains($0.proxy) }
+    }
+
+    public func close(_ id: UUID, in live: Active) async throws {
+        do { try await live.controller.close(id: id) }
+        catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    public func snapshot(_ live: Active) async throws -> CoreSnapshot {
+        do {
+            guard await process.isRunning else { throw RuntimeFailure.unavailable }
+            let config = try await live.controller.configs()
+            guard config.generation == live.generation else { throw RuntimeFailure.mismatch }
+            let snapshot = try await live.controller.connections()
+            let events = try await live.controller.events()
+            let date = Date()
+            let processes = ConnectionProcesses(listeners: live.candidate.listeners)
+            let rows = snapshot.connections.map { item in
+                CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
+                    Self.observe(item, live, date: date, processes: processes)
+                }
+            }
+            return CoreSnapshot(rows: rows, events: events.compactMap(Self.event),
+                                upload: snapshot.uploadTotal, download: snapshot.downloadTotal)
+        } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    static func event(_ item: MihomoController.Event) -> CoreEvent? {
+        let kind: CoreEvent.Kind
+        switch item.code {
+        case "listeners_ready": kind = .listenersReady
+        case "reload": kind = .configurationReloaded
+        case "selected": kind = .selectionChanged
+        case "close": kind = .connectionClosed
+        case "warning": kind = .warning
+        case "error": kind = .error
+        default: return nil
+        }
+        return CoreEvent(id: item.id, kind: kind)
+    }
+
+    static func connectionStart(_ stamp: String) -> Date? {
+        // Go emits RFC 3339 with optional fractional seconds. On macOS 15
+        // .iso8601.time(...) selects just the time and drops the date fields.
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")).parse(stamp)
+    }
+
+    static func observe(_ item: MihomoController.Connection, _ live: Active, date: Date,
+                        processes: ConnectionProcesses) -> Connection {
+        let meta = item.metadata
+        let start = connectionStart(item.start)
+        let c = live.candidate
+        // The first poll can see old flows. Only resolve against a version known to
+        // predate the flow. Never reinterpret an observed ID on a later refresh.
+        let known = start.map { $0 >= live.status.since } == true
+        let chain = item.chains ?? []
+        let internalFlow = meta.type == "Inner"
+        let paths = known ? c.relayPaths(item) : []
+        let matches = known && !item.rule.isEmpty ? matchingRules(live, type: item.rule, payload: item.rulePayload, chain: chain) : []
+        var origin = Connection.Origin.unknown
+        var ruleID: UUID?
+        if matches.count == 1, let index = matches.first?.index {
+            switch c.output.rules[index] {
+            case .personal(let id), .personalProtection(let id): origin = .personal; ruleID = id
+            case .configuration, .configurationProtection: origin = .configuration
+            case .fallback, .fallbackProtection: origin = .fallback
+            case .tunPreference: origin = .preference
+            case .subRule: break
+            }
+        }
+        var rule = item.rule
+        if rule.isEmpty {
+            if internalFlow { origin = .kernel }
+            rule = internalFlow ? (paths.isEmpty ? String(localized: "内部连接", table: "Connections") : String(localized: "代理链中转", table: "Connections")) : String(localized: "未知")
+        }
+        let exit = c.connectionExit(chain, known: known)
+        var row = Connection(id: item.id, session: live.status.sessionStarted, started: start ?? date,
+            process: processes.resolve(meta, started: start, mode: c.kernel.processMode),
+            host: meta.host.isEmpty ? nil : meta.host, ip: meta.destinationIP.isEmpty ? nil : meta.destinationIP,
+            port: Int(meta.destinationPort) ?? 0, transport: meta.network.uppercased(), inbound: meta.type,
+            capture: internalFlow ? "内核内部" : "仅本地代理", domainSource: nil, origin: origin,
+            rule: rule, ruleID: ruleID, ruleDetail: item.rulePayload,
+            exit: exit, revision: known ? live.status.revision : UUID(), profile: known ? live.status.profile : "",
+            relayPaths: paths)
+        if matches.count > 1 { row.candidates = matches.prefix(32).map { String(localized: "运行规则 #\($0.index + 1)", table: "Connections") } }
+        return row
+    }
+}

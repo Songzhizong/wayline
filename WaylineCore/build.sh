@@ -1,0 +1,45 @@
+#!/bin/bash
+# Build the dual-architecture check/run host without starting any services.
+set -euo pipefail
+cd "$(dirname "$0")"
+export GOWORK=off GOOS=darwin CGO_ENABLED=1
+export MACOSX_DEPLOYMENT_TARGET=15.0
+export CGO_CFLAGS="-O2 -g -mmacosx-version-min=15.0"
+export CGO_LDFLAGS="-mmacosx-version-min=15.0"
+mkdir -p .build
+work=$(mktemp -d .build/core.XXXXXXXX)
+trap 'rm -r "$work"' EXIT
+case "${1:-}" in
+    "") slices=(arm64 amd64) ;;
+    arm64) slices=(arm64) ;;
+    x86_64) slices=(amd64) ;;
+    *) exit 64 ;;
+esac
+identity="$(python3 -I ../Scripts/signing.py --initialize)"
+if [[ $# == 0 ]]; then
+    for arch in "${slices[@]}"; do
+        GOARCH="$arch" go build -mod=readonly -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
+    done
+    xcrun lipo -create "$work"/WaylineCore-{arm64,amd64} -output "$work/WaylineCore"
+else
+    mkdir "$work/source"
+    python3 -I source.py "$work/source"
+    "$work/source/WaylineCore/compile.sh" "$1"
+    mv "$work/source/WaylineCore/WaylineCore" "$work/WaylineCore"
+fi
+
+coreID=local.wayline.core
+if [[ $# == 0 && "${CONFIGURATION:-Debug}" != Release && "${WAYLINE_CONFIGURATION:-debug}" == debug ]]; then
+    coreID=local.wayline.core.dev
+fi
+codesign --force -i "$coreID" --timestamp=none --sign "$identity" "$work/WaylineCore"
+codesign --verify --strict --all-architectures -R="certificate leaf = H\"$identity\"" "$work/WaylineCore"
+if [[ $# != 0 ]]; then
+    mv "$work/WaylineCore" ".build/WaylineCore-release-$1"
+    mv "$work/source/WaylineCore-source.tar.gz" ".build/WaylineCore-release-$1.tar.gz"
+    cp "$work/source/WaylineCore/COPYING" ".build/WaylineCore-release-$1.COPYING"
+    exit 0
+fi
+for file in WaylineCore-arm64 WaylineCore-amd64 WaylineCore; do
+    mv -f "$work/$file" ".build/$file"
+done

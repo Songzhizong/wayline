@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+import WaylineApplication
+import WaylineDomain
+import WaylineMock
+import WaylinePersistence
+
+@MainActor struct ConnectionTests {
+    let start = Date(timeIntervalSince1970: 12000)
+    func context(_ rules: [PersonalRule] = [], capture: CaptureMode? = .tun, mode: RoutingMode = .rule,
+                 listeners: ProxySettings = .init()) -> ConnectionContext {
+        ConnectionContext(start: start, capture: capture, mode: mode, profile: "test", revision: UUID(),
+                          rules: rules, lan: true, listeners: listeners, primary: .init(.proxy, "Sample", hops: ["A", "B"])) { exit in
+            exit == .direct ? .direct : .reject
+        }
+    }
+
+    @Test func exitRegionStaysWithTheRecordedConnection() throws {
+        let store = ConnectionStore(feed: MockConnections())
+        func sample(_ country: String) -> ConnectionContext {
+            ConnectionContext(start: start, capture: .tun, mode: .global, profile: "fixture", revision: UUID(),
+                rules: [], lan: true, primary: .init(.proxy, "示例链路 A", hops: ["香港中转", "出口"],
+                    region: .country(country))) { _ in .unknown }
+        }
+        store.update(sample("US"), at: start)
+        let row = try #require(store.active.first { $0.exit.result == .proxy })
+        #expect(row.exit.name == "示例链路 A" && row.exit.region == .country("US"))
+        store.update(sample("JP"), at: start.addingTimeInterval(1))
+        #expect(store.active.first { $0.id == row.id }?.exit.region == .country("US"))
+        store.close([row.id], at: start.addingTimeInterval(2))
+        #expect(store.recent.first { $0.id == row.id }?.exit.region == .country("US"))
+        #expect(Connection.Exit(.proxy, "🇭🇰 香港 01").region == .country("HK"))
+        #expect(Connection.Exit(.proxy, "香港中转", region: .unknown).region == nil)
+        #expect(Connection.Exit(.proxy, "无地区").region == nil)
+        for result in [Connection.Result.direct, .reject, .unknown] {
+            #expect(Connection.Exit(result, "日本", region: .country("JP")).region == nil)
+        }
+    }
+
+    @Test func priorityAndSnapshot() throws {
+        var rule = PersonalRule()
+        rule.name = "局域网例外"
+        rule.addresses = ["192.168.1.0/24"]
+        rule.ports = "21-23/80"
+        rule.processes = ["ssh"]
+        rule.exit = .reject
+        for mode in RoutingMode.allCases {
+            let store = ConnectionStore(feed: MockConnections())
+            store.update(context([rule], mode: mode), at: start)
+            let rejected = try #require(store.recent.first { $0.ruleID == rule.id })
+            #expect(rejected.port == 22 && rejected.failure != nil)
+            #expect(store.active.contains { $0.port == 445 && $0.origin == .preference })
+            let row = try #require(store.active.first { $0.process.app == "Telegram" })
+            store.update(context(mode: .direct), at: start.addingTimeInterval(2))
+            let same = try #require(store.active.first { $0.id == row.id })
+            #expect(row.exit == same.exit && row.revision == same.revision)
+            #expect(same.downloaded > 0)
+        }
+    }
+
+    @Test func localOnlyAndFilters() throws {
+        let store = ConnectionStore(feed: MockConnections())
+        store.update(context(capture: nil), at: start)
+        #expect(!store.active.isEmpty)
+        #expect(store.active.allSatisfy { $0.inbound != "TUN" && $0.origin != .preference })
+        var filter = ConnectionFilter()
+        filter.query = "CODE HELPER"
+        filter.result = .proxy
+        filter.transport = "TCP"
+        let matches = store.active.filter { filter.matches($0) }
+        #expect(matches.count == 2)
+        filter.target = try #require(matches.first).target
+        #expect(store.active.filter { filter.matches($0) }.count == 1)
+        filter.result = .direct
+        #expect(store.active.allSatisfy { !filter.matches($0) })
+        filter = ConnectionFilter()
+        filter.failedOnly = true
+        #expect(store.recent.contains { filter.matches($0) })
+    }
+
+    @Test func closeAndExpire() throws {
+        let store = ConnectionStore(feed: MockConnections())
+        let config = context()
+        store.update(config, at: start)
+        let ids = Set(store.active.prefix(2).map(\.id))
+        let count = store.active.count
+        store.close(ids, at: start)
+        store.close(ids, at: start)
+        store.update(config, at: start.addingTimeInterval(1))
+        #expect(store.active.count == count - 2)
+        #expect(store.recent.filter { ids.contains($0.id) }.count == 2)
+        store.update(config, at: start.addingTimeInterval(10))
+        #expect(store.active.count == count)
+        #expect(ids.isDisjoint(with: store.active.map(\.id)))
+        store.clear()
+        #expect(store.recent.isEmpty)
+        store.update(nil, at: start.addingTimeInterval(11))
+        #expect(store.active.isEmpty && store.recent.count == count)
+        store.update(nil, at: start.addingTimeInterval(1812))
+        #expect(store.recent.isEmpty)
+    }
+
+    @Test func listenersAndLimits() {
+        let store = ConnectionStore(feed: MockConnections())
+        var proxy = ProxySettings()
+        proxy.mixedPort.enabled = false
+        proxy.httpPort.enabled = true
+        let http = context(capture: nil, listeners: proxy)
+        store.update(http, at: start)
+        #expect(!store.active.isEmpty)
+        #expect(store.active.allSatisfy { $0.transport == "TCP" && $0.inbound == "HTTP" })
+        proxy.httpPort.enabled = false
+        let tun = context(listeners: proxy)
+        store.update(tun, at: start)
+        #expect(store.active.allSatisfy { $0.inbound == "TUN" })
+        for i in 1...35 {
+            let date = start.addingTimeInterval(Double(i * 10))
+            store.close(Set(store.active.map(\.id)), at: date)
+            store.update(tun, at: date)
+        }
+        #expect(store.recent.count == 500)
+        #expect(Set(store.recent.map(\.id)).count == 500)
+    }
+
+    @Test func bundleAndPatternScope() throws {
+        let owner = Connection.Process(name: "App Helper", path: "/A.app/Contents/MacOS/App Helper")
+        var rule = PersonalRule()
+        rule.bundlePaths = ["/A.app"]
+        rule.addresses = ["*.example.org"]
+        rule.transport = .tcp
+        func matches(_ host: String) -> Bool {
+            RuleCoverage.matches(rule, process: owner, hosts: [host], port: 443, transport: "TCP")
+        }
+        #expect(matches("api.example.org"))
+        #expect(!matches("example.org"))
+        rule.bundlePaths = nil
+        rule.processPatterns = ["/A.app/*/App Helper"]
+        #expect(!matches("api.example.org"))
+        rule.processPatterns = ["/A.app/*/MacOS/App H?lper"]
+        #expect(matches("api.example.org"))
+        rule.enabled = false
+        #expect(!matches("api.example.org"))
+    }
+
+    @Test func isolatedReviewData() throws {
+        let library = try MockConnections.previewLibrary()
+        let catalog = PersonalCatalog(library, document: try PersonalEditor.document(library))
+        let store = ConnectionStore(feed: MockConnections(preview: true))
+        let config = ConnectionContext(start: start, capture: .tun, mode: .rule, profile: "review",
+            revision: library.revision, rules: library.rules, lan: true, primary: .init(.proxy, "默认")) { exit in
+                if case .personal(let id) = exit, let node = catalog.byID[id] { return .init(.proxy, node.name) }
+                return .reject
+            }
+        store.update(config, at: start)
+        #expect(store.active.count == 32)
+        #expect(store.recent.count == 3)
+        #expect(Set(store.active.map(\.inbound)) == ["TUN", "HTTP", "SOCKS5", "Inner"])
+        #expect(store.active.contains { $0.rule == "TG 专用" && $0.exit.name == "新加坡 02" })
+        #expect(store.active.contains { $0.rule == "开发工具" && $0.exit.name == "美国 01" })
+        #expect(store.active.contains { $0.rule == "镜像下载" && $0.exit.name == "双跳代理" })
+        #expect(store.active.contains { $0.target == "[2001:db8::42]:853" })
+        let internalRow = try #require(store.active.first { $0.isInternal })
+        var filter = ConnectionFilter()
+        filter.query = "双跳代理"
+        #expect(filter.matches(internalRow))
+        filter.query = "美国 01"
+        #expect(filter.matches(internalRow))
+        filter.query = ""
+        filter.hideInternal = true
+        #expect(store.active.filter { filter.matches($0) }.count == 31)
+        #expect(!filter.matches(internalRow, ignoringResult: true))
+        store.close([internalRow.id], at: start)
+        let archived = try #require(store.recent.first { $0.id == internalRow.id })
+        #expect(!filter.matches(archived))
+        filter = ConnectionFilter()
+        #expect(filter.matches(archived) && archived.relayPaths == internalRow.relayPaths)
+        #expect(store.recent.contains { $0.rule == "阻止跟踪" && $0.exit == .reject })
+    }
+}
+
+@Test func relayRegionUsesTheFinalNodeAndRespectsUnknownMetadata() {
+    let path = Connection.RelayPath(chain: "香港中转", finalNode: "🇯🇵 东京")
+    #expect(path.region == .country("JP"))
+    #expect(Connection.RelayPath(chain: "香港中转", finalNode: nil).region == nil)
+    #expect(Connection.RelayPath(chain: nil, finalNode: "东京", region: .unknown).region == nil)
+}

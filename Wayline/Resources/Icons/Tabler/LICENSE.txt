@@ -1,0 +1,6 @@
+Tabler Icons
+Version: 3.61.0
+Source: https://github.com/tabler/tabler-icons
+License: MIT
+
+The server-2.svg and route.svg files in this directory are from Tabler Icons.

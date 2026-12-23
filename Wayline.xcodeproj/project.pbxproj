@@ -1,0 +1,71 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+ A00000000000000000000001 = {
+  isa = PBXProject;
+  attributes = { LastUpgradeCheck = 1600; };
+  buildConfigurationList = A00000000000000000000002;
+  developmentRegion = en;
+  knownRegions = (en, Base, "zh-Hans");
+  mainGroup = A00000000000000000000003;
+  packageReferences = (A00000000000000000000004);
+  preferredProjectObjectVersion = 77;
+  productRefGroup = A00000000000000000000005;
+  projectDirPath = "";
+  projectRoot = "";
+  targets = (A00000000000000000000006);
+ };
+ A00000000000000000000002 = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000007, A00000000000000000000008); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A00000000000000000000003 = { isa = PBXGroup; children = (A00000000000000000000009, A00000000000000000000010, A00000000000000000000005); sourceTree = "<group>"; };
+ A00000000000000000000004 = { isa = XCLocalSwiftPackageReference; relativePath = Packages/WaylineKit; };
+ A00000000000000000000005 = { isa = PBXGroup; children = (A00000000000000000000011); name = Products; sourceTree = "<group>"; };
+ A00000000000000000000006 = {
+  isa = PBXNativeTarget;
+  buildConfigurationList = A00000000000000000000012;
+  buildPhases = (A00000000000000000000013, A00000000000000000000014, A00000000000000000000015, A00000000000000000000050);
+  buildRules = ();
+  dependencies = ();
+  fileSystemSynchronizedGroups = (A00000000000000000000009);
+  name = Wayline;
+  packageProductDependencies = (A00000000000000000000030, A00000000000000000000031, A00000000000000000000032, A00000000000000000000033, A00000000000000000000034, A00000000000000000000035, A00000000000000000000036, A00000000000000000000037);
+  productName = Wayline;
+  productReference = A00000000000000000000011;
+  productType = "com.apple.product-type.application";
+ };
+ A00000000000000000000007 = { isa = XCBuildConfiguration; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; }; name = Debug; };
+ A00000000000000000000008 = { isa = XCBuildConfiguration; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; }; name = Release; };
+ A00000000000000000000009 = { isa = PBXFileSystemSynchronizedRootGroup; path = Wayline; sourceTree = "<group>"; };
+ A00000000000000000000010 = { isa = PBXGroup; children = (A00000000000000000000016, A00000000000000000000017, A00000000000000000000018); path = Configuration; sourceTree = "<group>"; };
+ A00000000000000000000011 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wayline.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ A00000000000000000000012 = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000019, A00000000000000000000020); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A00000000000000000000013 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ A00000000000000000000014 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000040, A00000000000000000000041, A00000000000000000000042, A00000000000000000000043, A00000000000000000000044, A00000000000000000000045, A00000000000000000000046, A00000000000000000000047); runOnlyForDeploymentPostprocessing = 0; };
+ A00000000000000000000015 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ A00000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+ A00000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+ A00000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+ A00000000000000000000019 = { isa = XCBuildConfiguration; baseConfigurationReference = A00000000000000000000017; buildSettings = { ENABLE_HARDENED_RUNTIME = YES; CODE_SIGN_IDENTITY = "Wayline Local Code Signing"; }; name = Debug; };
+ A00000000000000000000020 = { isa = XCBuildConfiguration; baseConfigurationReference = A00000000000000000000018; buildSettings = { ENABLE_HARDENED_RUNTIME = YES; CODE_SIGN_IDENTITY = "Wayline Local Code Signing"; }; name = Release; };
+ A00000000000000000000030 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineDomain; };
+ A00000000000000000000040 = { isa = PBXBuildFile; productRef = A00000000000000000000030; };
+ A00000000000000000000031 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineApplication; };
+ A00000000000000000000041 = { isa = PBXBuildFile; productRef = A00000000000000000000031; };
+ A00000000000000000000032 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylinePersistence; };
+ A00000000000000000000042 = { isa = PBXBuildFile; productRef = A00000000000000000000032; };
+ A00000000000000000000033 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineMock; };
+ A00000000000000000000043 = { isa = PBXBuildFile; productRef = A00000000000000000000033; };
+ A00000000000000000000034 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineRuntimeAPI; };
+ A00000000000000000000044 = { isa = PBXBuildFile; productRef = A00000000000000000000034; };
+ A00000000000000000000035 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineRuntime; };
+ A00000000000000000000036 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineBridgeMihomo; };
+ A00000000000000000000037 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000004; productName = WaylineSystemProxy; };
+ A00000000000000000000045 = { isa = PBXBuildFile; productRef = A00000000000000000000035; };
+ A00000000000000000000046 = { isa = PBXBuildFile; productRef = A00000000000000000000036; };
+ A00000000000000000000047 = { isa = PBXBuildFile; productRef = A00000000000000000000037; };
+ A00000000000000000000050 = { isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Embed WaylineCore and WaylineHelper"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "set -e\nScripts/embed-helper.sh \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"\nScripts/embed-core.sh \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\""; };
+ };
+ rootObject = A00000000000000000000001;
+}

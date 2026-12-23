@@ -1,0 +1,210 @@
+import CryptoKit
+import Foundation
+import WaylineRuntimeAPI
+import WaylineApplication
+import WaylineDomain
+import Yams
+
+enum YAML {
+    static func string(_ value: String) -> Node { Node(value, .implicit, .doubleQuoted) }
+    static func map(_ fields: [String: Node]) -> Node {
+        Node(fields.sorted { $0.key < $1.key }.map { (Node($0.key), $0.value) })
+    }
+    static func list(_ items: [Node]) -> Node { Node(items) }
+
+    static let byteLimit = 16 * 1024 * 1024
+
+    static func parse(_ text: String) throws -> Node {
+        let invalid = CompilationDiagnostic("invalid_yaml", String(localized: "运行资源格式无效、字段重复或超出安全限制。", table: "Runtime"))
+        // Yams stores weak anchors on nodes. Retain the parser until validation
+        // finishes so aliases cannot silently become repeated subtrees.
+        guard text.utf8.count <= byteLimit, let parser = try? Yams.Parser(yaml: text),
+              let root = try? parser.singleRoot() else { throw invalid }
+        defer { withExtendedLifetime(parser) {} }
+        func validate(_ node: Node, depth: Int) throws {
+            guard depth <= 64, node.anchor == nil else { throw invalid }
+            switch node {
+            case .alias: throw invalid
+            case .mapping(let mapping):
+                var keys = Set<String>()
+                for (key, value) in mapping {
+                    guard key.anchor == nil, case .scalar(let scalar) = key, scalar.string != "<<", keys.insert(scalar.string).inserted else {
+                        throw invalid
+                    }
+                    try validate(value, depth: depth + 1)
+                }
+            case .sequence(let items):
+                for item in items { try validate(item, depth: depth + 1) }
+            case .scalar: break
+            }
+        }
+        try validate(root, depth: 0)
+        return root
+    }
+}
+
+struct CompilationRevision: Sendable {
+    static let format = 1
+    let sources: [UUID: EffectiveConfiguration.SourceVersion]
+    let library: UUID
+    let mode: RoutingMode
+    let target: CompilationTarget
+    // Includes effective listener, authentication and kernel settings. Never log this digest.
+    let contentDigest: Data
+}
+
+/// Sensitive, in-memory candidate. Validation never installs or activates it.
+struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let yaml: Data
+    let country: CountrySnapshot?
+    let names: RuntimeNames
+    let pins: [String: String]
+    struct DialerEndpoint: Sendable {
+        let id, relay, host: String
+        let port: Int
+    }
+    let dialerEndpoints: [DialerEndpoint]
+    let rules: [RuleOrigin]
+    let subrules: [String: [RuleOrigin]]
+    struct SourcePosition: Sendable {
+        let origin: ResourceOrigin
+        let offset: Int
+    }
+    /// Indexed by the merged source index in RuleOrigin.configuration and its guards.
+    let sourcePositions: [SourcePosition]
+    let revision: CompilationRevision
+    let warnings: [CompilationDiagnostic]
+    var description: String { "MihomoCompilation(已隐藏)" }
+    var debugDescription: String { description }
+}
+
+enum MihomoCompiler {
+    static func compile(_ input: RuntimeConfiguration, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
+        do {
+            return try build(input, loadCountry: loadCountry)
+        } catch let issue as CompilationDiagnostic {
+            throw issue
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Yams and parser errors can contain complete input scalars.
+            throw CompilationDiagnostic("invalid_input", String(localized: "无法读取配置快照或生成运行配置。", table: "Runtime"))
+        }
+    }
+
+    private static func build(_ input: RuntimeConfiguration, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
+        try Task.checkCancellation()
+        let plan = input.configuration
+        let stale = CompilationDiagnostic("stale", String(localized: "配置来源或个人库已变更，请重新组合。", table: "Runtime"))
+        guard input.library.revision == plan.libraryRevision else { throw stale }
+        if let id = plan.unresolvedGroups.sorted().first {
+            throw CompilationDiagnostic("unresolved_filter", String(localized: "无法完整计算策略组筛选结果。", table: "Runtime"), resource: id)
+        }
+        var resources = [String: SourceRow]()
+        var kinds = [String: ResourceKind]()
+        for owner in plan.versions.keys.sorted() {
+            guard let doc = input.documents[owner], doc.id == owner,
+                  let selected = try? plan.resources(in: doc) else { throw stale }
+            for kind in ResourceKind.allCases where kind != .rules {
+                for row in selected[kind] ?? [] {
+                    let id = (kind == .groups ? "group:" : "") + ConfigurationCatalog.identity(doc, row, kind)
+                    guard resources.updateValue(row, forKey: id) == nil else {
+                        throw CompilationDiagnostic("duplicate_identity", String(localized: "同一来源内资源身份重复。", table: "Runtime"), resource: id)
+                    }
+                    kinds[id] = kind
+                }
+            }
+        }
+        var names = try RuntimeNames(input, kinds: kinds)
+        var fields = try MihomoSettings.compile(input)
+        let proxies = try MihomoProxies.compile(input, resources: resources, names: &names)
+        var country: CountrySnapshot?
+        let routes = try MihomoRules.compile(input, names: names, country: &country, loadCountry: loadCountry)
+        for section in [proxies, routes.fields] {
+            try fields.merge(section) { _, _ in throw CompilationDiagnostic("duplicate_section", String(localized: "运行配置区块冲突。", table: "Runtime")) }
+        }
+        let text = try Yams.serialize(node: YAML.map(fields), width: -1, allowUnicode: true, sortKeys: true)
+        let root = try YAML.parse(text)
+        try audit(root, count: routes.rules.count)
+        try Task.checkCancellation()
+        let yaml = Data(text.utf8)
+        let revision = CompilationRevision(sources: plan.versions, library: plan.libraryRevision,
+                                           mode: plan.mode, target: input.target,
+                                           contentDigest: Data(SHA256.hash(data: yaml + (country?.digest ?? Data()))))
+        var warnings = [CompilationDiagnostic]()
+        if plan.rules?.truncated == true {
+            warnings.append(.init("truncated_rules", String(localized: "已忽略无条件兜底之后的规则。", table: "Runtime")))
+        }
+        let positions = plan.rules.flatMap { bound in
+            input.documents[bound.source]?[.rules].prefix(bound.rows.count + (bound.fallbackIndex == nil ? 0 : 1))
+                .map { MihomoCompilation.SourcePosition(origin: $0.origin, offset: $0.offset) }
+        } ?? []
+        var pins = [String: String]()
+        for group in root["proxy-groups"]?.sequence ?? [] {
+            if let name = group["name"]?.string, let member = group["default-selected"]?.string {
+                pins[name] = member
+            }
+        }
+        let endpoints = (root["proxies"]?.sequence ?? []).compactMap { proxy -> MihomoCompilation.DialerEndpoint? in
+            guard let relay = proxy["dialer-proxy"]?.string, !relay.isEmpty, relay != "DIRECT",
+                  let host = proxy["server"]?.string, !host.isEmpty,
+                  let port = proxy["port"]?.string.flatMap(Int.init),
+                  let name = proxy["name"]?.string, let id = names.reverse[name]?.first else { return nil }
+            return .init(id: id, relay: relay, host: host, port: port)
+        }
+        return .init(yaml: yaml, country: country, names: names, pins: pins, dialerEndpoints: endpoints,
+                     rules: routes.rules, subrules: routes.subrules,
+                     sourcePositions: positions, revision: revision, warnings: warnings)
+    }
+
+    /// Check the emitted graph too. Provider expansion, aliases and cloned chain exits
+    /// can introduce edges that did not exist in the static catalog.
+    private static func audit(_ root: Node, count: Int) throws {
+        let invalid = CompilationDiagnostic("invalid_output", String(localized: "生成的规则、出口或依赖不完整。", table: "Runtime"))
+        guard root["mode"]?.string == "rule", let rows = root["rules"]?.sequence,
+              rows.count == count, rows.last?.string?.hasPrefix("MATCH,") == true,
+              !rows.dropLast().contains(where: { $0.string?.hasPrefix("MATCH,") == true }) else { throw invalid }
+        let builtins = Set(["DIRECT", "REJECT", "REJECT-DROP"])
+        var edges = [String: Set<String>]()
+        func add(_ node: Node, targets: [String]) throws {
+            guard let name = node["name"]?.string, name.hasPrefix("wl_"), edges[name] == nil else { throw invalid }
+            edges[name] = Set(targets).subtracting(builtins)
+        }
+        func addProxy(_ node: Node) throws {
+            try add(node, targets: [node["dialer-proxy"]?.string].compactMap { $0 })
+        }
+        for node in root["proxies"]?.sequence ?? [] { try addProxy(node) }
+        for (_, pool) in root["proxy-providers"]?.mapping ?? [:] {
+            for node in pool["payload"]?.sequence ?? [] { try addProxy(node) }
+        }
+        for group in root["proxy-groups"]?.sequence ?? [] {
+            var targets = group["proxies"]?.array(of: String.self) ?? []
+            for pool in group["use"]?.array(of: String.self) ?? [] {
+                guard let payload = root["proxy-providers"]?[pool]?["payload"]?.sequence else { throw invalid }
+                targets += payload.compactMap { $0["name"]?.string }
+            }
+            guard !targets.isEmpty else { throw invalid }
+            if let selected = group["default-selected"]?.string, !targets.contains(selected) { throw invalid }
+            if let fallback = group["empty-fallback"]?.string { targets.append(fallback) }
+            try add(group, targets: targets)
+        }
+        var dependents = [String: [String]]()
+        for (id, children) in edges {
+            for child in children {
+                guard edges[child] != nil else { throw invalid }
+                dependents[child, default: []].append(id)
+            }
+        }
+        var leaves = edges.keys.filter { edges[$0]?.isEmpty == true }
+        while let leaf = leaves.popLast() {
+            edges[leaf] = nil
+            for parent in dependents[leaf] ?? [] {
+                edges[parent]?.remove(leaf)
+                if edges[parent]?.isEmpty == true { leaves.append(parent) }
+            }
+        }
+        guard edges.isEmpty else {
+            throw CompilationDiagnostic("runtime_cycle", String(localized: "展开后的代理、集合或策略组存在循环引用。", table: "Runtime"))
+        }
+    }
+}

@@ -1,0 +1,76 @@
+# macOS
+.DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+.openidea
+
+# Xcode 本机状态。共享 Scheme 和工程文件需要提交。
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+DerivedData/
+*.moved-aside
+
+# SwiftPM 和命令行构建。保留 Package.swift 和 Package.resolved。
+.build/
+.swiftpm/
+build/
+ModuleCache.noindex/
+
+# 打包、测试与诊断产物
+/dist/
+*.app/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.dSYM.zip
+*.dmg
+*.pkg
+*.profraw
+*.profdata
+*.trace/
+*.log
+*.crash
+
+# 本机环境、签名和密钥
+.env
+.env.*
+!.env.example
+!.env.template
+*.local.xcconfig
+/Configuration/Local.xcconfig
+/Configuration/Secrets.xcconfig
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.keychain-db
+
+# Wayline 私有订阅、运行配置和调试数据
+# 真实配置统一放在 Local/ 或使用 *.local.yaml，保留脱敏 Fixtures 与 CI 配置。
+/Local/
+/Fixtures/Private/
+/Subscriptions/
+/Runtime/
+/*.yaml
+/*.yml
+*.local.yaml
+*.local.yml
+*.local.json
+*.sqlite-wal
+*.sqlite-shm
+
+# 编辑器本地状态
+.idea/
+*.swp
+*.swo
+*~
+
+# 从仓库其他目录启动独立网络观察工具时也保护工作目录下的快照和目标。
+.lab/
+.private/

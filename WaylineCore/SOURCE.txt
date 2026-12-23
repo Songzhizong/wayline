@@ -1,0 +1,29 @@
+WaylineCore · 对应源码 / Corresponding Source
+
+WaylineCore is a separate executable incorporating MetaCubeX/mihomo v1.19.35
+(https://github.com/MetaCubeX/mihomo/tree/v1.19.35). WaylineCore is distributed
+under the GNU General Public License, version 3, without warranty. See COPYING
+for the full terms. You may copy, modify and redistribute it under those terms.
+The Wayline-specific host, controller and configuration checks are in the
+top-level Go files. Upstream package sources and notices are under vendor/.
+See vendor/modules.txt for versions and replacements and Go-LICENSE for the
+Go runtime license. This notice applies to WaylineCore.
+
+本源码包包含 WaylineCore、实际使用的 Mihomo 和其他依赖源码、许可及构建脚本。
+WaylineCore 依据 GNU GPL 第 3 版分发，不提供担保。完整条款见 COPYING。
+在安装了 Go 1.27.5 和 Apple Command Line Tools 的 macOS 上，解压后进入 WaylineCore-source/WaylineCore。
+按目标架构执行下列命令之一。编译可离线完成，生成当前目录下的独立 WaylineCore。
+签名身份不随源码分发。可自行构建、修改及签名；正式应用会核对内核签名及摘要。
+
+Build offline on macOS with Go 1.27.5 and Apple Command Line Tools.
+From WaylineCore-source/WaylineCore, run one command to produce ./WaylineCore.
+The publisher's signing key is not needed for compilation or included here.
+
+  ./compile.sh arm64
+  ./compile.sh x86_64
+
+Optional tests (uses local loopback only) / 可选离线测试
+  GOPROXY=off GOWORK=off go test -mod=vendor .
+
+The bundled test database is provided by DB-IP under CC BY 4.0.
+See ../Configuration/GeoIP/GeoIP-Attribution.txt.

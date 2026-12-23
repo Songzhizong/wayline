@@ -1,0 +1,155 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"github.com/metacubex/mihomo/adapter"
+	"github.com/metacubex/mihomo/adapter/outbound"
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/tunnel"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestServiceHTTP(t *testing.T) {
+	rt := &localRuntime{active: &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"DIRECT": adapter.NewProxy(outbound.NewDirect())}}}}
+	rt.ready.Store(true)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/start":
+			http.Redirect(w, r, "/end", 302)
+		case "/loop":
+			http.Redirect(w, r, "/loop", 301)
+		case "/wait":
+			<-r.Context().Done()
+		default:
+			w.WriteHeader(403)
+		}
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	secure := httptest.NewTLSServer(handler)
+	defer secure.Close()
+	for _, tc := range []struct {
+		url     string
+		follow  bool
+		code    int
+		failure string
+	}{
+		{server.URL + "/start", false, 302, ""},
+		{server.URL + "/start", true, 403, ""},
+		{server.URL + "/loop", true, 0, "redirect"},
+		{secure.URL, true, 0, "tls"},
+		{server.URL + "/wait", true, 0, "timeout"},
+	} {
+		report := rt.service(context.Background(), serviceRequest{Address: tc.url, Method: "GET", Follow: tc.follow, Timeout: 1, Proxy: "DIRECT"})
+		if report.Code != tc.code || report.Failure != tc.failure {
+			t.Errorf("expected %d %s, got %+v", tc.code, tc.failure, report)
+		}
+	}
+
+	rt.delayOnly = true
+	rt.delays = make(chan struct{}, 1)
+	rt.active.Proxies["wl_n_test"] = rt.active.Proxies["DIRECT"]
+	for _, tc := range []struct {
+		proxy, method string
+		follow        bool
+		status        int
+	}{
+		{"", "HEAD", false, 403},
+		{"DIRECT", "HEAD", false, 403},
+		{"wl_n_test", "GET", false, 403},
+		{"wl_n_test", "HEAD", true, 403},
+		{"wl_n_test", "HEAD", false, 200},
+	} {
+		body, _ := json.Marshal(serviceRequest{Address: server.URL + "/start", Method: tc.method, Proxy: tc.proxy, Timeout: 1, Follow: tc.follow})
+		w := httptest.NewRecorder()
+		rt.handle(nil, w, httptest.NewRequest("POST", "/wayline/probe", bytes.NewReader(body)))
+		if w.Code != tc.status {
+			t.Fatalf("unexpected status: %d", w.Code)
+		}
+		var result serviceResponse
+		if tc.status == 200 && (json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Code != 302 || result.Milliseconds < 1) {
+			t.Fatal("expected one proxied HEAD response without redirect")
+		}
+	}
+}
+
+// Two real HTTP CONNECT handshakes followed by a HEAD on the same socket.
+// No Internet access, direct fallback, or independent single-hop probes.
+func TestChainTiming(t *testing.T) {
+	var failExit atomic.Bool
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "CONNECT" || r.Host != "127.0.0.1:23456" {
+			t.Error("missing relay")
+			return
+		}
+		c, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(3 * time.Second))
+		respond := func(status string) {
+			rw.WriteString("HTTP/1.1 " + status + "\r\n\r\n")
+			rw.Flush()
+		}
+		time.Sleep(15 * time.Millisecond)
+		respond("200 OK")
+		exit, err := http.ReadRequest(rw.Reader)
+		if err != nil || exit.Method != "CONNECT" || exit.Host != "127.0.0.1:34567" {
+			t.Error("missing exit")
+			return
+		}
+		if failExit.Load() {
+			respond("403 Forbidden")
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+		respond("200 OK")
+		req, err := http.ReadRequest(rw.Reader)
+		if err != nil || req.Method != "HEAD" || req.URL.Path != "/health" {
+			t.Error("missing target")
+			return
+		}
+		respond("204 No Content")
+	}))
+	defer relay.Close()
+	proxies := map[string]C.Proxy{}
+	for _, x := range []struct {
+		name string
+		port int
+		via  string
+	}{
+		{"wl_relay", relay.Listener.Addr().(*net.TCPAddr).Port, ""},
+		{"wl_chain", 23456, "wl_relay"},
+	} {
+		p, err := adapter.ParseProxy(map[string]any{"name": x.name, "server": "127.0.0.1", "type": "http", "port": x.port, "dialer-proxy": x.via}, adapter.WithTunnelForAPI(tunnel.Tunnel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxies[x.name] = p
+	}
+	instrumentRelays(proxies)
+	old, providers := tunnel.UpdateProxies(proxies, nil)
+	defer tunnel.UpdateProxies(old, providers)
+	rt := &localRuntime{delayOnly: true, active: &runtimePlan{Config: &config.Config{Proxies: proxies}}}
+	rt.ready.Store(true)
+	spec := serviceRequest{Address: "http://127.0.0.1:34567/health", Method: "HEAD", Proxy: "wl_chain", Timeout: 2}
+	result := rt.service(context.Background(), spec)
+	if result.Code != 204 || result.RelayMS < 15 || result.ExitMS < 30 || result.Milliseconds < result.RelayMS+result.ExitMS {
+		t.Fatalf("missing stages %+v", result)
+	}
+	failExit.Store(true)
+	result = rt.service(context.Background(), spec)
+	if result.Failure == "" || result.RelayMS < 15 || result.ExitMS != 0 {
+		t.Fatalf("bad partial result %+v", result)
+	}
+}

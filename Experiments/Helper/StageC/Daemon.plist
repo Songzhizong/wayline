@@ -1,0 +1,5 @@
+<plist version="1.0"><dict>
+<key>Label</key><string>local.wayline.helperlab.c.daemon</string>
+<key>BundleProgram</key><string>Contents/Helpers/WaylineLabDaemon</string>
+<key>MachServices</key><dict><key>local.wayline.helperlab.c.probe</key><true/></dict>
+</dict></plist>

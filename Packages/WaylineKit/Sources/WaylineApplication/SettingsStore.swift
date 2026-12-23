@@ -1,0 +1,876 @@
+import Foundation
+import Observation
+import WaylineDomain
+
+public struct SettingsFileChanged: LocalizedError {
+    public let file: URL
+    public init(file: URL) { self.file = file }
+
+    public var errorDescription: String? {
+        String(localized: "磁盘上的 settings.json 已发生变化。为避免覆盖外部修改，本次更改未保存。", table: "Settings")
+    }
+}
+
+public enum SettingsReadFailure: Error {
+    case incompatible
+    case damaged(Data)
+}
+
+public protocol SettingsRecoveryRepository: SettingsRepository {
+    func recover(_ settings: AppSettings, login: ProxyLogin?, replacing original: Data) throws -> URL
+}
+
+public protocol SettingsRepository: Sendable {
+    func saveSettings(_ settings: AppSettings, login: ProxyLogin?, replacing expected: AppSettings) throws
+    func verifySettings(_ expected: AppSettings) throws
+    func loadSettings() throws -> AppSettings
+    func loadState() throws -> SessionState
+    func saveSettings(_ settings: AppSettings, login: ProxyLogin?) throws
+    func saveState(_ state: SessionState) throws
+    func login(_ id: UUID) throws -> ProxyLogin
+    func login(_ id: UUID, interactive: Bool) throws -> ProxyLogin
+    var needsCredentialCleanup: Bool { get }
+    func retryCredentialCleanup()
+}
+
+extension SettingsRepository {
+    public func verifySettings(_ expected: AppSettings) throws {
+        guard try loadSettings() == expected else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    public var needsCredentialCleanup: Bool { false }
+    public func retryCredentialCleanup() {}
+    public func login(_ id: UUID, interactive: Bool) throws -> ProxyLogin {
+        guard interactive else { throw CredentialFailure.unavailable }
+        return try login(id)
+    }
+
+    public func saveSettings(_ settings: AppSettings, login: ProxyLogin?, replacing expected: AppSettings) throws {
+        try saveSettings(settings, login: login)
+    }
+}
+
+@Observable @MainActor
+public final class SettingsStore {
+    private let repository: (any SettingsRepository)?
+    public private(set) var settings = AppSettings() {
+        didSet {
+            if oldValue.proxy.credentialID != settings.proxy.credentialID {
+                credentialGeneration &+= 1
+                credentialsChanged?()
+            }
+            issues = settings.parameterIssues()
+        }
+    }
+    public private(set) var credentialGeneration: UInt64 = 0
+    @ObservationIgnored public var credentialsChanged: (() -> Void)?
+    public private(set) var issues: [ParameterIssue] = []
+    @ObservationIgnored public var logEvent: ((ApplicationEvent) -> Void)?
+    @ObservationIgnored public var stateChanged: ((SessionState, SessionState) -> Void)?
+    public private(set) var state = SessionState()
+    @ObservationIgnored private var unsavedBaseline: SessionState?
+    public private(set) var loadError: String?
+    private var damaged: Data?
+    public var canRecover: Bool { damaged != nil && repository is any SettingsRecoveryRepository }
+    public private(set) var archivedFile: URL?
+    public func dismissRecoveryNotice() { archivedFile = nil }
+    public var awaitingStart: Bool { portRequest != nil && portRequest != .selectSystem }
+    public enum StartupNotice: Sendable {
+        case interrupted, missingListener, retentionDisabled, historyUnavailable
+
+        public var message: String {
+            switch self {
+            case .interrupted: String(localized: "上次未正常退出，本次已暂停自动恢复。", table: "Settings")
+            case .missingListener: String(localized: "没有启用的本地端口，未启动本地代理。", table: "Settings")
+            case .retentionDisabled: String(localized: "已关闭保留本地服务，本次未恢复本地代理。", table: "Settings")
+            case .historyUnavailable: String(localized: "无法安全记录运行状态，本次已暂停自动恢复。", table: "Settings")
+            }
+        }
+    }
+    public private(set) var startupNotice: StartupNotice?
+    public private(set) var storageFailure: WriteFailure?
+    public var errorMessage: String? {
+        get { storageFailure?.message }
+        set { storageFailure = newValue.map { WriteFailure(field: nil, message: $0) } }
+    }
+    private var previewLogin: ProxyLogin?
+    public private(set) var stateReadable = true
+    private let portInspector: PortInspector?
+    @ObservationIgnored private var portRequestNumber: UInt64 = 0
+    public var runningListeners: ListenerPorts?
+    private var portResults = PortResults()
+
+    public func latestPorts(for plan: ListenerPorts?) -> PortReport? {
+        guard let plan else { return nil }
+        return portResults.latest(for: plan)
+    }
+
+    // Snapshots are for display only. Each operation performs its own bind checks.
+    @discardableResult
+    public func inspectPorts(_ plan: ListenerPorts, suggest: Bool = false) async -> PortReport? {
+        guard let portInspector, !plan.enabled.isEmpty, !Task.isCancelled else { return nil }
+        portRequestNumber += 1
+        let request = portRequestNumber
+        var report = await portInspector.inspect(plan, suggest: suggest)
+        if let owned = runningListeners, !plan.allowLan {
+            var results = report.results
+            var suggestions = report.suggestions
+            for kind in plan.enabled where owned.enabled.contains(kind) && owned.ports[kind] == plan.ports[kind] && results[kind] == .occupied {
+                results[kind] = .available
+                suggestions[kind] = nil
+            }
+            report = PortReport(listeners: plan, results: results, suggestions: suggestions)
+        }
+        guard !Task.isCancelled else { return nil }
+        portResults.publish(report, request: request, saved: ListenerPorts(settings.proxy))
+        if let block = portBlock, block.report.listeners == plan,
+           let latest = latestPorts(for: plan), latest.results != block.report.results {
+            if latest.issues.isEmpty {
+                // Keep the original action available for explicit retry, without starting it.
+                portBlock = nil
+                startBlock = checkStart(block.target, automatic: true)
+                if startBlock?.issues.isEmpty == true { logEvent?(.startupReady) }
+            } else {
+                portBlock = PortBlock(target: block.target, report: latest)
+            }
+        }
+        return report
+    }
+
+    public enum StartTarget: Equatable, Sendable { case capture, local, restart, switchTo(CaptureMode), activate(CaptureMode) }
+
+    public struct StartBlock: Identifiable, Sendable {
+        public let id = UUID()
+        public let target: StartTarget
+        public let title: String
+        public let issues: [ParameterIssue]
+        public let automatic: Bool
+        public var retryTitle: String {
+            switch target {
+            case .activate(let mode): String(localized: "重新检查并开启", table: "Settings") + mode.rawValue
+            case .capture: String(localized: "重新检查并启动", table: "Settings")
+            case .local: String(localized: "重新检查并启动本地代理", table: "Settings")
+            case .switchTo(let mode): String(localized: "重新检查并切换到", table: "Settings") + mode.rawValue
+            case .restart: String(localized: "重新检查并重启", table: "Settings")
+            }
+        }
+        public var detail: String {
+            let preview = issues.prefix(3).map(\.message).joined(separator: "\n")
+            return preview + (issues.count > 3 ? String(localized: "\n另有 \(issues.count - 3) 项问题。", table: "Settings") : "")
+        }
+    }
+
+    private let services: @Sendable () throws -> [ProxyNetworkService]
+    private var automaticStart = false
+    public private(set) var startBlock: StartBlock? {
+        didSet {
+            guard let block = startBlock else { return }
+            if block.issues.isEmpty {
+                if oldValue?.issues.isEmpty == false { logEvent?(.startupReady) }
+            } else if oldValue?.target != block.target || oldValue?.issues != block.issues {
+                logEvent?(.startupBlocked)
+            }
+        }
+    }
+    public func dismissStartBlock() {
+        if startBlock?.target == .local { startupNotice = nil }
+        startBlock = nil
+    }
+
+    public func retryStart() {
+        guard let target = startBlock?.target else { return }
+        startBlock = nil
+        switch target {
+        case .local: startLocal()
+        case .capture: preflight(.capture)
+        case .activate(let mode): startCapture(mode)
+        case .switchTo(let mode): selectCapture(mode)
+        case .restart: restartPower()
+        }
+    }
+
+    private func permits(_ target: StartTarget) -> Bool {
+        let result = checkStart(target, automatic: automaticStart)
+        guard !result.issues.isEmpty else { return true }
+        startBlock = result
+        return false
+    }
+
+    private func captureMode(for target: StartTarget) -> CaptureMode? {
+        switch target {
+        case .activate(let mode), .switchTo(let mode): mode
+        case .local: nil
+        case .restart where power?.retainingLocal == true: nil
+        default: CaptureMode(rawValue: settings.captureMode)
+        }
+    }
+
+    private func requiresListener(_ target: StartTarget) -> Bool {
+        settings.proxy.hasListener || captureMode(for: target) == .system
+    }
+
+    private func checkStart(_ target: StartTarget, automatic: Bool) -> StartBlock {
+        let local = target == .local || (target == .restart && power?.retainingLocal == true)
+        let mode = captureMode(for: target)
+        var problems = issues.filter { $0.blocks(mode) }
+        if power?.supportsSystem == true, !local {
+            if mode == .tun { problems.append(.init(.capture, String(localized: "TUN 尚未开放，请选择系统代理。", table: "Settings"), .tun)) }
+            if mode == .system && settings.proxy.credentialID != nil {
+                problems.append(.init(.auth, String(localized: "系统代理无法自动提供认证信息，请使用仅本地代理。", table: "Settings"), .system))
+            }
+        }
+        if requiresListener(target), let reason = credentialStatus.problem {
+            problems.insert(.init(.auth, reason, .all), at: 0)
+        }
+        if local && !settings.proxy.hasListener {
+            problems.append(.init(.ports, String(localized: "请至少启用一个本地监听端口。", table: "Settings"), .all))
+        }
+        if !local && mode == nil, let invalid = issues.first(where: { $0.id == .capture }) {
+            problems.append(invalid)
+        }
+        let system = settings.systemProxy
+        if !local, mode == .system, !system.automatic, !system.serviceIDs.isEmpty {
+            do {
+                let available = try services().map(\.id)
+                if Set(system.serviceIDs).isDisjoint(with: available) {
+                    problems.append(.init(.services, String(localized: "已选网络服务均不可用，请重新选择。", table: "Settings"), .system))
+                }
+            } catch {
+                problems.append(.init(.services, String(localized: "无法读取网络服务，请重新检测。", table: "Settings"), .system))
+            }
+        }
+        let name = local ? String(localized: "本地代理") : mode.map { NSLocalizedString($0.rawValue, comment: "") } ?? String(localized: "代理")
+        let title = switch target {
+        case .switchTo: String(localized: "无法切换到\(name)", table: "Settings")
+        case .restart: String(localized: "无法重启\(name)", table: "Settings")
+        default: String(localized: "无法启动\(name)", table: "Settings")
+        }
+        return StartBlock(target: target, title: title, issues: problems, automatic: automatic)
+    }
+
+    public struct PortBlock: Identifiable, Sendable {
+        public let id = UUID()
+        public let target: StartTarget
+        public let report: PortReport
+    }
+    public private(set) var portBlock: PortBlock? {
+        didSet {
+            guard let block = portBlock else { return }
+            if block.target != oldValue?.target || block.report.listeners != oldValue?.report.listeners ||
+                block.report.results != oldValue?.report.results { logEvent?(.portBlocked) }
+        }
+    }
+    public private(set) var checkingPorts = false
+    @ObservationIgnored private var pendingCheck: Task<Void, Never>?
+    private weak var power: PowerSession?
+    public enum PortRequest: Sendable { case selectSystem, start, startSystem }
+    public var portRequest: PortRequest?
+
+    public func attach(_ session: PowerSession) {
+        power = session
+    }
+
+    func beginSession(allowAutomatic: Bool = true) {
+        let previous = state
+        if !stateReadable { logEvent?(.stateReadFailed) }
+        if previous.cleanExit == false && settings.general.proxyStartup != .restorePrevious { logEvent?(.previousExit) }
+        // Mark the session before starting the engine. Only a normal exit may mark it clean.
+        let marked = updateState { $0.cleanExit = false }
+        guard allowAutomatic, loadError == nil, power?.phase == .stopped else { return }
+        automaticStart = true
+        defer { automaticStart = false }
+        if power?.supportsSystem == true && settings.general.proxyStartup == .automatic {
+            guard marked else { startupNotice = .historyUnavailable; return }
+            guard previous.cleanExit != false else { startupNotice = .interrupted; return }
+        }
+        switch settings.general.proxyStartup {
+        case .stopped: break
+        case .automatic where power?.localRuntime == true && power?.supportsSystem != true: break
+        case .automatic: logEvent?(.startupAuto); togglePower()
+        case .localOnly: logEvent?(.startupLocal); startLocal()
+        case .restorePrevious:
+            guard marked else { startupNotice = .historyUnavailable; return }
+            guard previous.cleanExit != false else { startupNotice = .interrupted; return }
+            guard previous.cleanExit == true else { return }
+            switch previous.lastProxyState {
+            case .running where power?.localRuntime == true && power?.supportsSystem != true: break
+            case .running: logEvent?(.startupRestore); togglePower()
+            case .localOnly:
+                if !settings.proxy.hasListener { startupNotice = .missingListener }
+                else if settings.proxy.keepRunningWhenDisabled { logEvent?(.startupRestore); startLocal() }
+                else { startupNotice = .retentionDisabled }
+            case .stopped, nil: break
+            }
+        }
+    }
+
+    public func recordNormalExit(wasLocal: Bool = false, wasSystem: Bool = false) {
+        guard let power else { return }
+        let stable: SessionState.ProxyState = switch power.phase {
+        case .running: .running
+        case .localOnly: .localOnly
+        case .stopped, .starting, .failed: .stopped
+        }
+        updateState {
+            $0.cleanExit = true
+            $0.lastProxyState = portRequest == .start ? .stopped : (wasSystem ? .running : wasLocal ? .localOnly : stable)
+        }
+    }
+
+    public func dismissStartupNotice() { startupNotice = nil }
+
+    public var activeCapture: CaptureMode? {
+        power?.capturing == true ? CaptureMode(rawValue: settings.captureMode) : nil
+    }
+
+    /// Unlike selectCapture, this explicitly requests immediate capture from the menu.
+    public func startCapture(_ mode: CaptureMode) {
+        guard power?.localRuntime != true || power?.supportsSystem == true else { errorMessage = String(localized: "当前仅支持本地代理。", table: "Settings"); return }
+        guard let power, loadError == nil else { return }
+        if case .starting = power.phase { return }
+        guard activeCapture != mode else {
+            // A newer request to stay in the current mode supersedes an in-flight switch.
+            if checkingPorts { cancelPortCheck() }
+            return
+        }
+        startupNotice = nil
+        portRequest = nil
+        preflight(power.capturing ? .switchTo(mode) : .activate(mode))
+    }
+
+    public func stopCapture() {
+        cancelPortCheck()
+        startBlock = nil
+        portRequest = nil
+        guard let power, power.capturing else { return }
+        power.toggle(keepLocal: settings.proxy.keepRunningWhenDisabled && settings.proxy.hasListener)
+    }
+
+    public func startLocal() {
+        guard let power, power.phase == .stopped || power.phase == .failed else { return }
+        startupNotice = nil
+        portRequest = nil
+        if !settings.proxy.hasListener { startupNotice = .missingListener }
+        preflight(.local)
+    }
+
+    public func cancelPortCheck() {
+        pendingCheck?.cancel()
+        pendingCheck = nil
+        checkingPorts = false
+        portBlock = nil
+    }
+
+    public func retryPortCheck() {
+        guard let target = portBlock?.target else { return }
+        preflight(target)
+    }
+
+    public func restartPower() {
+        guard power?.started != nil, loadError == nil else { return }
+        preflight(.restart)
+    }
+
+    public func stopPower() {
+        startBlock = nil
+        cancelPortCheck()
+        portRequest = nil
+        power?.stop()
+    }
+
+    private func preflight(_ target: StartTarget) {
+        cancelPortCheck()
+        startBlock = nil
+        if requiresListener(target) { afterCredentialCheck { $0.checkPorts(target) } }
+        else { checkPorts(target) }
+    }
+
+    private func afterCredentialCheck(_ proceed: @escaping @MainActor (SettingsStore) -> Void) {
+        guard let power, loadError == nil else { return }
+        guard settings.proxy.credentialID != nil, repository != nil else { proceed(self); return }
+        let phase = power.phase
+        let automatic = automaticStart
+        checkingPorts = true
+        pendingCheck = Task { [weak self] in
+            guard let self else { return }
+            await refreshCredentials()
+            guard !Task.isCancelled else { return }
+            checkingPorts = false
+            pendingCheck = nil
+            guard phase == power.phase, loadError == nil else { return }
+            automaticStart = automatic
+            defer { automaticStart = false }
+            proceed(self)
+        }
+    }
+
+    private func checkPorts(_ target: StartTarget) {
+        guard let power, loadError == nil, permits(target) else { return }
+        if target == .activate(.system) && settings.requiresMixedPort {
+            portRequest = .startSystem
+            return
+        }
+        if target == .capture && settings.captureMode == CaptureMode.system.rawValue && settings.requiresMixedPort {
+            portRequest = .start
+            return
+        }
+        if target == .switchTo(.system) && settings.requiresMixedPort {
+            portRequest = .selectSystem
+            return
+        }
+        let listeners = ListenerPorts(settings.proxy)
+        // A warm takeover does not bind anything. The runtime revision and the
+        // signed listener owner are still checked before changing system settings.
+        if power.supportsSystem, power.phase == .localOnly, !power.stopping,
+           target == .activate(.system) || (target == .capture && captureMode(for: target) == .system),
+           !listeners.allowLan, !listeners.enabled.isEmpty, runningListeners == listeners {
+            performStart(target)
+            return
+        }
+        guard portInspector != nil, !listeners.enabled.isEmpty else {
+            performStart(target)
+            return
+        }
+        let phase = power.phase
+        let automatic = automaticStart
+        checkingPorts = true
+        pendingCheck = Task { [weak self] in
+            guard let self, let report = await self.inspectPorts(listeners), !Task.isCancelled else { return }
+            checkingPorts = false
+            pendingCheck = nil
+            guard phase == power.phase, listeners == ListenerPorts(settings.proxy) else { return }
+            automaticStart = automatic
+            defer { automaticStart = false }
+            guard permits(target) else { return }
+            // A newer conflicting result may have reached the main actor first.
+            if let latest = latestPorts(for: listeners), latest.results != report.results {
+                preflight(target)
+                return
+            }
+            if report.issues.isEmpty { performStart(target) }
+            else { portBlock = PortBlock(target: target, report: report) }
+        }
+    }
+
+    private func performStart(_ target: StartTarget) {
+        switch target {
+        case .activate(let mode):
+            let listeners = ListenerPorts(settings.proxy)
+            power?.activate { [weak self] in
+                guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
+                      permits(target), mode != .system || !settings.requiresMixedPort else { return false }
+                var next = settings
+                next.captureMode = mode.rawValue
+                return commit(next, login: nil)
+            }
+        case .capture: power?.toggle()
+        case .local: power?.startLocal()
+        case .restart: power?.restart()
+        case .switchTo(let mode): update { $0.captureMode = mode.rawValue }
+        }
+    }
+
+    public func selectCapture(_ mode: CaptureMode) {
+        guard loadError == nil else { return }
+        cancelPortCheck()
+        portRequest = nil
+        guard settings.captureMode != mode.rawValue else { return }
+        startBlock = nil
+        if let power, !power.retainingLocal, case .starting = power.phase {
+            errorMessage = String(localized: "代理正在启动，请在启动完成后切换接管方式。", table: "Settings")
+            return
+        }
+        if power?.capturing == true {
+            preflight(.switchTo(mode))
+            return
+        }
+        if mode == .system && settings.requiresMixedPort {
+            afterCredentialCheck { store in
+                if store.permits(.switchTo(mode)) { store.portRequest = .selectSystem }
+            }
+            return
+        }
+        update { $0.captureMode = mode.rawValue }
+    }
+
+    public func togglePower() {
+        guard loadError == nil, let power else { return }
+        startupNotice = nil
+        if checkingPorts { cancelPortCheck(); return }
+
+        if portBlock != nil, !power.capturing { retryPortCheck(); return }
+        if startBlock?.target == .local { retryStart(); return }
+        startBlock = nil
+        if power.localRuntime && !power.supportsSystem {
+            if power.phase == .localOnly || power.retainingLocal { stopPower() }
+            else { startLocal() }
+            return
+        }
+        if power.failedLocalStart {
+            startLocal()
+            return
+        }
+        switch power.phase {
+        case .starting: power.stop()
+        case .running: stopCapture()
+        case .stopped, .failed, .localOnly:
+            preflight(.capture)
+        }
+    }
+
+    public func enableMixedPort(for request: PortRequest, editor: ProxyEditor? = nil) {
+        guard loadError == nil, settings.requiresMixedPort,
+              request == .startSystem || (request == .start) == (settings.captureMode == CaptureMode.system.rawValue) else { return }
+        portRequest = nil
+        cancelPortCheck()
+        let confirmed = settings.proxy
+        afterCredentialCheck { store in
+            // A credential check may complete after the user has begun a new edit.
+            guard store.settings.proxy == confirmed, editor?.changed != true else { return }
+            store.applyMixedPort(request, editor: editor)
+        }
+    }
+
+    private func applyMixedPort(_ request: PortRequest, editor: ProxyEditor?) {
+        var next = settings
+        next.proxy.mixedPort = ProxyPort(enabled: true, port: settings.suggestedMixedPort)
+        let target: StartTarget = request == .startSystem ? .activate(.system) :
+            (request == .start ? .capture : .switchTo(.system))
+        guard permits(target) else { return }
+        guard commit(next, login: nil) else { return }
+        editor?.load(settings.proxy)
+        if request == .startSystem {
+            startCapture(.system)
+        } else if request == .selectSystem {
+            selectCapture(.system)
+        } else if let power {
+            switch power.phase {
+            case .stopped, .failed, .localOnly: togglePower()
+            case .running, .starting: break
+            }
+        }
+    }
+
+    public init(repository: (any SettingsRepository)? = nil, checker: (any PortAvailabilityChecking)? = nil,
+                services: @escaping @Sendable () throws -> [ProxyNetworkService] = { [] }) {
+        self.services = services
+        portInspector = checker.map(PortInspector.init)
+        self.repository = repository
+        guard let repository else { return }
+        reloadSettings()
+        do { state = try repository.loadState() }
+        catch {
+            stateReadable = false
+            errorMessage = String(localized: "无法读取 state.json，本次会话不会覆盖原文件。", table: "Settings")
+        }
+    }
+
+    // Reflect the system registration without writing over an unreadable file.
+    func reflectLoginRegistration(_ registered: Bool) {
+        if loadError != nil { settings.general.launchAtLogin = registered }
+        else { update { $0.general.launchAtLogin = registered } }
+    }
+
+    public func reloadSettings() {
+        startBlock = nil
+        guard let repository else { return }
+        cancelPortCheck()
+        damaged = nil
+        errorMessage = nil
+        portRequest = nil
+        do {
+            settings = try repository.loadSettings()
+            loadError = nil
+            resetCredentialStatus()
+            logEvent?(.settingsReloaded)
+        } catch SettingsReadFailure.damaged(let bytes) {
+            damaged = bytes
+            loadError = String(localized: "设置文件损坏，暂用只读默认设置。恢复时会单独保留原件。", table: "Settings")
+        } catch SettingsReadFailure.incompatible {
+            loadError = String(localized: "设置文件版本不兼容。请使用兼容版本打开，或修复文件后重新读取。", table: "Settings")
+        } catch {
+            loadError = String(localized: "无法读取 settings.json，请检查文件权限后重新读取。", table: "Settings")
+        }
+        if loadError != nil { logEvent?(.settingsReadFailed) }
+    }
+
+    public private(set) var credentialStatus: CredentialStatus = .disabled
+    public private(set) var needsCredentialCleanup = false
+    public var proxyRunning: Bool { power?.started != nil }
+    @ObservationIgnored private var verification: Task<CredentialStatus, Never>?
+    @ObservationIgnored private var revision = 0
+
+    public func retryCredentialCleanup() {
+        repository?.retryCredentialCleanup()
+        let wasPending = needsCredentialCleanup
+        needsCredentialCleanup = repository?.needsCredentialCleanup == true
+        if needsCredentialCleanup { logEvent?(.credentialCleanupFailed) }
+        else if wasPending { logEvent?(.credentialCleanupDone) }
+    }
+
+    private func invalidateVerification() {
+        revision += 1
+        verification?.cancel()
+        verification = nil
+    }
+
+    @ObservationIgnored private var credentialsFailed = false
+
+    private func resetCredentialStatus(verified: Bool = false) {
+        invalidateVerification()
+        guard settings.proxy.credentialID != nil else { credentialStatus = .disabled; credentialsFailed = false; return }
+        if verified { record(.valid); return }
+        credentialStatus = .unchecked
+        Task { [weak self] in await self?.refreshCredentials() }
+    }
+
+    private func record(_ status: CredentialStatus) {
+        guard credentialStatus != status else { return }
+        if credentialsFailed && status == .valid { logEvent?(.credentialsRestored); credentialsFailed = false }
+        credentialStatus = status
+        if case .failed = status { logEvent?(.credentialsFailed); credentialsFailed = true }
+        if let target = startBlock?.target {
+            startBlock = checkStart(target, automatic: true)
+        }
+    }
+
+    public func refreshCredentials() async {
+        guard loadError == nil, let id = settings.proxy.credentialID, let repository else { return }
+        let token = revision
+        let check = verification ?? Task.detached(priority: .userInitiated) { () -> CredentialStatus in
+            do {
+                _ = try repository.login(id, interactive: false)
+                return .valid
+            } catch {
+                return .failed(error as? CredentialFailure ?? .unavailable)
+            }
+        }
+        verification = check
+        let result = await check.value
+        guard token == revision, id == settings.proxy.credentialID, loadError == nil else { return }
+        invalidateVerification()
+        record(result)
+    }
+
+    public func runtimeLogin() async throws -> (UUID, ProxyLogin)? {
+        guard let id = settings.proxy.credentialID else { return nil }
+        guard let repository else { throw CredentialFailure.unavailable }
+        let login = try await Task.detached { try repository.login(id, interactive: false) }.value
+        guard settings.proxy.credentialID == id else { throw CancellationError() }
+        return (id, login)
+    }
+
+    // Only explicit user actions may request an interactive read.
+    public func login() throws -> ProxyLogin? {
+        guard let id = settings.proxy.credentialID else { return nil }
+        guard let repository else { return previewLogin }
+        invalidateVerification()
+        do {
+            let login = try repository.login(id, interactive: true)
+            record(.valid)
+            return login
+        } catch {
+            let failure = error as? CredentialFailure ?? .unavailable
+            record(.failed(failure))
+            throw failure
+        }
+    }
+
+    public func retryCredentials() { _ = try? login() }
+
+    @discardableResult
+    public func saveProxy(_ proxy: ProxySettings, newLogin: ProxyLogin?) -> Bool {
+        var next = settings
+        next.proxy = proxy
+        if newLogin != nil { next.proxy.credentialID = UUID() }
+        return commit(next, login: newLogin)
+    }
+
+    /// True only when a changed preference was successfully committed.
+    @discardableResult
+    public func update(_ change: (inout AppSettings) -> Void) -> Bool {
+        var next = settings
+        change(&next)
+        return next != settings && commit(next, login: nil)
+    }
+
+    public var needsSystemListeners: Bool {
+        guard let power, !power.retainingLocal else { return false }
+        switch power.phase {
+        case .running, .starting: return settings.captureMode == CaptureMode.system.rawValue
+        default: return false
+        }
+    }
+
+    public struct WriteFailure: Error {
+        public let field: SettingID?
+        public let message: String
+        public internal(set) var conflictingFile: URL?
+    }
+
+    private func commit(_ next: AppSettings, login: ProxyLogin?, recovering: Bool = false) -> Bool {
+        do {
+            try write(next, login: login, recovering: recovering)
+            return true
+        } catch {
+            storageFailure = error
+            return false
+        }
+    }
+
+    func listenerIssue(for next: AppSettings) -> ParameterIssue? {
+        if power?.supportsSystem == true, power?.capturing == true, next.captureMode != CaptureMode.system.rawValue {
+            return ParameterIssue(.capture, String(localized: "请先关闭系统代理。TUN 尚未开放。", table: "Settings"), .capture)
+        }
+        guard let power, !power.retainingLocal, next.captureMode == CaptureMode.system.rawValue,
+              next.requiresMixedPort else { return nil }
+        switch power.phase {
+        case .running, .starting:
+            return ParameterIssue(.ports, String(localized: "系统代理运行时需要对应的本地端口。请先关闭接管。", table: "Settings"), .system)
+        default: return nil
+        }
+    }
+
+    func write(_ next: AppSettings, login: ProxyLogin?, recovering: Bool = false) throws(WriteFailure) {
+        do {
+            try persist(next, login: login, recovering: recovering)
+        } catch {
+            logEvent?(error.conflictingFile == nil ? .settingsSaveFailed : .settingsConflict)
+            throw error
+        }
+    }
+
+    private func persist(_ next: AppSettings, login: ProxyLogin?, recovering: Bool) throws(WriteFailure) {
+        if !recovering, let loadError { throw WriteFailure(field: nil, message: loadError) }
+        defer {
+            let pending = repository?.needsCredentialCleanup == true
+            if pending != needsCredentialCleanup { logEvent?(pending ? .credentialCleanupFailed : .credentialCleanupDone) }
+            needsCredentialCleanup = pending
+        }
+        do {
+            if !recovering && next == settings {
+                // An explicit restore can also carry state, even when preferences match.
+                try repository?.verifySettings(settings)
+                return
+            }
+            if let issue = next.parameterIssues(preserving: recovering ? nil : settings).first {
+                throw issue
+            }
+            if let issue = listenerIssue(for: next) { throw issue }
+            if recovering {
+                guard let damaged, let files = repository as? any SettingsRecoveryRepository else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                archivedFile = try files.recover(next, login: login, replacing: damaged)
+                self.damaged = nil
+                loadError = nil
+                errorMessage = nil
+            } else {
+                try repository?.saveSettings(next, login: login, replacing: settings)
+            }
+            if next.captureMode != settings.captureMode || next.proxy != settings.proxy ||
+                next.systemProxy != settings.systemProxy {
+                cancelPortCheck()
+                portRequest = nil
+            }
+            if repository == nil {
+                if next.proxy.credentialID == nil { previewLogin = nil }
+                else if let login { previewLogin = login }
+            }
+            if next.captureMode != settings.captureMode { startBlock = nil }
+            let disabledRetention = settings.proxy.keepRunningWhenDisabled && !next.proxy.keepRunningWhenDisabled
+            let changedLogin = next.proxy.credentialID != settings.proxy.credentialID
+            // Once preflight has finished, the engine task owns the pending start.
+            // Never publish it against listeners or credentials it did not check.
+            if case .starting = power?.phase,
+               changedLogin || ListenerPorts(next.proxy).differsFrom(ListenerPorts(settings.proxy)) {
+                stopPower()
+            }
+            let old = settings
+            settings = next
+            if old.advanced != next.advanced { logEvent?(.preferencesSaved) }
+            if old.general != next.general { logEvent?(.generalSaved) }
+            if old.appearance != next.appearance { logEvent?(.appearanceSaved) }
+            if old.proxy != next.proxy { logEvent?(.listenersSaved) }
+            if old.kernel != next.kernel { logEvent?(.kernelSettingsSaved) }
+            if old.captureMode != next.captureMode || old.bypass != next.bypass ||
+                old.systemProxy != next.systemProxy || old.tun != next.tun { logEvent?(.captureSaved) }
+            if recovering { logEvent?(.settingsRepaired) }
+            if changedLogin {
+                logEvent?(next.proxy.credentialID == nil ? .authDisabled : old.proxy.credentialID == nil ? .authEnabled : .authUpdated)
+                resetCredentialStatus(verified: login != nil)
+            }
+            if startupNotice == .missingListener && next.proxy.hasListener { startupNotice = nil }
+            if power?.retainingLocal == true && (disabledRetention || !next.proxy.hasListener) {
+                stopPower()
+            } else if let target = startBlock?.target {
+                startBlock = checkStart(target, automatic: true)
+            }
+        } catch let conflict as SettingsFileChanged {
+            throw WriteFailure(field: nil, message: conflict.localizedDescription, conflictingFile: conflict.file)
+        } catch let issue as ParameterIssue {
+            throw WriteFailure(field: issue.id, message: issue.message)
+        } catch ProxyError.unavailable {
+            throw WriteFailure(field: .auth, message: ProxyError.unavailable.localizedDescription)
+        } catch {
+            throw WriteFailure(field: nil, message: recovering
+                ? String(localized: "无法安全恢复。请重新读取设置，并检查原文件、目录权限和可用空间。", table: "Settings")
+                : String(localized: "保存设置失败，请检查目录权限和可用空间。", table: "Settings"))
+        }
+    }
+
+    @discardableResult
+    public func replaceSettings(_ value: AppSettings, login: ProxyLogin? = nil) -> Bool {
+        if let issue = value.parameterIssues().first {
+            errorMessage = issue.message
+            return false
+        }
+        var next = value
+        // Local registration and credential identifiers never come from a file.
+        next.general.launchAtLogin = settings.general.launchAtLogin
+        next.proxy.credentialID = login == nil ? (canRecover ? nil : settings.proxy.credentialID) : UUID()
+        let blockedByLogin = startBlock?.issues.contains { $0.id == .auth } == true
+        let saved = commit(next, login: login, recovering: canRecover)
+        if saved {
+            cancelPortCheck()
+            portRequest = nil
+            if login == nil { Task { [weak self] in await self?.refreshCredentials() } }
+            if !blockedByLogin { startBlock = nil }
+        }
+        return saved
+    }
+
+    public func reloadState() throws {
+        if let repository { state = try repository.loadState() }
+        if !stateReadable || unsavedBaseline != nil { logEvent?(.stateRecovered) }
+        stateReadable = true
+        unsavedBaseline = nil
+    }
+
+    @discardableResult
+    public func updateState(_ change: (inout SessionState) -> Void) -> Bool {
+        var next = state
+        change(&next)
+        guard next != state || unsavedBaseline != nil else { return stateReadable }
+        let old = state
+        state = next
+        guard stateReadable else {
+            logEvent?(.stateTemporary)
+            return false
+        }
+        do {
+            try repository?.saveState(next)
+            let baseline = unsavedBaseline ?? old
+            if unsavedBaseline != nil { logEvent?(.stateRecovered); unsavedBaseline = nil }
+            if baseline != next { stateChanged?(baseline, next) }
+            return true
+        } catch {
+            if unsavedBaseline == nil {
+                unsavedBaseline = old
+                logEvent?(.stateSaveFailed)
+            }
+            errorMessage = String(localized: "本次运行状态未能保存。", table: "Settings")
+            return false
+        }
+    }
+}

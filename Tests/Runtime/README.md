@@ -1,0 +1,15 @@
+# WaylineCore 回环验收
+
+使用仓库根目录的 `Scripts/test-runtime.sh`。Python 入口为 `python3 -B Tests/Runtime/run.py CORE FIXTURE [--groups TEST_CORE] [--stress]`，需要 macOS、普通用户和启用断言的 Python 3。FIXTURE 与供 CoreChecker 校验的 WaylineCore 放在同一目录。仅传入本工程构建的程序。
+
+- 宿主运行在单次使用的私有目录中。实验的 sandbox-exec 策略只允许回环和 Unix Socket，不能用于代替 check 的完整禁网策略。
+- macOS 15 的沙盒会拒绝映射地址 `::ffff:127.0.0.1`。Go 1.27 探测双栈能力时会把绑定失败的 `EPERM` 视为系统仍支持该地址，导致后续 IPv4 UDP 发包被拒绝。测试沙盒对被拒绝的绑定返回 `EADDRNOTAVAIL`，让 Go 在此环境下使用 IPv4 套接字。若 UDP 断言失败，`delivered` 表示测试目标收到载荷，`received` 表示客户端收到回包。
+- 仅使用临时生成的本地设置和虚构凭据。代理只向测试目标转发，A 还可连接 B 或明确拒绝的测试服务。app.invalid 由受控 SOCKS 服务在本地处理。自动组另用 wayline_loopback 构建及本机 204 服务，普通构建不需要允许该测速 URL 作为组配置。
+- 每次请求使用独立的随机载荷。目标按最后一跳的实际来源端口关联受控代理发出的连接，TCP 双跳核对两个代理各自收到的 SOCKS 目标。UDP 双跳逐跳核对数据报的来源端口，独立于 ASSOCIATE 的 TCP 路径。负例同时检查目标记录和响应。无收包结论限于该用例的观察窗口。
+- 生命周期覆盖 TCP/UDP 占用、停止、重载上传中退出和重启。UDP 校验使用同一个发送端口切换目标、规则和手选成员，并延迟发送旧回包以检查版本隔离。启用本地认证时核对 UDP 被阻断。
+- 压力选项运行 30 次启停、100 次重载和 1,000 次短请求及连接查询。RSS、CPU、描述符只反映短期采样。无需给普通 Swift 测试启动服务。
+- 临时端口预留与实际绑定之间存在竞争。冲突时应先核对监听结果，禁止操作其他进程。应用匹配用例也会检查实际 processPath，签名标识变化后需要重跑。
+
+单独运行 `./Scripts/test-runtime.sh --race`，以 Go -race 宿主测试 TCP、UDP、认证、手选和重载。并发测试在两套互不共享节点名称的配置间切换，逐条检查独立目标记录，禁止回退 DIRECT。报告仅保留在单次工作目录，检测到竞态或子进程退出异常即失败。该模式不包含主动杀进程、签名校验、Swift 编译器及压力用例。
+
+构建后执行 `python3 -B Tests/Runtime/run.py WaylineCore/.build/WaylineCore --udp-expiry`，单独观察 32 个跨版本 UDP 会话的空闲回收。第一次发包会启动常驻 UDP 工作线程，因此预热后记录基线。

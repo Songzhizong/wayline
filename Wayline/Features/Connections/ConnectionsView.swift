@@ -1,0 +1,329 @@
+import SwiftUI
+import WaylineApplication
+import WaylineDomain
+
+struct ConnectionsView: View {
+    @Environment(\.wayline) private var theme
+    let session: AppSession
+    let navigate: (Destination) -> Void
+    private var model: OverviewModel { session.overview }
+    private var store: ConnectionStore { model.connections }
+    @AppStorage("Wayline.connections.group") private var grouped = false
+    @ViewState private var history = false
+    @ViewState private var filter = ConnectionFilter()
+    @ViewState private var date = Date()
+    @ViewState private var paused = false
+    @ViewState private var selection = Set<String>()
+    @ViewState private var order = [KeyPathComparator<ConnectionRow>]()
+    @ViewState private var inspector = false
+    @ViewState private var tableLayout = ConnectionTableLayout()
+    @ViewState private var editor: RuleSheet?
+    @ViewState private var closing = Set<UUID>()
+    @ViewState private var feedback: WaylineStatus?
+    @FocusState private var searching: Bool
+    private var source: [Connection] { history ? store.recent : store.active }
+
+    var body: some View {
+        let matching = source.filter { filter.matches($0, ignoringResult: true) }
+        let rows: [ConnectionRow] = matching.filter { filter.result == nil || $0.exit.result == filter.result }
+            .map { ConnectionRow($0, date: date) }.sorted(using: order)
+        let selected = rows.filter { selection.contains($0.id) || selection.contains("app:" + $0.item.process.key) }
+        let current = selected.count == 1 ? selected.first : nil
+        let layout = GeometryReader { frame in
+            let wide = frame.size.width >= 970
+            let inspectorWidth = min(360, max(300, frame.size.width * 0.31))
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    if let feedback {
+                        WaylineNotice(feedback.title, kind: feedback.tone == .success ? .success : .warning)
+                            .dismissible { self.feedback = nil }.padding(.horizontal, theme.metrics.large)
+                    }
+                    let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
+                    controls(matching, compact: tableWidth < 840).padding(.horizontal, 16).padding(.vertical, 10)
+                    Divider()
+                    if rows.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    else {
+                        ConnectionTable(rows: rows, grouped: grouped, layout: tableLayout,
+                                        split: wide && inspector && current != nil, selection: $selection, order: $order)
+                            .contextMenu(forSelectionType: String.self) { ids in
+                                menu(rows.filter { ids.contains($0.id) || ids.contains("app:" + $0.item.process.key) })
+                            } primaryAction: { ids in
+                                selection = ids
+                                inspector = true
+                            }
+                            .onDeleteCommand { if !history { requestClose(selected.map(\.item)) } }
+                            .onCopyCommand { selected.map { NSItemProvider(object: $0.item.target as NSString) } }
+                    }
+                    Divider()
+                    footer(rows).padding(.horizontal, 16).frame(height: 40)
+                }.frame(maxWidth: .infinity)
+                if wide, inspector, let current {
+                    Divider()
+                    detail(current).frame(width: inspectorWidth)
+                }
+            }
+            .popover(isPresented: Binding(get: { !wide && inspector && current != nil },
+                                          set: { if !$0 { inspector = false } }), arrowEdge: .trailing) {
+                if let current { detail(current).frame(width: 330, height: min(690, frame.size.height)).background(theme.colors.page) }
+            }
+        }
+        .background {
+            Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
+                .keyboardShortcut("f").hidden().accessibilityHidden(true)
+        }
+        .toolbar {
+            WaylinePageHeader(title: String(localized: "连接")) {
+                WaylineSegments(title: String(localized: "连接状态", table: "Connections"), values: [false, true], selection: $history) {
+                    $0 ? String(localized: "最近结束 \(store.recent.count)", table: "Connections") : String(localized: "活跃连接 \(store.active.count)", table: "Connections")
+                }.monospacedDigit().frame(width: 250)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新"), systemImage: paused ? "play.circle" : "pause.circle") {
+                    paused.toggle()
+                }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停视图刷新，不影响网络", table: "Connections")).buttonStyle(.waylineIcon).controlSize(.regular)
+                Button(String(localized: "连接详情", table: "Connections"), systemImage: "sidebar.right") { inspector.toggle() }.disabled(current == nil)
+                    .buttonStyle(.waylineIcon).controlSize(.regular).help(String(localized: "连接详情", table: "Connections"))
+                Menu(String(localized: "连接操作", table: "Connections"), systemImage: "ellipsis.circle") {
+                    Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
+                    Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(store.recent.isEmpty)
+                    Divider()
+                    Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(selected.map(\.item)) }
+                        .disabled(history || selected.isEmpty)
+                    Button(String(localized: "断开全部活跃连接…", table: "Connections"), role: .destructive) { requestClose(store.active) }
+                        .disabled(store.active.isEmpty)
+                }.menuStyle(.button)
+                    .buttonStyle(.waylineIcon).controlSize(.regular).menuIndicator(.hidden).help(String(localized: "连接操作", table: "Connections"))
+            }
+        }
+        let refreshing = layout.task(id: !session.panel.activity.closed && !paused && model.running) {
+            guard !session.panel.activity.closed, !paused else { return }
+            repeat {
+                date = .now
+                model.refreshConnections(at: date)
+                if !model.running && store.recent.isEmpty { break }
+                try? await Task.sleep(for: .seconds(model.running ? 1 : 30))
+            } while !Task.isCancelled
+        }
+        .onChange(of: paused) { model.local?.paused = paused }
+        .onDisappear { model.local?.paused = false }
+        .onChange(of: selection) { _, ids in inspector = ids.count == 1 && ids.first?.hasPrefix("app:") == false }
+        .onChange(of: history, initial: true) {
+            if let id = model.connectionJump {
+                let ended = store.recent.contains { $0.id == id }
+                if history != ended { history = ended; return }
+                model.connectionJump = nil
+                selection = [id.uuidString]
+                inspector = true
+            } else {
+                selection = []
+                if !history { filter.failedOnly = false }
+            }
+        }
+        .onChange(of: grouped) { selection = [] }
+        .onChange(of: rows.map(\.id)) { _, ids in
+            let groups = grouped ? rows.map { "app:" + $0.item.process.key } : []
+            selection.formIntersection(ids + groups)
+        }
+        return refreshing.sheet(item: $editor) { request in
+            PersonalRuleEditor(model: model, request: request) { _ in
+                feedback = .init(String(localized: "规则已保存。已有连接保留原路径，新连接在配置生效后按启用顺序匹配规则。", table: "Connections"), .success)
+            }
+        }
+        .alert(String(localized: "断开 \(closing.count) 条连接？", table: "Connections"), isPresented: Binding(get: { !closing.isEmpty },
+            set: { if !$0 { closing = [] } }), presenting: closing) { ids in
+            Button("取消", role: .cancel) {}
+            Button("断开", role: .destructive) { store.close(ids) }.keyboardShortcut(nil)
+        } message: { _ in Text("只断开选定的连接，应用可能重新连接。", tableName: "Connections") }
+    }
+
+    private func detail(_ row: ConnectionRow) -> some View {
+        let item = row.item
+        return ConnectionInspector(row: row,
+            outdated: item.revision != (model.local?.status?.revision ?? model.personal.value.revision) || item.profile != model.profile,
+            dismiss: { inspector = false }, create: { create(item) }, disconnect: { requestClose([item]) },
+            rule: locateRule(item), proxy: locateProxy(item))
+    }
+
+    private func controls(_ matching: [Connection], compact: Bool) -> some View {
+        WaylineFilterBar {
+            resultFilter(matching)
+            WaylineSearchField(title: String(localized: "搜索应用、地址、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
+                .frame(maxWidth: compact ? 216 : 340).waylineFilterSearch()
+            ConnectionFilterMenu(filter: $filter, history: $history, source: source)
+                .frame(width: 28, height: 28)
+                .overlay {
+                    Image(systemName: filter == ConnectionFilter()
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .font(theme.fonts.rowIcon)
+                        .foregroundStyle(theme.colors.accent)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            if filter != ConnectionFilter() {
+                WaylineClearFilters { filter = ConnectionFilter() }
+            }
+            Button { grouped.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: grouped ? "checkmark" : "point.3.connected.trianglepath.dotted")
+                    if !compact { Text("按应用分组", tableName: "Connections") }
+                }
+                    .accessibilityLabel(String(localized: "按应用分组", table: "Connections"))
+                    .padding(.horizontal, 8).frame(height: 28)
+                    .foregroundStyle(grouped ? theme.colors.accent : theme.colors.ink)
+                    .background(grouped ? theme.materials.accentWash : theme.materials.control,
+                                in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+            }.buttonStyle(.plain).fixedSize().help(String(localized: "按应用分组", table: "Connections"))
+                .accessibilityAddTraits(grouped ? .isSelected : [])
+        }
+    }
+
+    private func resultFilter(_ matching: [Connection]) -> some View {
+        let counts = matching.reduce(into: [Connection.Result: Int]()) { counts, item in
+            counts[item.exit.result, default: 0] += 1
+        }
+        let results = Connection.Result.allCases.filter {
+            $0 != .unknown || counts[$0] != nil || filter.result == $0
+        }
+        let choices: [Connection.Result?] = [nil] + results.map(Optional.some)
+        func title(_ result: Connection.Result?) -> String {
+            guard let result else { return String(localized: "全部 \(matching.count)", table: "Connections") }
+            return "\(result.localizedTitle) \(counts[result, default: 0])"
+        }
+        return WaylineSegments(title: String(localized: "连接结果", table: "Connections"), values: choices, selection: $filter.result, label: title) { result in
+            HStack(spacing: 4) {
+                if let result {
+                    WaylineStatusDot(result.routeTone, outlined: true).accessibilityHidden(true)
+                }
+                Text(title(result)).monospacedDigit()
+            }
+        }
+        .controlSize(.small)
+        .frame(maxWidth: CGFloat(choices.count) * 96)
+    }
+
+    private func footer(_ rows: [ConnectionRow]) -> some View {
+        HStack {
+            let apps = Set(rows.compactMap { $0.item.process.app == nil ? nil : $0.item.process.key }).count
+            Text("\(rows.count) 个连接 · \(apps) 个应用", tableName: "Connections")
+            if paused {
+                WaylineStatusBadge(.init(String(localized: "已暂停刷新"), .warning), style: .inline, marker: .icon("pause.circle"))
+            }
+            Spacer()
+            if history {
+                Text("仅保留最近 30 分钟，最多 500 条", tableName: "Connections")
+                Button("清空") { store.clear() }.disabled(store.recent.isEmpty)
+                    .buttonStyle(.waylineGhost).controlSize(.small)
+            } else {
+                Text("↑ " + ConnectionRow.rate(rows.reduce(0) { $0 + $1.up })).foregroundStyle(theme.colors.success)
+                Text("↓ " + ConnectionRow.rate(rows.reduce(0) { $0 + $1.down })).foregroundStyle(theme.colors.accent)
+            }
+        }.font(theme.fonts.compactBody.monospacedDigit())
+    }
+
+    @ViewBuilder private var empty: some View {
+        if !history && model.runtimeStatus.tone == .progress {
+            WaylineLoadingState(model.runtimeStatus.title, delayed: true)
+        } else if !history && !model.running {
+            let status = model.runtimeStatus
+            if status.tone == .error {
+                WaylineErrorState(status.title, detail: String(localized: "请前往概览检查运行状态后重试。", table: "Connections")) { overviewButton }
+            } else {
+                WaylineEmptyState(title: status.title, symbol: "waveform.path.ecg",
+                                  detail: String(localized: "启动后可查看活跃连接。", table: "Connections"), tone: status.tone) { overviewButton }
+            }
+        } else if !source.isEmpty && filter != ConnectionFilter() {
+            WaylineEmptyState(title: String(localized: "没有匹配的连接", table: "Connections"), detail: String(localized: "请尝试其他关键词或筛选条件。"),
+                              reset: .init { filter = ConnectionFilter() })
+        } else if history {
+            WaylineEmptyState(title: String(localized: "暂无最近结束的连接", table: "Connections"), symbol: "clock",
+                              detail: String(localized: "这里保留最近 30 分钟内结束的连接。", table: "Connections")) {
+                Button(String(localized: "查看活跃连接", table: "Connections")) { history = false }.buttonStyle(.waylineSecondary).controlSize(.regular)
+            }
+        } else {
+            WaylineEmptyState(title: String(localized: "暂无活跃连接", table: "Connections"), symbol: "waveform.path.ecg",
+                              detail: String(localized: "新的连接会显示在这里。", table: "Connections")) {
+                if !store.recent.isEmpty {
+                    Button(String(localized: "查看最近结束的连接", table: "Connections")) { history = true }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                } else {
+                    Button(String(localized: "网络接管设置", table: "Connections")) { session.navigation.show(.bypass) }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                }
+            }
+        }
+    }
+
+    private var overviewButton: some View {
+        Button(String(localized: "前往概览", table: "Connections")) { navigate(.overview) }.buttonStyle(.waylineSecondary).controlSize(.regular)
+    }
+
+    @ViewBuilder private func menu(_ rows: [ConnectionRow]) -> some View {
+        if let row = rows.first, rows.count == 1 {
+            let item = row.item
+            Button(String(localized: "查看连接详情", table: "Connections")) { selection = [row.id]; inspector = true }
+            if let bundle = item.process.bundle, RuleApplications.available(bundle, id: item.process.bundleID) {
+                Button(String(localized: "在访达中显示应用", table: "Connections")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundle)]) }
+            }
+            Divider()
+            if !item.isInternal { Button(String(localized: "创建个人规则…", table: "Connections")) { create(item) } }
+            if let locate = locateRule(item) { Button(String(localized: "定位命中规则", table: "Connections"), action: locate) }
+            if let locate = locateProxy(item) { Button(String(localized: "查看使用的代理", table: "Connections"), action: locate) }
+            Divider()
+            Button(String(localized: "仅显示此应用", table: "Connections")) { filter.application = item.process.key }
+            Button(String(localized: "仅显示此目标", table: "Connections")) { filter.target = item.target }
+            Button(String(localized: "仅显示此出口", table: "Connections")) { filter.exit = item.exit.name }
+            Menu("复制") {
+                copy(String(localized: "目标地址"), item.target)
+                if let ip = item.ip { copy(String(localized: "目标 IP"), ip) }
+                if let path = item.process.path { copy(String(localized: "进程路径"), path) }
+                copy(String(localized: "命中规则"), item.rule)
+                copy(String(localized: "出口"), item.exit.name)
+            }
+            if !history, item.process.app != nil {
+                Button(String(localized: "断开此应用的所有连接…", table: "Connections"), role: .destructive) {
+                    requestClose(store.active.filter { $0.process.key == item.process.key })
+                }
+            }
+        }
+        if !rows.isEmpty && !history {
+            Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(rows.map(\.item)) }
+        }
+    }
+
+    private func copy(_ label: String, _ text: String) -> some View {
+        Button(label) {
+            WaylineClipboard.write(text)
+        }
+    }
+
+    private func requestClose(_ rows: [Connection]) {
+        let ids = Set(rows.map(\.id))
+        if ids.count == 1 { store.close(ids) } else { closing = ids }
+    }
+
+    private func locateRule(_ item: Connection) -> (() -> Void)? {
+        if item.origin == .preference { return { session.navigation.show(.bypass) } }
+        guard let id = item.ruleID, model.personal.value.rules.contains(where: { $0.id == id }) else { return nil }
+        return { model.ruleJump = id; navigate(.rules) }
+    }
+
+    private func locateProxy(_ item: Connection) -> (() -> Void)? {
+        guard let group = item.exit.groupID, model.proxies.groups.contains(where: { $0.id == group }) else { return nil }
+        return { model.proxyJump = group; navigate(.proxies) }
+    }
+
+    private func create(_ item: Connection) {
+        var rule = PersonalRule()
+        if let bundle = item.process.bundle, RuleApplications.available(bundle, id: item.process.bundleID) {
+            rule.bundlePaths = [bundle]
+            if let id = item.process.bundleID { rule.bundleIdentifiers = [bundle:id] }
+        } else if let path = item.process.path, item.process.bundle == nil { rule.processes = [path] }
+        else if let process = item.process.name { rule.processes = [process] }
+        if let host = item.host ?? item.ip { rule.addresses = [host] }
+        rule.ports = String(item.port)
+        guard model.personal.document != nil, !model.personal.busy, model.personal.failure == nil else {
+            feedback = .init(model.personal.failure ?? String(localized: "请等待个人规则加载完成。", table: "Connections"), .warning)
+            return
+        }
+        inspector = false
+        editor = RuleSheet(rule: rule, revision: model.personal.value.revision, fromConnection: true)
+    }
+}

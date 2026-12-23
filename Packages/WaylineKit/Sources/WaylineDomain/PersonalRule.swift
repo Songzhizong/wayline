@@ -1,0 +1,300 @@
+import Foundation
+import Network
+
+public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
+    public enum Exit: Hashable, Codable, Sendable {
+        case direct, reject, personal(UUID), node(source: UUID, name: String)
+    }
+    public enum Transport: String, Codable, CaseIterable, Sendable {
+        case any = "任意", tcp = "TCP", udp = "UDP"
+    }
+    public let id: UUID
+    public var name = ""
+    public var enabled = true
+    public var processes: [String] = []
+    /// Absent in legacy archives. Never infer this scope from a path or bundle ID.
+    public var bundlePaths: [String]?
+    /// Only explicitly added patterns. Never reparse saved literal values.
+    public var processPatterns: [String]?
+    public var applications: [Application] {
+        (bundlePaths ?? []).map(Application.bundle) + processes.map {
+            $0.hasPrefix("/") ? .executable($0) : .name($0)
+        } + (processPatterns ?? []).map {
+            $0.hasPrefix("/") ? .pathPattern($0) : .namePattern($0)
+        }
+    }
+    /// Used for icons and explicit rebinding only.
+    public var bundleIdentifiers: [String:String]?
+    public var addresses: [String] = []
+    public var ports = ""
+    public var transport = Transport.any
+    public var exit: Exit?
+    public init(id: UUID = UUID()) { self.id = id }
+
+    public func copy() -> Self {
+        var copy = PersonalRule()
+        copy.name = String(localized: "\(name) 副本")
+        copy.bundlePaths = bundlePaths
+        copy.processes = processes
+        copy.processPatterns = processPatterns
+        copy.bundleIdentifiers = bundleIdentifiers
+        copy.addresses = addresses
+        copy.ports = ports
+        copy.transport = transport
+        copy.exit = exit
+        copy.enabled = enabled
+        return copy
+    }
+
+    public static func values(_ text: String) -> [String] {
+        text.components(separatedBy: CharacterSet(charactersIn: ";；\n\r"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private static func validateAddress(_ item: String) throws {
+        guard !item.contains("%") else { throw SourceIssue.invalid(String(localized: "IP 地址不能包含接口标识。", table: "Rules")) }
+        if item.contains("/") {
+            if let issue = MatchValidation.cidr(item) { throw SourceIssue.invalid(issue) }
+            return
+        }
+        if IPv4Address(item) != nil || IPv6Address(item) != nil { return }
+        let wildcard = item.hasPrefix("*.")
+        let host = wildcard ? String(item.dropFirst(2)) : item
+        guard host.count <= 253, !host.allSatisfy({ $0.isNumber || $0 == "." }),
+              host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
+                !$0.isEmpty && $0.count <= 63 && $0.first != "-" && $0.last != "-" &&
+                $0.allSatisfy { $0.isLetter || $0.isNumber || "-_".contains($0) }
+              }) else { throw SourceIssue.invalid(String(localized: "请填写完整域名、*.example.org、IP 或 CIDR，不含协议和路径。", table: "Rules")) }
+    }
+
+    package func validateConditions() throws {
+        let values = addresses + [ports]
+        guard values.allSatisfy({
+            $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) &&
+            !$0.contains { ",()\0".contains($0) || $0.isNewline }
+        }) else { throw SourceIssue.invalid(String(localized: "匹配项或出口包含不支持的逗号、括号、换行或首尾空格。", table: "Rules")) }
+        guard !applications.isEmpty || !addresses.isEmpty || !ports.isEmpty || transport != .any else {
+            throw SourceIssue.invalid(String(localized: "至少指定一个条件。其他流量由默认分流处理。", table: "Rules"))
+        }
+        for app in applications { try app.validate() }
+        for address in addresses { try Self.validateAddress(address) }
+        if !ports.isEmpty, let issue = MatchValidation.ranges(ports, limit: 65535) {
+            throw SourceIssue.invalid(issue)
+        }
+    }
+
+    public var issue: String? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !SourcePrivacy.sensitive(name), !name.contains(where: \.isNewline) else { return String(localized: "请填写不含敏感信息的规则名称。", table: "Rules") }
+        guard let exit else { return String(localized: "请选择出口。", table: "Rules") }
+        if case .node(_, let name) = exit, !GroupSettings.validName(name) || SourcePrivacy.sensitive(name) {
+            return String(localized: "请重新选择配置节点。", table: "Rules")
+        }
+        do { try validateConditions() }
+        catch SourceIssue.invalid(let message) { return message }
+        catch { return String(localized: "请检查规则条件。", table: "Rules") }
+        return nil
+    }
+}
+
+extension PersonalRule {
+    public enum Application: Equatable, Sendable {
+        case bundle(String), executable(String), name(String), namePattern(String), pathPattern(String)
+
+        public var value: String {
+            switch self {
+            case .bundle(let path), .executable(let path), .name(let path), .namePattern(let path), .pathPattern(let path): path
+            }
+        }
+
+        private func validatePattern() throws {
+            let path = value.hasPrefix("/")
+            guard value.contains("*") || value.contains("?"),
+                  value.unicodeScalars.contains(where: { !"/*?".unicodeScalars.contains($0) && !$0.properties.isWhitespace }),
+                  !value.contains("**"), !value.hasSuffix("/"),
+                  path || !value.contains("/") else {
+                throw SourceIssue.invalid(String(localized: "通配条件需包含具体名称或路径。请用单个 * 匹配，不能使用 **。", table: "Rules"))
+            }
+            let parts = (path ? String(value.dropFirst()) : value).components(separatedBy: "/")
+            guard !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+                throw SourceIssue.invalid(String(localized: "通配路径需从 / 开始，不能包含空目录、. 或 ..。", table: "Rules"))
+            }
+        }
+
+        func validate() throws {
+            guard !value.isEmpty, !SourcePrivacy.sensitive(value),
+                  value == value.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.contains(where: \.isNewline), !value.contains("\0") else {
+                throw SourceIssue.invalid(String(localized: "请检查应用条件，移除敏感信息、换行或首尾空格。", table: "Rules"))
+            }
+            switch self {
+            case .namePattern:
+                guard !value.contains("/") else { throw SourceIssue.invalid(String(localized: "进程名中不能包含 /。", table: "Rules")) }
+                try validatePattern()
+            case .pathPattern:
+                guard value.hasPrefix("/") else { throw SourceIssue.invalid(String(localized: "请填写以 / 开头的通配路径。", table: "Rules")) }
+                try validatePattern()
+            case .bundle(let path):
+                let components = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+                guard path.hasPrefix("/"), path.lowercased().hasSuffix(".app"),
+                      components.last?.count ?? 0 > 4,
+                      components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+                    throw SourceIssue.invalid(String(localized: "请选择有效的 .app 应用包。", table: "Rules"))
+                }
+            case .executable(let path):
+                guard path.hasPrefix("/"), !path.hasSuffix("/") else { throw SourceIssue.invalid(String(localized: "请填写完整的可执行文件路径。", table: "Rules")) }
+            case .name(let name):
+                guard !name.contains("/") else { throw SourceIssue.invalid(String(localized: "请填写进程名或以 / 开头的完整路径。", table: "Rules")) }
+            }
+        }
+
+        fileprivate func contains(_ other: Self) -> Bool {
+            switch (self, other) {
+            case (.bundle(let root), .bundle(let path)):
+                return path.utf8.elementsEqual(root.utf8) || path.utf8.starts(with: (root + "/").utf8)
+            case (.pathPattern(let a), .pathPattern(let b)), (.namePattern(let a), .namePattern(let b)):
+                return a.utf8.elementsEqual(b.utf8)
+            case (.name(let a), .name(let b)), (.executable(let a), .executable(let b)):
+                return a.lowercased().utf8.elementsEqual(b.lowercased().utf8)
+            default: return false
+            }
+        }
+
+        fileprivate func overlaps(_ other: Self) -> Bool {
+            switch (self, other) {
+            case (.bundle(let root), .executable(let path)), (.executable(let path), .bundle(let root)):
+                // Executable matching ignores case, so containment in a case-sensitive bundle is uncertain.
+                return path.utf8.starts(with: (root + "/").utf8)
+            default: return contains(other) || other.contains(self)
+            }
+        }
+    }
+}
+
+/// A conservative warning. Unknown overlap (such as a process name versus a path) stays unclassified.
+public enum RuleCoverage {
+    public struct Warning: Sendable {
+        public let earlier: UUID
+        public let complete: Bool
+    }
+    private enum Address {
+        case domain(String)
+        case network(Data, Int)
+
+        init(_ text: String) {
+            let parts = text.split(separator: "/", maxSplits: 1)
+            let host = String(parts.first ?? "")
+            let bits = parts.count == 2 ? Int(parts[1]) : nil
+            if let bytes = IPv4Address(host)?.rawValue ?? IPv6Address(host)?.rawValue {
+                self = .network(bytes, bits ?? bytes.count * 8)
+            } else {
+                self = .domain(text.lowercased())
+            }
+        }
+
+        func contains(_ other: Self) -> Bool {
+            switch (self, other) {
+            case let (.domain(pattern), .domain(name)):
+                return pattern == name || (pattern.hasPrefix("*.") && name.hasSuffix(pattern.dropFirst()))
+            case let (.network(a, bits), .network(b, otherBits)):
+                guard a.count == b.count, bits >= 0, bits <= otherBits, otherBits <= b.count * 8 else { return false }
+                let bytes = bits / 8, remainder = bits % 8
+                guard a.prefix(bytes) == b.prefix(bytes) else { return false }
+                return remainder == 0 || (a[bytes] ^ b[bytes]) >> (8 - remainder) == 0
+            default: return false
+            }
+        }
+    }
+
+    private struct Scope {
+        let rule: PersonalRule
+        let hosts: [Address]
+        let apps: [PersonalRule.Application]
+        let ports: [ClosedRange<Int>]
+        init(_ rule: PersonalRule) {
+            self.rule = rule
+            hosts = rule.addresses.map(Address.init)
+            apps = rule.applications
+            let ranges = rule.ports.split(separator: "/").compactMap { item -> ClosedRange<Int>? in
+                let ends = item.split(separator: "-").compactMap { Int($0) }
+                guard let a = ends.first, let b = ends.last, a >= 0, a <= b, b <= 65535 else { return nil }
+                return a...b
+            }.sorted { $0.lowerBound < $1.lowerBound }
+            var merged = [ClosedRange<Int>]()
+            for range in ranges {
+                if let last = merged.last, range.lowerBound <= last.upperBound + 1 {
+                    merged[merged.count - 1] = last.lowerBound...max(last.upperBound, range.upperBound)
+                } else { merged.append(range) }
+            }
+            ports = merged
+        }
+
+        private func overlapsHosts(_ other: Scope) -> Bool {
+            hosts.isEmpty || other.hosts.isEmpty || other.hosts.contains { item in
+                hosts.contains { $0.contains(item) || item.contains($0) }
+            }
+        }
+
+        private func coversHosts(_ other: Scope) -> Bool {
+            hosts.isEmpty || (!other.hosts.isEmpty && other.hosts.allSatisfy { item in
+                hosts.contains { $0.contains(item) }
+            })
+        }
+        func covers(_ other: Scope) -> Bool? {
+            let network = rule.transport, next = other.rule.transport
+            guard network == .any || next == .any || network == next,
+                  overlapsHosts(other),
+                  apps.isEmpty || other.apps.isEmpty || other.apps.contains(where: { item in apps.contains { $0.overlaps(item) } }),
+                  ports.isEmpty || other.ports.isEmpty || other.ports.contains(where: { p in ports.contains { $0.overlaps(p) } })
+            else { return nil }
+            return (network == .any || network == next)
+                && coversHosts(other)
+                && (apps.isEmpty || (!other.apps.isEmpty && other.apps.allSatisfy { item in apps.contains { $0.contains(item) } }))
+                && (ports.isEmpty || ports == [0...65535] || (!other.ports.isEmpty && other.ports.allSatisfy { p in
+                    ports.contains { $0.contains(p.lowerBound) && $0.contains(p.upperBound) }
+                }))
+        }
+    }
+    public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
+        let scopes = rules.filter(\.enabled).map(Scope.init)
+        var result = [UUID:Warning]()
+        for (i, current) in scopes.enumerated() {
+            for previous in scopes[..<i] {
+                guard let full = previous.covers(current) else { continue }
+                if full || result[current.rule.id] == nil {
+                    result[current.rule.id] = Warning(earlier: previous.rule.id, complete: full)
+                }
+                if full { break }
+            }
+        }
+        return result
+    }
+}
+
+extension RuleCoverage {
+    /// Match the known values of a simulated request using the same host and port parsing as coverage.
+    public static func matches(_ rule: PersonalRule, process: Connection.Process, hosts: [String],
+                               port: Int, transport: String) -> Bool {
+        guard rule.enabled, rule.transport == .any || rule.transport.rawValue == transport else { return false }
+        let scope = Scope(rule)
+        guard rule.ports.isEmpty || scope.ports.contains(where: { $0.contains(port) }),
+              scope.hosts.isEmpty || hosts.contains(where: { host in scope.hosts.contains { $0.contains(Address(host)) } })
+        else { return false }
+        func glob(_ pattern: String, _ value: String?) -> Bool {
+            guard let value else { return false }
+            // Personal rules support only * and ?. Treat square brackets as literals.
+            let escaped = pattern.replacingOccurrences(of: "[", with: "[[]")
+            if pattern.hasPrefix("/") { return fnmatch(escaped, value, FNM_PATHNAME | FNM_NOESCAPE) == 0 }
+            return fnmatch(escaped.lowercased(), value.lowercased(), FNM_NOESCAPE) == 0
+        }
+        return scope.apps.isEmpty || scope.apps.contains { app in
+            switch app {
+            case .bundle(let root): process.path?.hasPrefix(root + "/") == true
+            case .name(let name): process.name?.caseInsensitiveCompare(name) == .orderedSame
+            case .executable(let file): process.path?.caseInsensitiveCompare(file) == .orderedSame
+            case .namePattern(let name): glob(name, process.name)
+            case .pathPattern(let path): glob(path, process.path)
+            }
+        }
+    }
+}

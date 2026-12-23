@@ -1,0 +1,53 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source Scripts/modules.sh
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/wayline-menu.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+build_modules "$(uname -m)" "$work"
+
+# Compile the application with a test entry point. Same-file extensions let the
+# test exercise the private menu and window model without production test hooks.
+cp -R Wayline "$work/Wayline"
+sources=()
+while IFS= read -r file; do
+    case "$file" in
+        Wayline/App/WaylineApp.swift)
+            sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
+        Wayline/Features/MenuBar/WaylineMenu.swift)
+            cat "$file" Tests/MenuSessionTests.swift Tests/ServerSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
+        Wayline/Features/Overview/OverviewModel.swift)
+            sed '/let output = try await Task.detached/i\
+            Self.testCompositionCount += 1
+' "$file" > "$work/OverviewModel.swift"
+            printf '\nextension OverviewModel { static var testCompositionCount = 0 }\n' >> "$work/OverviewModel.swift" ;;
+        Wayline/Navigation/MainWindow.swift)
+            cp "$file" "$work/MainWindow.swift"
+            printf '\nextension MainWindow { var testedModel: OverviewModel { model } }\n' >> "$work/MainWindow.swift" ;;
+        *) sources+=("$work/$file") ;;
+    esac
+done < <(find Wayline -name '*.swift' | sort)
+
+xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayline \
+    "${sources[@]}" "$work"/*.swift "${objects[@]}" -o "$work/MenuSessionTests"
+cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
+cp "$work"/Wayline/Resources/Service-*.svg "$work/"
+cp "$work/Wayline/Resources/Icons/Tabler/server-2.svg" "$work/Tabler-server-2.svg"
+cp "$work/Wayline/Resources/Icons/Tabler/route.svg" "$work/Tabler-route.svg"
+if [[ "${1:-}" == --benchmark-proxies ]]; then
+    "$work/MenuSessionTests" --benchmark-proxies
+    exit
+fi
+"$work/MenuSessionTests"
+
+if [[ "${1:-}" == --local-runtime ]]; then
+    test -f .build/Wayline.app/Contents/Helpers/WaylineCore
+    app="$work/RuntimeTest.app"
+    cp -R .build/Wayline.app "$app"
+    cp "$work/MenuSessionTests" "$app/Contents/MacOS/Wayline"
+    plutil -replace CFBundleIdentifier -string local.wayline.runtime-test "$app/Contents/Info.plist"
+    leaf="$(python3 -I Scripts/signing.py)"
+    codesign --force --timestamp=none --sign "$leaf" "$app"
+    python3 -I Tests/LocalApp.py "$app/Contents/MacOS/Wayline"
+fi

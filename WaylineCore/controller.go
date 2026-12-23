@@ -1,0 +1,397 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/hub/route"
+	"github.com/metacubex/mihomo/tunnel"
+	"golang.org/x/sys/unix"
+)
+
+var unavailable = errors.New("controller unavailable")
+
+// Upstream's Unix server ignores secret, chmods 0666, and exposes arbitrary
+// reconfiguration and upgrades. Connect privately then unlink the path before
+// publishing readiness. Only our supervising process can access the facade.
+func privateController() (*http.Client, error) {
+	var nonce [10]byte
+	rand.Read(nonce[:])
+	name := fmt.Sprintf(".%x", nonce)
+	route.SetEmbedMode(true)
+	route.ReCreateServer(&route.Config{UnixAddr: name})
+
+	const capacity = 4
+	pool := make(chan net.Conn, capacity)
+	deadline := time.Now().Add(3 * time.Second)
+	for len(pool) < capacity {
+		if time.Now().After(deadline) {
+			return nil, unavailable
+		}
+		conn, err := net.DialTimeout("unix", name, 100*time.Millisecond)
+		if err != nil {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if !peerPID(conn.(*net.UnixConn), os.Getpid()) {
+			conn.Close()
+			return nil, unavailable
+		}
+		pool <- conn
+	}
+	if os.Remove(name) != nil {
+		return nil, unavailable
+	}
+	client := &http.Client{Timeout: 35 * time.Second, Transport: &http.Transport{
+		MaxConnsPerHost: capacity, MaxIdleConnsPerHost: capacity,
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			select {
+			case c := <-pool:
+				return c, nil
+			default:
+				return nil, unavailable
+			}
+		},
+	}}
+	res, err := client.Get("http://core/version")
+	if err != nil {
+		return nil, unavailable
+	}
+	defer res.Body.Close()
+	if _, err := io.Copy(io.Discard, res.Body); err != nil || res.StatusCode != 200 {
+		return nil, unavailable
+	}
+	return client, nil
+}
+
+type parentSocket struct {
+	*net.UnixListener
+	parent int
+}
+
+func peerPID(c *net.UnixConn, expected int) bool {
+	raw, err := c.SyscallConn()
+	if err != nil || expected <= 1 {
+		return false
+	}
+	var pid int
+	err = raw.Control(func(fd uintptr) { pid, _ = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID) })
+	return err == nil && pid == expected
+}
+
+func (l parentSocket) Accept() (net.Conn, error) {
+	for {
+		c, err := l.AcceptUnix()
+		if err != nil {
+			return nil, err
+		}
+		if peerPID(c, l.parent) && os.Getppid() == l.parent {
+			return c, nil
+		}
+		c.Close()
+	}
+}
+
+func (rt *localRuntime) controller(parent int) (*http.Server, error) {
+	client, err := privateController()
+	if err != nil {
+		return nil, err
+	}
+	s, err := net.ListenUnix("unix", &net.UnixAddr{Name: "core.sock", Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	if err = os.Chmod("core.sock", 0600); err != nil {
+		s.Close()
+		return nil, err
+	}
+	server := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { rt.handle(client, w, r) })}
+	go func() {
+		if err := server.Serve(parentSocket{s, parent}); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			os.Exit(1)
+		}
+	}()
+	return server, nil
+}
+
+var proxyPath = regexp.MustCompile(`^/proxies/[A-Za-z0-9_-]+$`)
+var connectionPath = regexp.MustCompile(`^/connections/[A-Fa-f0-9-]+$`)
+
+func allowedDelay(s string) bool {
+	if s == "https://www.gstatic.com/generate_204" || s == "https://cp.cloudflare.com/generate_204" {
+		return true
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "http" && u.Hostname() == loopback && u.Port() != "" && u.User == nil
+}
+
+// Use the same public URLTest as upstream getProxyDelay, with cancellation.
+// A slow node must never hold a configuration lock or a private HTTP slot.
+func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name string) {
+	q := r.URL.Query()
+	target := q.Get("url")
+	ms, err := strconv.Atoi(q.Get("timeout"))
+	if !allowedDelay(target) {
+		w.WriteHeader(403)
+		return
+	}
+	if err != nil || ms < 1 || ms > 30000 {
+		w.WriteHeader(400)
+		return
+	}
+	select {
+	case rt.delays <- struct{}{}:
+		defer func() { <-rt.delays }()
+	default:
+		w.WriteHeader(503)
+		return
+	}
+	rt.gate.RLock()
+	proxy := tunnel.Proxies()[name]
+	rt.gate.RUnlock()
+	if proxy == nil {
+		w.WriteHeader(404)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(ms)*time.Millisecond)
+	defer cancel()
+	delay, err := proxy.URLTest(ctx, target, nil)
+	switch {
+	case ctx.Err() != nil:
+		w.WriteHeader(504)
+	case err != nil || delay == 0:
+		w.WriteHeader(502)
+	default:
+		_ = json.NewEncoder(w).Encode(map[string]uint16{"delay": delay})
+	}
+}
+
+// Selector.Set in v1.19.35 writes a plain string while tunnel workers
+// read it without the controller lock. Only mutate an unpublished graph.
+// Keep other pins, including those changed since the last full reload.
+func (rt *localRuntime) selectMember(ctx context.Context, group, member string) int {
+	if group == "GLOBAL" || member == "" || rt.active.Proxies[group] == nil {
+		return 400
+	}
+	if _, ok := rt.active.Proxies[group].Adapter().(*outboundgroup.Selector); !ok {
+		return 400
+	}
+	cfg, status := rt.prepare(rt.source)
+	if status != 0 {
+		return status
+	}
+	for name, proxy := range cfg.Proxies {
+		selector, ok := proxy.Adapter().(*outboundgroup.Selector)
+		if !ok || name == "GLOBAL" {
+			continue
+		}
+		target := member
+		if name != group {
+			previous := rt.active.Proxies[name]
+			if previous == nil {
+				return 409
+			}
+			old, ok := previous.Adapter().(*outboundgroup.Selector)
+			if !ok {
+				return 409
+			}
+			target = old.Now()
+		}
+		if selector.Set(target) != nil || selector.Now() != target {
+			return 400
+		}
+	}
+	if !rt.ready.Load() || ctx.Err() != nil {
+		return 503
+	}
+	if status := rt.replace(cfg); status != 204 {
+		return status
+	}
+	rt.events.record("selected")
+	return 204
+}
+
+func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	w.Header().Set("Content-Type", "application/json")
+	if base, ok := strings.CutSuffix(path, "/delay"); ok && r.Method == "GET" && proxyPath.MatchString(base) && rt.ready.Load() {
+		rt.delay(w, r, strings.TrimPrefix(base, "/proxies/"))
+		return
+	}
+	if rt.delayOnly && path == "/wayline/probe" && r.Method == http.MethodPost {
+		rt.checkService(w, r)
+		return
+	}
+	if rt.delayOnly && (r.Method != "GET" || (path != "/version" && path != "/configs")) {
+		w.WriteHeader(403)
+		return
+	}
+	if path == "/wayline/check" && r.Method == http.MethodPost {
+		rt.checkService(w, r)
+		return
+	}
+	var input struct {
+		Payload string `json:"payload"`
+	}
+	var selection struct {
+		Name string `json:"name"`
+	}
+	if r.Method == http.MethodPut {
+		// Never stall UDP forwarding while the client is still uploading.
+		var dst any = &input
+		limit := int64(6*maxConfig + 64)
+		if proxyPath.MatchString(path) {
+			dst, limit = &selection, 4096
+		} else if path != "/configs" {
+			w.WriteHeader(403)
+			return
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+		d.DisallowUnknownFields()
+		if d.Decode(dst) != nil || d.Decode(&struct{}{}) != io.EOF {
+			w.WriteHeader(400)
+			return
+		}
+		rt.gate.Lock()
+		defer rt.gate.Unlock()
+	} else {
+		rt.gate.RLock()
+		defer rt.gate.RUnlock()
+	}
+	if !rt.ready.Load() || r.Context().Err() != nil {
+		w.WriteHeader(503)
+		return
+	}
+	switch r.Method + " " + path {
+	case "GET /wayline/events":
+		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot()})
+		return
+	case "GET /wayline/stats":
+		_ = json.NewEncoder(w).Encode(map[string]int{"goroutines": runtime.NumGoroutine()})
+		return
+	case "GET /configs":
+		g := executor.GetGeneral()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"mode": g.Mode, "allow-lan": false, "bind-address": loopback, "tun": map[string]bool{"enable": g.Tun.Enable},
+			"port": rt.ports.HTTP, "socks-port": rt.ports.SOCKS, "mixed-port": rt.ports.Mixed,
+			"wayline-generation": rt.generation,
+			"wayline-udp":        len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
+		})
+		return
+	case "PUT /configs":
+		cfg, status := rt.prepare([]byte(input.Payload))
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		if !rt.ready.Load() || r.Context().Err() != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if status := rt.replace(cfg); status != 204 {
+			w.WriteHeader(status)
+			return
+		}
+		rt.source = []byte(input.Payload)
+		rt.events.record("reload")
+		w.WriteHeader(204)
+		return
+	case "GET /version", "GET /connections", "GET /rules", "GET /proxies":
+	default:
+		switch {
+		case r.Method == "GET" && proxyPath.MatchString(path):
+		case r.Method == "PUT" && proxyPath.MatchString(path):
+			w.WriteHeader(rt.selectMember(r.Context(), strings.TrimPrefix(path, "/proxies/"), selection.Name))
+			return
+		case r.Method == "DELETE" && connectionPath.MatchString(path):
+		default:
+			w.WriteHeader(403)
+			return
+		}
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	req, err := http.NewRequest(r.Method, "http://core"+path, nil)
+	if err != nil {
+		w.WriteHeader(400)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		w.WriteHeader(502)
+		return
+	}
+	defer res.Body.Close()
+	if r.Method == "DELETE" && res.StatusCode == 204 {
+		rt.events.record("close")
+	}
+	w.WriteHeader(res.StatusCode)
+	if res.StatusCode == 200 {
+		_, _ = io.Copy(w, res.Body)
+	}
+	// Drain even on cancellation. The private connections cannot be replaced.
+	_, _ = io.Copy(io.Discard, res.Body)
+}
+
+// Probe only the protocol preamble, without generating an upstream request.
+func (rt *localRuntime) probe() bool {
+	auth := len(rt.active.Users) > 0
+	for _, p := range []int{rt.ports.HTTP, rt.ports.Mixed, rt.ports.SOCKS} {
+		if p == 0 {
+			continue
+		}
+		if p != rt.ports.SOCKS && !probePort(p, true, auth) {
+			return false
+		}
+		if p != rt.ports.HTTP && !probePort(p, false, auth) {
+			return false
+		}
+	}
+	return true
+}
+
+func probePort(port int, isHTTP, auth bool) bool {
+	conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(time.Second))
+	if isHTTP {
+		_, err = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+		if err != nil {
+			return false
+		}
+		r, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			return false
+		}
+		r.Body.Close()
+		return auth && r.StatusCode == 407 || !auth && r.StatusCode == 400
+	}
+	if _, err = conn.Write([]byte{5, 2, 0, 2}); err != nil {
+		return false
+	}
+	var response [2]byte
+	_, err = io.ReadFull(conn, response[:])
+	return err == nil && response[0] == 5 && (auth && response[1] == 2 || !auth && response[1] == 0)
+}

@@ -1,0 +1,309 @@
+
+import WaylineSystemProxy
+import os
+
+private actor IsolatedCaptureClient: CaptureClient {
+    let status = "隔离测试"
+    let registration = ServiceRegistration.eligible(UUID())
+    var operations: [Int] = []
+    nonisolated let network = OSAllocatedUnfairLock(initialState: 0)
+    var changed = false
+    var healthFailure: HelperFailure?
+    func failHealth(_ failure: HelperFailure?) { healthFailure = failure }
+    func health() throws { if let healthFailure { throw healthFailure } }
+    var maintenance: [String] = []
+    var removalFailure: HelperFailure?
+    var cancelInstall = false
+    func setRemovalFailure(_ error: HelperFailure?) { removalFailure = error }
+    func cancelNextInstall() { cancelInstall = true }
+    func register() throws {
+        maintenance.append("install")
+        if cancelInstall { cancelInstall = false; throw CancellationError() }
+        healthFailure = nil
+    }
+    func activate() { preconditionFailure() }
+    func unregister() throws {
+        maintenance.append("remove")
+        if let removalFailure { throw removalFailure }
+        healthFailure = .installation
+    }
+    func start(_ plan: ProxyPlan) throws {
+        try plan.validate()
+        operations.append(plan.http ?? -1)
+        network.withLock { $0 = 1 }
+    }
+    func stop() {
+        operations.append(0)
+        network.withLock { $0 = 0 }
+    }
+    func externalEdit() { changed = true }
+    func verify() throws { if changed { throw HelperFailure.changed } }
+}
+
+private extension MenuSessionTests {
+    static func serviceCardStates() async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        let id = UUID()
+        for (registration, error, action): (ServiceRegistration, HelperFailure?, ServiceCardStatus.Action) in [
+            (.absent, .installation, .install), (.pending(id), .approval, .settings),
+            (.incomplete, .incomplete, .diagnose), (.eligible(id), .version, .reinstall),
+            (.eligible(id), .incompatibleProtocol, .diagnose), (.eligible(id), .identity, .diagnose),
+            (.eligible(id), .publication, .activate), (.eligible(id), .unavailable, .retry),
+            (.eligible(id), .timeout, .retry), (.unconfirmed(id), nil, .retry),
+            (.eligible(id), nil, .check), (.eligible(id), .recovery, .diagnose)
+        ] {
+            await client.failHealth(error)
+            await capture.manage(.check)
+            let status = ServiceCardStatus.resolve(capture, registration: registration, stopping: false)
+            guard status.action == action else { throw Failure("系统服务操作不匹配：\(status.title)") }
+        }
+        let recovery = ServiceCardStatus.resolve(capture, registration: .pending(id), stopping: false)
+        guard recovery.tone == .error, recovery.action == .diagnose,
+              ServiceCardStatus.resolve(nil, registration: nil, stopping: false).action == nil else {
+            throw Failure("恢复警告被权限状态覆盖，或隔离界面意外开放服务操作")
+        }
+
+        let repairClient = IsolatedCaptureClient()
+        let repair = SystemCapture(client: repairClient)
+        await repairClient.failHealth(.version)
+        await repair.manage(.check)
+        await repairClient.setRemovalFailure(.incompatibleProtocol)
+        await repair.manage(.reinstall)
+        guard await repairClient.maintenance == ["remove"], !repair.canReinstall,
+              repair.lastFailure == .incompatibleProtocol else { throw Failure("旧服务无法移除时仍继续安装") }
+
+        await repairClient.setRemovalFailure(nil)
+        await repair.manage(.check)
+        await repairClient.cancelNextInstall()
+        await repair.manage(.reinstall)
+        guard !repair.connected, !repair.canReinstall, repair.warning != nil,
+              await repairClient.maintenance == ["remove", "remove", "install"] else {
+            throw Failure("移除后取消授权，仍显示旧服务可重装")
+        }
+        await repair.manage(.register)
+        guard repair.connected else { throw Failure("取消后无法继续安装服务") }
+
+        await repairClient.failHealth(.version)
+        await repair.manage(.check)
+        await repair.manage(.reinstall)
+        guard repair.connected, !repair.canReinstall,
+              await repairClient.maintenance.suffix(2) == ["remove", "install"] else {
+            throw Failure("重装服务没有完成移除、安装和连接检查")
+        }
+        await repairClient.failHealth(.version)
+        await repair.manage(.check)
+        let previous = await repairClient.maintenance
+        await repairClient.failHealth(nil)
+        await repair.manage(.reinstall)
+        guard repair.connected, await repairClient.maintenance == previous else {
+            throw Failure("服务已经恢复后仍触发重装")
+        }
+    }
+
+    static func systemCapture(port: Int) async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        environment.exitPath = { client.network.withLock { $0 } }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let menu = WaylineMenu(session: session)
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = NSHostingView(rootView: AdvancedSettingsView(session: session).environment(session.feedback))
+        panel.orderBack(nil)
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: name)
+            panel.setContentSize(name == .aqua ? NSSize(width: 1100, height: 720) : NSSize(width: 780, height: 520))
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await waitFor("测试配置未就绪") { model.effective != nil }
+        model.settings.update { $0.proxy.mixedPort.port = port }
+        model.prefersTUN = true
+        guard !model.prefersTUN, !model.canToggleTUN else { throw Failure("真实内核不应启用 TUN") }
+        model.settings.update { $0.captureMode = CaptureMode.tun.rawValue }
+        guard model.prefersTUN, model.canToggleTUN, !model.canToggleCapture else {
+            throw Failure("旧 TUN 偏好应允许取消，不能误启动普通系统代理")
+        }
+        try menu.invoke("TUN 模式")
+        guard !model.prefersTUN, model.power.phase == .stopped else { throw Failure("清除 TUN 偏好意外启动了代理") }
+        try menu.invoke("系统代理")
+        try await waitFor("接管未通过") { model.power.capturing }
+        try menu.verifyCaptureNotice()
+        let active = ServiceCardStatus.resolve(capture, registration: client.registration, stopping: false)
+        guard active.title == "使用中", active.action == nil else { throw Failure("接管中仍显示服务操作") }
+        guard let initial = model.local?.status else { throw Failure("缺少监听证据") }
+        model.settings.restartPower()
+        try await waitFor("重启后未重新核验") {
+            model.local?.status?.session != initial.session && model.local?.applying == false
+        }
+        guard let second = Int(CommandLine.arguments[3]), second != port else { throw Failure("缺少备用端口") }
+        model.settings.update { $0.proxy.mixedPort.port = second }
+        try await waitFor("新端口未生效") {
+            model.local?.status?.listeners.mixedPort.port == second && model.local?.applying == false
+        }
+        guard let local = model.local, let revision = local.status?.revision else { throw Failure("缺少当前内核版本") }
+        let probe = model.exitIP
+        let kernel = ExitSamples()
+        let system = ExitSamples()
+        system.otherIP = true
+        // Exercise the real system dispatch with an active runtime but no public requests.
+        let systemFetch = AppEnvironment.exitFetch(local.engine) { try await system.reply($0, path: .system) }
+        probe.fetch = { query, path in
+            switch path {
+            case .system: return try await systemFetch(query, path)
+            case .kernel(let current):
+                guard current == revision else { throw Failure("检测使用了错误的内核版本") }
+                return try await kernel.reply(query, path: path)
+            }
+        }
+        model.settings.updateState { $0.detectExitIP = true }
+        panel.contentView = NSHostingView(rootView: StatusView(model: model, compact: false)
+            .frame(width: 420, height: 186).waylineTheme(.standard))
+        try await waitFor("接管时未用内核查询 IP 和信誉") {
+            probe.address?.country == "JP" && probe.quality?.score == 93 && !probe.loading
+        }
+        guard kernel.addresses == 1, kernel.reports == 3, system.addresses == 0 else {
+            throw Failure("接管时混用了系统查询")
+        }
+        kernel.pause = true
+        probe.refresh += 1
+        try await waitFor("未开始刷新内核地址") { kernel.pending != nil }
+        try menu.invoke("系统代理")
+        try await waitFor("未保留本地代理") { model.power.phase == .localOnly }
+        try await waitFor("保留本地代理时未切回系统网络") {
+            probe.address?.country == "DE" && !probe.loading
+        }
+        let released = probe.network
+        probe.invalidatePath(onlyIfChanged: true)
+        guard probe.network == released, probe.address?.country == "DE" else {
+            throw Failure("关闭接管后的系统通知清除了刚返回的公网 IP")
+        }
+        kernel.pending?.resume()
+        kernel.pending = nil
+        await Task.yield()
+        guard local.status?.revision == revision, model.exitLookupPath == .system,
+              system.addresses == 1, system.reports == 4, probe.address?.country == "DE",
+              probe.quality?.score == nil else { throw Failure("系统出口被旧内核结果覆盖或复用了错误的信誉") }
+        let ready = ServiceCardStatus.resolve(capture, registration: client.registration, stopping: false)
+        guard ready.title == "已就绪", ready.action == .check else { throw Failure("本地代理被误判为已接管") }
+        kernel.pause = true
+        try menu.invoke("系统代理")
+        try await waitFor("仅本地转接管失败") { model.power.capturing }
+        try await waitFor("重新接管时未开始查询") { kernel.pending != nil }
+        let captured = probe.network
+        probe.invalidatePath(onlyIfChanged: true)
+        kernel.pending?.resume()
+        kernel.pending = nil
+        guard captured == probe.network, probe.loading else { throw Failure("延迟通知打断了内核出口查询") }
+        try await waitFor("重新接管后未立即重查内核出口") {
+            probe.address?.country == "JP" && probe.quality?.score == 93 && !probe.loading
+        }
+        guard kernel.addresses == 3, kernel.reports == 3, local.status?.revision == revision else {
+            throw Failure("重新接管时未按相同 IP 复用信誉，或内核版本意外变化")
+        }
+        client.network.withLock { $0 = 2 }
+        probe.invalidatePath(onlyIfChanged: true)
+        probe.invalidatePath(onlyIfChanged: true)
+        try await waitFor("接管后真正换网未触发新查询") { kernel.addresses == 4 && !probe.loading }
+        guard probe.network == captured + 1 else { throw Failure("同一网络变化重复检测") }
+        await client.externalEdit()
+        await capture.verify()
+        try menu.verifyCaptureNotice(warning: capture.warning)
+        guard model.power.phase == .localOnly, capture.warning != nil,
+              await client.operations == [port, 0, port, 0, second, 0, second, 0] else {
+            throw Failure("恢复顺序或外部冲突状态不正确")
+        }
+        try await waitFor("外部修改导致接管结束后仍显示内核出口") {
+            probe.address?.country == "DE" && !probe.loading
+        }
+        model.power.stop()
+        await model.power.waitUntilStopped()
+        try await waitFor("完全停止后未走系统网络") {
+            model.exitLookupPath == .system && probe.address?.country == "DE" && !probe.loading
+        }
+    }
+}
+
+private extension MenuSessionTests {
+    static func firstRunSheets() async throws {
+        let client = IsolatedCaptureClient()
+        await client.failHealth(.version)
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        let installation = AppInstallation(preview: true)
+        environment.installation = installation
+        let session = AppSession(environment: environment)
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 640),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = NSHostingView(rootView: MainWindow(session: session))
+        panel.orderBack(nil)
+        try await waitFor("版本不符的首次设置未展示") { panel.attachedSheet != nil && capture.canReinstall }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: name)
+            panel.setContentSize(name == .aqua ? NSSize(width: 1100, height: 720) : NSSize(width: 900, height: 560))
+            panel.attachedSheet?.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(150))
+            guard let sheet = panel.attachedSheet, sheet.frame.width <= panel.frame.width,
+                  sheet.frame.height <= panel.frame.height, session.overview.power.phase == .stopped else {
+                throw Failure("首次设置布局或启动行为异常")
+            }
+        }
+        installation.presenting = false
+        try await waitFor("引导未关闭") { panel.attachedSheet == nil }
+        installation.presenting = true
+        try await waitFor("无法重新打开系统服务设置") { panel.attachedSheet != nil }
+        try installation.remember(.local)
+        installation.presenting = false
+        try await waitFor("完成后引导未关闭") { panel.attachedSheet == nil }
+        guard installation.mode == .local else { throw Failure("未保存模式") }
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 350),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        sheet.contentView = NSHostingView(rootView: RemovalDialog(session: session, installation: installation))
+        panel.beginSheet(sheet, completionHandler: nil)
+        defer { panel.endSheet(sheet) }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: name)
+            sheet.appearance = panel.appearance
+            panel.setContentSize(name == .aqua ? NSSize(width: 1100, height: 720) : NSSize(width: 900, height: 560))
+            sheet.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(160))
+            guard sheet.frame.width <= panel.frame.width, sheet.frame.height <= panel.frame.height else {
+                throw Failure("卸载弹窗溢出")
+            }
+        }
+        for (job, process, expected): (Int32, Int32, Bool?) in [
+            (113, 1, true), (0, 1, false), (113, 0, false), (0, 0, false), (1, 1, nil), (113, 2, nil)
+        ] {
+            guard (try? RemovalChecks.stopped(job: job, process: process)) == expected else {
+                throw Failure("服务退出状态判定错误")
+            }
+        }
+        await installation.maintain(session, uninstall: true, deleteData: true, reviewBackground: true)
+        guard !installation.removed, panel.attachedSheet === sheet else { throw Failure("隔离环境卸载保护失效") }
+    }
+}
+
+private extension WaylineMenu {
+    func verifyCaptureNotice(warning: String? = nil) throws {
+        menuNeedsUpdate(menu)
+        guard menu.item(withTitle: "关闭接管") == nil,
+              menu.item(withTitle: "系统代理")?.state == (model.power.capturing ? .on : .off),
+              menu.item(withTitle: "TUN 模式")?.isEnabled == false else {
+            throw MenuSessionTests.Failure("系统代理开关或 TUN 可用性有误")
+        }
+        let titles = menu.items.filter { !$0.isHidden }.map(\.title)
+        guard !titles.contains(model.statusTitle + " · " + model.runtimeNotice),
+              warning.map(titles.contains) ?? true else {
+            throw MenuSessionTests.Failure("接管状态重复或缺少异常提示")
+        }
+    }
+}

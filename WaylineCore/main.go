@@ -1,0 +1,122 @@
+// WaylineCore hosts the offline checker and supervised local runtime.
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"runtime/debug"
+	"strings"
+	"syscall"
+
+	"github.com/metacubex/mihomo/component/mmdb"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/log"
+)
+
+type diagnostic struct {
+	Code    string `json:"code"`
+	Section string `json:"section,omitempty"`
+	Index   *int   `json:"index,omitempty"`
+}
+
+type result struct {
+	SchemaVersion int          `json:"schemaVersion"`
+	MihomoVersion string       `json:"mihomoVersion"`
+	Valid         bool         `json:"valid"`
+	Countries     []string     `json:"countries,omitempty"`
+	Diagnostics   []diagnostic `json:"diagnostics"`
+}
+
+func moduleVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/metacubex/mihomo" && dep.Replace == nil {
+				return dep.Version
+			}
+		}
+	}
+	return ""
+}
+
+func main() {
+	// The upstream parser logs raw rule and provider text. Keep a private
+	// descriptor for JSON only, including on panic or library-level exit.
+	fd, err := syscall.Dup(1)
+	if err != nil {
+		os.Exit(1)
+	}
+	syscall.CloseOnExec(fd)
+	out := os.NewFile(uintptr(fd), "result")
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil || syscall.Dup2(int(null.Fd()), 1) != nil || syscall.Dup2(int(null.Fd()), 2) != nil {
+		os.Exit(1)
+	}
+	log.SetLevel(log.SILENT)
+	if len(os.Args) == 2 && os.Args[1] == "dns" {
+		serveDNS(out)
+		return
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == "process-probe" {
+		probeChild(out)
+		return
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "run" || os.Args[1] == "measure") {
+		if code := serveCore(json.NewEncoder(out), os.Args[1] == "measure"); code != "" {
+			_ = json.NewEncoder(out).Encode(map[string]string{"event": "failed", "code": code})
+			os.Exit(1)
+		}
+		return
+	}
+	response := result{SchemaVersion: 1, MihomoVersion: moduleVersion(), Diagnostics: []diagnostic{}}
+	if failure := run(&response); failure != nil {
+		response.Diagnostics = append(response.Diagnostics, *failure)
+	} else {
+		response.Valid = true
+	}
+	if json.NewEncoder(out).Encode(response) != nil || !response.Valid {
+		os.Exit(1)
+	}
+}
+
+func run(response *result) *diagnostic {
+	if len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "countries") {
+		return &diagnostic{Code: "invalid_command"}
+	}
+	const limit = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, limit+1))
+	if err != nil || len(data) == 0 || len(data) > limit {
+		return &diagnostic{Code: "invalid_input"}
+	}
+	dir, err := os.MkdirTemp("", "wayline-check-")
+	if err != nil {
+		return &diagnostic{Code: "workspace_failed"}
+	}
+	defer os.RemoveAll(dir)
+	C.SetHomeDir(dir)
+	if os.Args[1] == "countries" {
+		var addresses []string
+		if json.Unmarshal(data, &addresses) != nil || len(addresses) > 4096 ||
+			prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
+			return &diagnostic{Code: "invalid_input"}
+		}
+		db := mmdb.IPInstance()
+		for _, address := range addresses {
+			ip := net.ParseIP(address)
+			code := ""
+			if ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+				for _, label := range db.LookupCode(ip) {
+					if len(label) == 2 {
+						code = strings.ToUpper(label)
+						break
+					}
+				}
+			}
+			response.Countries = append(response.Countries, code)
+		}
+		return nil
+	}
+	return check(data)
+}

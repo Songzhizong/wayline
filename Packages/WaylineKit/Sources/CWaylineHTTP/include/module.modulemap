@@ -1,0 +1,5 @@
+module CWaylineHTTP {
+    header "WaylineHTTP.h"
+    link "curl"
+    export *
+}

@@ -1,0 +1,155 @@
+import Foundation
+import CryptoKit
+import WaylineDomain
+
+extension SourceDocument {
+    /// Keep credentials out of cross-source UI snapshots, even when names share YAML anchors.
+    public var personalEndpoints: [SourceRow] {
+        guard !mergeBlocked, !damagedOverrides else { return [] }
+        return self[.nodes].compactMap { row in
+            guard row.title == row.key(.nodes), !hidesName(row.title), !SourcePrivacy.sensitive(row.title),
+                  GroupSettings.validName(row.title), row.values["dialer-proxy", default: ""].isEmpty else { return nil }
+            return SourceRow(id: row.id, title: row.title, type: row.type, detail: "",
+                             values: ["name": row.title, "type": row.type], yaml: "")
+        }
+    }
+}
+
+/// A display projection. Credentials and endpoints never enter the proxy engine or menu.
+public struct PersonalCatalog: Sendable {
+    public let servers: [ProxyNode]
+    public let chains: [ProxyNode]
+    public let groups: [ProxyGroup]
+    /// External nodes can change without an edit to the library.
+    public let snapshotID = UUID()
+    public let revision: UUID
+    public let missing: Set<UUID>
+    public let unresolved: Set<String>
+    private let chainNodes: [PersonalLibrary.Hop: ProxyNode]
+    public func endpoint(_ hop: PersonalLibrary.Hop) -> ProxyNode? {
+        if case .personal(let id) = hop { return byID[id] }
+        return chainNodes[hop]
+    }
+
+    public let byID: [UUID: ProxyNode]
+    // Map dynamic group members back to their owner, without persisting display names.
+    public let dynamicOwners: [String: UUID]
+    let invalidGroups: Set<String>
+    let unverifiedGroups: Set<String>
+
+    public init(_ value: PersonalLibrary, document: SourceDocument, sources: [UUID:String] = [:],
+                external: [UUID:[SourceRow]] = [:], unavailable: Set<UUID> = []) {
+        revision = value.revision
+        let linkIndex = Dictionary(uniqueKeysWithValues: value.links.map { ($0.id, $0) })
+        let indexed = external.mapValues { Dictionary($0.map { ($0.title, $0) }, uniquingKeysWith: { first, _ in first }) }
+        var invalid = unavailable
+        var resolved = [String:SourceRow]()
+        for link in value.links {
+            if let definition = indexed[link.source]?[link.original] {
+                resolved[link.name] = SourceRow(id: definition.id, title: link.name, type: definition.type, detail: "",
+                    values: ["name": link.name, "type": definition.type], yaml: "")
+            } else { invalid.insert(link.id) }
+        }
+        var direct = [PersonalLibrary.Hop: ProxyNode]()
+        for chain in value.chains {
+            for hop in chain.hops {
+                switch hop {
+                case .personal(let id):
+                    if invalid.contains(id) { invalid.insert(chain.id) }
+                case .node(let id, let name):
+                    let row = indexed[id]?[name]
+                    if row == nil { invalid.insert(chain.id) }
+                    direct[hop] = ProxyNode(id: id.uuidString + ":" + name, name: name, region: "",
+                        source: row == nil ? "引用失效" : sources[id] ?? "配置", transport: row?.type.uppercased() ?? "引用")
+                }
+            }
+        }
+        chainNodes = direct
+        missing = invalid
+        let invalidKeys = Set(invalid.map(PersonalLibrary.key))
+        unresolved = invalidKeys
+        var endpoints = [ProxyNode]()
+        var paths = [ProxyNode]()
+        var lookup = [UUID:ProxyNode]()
+        let ids = value.outlets
+        for (i, row) in document[.nodes].enumerated() where ids.indices.contains(i) {
+            let link = linkIndex[ids[i]]
+            let path = i >= value.servers.count + value.links.count
+            let node = ProxyNode(id: PersonalLibrary.key(ids[i]), name: row.title, region: "",
+                source: invalid.contains(ids[i]) ? "引用失效" : link.map { sources[$0.source] ?? "来源缺失" } ?? (path ? "代理链" : "我的代理"),
+                transport: path ? "代理链" : link == nil ? row.type.uppercased() : resolved[row.title]?.type.uppercased() ?? "引用")
+            if path { paths.append(node) } else { endpoints.append(node) }
+            lookup[ids[i]] = node
+        }
+        servers = endpoints
+        chains = paths
+        byID = lookup
+        let nodes = Dictionary((endpoints + paths).filter { !invalidKeys.contains($0.id) }.map { ($0.name, $0) }, uniquingKeysWith: { a,_ in a })
+        let definitions = Dictionary(document[.nodes].map { ($0.title, $0) }, uniquingKeysWith: { a,_ in a })
+        let aliases = Dictionary(uniqueKeysWithValues: value.links.map { ($0.name, $0) })
+        var owners = [String: UUID]()
+        var invalidGroups = Set<String>()
+        var unverified = Set<String>()
+        groups = zip(document[.groups], value.groups).map { row, entry in
+            let fields = row.values
+            let mode = ProxyGroup.Mode(rawValue: GroupSettings.labels[row.type] ?? "") ?? .select
+            let scope = entry.memberSources ?? []
+            let groupKey = PersonalLibrary.key(entry.id)
+            if scope.contains(where: { external[$0] == nil }) { invalidGroups.insert(groupKey) }
+            func included(_ node: SourceRow, _ values: [String: String]) -> Bool {
+                guard let result = GroupSettings.inclusion(of: node, in: values) else {
+                    unverified.insert(groupKey)
+                    return false
+                }
+                return result
+            }
+            var seen = Set<String>()
+            var used = [UUID:Set<String>]()
+            var explicit = fields
+            explicit["include-all-proxies"] = "true"
+            explicit["filter"] = ""
+            let names = GroupSettings.list(fields["proxies"])
+            var members = names.compactMap { name -> ProxyMember? in
+                guard seen.insert(name).inserted else { return nil }
+                if name == "DIRECT" { return .direct }
+                if name == "REJECT" { return .reject }
+                guard let node = nodes[name], let definition = resolved[name] ?? definitions[name] else {
+                    invalidGroups.insert(groupKey)
+                    return nil
+                }
+                guard included(definition, explicit) else { return nil }
+                if let link = aliases[name] { used[link.source, default: []].insert(link.original) }
+                return .node(node)
+            }
+            if scope.isEmpty {
+                for item in document[.nodes] where included(resolved[item.title] ?? item, fields) {
+                    if let node = nodes[item.title], seen.insert(item.title).inserted { members.append(.node(node)) }
+                }
+            } else {
+                var unique = Set<String>()
+                for id in scope {
+                    for item in external[id] ?? [] where included(item, fields) {
+                        guard used[id]?.contains(item.title) != true else { continue }
+                        let hash = Data(SHA256.hash(data: Data((id.uuidString + item.title).utf8))).base64EncodedString()
+                        guard unique.insert(hash).inserted else { continue }
+                        owners["personal:external:" + hash] = id
+                        members.append(.node(ProxyNode(id: "personal:external:" + hash, name: item.title, region: "",
+                            source: sources[id] ?? "配置", transport: item.type.uppercased())))
+                    }
+                }
+            }
+            let matches = members.filter { member in
+                let name = member == .direct ? "DIRECT" : member == .reject ? "REJECT" : member.name
+                return name == fields["default-selected"]
+            }
+            // An explicitly configured default may disappear or become ambiguous after refresh.
+            let choice = fields["default-selected", default: ""].isEmpty ? members.first :
+                (matches.count == 1 ? matches.first : nil)
+            return ProxyGroup(id: PersonalLibrary.key(entry.id), name: row.title, mode: mode, members: members,
+                              currentID: mode == .select ? choice?.id : nil)
+        }
+        dynamicOwners = owners
+        self.invalidGroups = invalidGroups
+        unverifiedGroups = unverified
+    }
+}

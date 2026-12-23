@@ -1,0 +1,278 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "\n当前会话保持运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nThe current session remains running."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n当前会话保持运行。"
+          }
+        }
+      }
+    },
+    "\n请释放端口或修改本地代理设置。重新检测通过后会继续原操作。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPlease release the port or modify the local proxy settings. The original operation will continue after the re-test is passed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n请释放端口或修改本地代理设置。重新检测通过后会继续原操作。"
+          }
+        }
+      }
+    },
+    "navigation.profiles" : {
+      "comment" : "Destination title in the main window and sidebar.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profiles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置"
+          }
+        }
+      }
+    },
+    "navigation.proxies" : {
+      "comment" : "Destination title in the main window and sidebar.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理"
+          }
+        }
+      }
+    },
+    "启用并启动" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable and start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用并启动"
+          }
+        }
+      }
+    },
+    "启用混合端口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable hybrid ports"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用混合端口"
+          }
+        }
+      }
+    },
+    "启用混合端口 %@ 并切换到系统代理？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable the hybrid port %@ and switch to the system proxy?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用混合端口 %@ 并切换到系统代理？"
+          }
+        }
+      }
+    },
+    "启用混合端口 %@ 并启动系统代理？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable the hybrid port %@ and start the system proxy?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用混合端口 %@ 并启动系统代理？"
+          }
+        }
+      }
+    },
+    "已卸载，正在退出…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uninstalled, exiting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已卸载，正在退出…"
+          }
+        }
+      }
+    },
+    "收藏操作失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The collection operation failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏操作失败"
+          }
+        }
+      }
+    },
+    "无法确认系统代理是否已恢复，请检查系统服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to confirm whether the system proxy has been restored, please check the system service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认系统代理是否已恢复，请检查系统服务。"
+          }
+        }
+      }
+    },
+    "暂停个人规则？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suspend personal rules?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停个人规则？"
+          }
+        }
+      }
+    },
+    "本地代理有未保存的更改，请先保存可用端口或放弃草稿。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the local proxy has unsaved changes, please save the available port or abandon the draft first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地代理有未保存的更改，请先保存可用端口或放弃草稿。"
+          }
+        }
+      }
+    },
+    "本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This run will skip all personal rules, including intranet proxy and rejection rules. All the traffic that has been taken over will use the default routing. Automatically restore after restarting Wayline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。"
+          }
+        }
+      }
+    },
+    "管理端口…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage the port…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理端口…"
+          }
+        }
+      }
+    },
+    "系统代理需要本地端口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system proxy needs a local port"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理需要本地端口"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

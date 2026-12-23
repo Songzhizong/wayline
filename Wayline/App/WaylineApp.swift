@@ -1,0 +1,321 @@
+import WaylineSystemProxy
+import SwiftUI
+import Security
+import WaylineDomain
+import WaylineApplication
+import WaylinePersistence
+
+@MainActor
+final class AppSession {
+    let dns: DNSModel
+    let logs: LogJournal
+    var logOperation = UUID()
+    let navigation = SettingsNavigation()
+    let checkRelease: @Sendable (String) async -> ReleaseCheck
+    let maintenance: MaintenanceFiles?
+    let startup: StartupPreferences
+    let installation: AppInstallation?
+    let dock: DockPreferences
+    let panel: MacPanel
+    private let addresses: any LANAddressProviding
+    private let makeDrafts: () -> SettingsDrafts
+    private var existingDrafts: SettingsDrafts?
+    lazy var lanNetworks = LANNetworks(provider: addresses)
+    lazy var feedback = SettingsFeedback(drafts: drafts, navigation: navigation)
+    var hasChanges: Bool { existingDrafts?.changed.isEmpty == false }
+    var drafts: SettingsDrafts {
+        if let existingDrafts { return existingDrafts }
+        let editors = makeDrafts()
+        existingDrafts = editors
+        return editors
+    }
+    var kernelEditor: KernelEditor { drafts.kernel }
+    var captureEditor: CaptureEditor { drafts.capture }
+    var proxyEditor: ProxyEditor { drafts.proxy }
+    let overview: OverviewModel
+    let subscriptions: SubscriptionStore
+
+    let menuStatus: MenuBarStatus
+    private var networkObserver: MacProxyObserver?
+    private var wakeTask: Task<Void, Never>?
+    private var updateTask: Task<Void, Never>?
+
+    init(environment: AppEnvironment) {
+        installation = environment.installation
+        checkRelease = environment.checkRelease
+        maintenance = environment.maintenance
+        logs = LogJournal(repository: environment.maintenance)
+        let settings = SettingsStore(repository: environment.settingsRepository, checker: environment.portChecker,
+                                     services: environment.networkServices)
+        dock = DockPreferences(store: settings, apply: environment.showDockIcon)
+        subscriptions = environment.makeSubscriptions()
+        panel = MacPanel(dock: dock, navigation: navigation, subscriptions: subscriptions)
+        navigation.openPanel = { [weak panel] in panel?.present() }
+        logs.record(.launched, preferences: settings.settings.advanced)
+        settings.logEvent = { [weak logs, weak settings] event in
+            guard let settings else { return }
+            logs?.record(event, preferences: settings.settings.advanced)
+        }
+        let power = environment.makePowerSession()
+        addresses = environment.lanAddresses
+        makeDrafts = { [services = environment.networkServices, interfaces = environment.interfaceNames] in
+            SettingsDrafts(store: settings, services: services, interfaces: interfaces)
+        }
+        overview = OverviewModel(core: environment.core, data: environment.dashboard, nodes: NodesViewModel(service: environment.service, initialDelays: environment.sampleDelays),
+                                 connections: environment.connectionStore { [weak logs, weak settings] row in
+                                     guard let settings else { return }
+                                     logs?.recordMockConnection(row, preferences: settings.settings.advanced)
+                                 },
+                                 power: power, settings: settings, ruleApplications: environment.ruleApplications)
+        dns = DNSModel(environment, overview: overview)
+        overview.installation = installation
+        overview.exitIP.fetch = environment.inspectExit
+        overview.geography = environment.countryDatabase.map(GeographyModel.init)
+        overview.geography?.observe(settings)
+        overview.personal.lookup = environment.lookupCountries
+        overview.nodes.probeServer = environment.probeServer
+        overview.personal.configure(environment.personalFiles, sources: subscriptions, preview: environment.previewLibrary)
+        if let engine = environment.runtime {
+            let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
+            overview.local = local
+            let makeMeasurement = environment.makeMeasurement
+            overview.nodes.prepare = { [weak local] nodes in
+                guard let local else { throw CancellationError() }
+                return try await local.measurement(nodes, make: makeMeasurement)
+            }
+        }
+        overview.connect(subscriptions)
+        startup = StartupPreferences(store: settings, service: environment.makeLoginItem(), power: power,
+                                     allowAutomatic: installation?.presenting != true)
+        menuStatus = MenuBarStatus(model: overview)
+        connectLogs()
+        installation?.observe(self)
+        if let capture = environment.capture {
+            overview.exitIP.readNetworkPath = environment.exitPath
+            networkObserver = MacProxyObserver { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.existingDrafts?.capture.system.refresh()
+                    self.overview.exitIP.invalidatePath(onlyIfChanged: true)
+                }
+            }
+            wakeTask = Task { [weak self] in
+                for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
+                    guard self != nil else { return }
+                    self?.existingDrafts?.capture.system.refresh()
+                    await capture.verify()
+                }
+            }
+        }
+        updateTask = Task { [weak subscriptions, weak logs] in
+            while !Task.isCancelled, subscriptions != nil {
+                logs?.disk?.checkRetention()
+                subscriptions?.refreshDue(at: .now)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    func pauseUpdates() { updateTask?.cancel() }
+
+    deinit {
+        updateTask?.cancel()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var session: AppSession?
+    private var confirming = false
+    var launchSilently = false
+    private var menu: WaylineMenu?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        session?.dock.windowChanged(open: !launchSilently)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let session { menu = WaylineMenu(session: session) }
+        if !launchSilently { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !confirming else { return .terminateCancel }
+        guard let session else { return .terminateNow }
+        if session.installation?.busy == true { return .terminateCancel }
+        if session.installation?.removed == true { return .terminateNow }
+        guard session.hasChanges else { return finish(sender, session) }
+        confirming = true
+
+        sender.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = String(localized: "退出 Wayline 前要保存更改吗？")
+        let names = session.drafts.changed.map(\.localizedTitle).formatted(.list(type: .and))
+        alert.informativeText = String(localized: "\(names)有未保存的更改。如果不保存，这些更改将会丢失。")
+        alert.addButton(withTitle: String(localized: "保存并退出"))
+        alert.addButton(withTitle: String(localized: "取消")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: String(localized: "不保存")).hasDestructiveAction = true
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            Task { @MainActor in
+                let approved = await session.feedback.saveAll(exiting: true)
+                confirming = false
+                if approved, finish(sender, session) == .terminateLater { return }
+                sender.reply(toApplicationShouldTerminate: approved)
+            }
+            return .terminateLater
+        case .alertThirdButtonReturn:
+            confirming = false
+            session.drafts.discard()
+            return finish(sender, session)
+        default:
+            confirming = false
+            return .terminateCancel
+        }
+    }
+
+    private func finish(_ sender: NSApplication, _ session: AppSession) -> NSApplication.TerminateReply {
+        confirming = true
+        session.overview.settings.cancelPortCheck()
+        Task {
+            await session.dns.stop()
+            let power = session.overview.power
+            await power.waitUntilStopped()
+            let wasSystem = power.capturing && !power.stopping
+            let wasLocal = power.phase == .localOnly && !power.stopping
+            if power.localRuntime {
+                power.stop()
+                await power.waitUntilStopped()
+            }
+            if session.overview.local?.capture?.uncertain != true {
+                session.overview.settings.recordNormalExit(wasLocal: wasLocal, wasSystem: wasSystem)
+            }
+            session.log(.terminated)
+            if let disk = session.logs.disk, !(await disk.finish()) {
+                NSLog(String(localized: "Wayline 应用日志退出写入超时，部分事件可能未保存"))
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard let session else { return true }
+        session.panel.presentFromMenu()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main
+struct WaylineApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.openWindow) private var openWindow
+    private let session: AppSession
+    private let initialPage: Destination
+
+    init() {
+        #if !DEBUG
+        if Bundle.main.bundlePath != HelperIdentity.app {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "请先将 Wayline 拖到“应用程序”")
+            alert.informativeText = String(localized: "在磁盘映像中将 Wayline 拖到 Applications 文件夹，然后从“应用程序”打开 Wayline。")
+            alert.addButton(withTitle: String(localized: "退出"))
+            alert.runModal()
+            exit(EXIT_SUCCESS)
+        }
+        #endif
+        #if DEBUG
+        if CommandLine.arguments.contains("-SetupPreview") {
+            var environment = AppEnvironment.subscriptionPreview(0)
+            environment.installation = AppInstallation(preview: true)
+            session = AppSession(environment: environment)
+            initialPage = .overview
+            delegate.session = session
+            delegate.launchSilently = false
+            return
+        }
+        if CommandLine.arguments.contains("-RuntimePreview") {
+            session = AppSession(environment: .localTest)
+            initialPage = .overview
+            delegate.session = session
+            delegate.launchSilently = false
+            return
+        }
+        #endif
+        if let count = UserDefaults.standard.object(forKey: "MockSubscriptionCount") as? String,
+           let number = Int(count), (0...3).contains(number) {
+            session = AppSession(environment: .subscriptionPreview(number))
+            if CommandLine.arguments.contains("-OpenLogs") {
+                session.previewLogs()
+                initialPage = .logs
+            } else if CommandLine.arguments.contains("-OpenDNS") {
+                initialPage = .dns
+            } else if CommandLine.arguments.contains("-OpenRules") {
+                initialPage = .rules
+            } else if CommandLine.arguments.contains("-OpenConnections") {
+                initialPage = .connections
+                session.overview.capture = .tun
+                session.overview.togglePower()
+            } else {
+                initialPage = CommandLine.arguments.contains("-OpenProxies") ? .proxies : .subscriptions
+            }
+        } else {
+            Self.prepareStorage()
+            session = AppSession(environment: .live)
+            initialPage = CommandLine.arguments.contains("-OpenSubscriptions") ? .subscriptions :
+                (session.overview.settings.loadError == nil ? .overview : .settings)
+        }
+        delegate.session = session
+        delegate.launchSilently = launchSilently
+    }
+
+    private static func prepareStorage() {
+        let paths = AppPaths.current
+        while true {
+            do {
+                try StorageMigration.prepare(root: paths.root) { suffix, id in
+                    let query: [CFString: Any] = [
+                        kSecClass: kSecClassGenericPassword, kSecAttrService: paths.legacyService + suffix,
+                        kSecAttrAccount: id.uuidString, kSecReturnData: true
+                    ]
+                    var result: CFTypeRef?
+                    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+                          let bytes = result as? Data else { throw CocoaError(.fileReadNoPermission) }
+                    return bytes
+                }
+                return
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "无法准备本地数据")
+                alert.informativeText = String(localized: "原有数据已保留。请检查数据目录权限和旧版数据的访问授权，关闭其他 Wayline 实例后重试。")
+                alert.addButton(withTitle: String(localized: "重试"))
+                alert.addButton(withTitle: String(localized: "退出")).keyEquivalent = "\u{1b}"
+                if alert.runModal() != .alertFirstButtonReturn { exit(EXIT_FAILURE) }
+            }
+        }
+    }
+
+    private var launchSilently: Bool {
+        session.installation?.presenting != true && session.startup.silentLaunch && initialPage == .overview
+    }
+
+    var body: some Scene {
+        Window("Wayline", id: "main") {
+            MainWindow(session: session, initialPage: initialPage)
+                .waylineAppearance(session.menuStatus.appearance)
+        }
+        // WaylinePageHeader supplies the title. Keep the full 52 pt native toolbar.
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultLaunchBehavior(launchSilently ? .suppressed : .presented)
+        .restorationBehavior(launchSilently ? .disabled : .automatic)
+        .defaultSize(width: 1180, height: 770)
+        .onChange(of: session.navigation.reopen, initial: true) { _, requested in
+            guard requested else { return }
+            session.navigation.reopen = false
+            session.panel.present { openWindow(id: "main") }
+        }
+        .commands { AboutCommands(navigation: session.navigation, panel: session.panel) }
+    }
+}

@@ -1,0 +1,1855 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    " 当前仍使用上次生效的配置（" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " currently, the configuration that took effect last time is still used ("
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 当前仍使用上次生效的配置（"
+          }
+        }
+      }
+    },
+    "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GeoIP database is not available. Please check the update in \"core settings → Geographic Database\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。"
+          }
+        }
+      }
+    },
+    "GeoIP 数据库未通过离线校验。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GeoIP database failed to pass the offline verification."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoIP 数据库未通过离线校验。"
+          }
+        }
+      }
+    },
+    "TUN 要求 IPv6，但内核已关闭 IPv6。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN requires IPv6, but the core has turned off IPv6."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 要求 IPv6，但内核已关闭 IPv6。"
+          }
+        }
+      }
+    },
+    "Wayline 恢复检查完成。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline recovery check is completed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline 恢复检查完成。"
+          }
+        }
+      }
+    },
+    "个人代理引用的节点不可用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The node referenced by the personal proxy is not available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人代理引用的节点不可用。"
+          }
+        }
+      }
+    },
+    "个人节点引用已失效。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The personal node reference is no longer valid."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人节点引用已失效。"
+          }
+        }
+      }
+    },
+    "个人规则 · " : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal rules · "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则 · "
+          }
+        }
+      }
+    },
+    "个人规则已失效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The personal rules have been invalidated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则已失效。"
+          }
+        }
+      }
+    },
+    "个人规则身份重复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal rules and identity are duplicated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则身份重复。"
+          }
+        }
+      }
+    },
+    "个人规则需要启用进程识别。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal rules need to enable process recognition."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则需要启用进程识别。"
+          }
+        }
+      }
+    },
+    "代理链节点引用不完整。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy chain node reference is incomplete."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理链节点引用不完整。"
+          }
+        }
+      }
+    },
+    "代理链需要两个不同且有效的独立服务器。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy chain requires two different and effective independent servers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理链需要两个不同且有效的独立服务器。"
+          }
+        }
+      }
+    },
+    "内核启动失败，请检查监听端口和运行配置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core startup failed. Please check the listening port and the running configuration."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核启动失败，请检查监听端口和运行配置。"
+          }
+        }
+      }
+    },
+    "内核已退出或控制连接中断，本地代理已停止。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The core exited or its control connection was lost. The local proxy has stopped."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核已退出或控制连接中断，本地代理已停止。"
+          }
+        }
+      }
+    },
+    "内核拒绝了运行配置，请检查规则和出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core refuses to run the configuration. Please check the rules and output."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核拒绝了运行配置，请检查规则和出口。"
+          }
+        }
+      }
+    },
+    "内核未就绪或当前版本未加载此资源。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core is not ready or the current version does not load this resource."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核未就绪或当前版本未加载此资源。"
+          }
+        }
+      }
+    },
+    "内核状态暂时不可用，正在复查。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core status is temporarily unavailable and is being reviewed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核状态暂时不可用，正在复查。"
+          }
+        }
+      }
+    },
+    "内核签名或文件摘要不匹配，请重新安装。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core signature or file summary does not match. Please reinstall it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核签名或文件摘要不匹配，请重新安装。"
+          }
+        }
+      }
+    },
+    "内核运行状态与候选配置不一致。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The running status of the core is inconsistent with the candidate configuration."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核运行状态与候选配置不一致。"
+          }
+        }
+      }
+    },
+    "内核配置检查超时。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kernel configuration check timeout."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核配置检查超时。"
+          }
+        }
+      }
+    },
+    "出站网卡名称无效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name of the outbound network interface is invalid."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出站网卡名称无效。"
+          }
+        }
+      }
+    },
+    "可能残留系统代理，请检查网络设置并执行应急恢复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There may be residual system proxies. Please check the network settings and perform emergency recovery."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能残留系统代理，请检查网络设置并执行应急恢复。"
+          }
+        }
+      }
+    },
+    "同一来源内的出口名称重复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The outbound name in the same source is duplicated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一来源内的出口名称重复。"
+          }
+        }
+      }
+    },
+    "同一来源内资源身份重复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The identity of resources in the same source is duplicated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一来源内资源身份重复。"
+          }
+        }
+      }
+    },
+    "外部设置已变更" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The external settings have been changed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外部设置已变更"
+          }
+        }
+      }
+    },
+    "外部集合或规则集尚未准备，不能离线编译。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "External collections or rule sets are not ready and cannot be compiled offline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外部集合或规则集尚未准备，不能离线编译。"
+          }
+        }
+      }
+    },
+    "子规则已变更。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sub-rules have been changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "子规则已变更。"
+          }
+        }
+      }
+    },
+    "存在重复的运行资源身份。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two runtime resources have the same identifier."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在重复的运行资源身份。"
+          }
+        }
+      }
+    },
+    "实际监听端口与设置不符，请检查本地代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The actual listening port does not match the settings. Please check the local proxy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实际监听端口与设置不符，请检查本地代理。"
+          }
+        }
+      }
+    },
+    "展开后的代理、集合或策略组存在循环引用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are circular references to the expanded proxy, collection or proxy group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开后的代理、集合或策略组存在循环引用。"
+          }
+        }
+      }
+    },
+    "已取消管理员授权。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Administrator approval was canceled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消管理员授权。"
+          }
+        }
+      }
+    },
+    "已安装的系统代理服务与当前应用版本不符。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The installed system proxy service does not match this version of Wayline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装的系统代理服务与当前应用版本不符。"
+          }
+        }
+      }
+    },
+    "已忽略无条件兜底之后的规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rules after unconditional bottoming have been ignored."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已忽略无条件兜底之后的规则。"
+          }
+        }
+      }
+    },
+    "已有其他会话或正在维护，请稍后再试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are already other sessions or maintenance, please try again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有其他会话或正在维护，请稍后再试。"
+          }
+        }
+      }
+    },
+    "已有本地代理实例正在运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is already a local proxy instance running."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有本地代理实例正在运行。"
+          }
+        }
+      }
+    },
+    "已连接 · 协议 v%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · Protocol v %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接 · 协议 v%lld"
+          }
+        }
+      }
+    },
+    "引用的运行资源不存在。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The referenced runtime resource does not exist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用的运行资源不存在。"
+          }
+        }
+      }
+    },
+    "当前只支持本机回环代理，请关闭局域网访问及指定出站网卡。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "currently, only the local loopback proxy is supported. Please turn off LAN access and specify the outbound network interface."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前只支持本机回环代理，请关闭局域网访问及指定出站网卡。"
+          }
+        }
+      }
+    },
+    "恢复未通过核验，请检查系统网络设置和受保护的恢复记录。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recovery failed to pass the verification. Please check the system network settings and protected recovery records."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复未通过核验，请检查系统网络设置和受保护的恢复记录。"
+          }
+        }
+      }
+    },
+    "找不到已验证的 WaylineCore。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The verified WaylineCore could not be found."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到已验证的 WaylineCore。"
+          }
+        }
+      }
+    },
+    "拨号代理不在有效依赖中。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The dialing proxy is not in the effective dependency."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拨号代理不在有效依赖中。"
+          }
+        }
+      }
+    },
+    "接管会话已结束，请重新确认网络状态。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The takeover session has ended. Please reconfirm the network status."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管会话已结束，请重新确认网络状态。"
+          }
+        }
+      }
+    },
+    "接管参数无效，请检查端口及目标网络服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The takeover parameter is invalid. Please check the port and the target network service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管参数无效，请检查端口及目标网络服务。"
+          }
+        }
+      }
+    },
+    "断开连接失败，请刷新后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnection failed. Please refresh and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开连接失败，请刷新后重试。"
+          }
+        }
+      }
+    },
+    "新配置应用失败，已重新启动上一份有效配置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new configuration application failed, and the previous valid configuration has been restarted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新配置应用失败，已重新启动上一份有效配置。"
+          }
+        }
+      }
+    },
+    "无法保证该子规则指定的出口不会回退。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no guarantee that the output specified by the sub-rule will not be returned."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保证该子规则指定的出口不会回退。"
+          }
+        }
+      }
+    },
+    "无法创建内核运行环境。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the core running environment cannot be created."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建内核运行环境。"
+          }
+        }
+      }
+    },
+    "无法完成隔离的内核检查。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The isolated kernel check cannot be completed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法完成隔离的内核检查。"
+          }
+        }
+      }
+    },
+    "无法完整计算策略组筛选结果。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The filter results of the proxy group cannot be fully calculated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法完整计算策略组筛选结果。"
+          }
+        }
+      }
+    },
+    "无法查询地区。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to query the region."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法查询地区。"
+          }
+        }
+      }
+    },
+    "无法核实特权服务身份，请检查安装包。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to verify the identity of the privileged service, please check the installation package."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法核实特权服务身份，请检查安装包。"
+          }
+        }
+      }
+    },
+    "无法确认本地代理状态，已停止服务。请检查端口和认证后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to confirm the status of the local proxy, the service has been stopped. Please check the port and authenticate and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认本地代理状态，已停止服务。请检查端口和认证后重试。"
+          }
+        }
+      }
+    },
+    "无法管理特权服务，请检查安装位置、签名和系统批准状态。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to manage the privileged service, please check the installation location, signature and system approval status."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法管理特权服务，请检查安装位置、签名和系统批准状态。"
+          }
+        }
+      }
+    },
+    "无法读取配置快照或生成运行配置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to read configuration snapshots or generate running configurations."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取配置快照或生成运行配置。"
+          }
+        }
+      }
+    },
+    "无法读取配置规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to read the configuration rules."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取配置规则。"
+          }
+        }
+      }
+    },
+    "无法验证本地监听凭据。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local monitoring credentials cannot be verified."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证本地监听凭据。"
+          }
+        }
+      }
+    },
+    "显式 DNS 劫持需要已准备的 DNS 方案。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up DNS before enabling explicit DNS interception."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显式 DNS 劫持需要已准备的 DNS 方案。"
+          }
+        }
+      }
+    },
+    "暂不支持多段筛选重排策略组。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multi-segment filtering and rearassing proxy groups are not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持多段筛选重排策略组。"
+          }
+        }
+      }
+    },
+    "暂不支持重新匹配或可改变出口范围的内置策略。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in policies that can rematch or change the outbound range are not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持重新匹配或可改变出口范围的内置策略。"
+          }
+        }
+      }
+    },
+    "暂时无法确认 %@ 的后台权限，未开启系统代理。请检查登录项与扩展。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not verify background permission for %@. The system proxy remains off. Check Login Items & Extensions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法确认 %@ 的后台权限，未开启系统代理。请检查登录项与扩展。"
+          }
+        }
+      }
+    },
+    "服务响应超时，系统代理状态待核实。请检查服务或执行应急恢复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service response timed out, and the system proxy status is to be verified. Please check the service or carry out emergency recovery."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务响应超时，系统代理状态待核实。请检查服务或执行应急恢复。"
+          }
+        }
+      }
+    },
+    "服务文件不完整或属于其他安装。请核对安装来源，保留恢复记录。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service file is incomplete or belongs to other installations. Please check the installation source and keep the recovery record."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务文件不完整或属于其他安装。请核对安装来源，保留恢复记录。"
+          }
+        }
+      }
+    },
+    "服务文件已安装，但系统未加载任务。请检查后台活动，允许后可点“启动服务”。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The service file has been installed, but the system has not loaded the task. Please check the background activity. After allowing, you can click \"Start Service\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务文件已安装，但系统未加载任务。请检查后台活动，允许后可点“启动服务”。"
+          }
+        }
+      }
+    },
+    "正在恢复系统代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system proxy is being restored"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在恢复系统代理"
+          }
+        }
+      }
+    },
+    "正在接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taking over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在接管"
+          }
+        }
+      }
+    },
+    "特权服务版本与应用不符。请用原版本恢复并移除服务，再安装新版。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The version of the privileged service does not match the application. Please restore and remove the service with the original version, and then install the new version."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特权服务版本与应用不符。请用原版本恢复并移除服务，再安装新版。"
+          }
+        }
+      }
+    },
+    "特权服务连接中断，系统代理状态待核实。请检查服务授权。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The privileged service connection is interrupted, and the system proxy status needs to be verified. Please check the service authorization."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特权服务连接中断，系统代理状态待核实。请检查服务授权。"
+          }
+        }
+      }
+    },
+    "生成的规则、出口或依赖不完整。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The generated rules, outbounds or dependencies are incomplete."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生成的规则、出口或依赖不完整。"
+          }
+        }
+      }
+    },
+    "目前仅支持主规则中的 GEOIP,CN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "currently, only GEOIP, CN in the main rules is supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前仅支持主规则中的 GEOIP,CN。"
+          }
+        }
+      }
+    },
+    "空组回退出口失效或可能造成意外直连。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The empty group return exit port is invalid or may cause accidental direct connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空组回退出口失效或可能造成意外直连。"
+          }
+        }
+      }
+    },
+    "等待 macOS 批准后台服务" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for macOS to approve the background service"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 macOS 批准后台服务"
+          }
+        }
+      }
+    },
+    "等待内核启动超时。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the core to start timeout."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待内核启动超时。"
+          }
+        }
+      }
+    },
+    "策略组中的多个引用指向同一节点。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiple references in the proxy group point to the same node."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略组中的多个引用指向同一节点。"
+          }
+        }
+      }
+    },
+    "策略组没有可用成员。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no available members in the proxy group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略组没有可用成员。"
+          }
+        }
+      }
+    },
+    "策略组的集合引用失效或重复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The collective reference of the proxy group is invalid or duplicated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略组的集合引用失效或重复。"
+          }
+        }
+      }
+    },
+    "策略组类型、测速地址或参数不受支持。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proxy group types, speed measurement addresses or parameters are not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略组类型、测速地址或参数不受支持。"
+          }
+        }
+      }
+    },
+    "系统代理已接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Proxy Active"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理已接管"
+          }
+        }
+      }
+    },
+    "系统代理待核实" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxy to be verified"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理待核实"
+          }
+        }
+      }
+    },
+    "系统代理接管失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could Not Enable System Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理接管失败"
+          }
+        }
+      }
+    },
+    "系统代理无法自动提供本地认证信息。已保留认证，请使用仅本地代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system proxy cannot automatically provide local authentication information. The authentication has been retained. Please use the local proxy only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理无法自动提供本地认证信息。已保留认证，请使用仅本地代理。"
+          }
+        }
+      }
+    },
+    "系统未返回本机进程信息，无法安全启用应用规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system did not return the local process information and could not safely enable the application rules."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统未返回本机进程信息，无法安全启用应用规则。"
+          }
+        }
+      }
+    },
+    "绕过列表包含无效地址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The bypass list contains invalid addresses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绕过列表包含无效地址。"
+          }
+        }
+      }
+    },
+    "缺少有效资源定义。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A valid resource definition is missing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少有效资源定义。"
+          }
+        }
+      }
+    },
+    "网络或代理设置发生变化，已保留外部修改，请核对系统设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network or proxy settings have changed, and external modifications have been retained. Please check the system settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络或代理设置发生变化，已保留外部修改，请核对系统设置。"
+          }
+        }
+      }
+    },
+    "网络服务已有代理或自动配置，请检查系统网络设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The network service has been proxyed or automatically configured. Please check the system network settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络服务已有代理或自动配置，请检查系统网络设置。"
+          }
+        }
+      }
+    },
+    "节点协议、参数或嵌套字段不受支持。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Node protocols, parameters or nested fields are not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "节点协议、参数或嵌套字段不受支持。"
+          }
+        }
+      }
+    },
+    "规则或引用已失效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rule or reference has been invalidated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则或引用已失效。"
+          }
+        }
+      }
+    },
+    "规则集内容、格式或依赖不支持离线校验。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The content, format or dependency of the rule set does not support offline verification."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则集内容、格式或依赖不支持离线校验。"
+          }
+        }
+      }
+    },
+    "请从“应用程序”打开已安装的 Wayline，在“设置 → 高级 → 系统服务”中注册并检查连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please open the installed Wayline from \"Applications\", register and check the connection in \"Settings → Advanced → System Services\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请从“应用程序”打开已安装的 Wayline，在“设置 → 高级 → 系统服务”中注册并检查连接。"
+          }
+        }
+      }
+    },
+    "请启用当前运行目标所需的本地监听端口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please enable the local listening port required for the current running target."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请启用当前运行目标所需的本地监听端口。"
+          }
+        }
+      }
+    },
+    "请在“登录项与扩展”中允许 %@ 在后台运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow %@ to run in the background in Login Items & Extensions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“登录项与扩展”中允许 %@ 在后台运行。"
+          }
+        }
+      }
+    },
+    "请在开发版的「设置 → 高级 → 系统服务」中安装并授权开发服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please install and authorize the development service in the \"Settings → Advanced → System Services\" of the development version."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在开发版的「设置 → 高级 → 系统服务」中安装并授权开发服务。"
+          }
+        }
+      }
+    },
+    "请检查内联资源的定义及内容。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check the definition and content of inline resources."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查内联资源的定义及内容。"
+          }
+        }
+      }
+    },
+    "请检查系统代理协议、网络服务和绕过列表。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check the system proxy protocol, network service and bypass list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查系统代理协议、网络服务和绕过列表。"
+          }
+        }
+      }
+    },
+    "请检查运行目标所需的设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check the settings required to run the target."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查运行目标所需的设置。"
+          }
+        }
+      }
+    },
+    "读取配置或验证本地代理失败，请检查来源、认证及监听端口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to read the configuration or verify the local proxy. Please check the source, authentication and listening ports."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取配置或验证本地代理失败，请检查来源、认证及监听端口。"
+          }
+        }
+      }
+    },
+    "运行资源格式无效、字段重复或超出安全限制。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The running resource format is invalid, the field is duplicated or exceeds the security limit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行资源格式无效、字段重复或超出安全限制。"
+          }
+        }
+      }
+    },
+    "运行配置区块冲突。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run configuration block conflict."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行配置区块冲突。"
+          }
+        }
+      }
+    },
+    "配置来源或个人库已变更，请重新组合。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The configuration source or personal library has been changed. Please recombine it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置来源或个人库已变更，请重新组合。"
+          }
+        }
+      }
+    },
+    "配置规则 · " : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configuration rules · "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置规则 · "
+          }
+        }
+      }
+    },
+    "配置规则已变更。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The configuration rules have been changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置规则已变更。"
+          }
+        }
+      }
+    },
+    "配置规则需要启用进程识别。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configuration rules need to enable process recognition."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置规则需要启用进程识别。"
+          }
+        }
+      }
+    },
+    "集合中存在重复或无效的节点名称。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are duplicate or invalid node names in the collection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集合中存在重复或无效的节点名称。"
+          }
+        }
+      }
+    },
+    "集合展开后默认成员重名，请明确选择成员。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After the collection is expanded, the default member is renamed. Please select the members clearly."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集合展开后默认成员重名，请明确选择成员。"
+          }
+        }
+      }
+    },
+    "集合的复杂筛选无法在离线编译中确认。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The complex filtering of the collection cannot be confirmed in offline compilation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集合的复杂筛选无法在离线编译中确认。"
+          }
+        }
+      }
+    },
+    "集合筛选、覆写或节点无法可靠展开。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection screening, overwriting or nodes cannot be deployed reliably."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集合筛选、覆写或节点无法可靠展开。"
+          }
+        }
+      }
+    },
+    "默认出口不能保证终止匹配。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default outbound cannot guarantee the termination of matching."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认出口不能保证终止匹配。"
+          }
+        }
+      }
+    },
+    "默认分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default Routing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认分流"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

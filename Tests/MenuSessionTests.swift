@@ -1,0 +1,973 @@
+
+import SwiftUI
+import WaylineRuntimeAPI
+
+// Compiled alongside WaylineMenu by Scripts/test-menu-session.sh.
+@main @MainActor
+private struct MenuSessionTests {
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ message: String) { description = message }
+    }
+
+    static func main() async {
+        do {
+            if CommandLine.arguments.contains("--configuration-burst"),
+               let port = Int(CommandLine.arguments[2]), let web = Int(CommandLine.arguments[3]) {
+                _ = NSApplication.shared
+                try await configurationBurst(port: port, web: web)
+                return
+            }
+            if CommandLine.arguments.contains("--local-runtime") {
+                _ = NSApplication.shared
+                try await localApp()
+                return
+            }
+            if CommandLine.arguments.contains("--benchmark-proxies") {
+                try await benchmarkProxyWindow()
+                return
+            }
+            try await run()
+            print("通过：主窗口与菜单栏共享接管状态，个人规则顺序、启用和暂停状态保持一致")
+        } catch {
+            print("菜单栏会话测试失败：\(error)")
+            exit(1)
+        }
+    }
+
+    static func waitFor(_ message: String, until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(25)
+        while !ready() {
+            guard ContinuousClock.now < deadline else { throw Failure(message) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    static func checkCorePresentation(_ session: AppSession, rule: PersonalRule) async throws {
+        let model = session.overview
+        let name = model.core.descriptor.name
+        let hits = session.feedback.presentation.results(name, coreName: name)
+        guard hits.contains(where: { $0.id == .engine }), hits.contains(where: { $0.id == .environment }),
+              model.core.preview(rule, target: "Office")?.contains("8443") == true else {
+            throw Failure("内核信息搜索或规则预览不可用")
+        }
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = NSHostingView(rootView: AboutSettingsView(session: session))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.contentView = NSHostingView(rootView: KernelSettingsView(editor: session.kernelEditor, model: model)
+            .environment(session.feedback).environment(\.settingLocation, SettingLocation(field: .engine, level: nil)))
+        panel.orderBack(nil)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 540),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        let request = RuleSheet(rule: rule, revision: model.personal.value.revision)
+        sheet.contentView = NSHostingView(rootView: PersonalRuleEditor(model: model, request: request) { _ in })
+        panel.beginSheet(sheet, completionHandler: nil)
+        defer { panel.endSheet(sheet) }
+        for (appearance, size) in [(NSAppearance.Name.aqua, NSSize(width: 1100, height: 720)),
+                                   (.darkAqua, NSSize(width: 900, height: 560))] {
+            panel.appearance = NSAppearance(named: appearance)
+            sheet.appearance = panel.appearance
+            panel.setContentSize(size)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            sheet.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            guard panel.attachedSheet === sheet else { throw Failure("未挂载个人规则编辑器") }
+        }
+    }
+
+    static func componentChecks() async throws {
+        let last = WaylinePageRange(count: 101, size: 50, index: 8)
+        guard last.index == 2, last.range == 100..<101, last.summary == "101–101 / 101",
+              WaylinePageRange(count: 0, size: 50, index: 0).range.isEmpty,
+              WaylinePageRange(count: 100, size: 50, index: 0).last == 1,
+              WaylinePageRange(count: 3, size: 50, index: -1).range == 0..<3
+        else { throw Failure("分区分页越界") }
+        guard WaylineNumberField.adjacent(32, in: 32...65536, by: 256) == 288,
+              WaylineNumberField.adjacent(65520, in: 32...65536, by: 256) == 65536,
+              WaylineNumberField.adjacent(100, in: 32...65536, by: -256) == 32,
+              WaylineNumberField.adjacent(.max, in: 1...65535, by: 1) == 65535
+        else { throw Failure("数字控件边界处理错误") }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard WaylineClipboard.write("sample", to: board), WaylineClipboard.write("second", to: board),
+              board.string(forType: .string) == "second" else { throw Failure("隔离剪贴板写入失败") }
+
+        func measure(_ view: some View, width: CGFloat) -> CGSize {
+            NSHostingController(rootView: view.waylineTheme(.standard))
+                .sizeThatFits(in: .init(width: width, height: 900))
+        }
+        let filters = WaylineFilterBar {
+            WaylineSearchField(title: "搜索测试", query: .constant("")).waylineFilterSearch()
+            Toggle("仅异常", isOn: .constant(true)).waylineCheckbox(.compact)
+            Button("清除筛选") {}.buttonStyle(.waylineSecondary)
+        }
+        let info = WaylineInfoRow("目标地址", value: "long.testing.example.org:8080", column: 76)
+        let closed = DisclosureGroup("详细信息", isExpanded: .constant(false)) { info }
+            .disclosureGroupStyle(WaylineDisclosureStyle())
+        let opened = DisclosureGroup("详细信息", isExpanded: .constant(true)) { info }
+            .disclosureGroupStyle(WaylineDisclosureStyle())
+        guard measure(filters, width: 240).height > measure(filters, width: 520).height,
+              measure(opened, width: 240).height > measure(closed, width: 240).height,
+              measure(info, width: 150).width <= 151,
+              measure(WaylinePagination(last) { _ in }, width: 240).height <= 28,
+              measure(WaylineHelpPopover(title: "规则说明") {
+                  Text(String(repeating: "测试长说明。", count: 200))
+              }, width: 360).height < 500 else { throw Failure("控件换行、折叠或浮层高度异常") }
+
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_COMPONENT_PREVIEW"] else { return }
+        let content = VStack(alignment: .leading, spacing: 12) {
+            filters
+            opened
+            WaylineNumberField(title: "缓存容量", text: .constant("4096"), bounds: 32...65536, unit: "条", step: 256)
+            WaylineCopyButton(title: "复制测试地址") { "test.example.org" }.buttonStyle(.waylineSecondary)
+            WaylinePagination(last) { _ in }
+            WaylinePagination(historyPage: 2, newer: {}, older: nil)
+            WaylineCodeEditor(title: "域名", text: .constant("*.example.org\n*.example.com")).frame(height: 84)
+            YAMLTextView(text: .constant("name: example\nport: 443"), editable: false).frame(height: 88)
+        }.padding().background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard)
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        for (appearance, width) in [(NSAppearance.Name.aqua, 540.0), (.darkAqua, 290.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 590))
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获组件") }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("components-\(Int(width)).png"))
+        }
+    }
+
+    static func toggleLayouts() async throws {
+        func size(_ view: some View, width: CGFloat = 280) -> CGSize {
+            NSHostingController(rootView: view.waylineTheme(.standard))
+                .sizeThatFits(in: CGSize(width: width, height: 500))
+        }
+        let enabled = Toggle("启用测试规则", isOn: .constant(true))
+        let regular = size(enabled.waylineSwitch().labelsHidden())
+        let compact = size(enabled.waylineSwitch(.compact).labelsHidden())
+        let filter = Toggle("仅看异常", isOn: .constant(false)).waylineCheckbox(.compact)
+        let consent = Toggle("允许自动测速和通过所选个人代理转发流量", isOn: .constant(true)).waylineCheckbox()
+        let narrow = size(consent, width: 160)
+        guard compact.width > 0, compact.width < regular.width, compact.width <= 36,
+              size(filter).height <= 26, narrow.width <= 161, narrow.height > size(consent, width: 450).height
+        else { throw Failure("开关尺寸或复选框换行异常 \(regular) \(compact) \(narrow)") }
+
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_TOGGLE_PREVIEW"] else { return }
+        let content = VStack(alignment: .leading, spacing: 14) {
+            WaylineSettingsRow(title: "启用测试规则") { enabled.waylineSwitch() }
+            HStack {
+                Text("测试规则")
+                Spacer()
+                enabled.waylineSwitch(.compact).labelsHidden()
+            }
+            Toggle("启用健康检查", isOn: .constant(true)).waylineSwitch(fillsWidth: true)
+            Toggle("懒惰检查", isOn: .constant(false)).waylineSwitch(fillsWidth: true).disabled(true)
+            filter
+            consent
+        }.padding().background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard)
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        for (appearance, width) in [(NSAppearance.Name.aqua, 460.0), (.darkAqua, 240.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 310))
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获控件") }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("toggles-\(Int(width)).png"))
+        }
+    }
+
+    static func feedbackStates() async throws {
+        guard DNSPage.emptyTitle(tab: "查询记录", search: "", filter: "", extra: true, hasData: true) == "没有异常查询",
+              DNSPage.emptyTitle(tab: "查询记录", search: "sample", filter: "", extra: true, hasData: true) == "没有匹配项",
+              DNSPage.emptyTitle(tab: "Hosts", search: "", filter: "", extra: true, hasData: true) == "没有冲突的映射",
+              DNSPage.emptyTitle(tab: "Hosts", search: "", filter: "", extra: true, hasData: false) == "暂无 Hosts 映射",
+              DNSPage.emptyTitle(tab: "服务器", search: "sample", filter: "", extra: false, hasData: false) == "暂无 DNS 服务器"
+        else { throw Failure("DNS 空列表与筛选无匹配混淆") }
+
+        func size(_ view: some View, width: CGFloat = 280) -> CGSize {
+            NSHostingController(rootView: view.waylineTheme(.standard))
+                .sizeThatFits(in: CGSize(width: width, height: 500))
+        }
+        let compact = size(WaylineEmptyState(title: "暂无连接", size: .compact))
+        let local = size(WaylineEmptyState(title: "暂无连接", size: .standard))
+        let full = size(WaylineEmptyState(title: "暂无连接"))
+        let loading = size(WaylineLoadingState("正在读取…", style: .local))
+        let delayed = size(WaylineLoadingState("正在读取…", style: .local, delayed: true))
+        guard compact.height < local.height, local.height < full.height, compact.height <= 26,
+              loading == delayed, size(WaylineLoadingState("检测中", style: .inline)).height <= 26
+        else { throw Failure("空状态或加载提示改变了紧凑行尺寸") }
+        let retry = Button("重新读取") {}.buttonStyle(.waylineSecondary).controlSize(.small)
+        let notice = WaylineNotice("连接超时，已保留上次成功的配置。请检查网络后重试。",
+                                   title: "配置更新失败") { retry }.dismissible {}
+        let narrow = size(notice)
+        let wide = size(notice, width: 600)
+        guard narrow.width <= 281, narrow.height > wide.height,
+              size(WaylineNotice("保存成功", kind: .success, inline: true)).height <= 26
+        else { throw Failure("长提示没有按宽度重排或行内反馈过高") }
+
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_CARD_PREVIEW"] else { return }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 580),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = VStack(spacing: 12) {
+            notice
+            WaylineNotice("查询记录仅保存在内存中。", kind: .info)
+            WaylineNotice("设置已保存", kind: .success, inline: true)
+            WaylineLoadingState("正在加载节点…", style: .local, delayed: true)
+            WaylineEmptyState(title: "没有匹配的节点", size: .standard, reset: .init(searchOnly: true) {})
+            Divider()
+            WaylineErrorState("无法读取磁盘日志", detail: "请检查目录权限后重试。") { retry }
+        }.padding().background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard)
+        let host = NSHostingView(rootView: content)
+        // The containing pane, not the hosting view's minimum size at zero width, sets the proposal.
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: 540, height: 580)
+        window.contentView = host
+        window.orderBack(nil)
+        for (appearance, width) in [(NSAppearance.Name.aqua, 540.0), (.darkAqua, 310.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 580))
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            guard host.bounds.width <= width + 1, host.bounds.height <= 581,
+                  let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                throw Failure("反馈操作超出窗口")
+            }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("feedback-\(Int(width)).png"))
+        }
+    }
+
+    static func badgeStates() throws {
+        let theme = WaylineTheme.standard
+        for dark in [true, false] {
+            func size(_ view: some View) -> CGSize {
+                let root = view.waylineTheme(theme).environment(\.colorScheme, dark ? .dark : .light)
+                return NSHostingController(rootView: root).sizeThatFits(in: CGSize(width: 180, height: 60))
+            }
+            for variant in [WaylineBadgeSize.compact, .regular] {
+                let height: CGFloat = variant == .compact ? 20 : 24
+                let dot: CGFloat = variant == .compact ? 6 : 8
+                guard size(WaylineStatusDot(.warning, size: variant)) == CGSize(width: dot, height: dot),
+                      size(WaylineStatusBadge(.init("正常", .success), marker: .symbol, size: variant)).height == height,
+                      size(WaylineStatusBadge(.init("更新中", .progress), size: variant)).height == height,
+                      size(WaylineTag("本地文件", size: variant)).height == height,
+                      size(WaylineCountBadge(0, size: variant)).height == height,
+                      size(WaylineCountBadge(11, size: variant)) == size(WaylineCountBadge(88, size: variant)),
+                      size(WaylineCountBadge(12345, size: variant)).width > size(WaylineCountBadge(1, size: variant)).width
+                else { throw Failure("状态标签与数量徽章尺寸或数字对齐错误") }
+            }
+        }
+        guard PowerSession.Phase.starting(1).badgeStatus.tone == .progress,
+              PowerSession.Phase.stopped.badgeStatus.tone == .neutral,
+              PowerSession.Phase.failed.badgeStatus.tone == .error,
+              PowerSession.Phase.localOnly.badgeStatus == .init("本地代理运行中", .success),
+              DNSPage.protectionStatus(busy: true, running: true).tone == .progress,
+              DNSPage.protectionStatus(busy: false, running: false).tone == .neutral,
+              DNSPage.latencyStatus(enabled: false, value: 22).tone == .neutral,
+              DNSPage.latencyStatus(enabled: true, value: nil).tone == .neutral,
+              DNSPage.latencyStatus(enabled: true, value: -2).tone == .error,
+              DNSPage.diagnosticStatus("NOERROR · TLS ✓ · HTTP 200").tone == .success,
+              DNSPage.diagnosticStatus("NOERROR · TLS ✓ · HTTP 403").tone == .warning,
+              DNSPage.diagnosticStatus("NOERROR · 跳过 HTTPS").tone == .neutral,
+              DNSPage.diagnosticStatus("NOERROR · HTTPS 失败").tone == .error,
+              LogLevel.info.tone == .primary, LogLevel.fatal.tone == .error,
+              DNSPage.latencyStatus(enabled: true, value: 0) == .init("0 ms", .success)
+        else { throw Failure("启停或 DNS 状态与实际结果不符") }
+
+        let now = Date()
+        var item = Subscription(name: "示例", host: "example.invalid", automatic: false)
+        guard item.updateStatus(busy: false)?.tone == .neutral else { throw Failure("无记录时误报更新成功") }
+        item.history = [.init(now, automatic: false, result: .downloaded(1))]
+        let manual = item.updateStatus(busy: false)
+        item.automatic = true
+        guard manual == .init("更新成功", .success), item.updateStatus(busy: false) == manual
+        else { throw Failure("自动更新开关影响了最近一次更新结果") }
+        item.history = [.init(now, automatic: true, result: .unchanged)]
+        guard item.updateStatus(busy: false) == .init("无变化", .neutral) else { throw Failure("未变化的更新结果错误") }
+        item.history = [.init(now, automatic: true, result: .timeout)]
+        guard item.updateStatus(busy: false)?.tone == .error else { throw Failure("首次更新失败的级别错误") }
+        item.cacheID = UUID()
+        guard item.updateStatus(busy: false)?.tone == .warning, item.updateStatus(busy: true)?.tone == .progress
+        else { throw Failure("保留旧配置或重试时的提示错误") }
+        let local = Subscription(localFile: URL(fileURLWithPath: "/tmp/example.yaml"))
+        guard local.updateStatus(busy: false) == nil, local.updateStatus(busy: true)?.title == "导入中"
+        else { throw Failure("本地文件误显示为远程更新") }
+
+        var connection = Connection(session: now, started: now, process: .init(), host: nil, ip: nil, port: 80,
+            transport: "TCP", inbound: "", capture: "", domainSource: nil, origin: .unknown, rule: "",
+            exit: .reject, revision: UUID(), profile: "")
+        guard connection.statusBadge.tone == .success, connection.exit.result.routeTone == .error
+        else { throw Failure("连接状态和路由结果混用") }
+        connection.ended = now
+        guard connection.statusBadge.tone == .neutral else { throw Failure("结束的连接仍显示活跃") }
+        connection.failure = "测试失败"
+        guard connection.statusBadge.tone == .error else { throw Failure("失败原因被结束状态覆盖") }
+    }
+
+    static func cardLayouts() throws {
+        let theme = WaylineTheme.standard
+        let proposal = CGSize(width: 284, height: 186)
+        func measure(_ view: some View) -> CGSize {
+            NSHostingController(rootView: view.waylineTheme(theme)).sizeThatFits(in: proposal)
+        }
+        let row = Color.clear.frame(height: 36)
+        let natural = measure(WaylineCard { row })
+        let selected = measure(WaylineCard(selected: true, focused: true) { row })
+        let fill = measure(WaylineCard(height: .fill) { row })
+        let list = measure(row.waylineListContainer())
+        guard natural.height == 36 + 2 * theme.metrics.cardVertical, natural == selected,
+              fill == proposal, list.height == 36 else { throw Failure("卡片尺寸、焦点或列表内边距错误") }
+        let header = measure(WaylineCardHeader(String(repeating: "很长的配置名称", count: 12)) {
+            Button("更新") {}.buttonStyle(.waylineGhost)
+        })
+        guard header.width <= proposal.width, header.height <= 36 else { throw Failure("窄卡片标题挤出操作区") }
+        for dark in [true, false] {
+            let colors = dark ? theme.dark : theme.light
+            for contrast in [true, false] {
+                for reduced in [true, false] {
+                    let style = WaylineTheme.Materials(style: .frost, colors: colors, dark: dark,
+                        contrast: contrast, reduceTransparency: reduced, reduceMotion: false)
+                    guard style.usesBackdrop == (!contrast && !reduced),
+                          style.usesBackdrop || style.card == colors.card else { throw Failure("卡片材质回退错误") }
+                }
+            }
+        }
+    }
+
+    // Count body evaluations, not just appearances. A variable number of root views
+    // can force a lazy grid to evaluate every skipped cell on a jump to the end.
+    @MainActor private final class CardTrace {
+        var evaluated = Set<Int>()
+        var reachedEnd = false
+    }
+
+    private struct GridSample: View {
+        let id: Int
+        let trace: CardTrace
+
+        var body: some View {
+            let _ = trace.evaluated.insert(id)
+            HStack {
+                Text("节点 \(id)")
+                Spacer()
+                WaylineTag("SS", inline: true)
+                WaylineStatusBadge(.init("可达", .success), style: .inline, marker: .dot, size: .compact)
+            }.frame(maxWidth: .infinity).frame(height: 76)
+                .waylineCardSurface(.compact, selected: id == 2)
+                .onAppear { if id == 9999 { trace.reachedEnd = true } }
+        }
+    }
+
+    static func cardGrid() async throws {
+        let trace = CardTrace()
+        let grid = ScrollViewReader { proxy in
+            WaylineScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 218), spacing: 10)], spacing: 10) {
+                    ForEach(0..<10000, id: \.self) { GridSample(id: $0, trace: trace) }
+                }
+            }.task {
+                try? await Task.sleep(for: .milliseconds(200))
+                proxy.scrollTo(9999, anchor: .bottom)
+            }
+        }
+        let frame = NSRect(x: 0, y: 0, width: 750, height: 620)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: grid.frame(width: frame.width, height: frame.height))
+        host.sizingOptions = []
+        host.frame = frame
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        try await waitFor("未能滚动至末尾卡片") { trace.reachedEnd }
+        guard trace.evaluated.count < 1000 else { throw Failure("跳转末尾时计算了过多的屏外卡片") }
+    }
+
+    static func cardPreviews() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_CARD_PREVIEW"] else { return }
+        try await cardGrid()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 770),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for page in [Destination.subscriptions, .dns, .proxies, .settings, .rules, .connections, .logs] {
+            let host = NSHostingView(rootView: MainWindow(environment: .preview, initialPage: page))
+            window.contentView = host
+            window.orderBack(nil)
+            for (appearance, width) in [(NSAppearance.Name.aqua, 1180.0), (.darkAqua, 900.0)] {
+                window.appearance = NSAppearance(named: appearance)
+                window.setContentSize(.init(width: width, height: 770))
+                try await Task.sleep(for: .milliseconds(650))
+                host.layoutSubtreeIfNeeded()
+                guard host.bounds.width <= width + 1,
+                      let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    throw Failure(page.rawValue + "窗口超宽或无法绘制")
+                }
+                host.cacheDisplay(in: host.bounds, to: image)
+                try image.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("\(page.rawValue)-\(Int(width)).png"))
+            }
+        }
+    }
+
+    @MainActor private final class ExitSamples {
+        var time = Date(timeIntervalSince1970: 1_700_000_000)
+        var addresses = 0, reports = 0
+        var offline = false, otherIP = false, pause = false
+        var pending: CheckedContinuation<Void, Never>?
+
+        func reply(_ query: ExitQuery, path: ExitLookupPath) async throws -> ExitReply {
+            switch query {
+            case .address:
+                addresses += 1
+                let other = otherIP
+                if pause {
+                    pause = false
+                    await withCheckedContinuation { pending = $0 }
+                }
+                if offline { throw URLError(.timedOut) }
+                if other { return ExitReply(Data(#"{"ip":"192.0.2.1","country_code":"DE"}"#.utf8)) }
+            case let .quality(_, ip):
+                reports += 1
+                if ip == "192.0.2.1" { throw URLError(.timedOut) }
+            }
+            return try await AppEnvironment.sampleExit(query, path)
+        }
+    }
+
+    static func exitCache() async throws {
+        let sample = ExitSamples()
+        let probe = ExitInspection(now: { sample.time })
+        probe.fetch = { try await sample.reply($0, path: $1) }
+        let key = ExitInspection.Key(path: .system, enabled: true, refresh: 0)
+        await probe.load(key)
+        let first = sample.time
+        sample.time.addTimeInterval(299)
+        await probe.load(key)
+        guard sample.addresses == 1, sample.reports == 3, probe.detected == first,
+              probe.address?.country == "JP", probe.quality?.score == 93 else {
+            throw Failure("五分钟内返回概览未完整复用出口结果")
+        }
+        sample.time.addTimeInterval(1)
+        sample.pause = true
+        let refresh = Task { await probe.load(key) }
+        try await waitFor("到期未查询 IP") { sample.pending != nil }
+        guard probe.loading, probe.address != nil, probe.detected == first, probe.checked == first else {
+            throw Failure("后台检测时清空了旧结果")
+        }
+        let duplicate = Task { await probe.load(key) }
+        await Task.yield()
+        sample.pending?.resume()
+        sample.pending = nil
+        await refresh.value
+        await duplicate.value
+        guard !probe.loading, probe.detected == sample.time, probe.checked == first,
+              sample.addresses == 2, sample.reports == 3 else { throw Failure("重复检测出口或信誉") }
+        let success = sample.time
+        sample.offline = true
+        sample.time.addTimeInterval(300)
+        await probe.load(key)
+        sample.time.addTimeInterval(59)
+        await probe.load(key)
+        guard probe.failed, probe.detected == success, probe.quality?.score == 93,
+              sample.addresses == 3 else { throw Failure("查询失败未保留出口或重试过早") }
+        sample.offline = false
+        sample.time.addTimeInterval(1)
+        await probe.load(key)
+        guard !probe.failed, sample.addresses == 4 else { throw Failure("未在一分钟后恢复查询") }
+
+        sample.time.addTimeInterval(300)
+        sample.pause = true
+        let old = Task { await probe.load(key) }
+        try await waitFor("切换网络前未开始检测") { sample.pending != nil }
+        probe.invalidatePath()
+        guard probe.address == nil, probe.quality == nil else { throw Failure("新网络显示了旧出口") }
+        var next = key
+        next.network = probe.network
+        sample.otherIP = true
+        await probe.load(next)
+        sample.pending?.resume()
+        sample.pending = nil
+        await old.value
+        guard probe.address?.country == "DE", probe.quality?.score == nil,
+              probe.quality?.reports.count == 4, sample.reports == 7 else {
+            throw Failure("过期请求覆盖出口或不同 IP 共用了评分")
+        }
+        sample.time.addTimeInterval(299)
+        await probe.load(next)
+        guard sample.reports == 7 else { throw Failure("未评级结果未缓存") }
+        sample.time.addTimeInterval(1)
+        await probe.load(next)
+        guard sample.reports == 11 else { throw Failure("未评级结果未在五分钟后重试") }
+        sample.otherIP = false
+        let running = ExitInspection.Key(path: .kernel(UUID()), enabled: true, refresh: 0, network: probe.network)
+        await probe.load(running)
+        guard probe.address?.country == "JP", probe.checked == first, sample.reports == 11 else {
+            throw Failure("配置变化后未检查地址或未复用同 IP 信誉")
+        }
+        sample.time = first.addingTimeInterval(72 * 3600)
+        await probe.load(running)
+        guard sample.reports == 14, probe.checked == sample.time else { throw Failure("信誉未按 72 小时刷新") }
+        probe.disable()
+        await probe.load(running)
+        guard sample.reports == 17 else { throw Failure("关闭检测后仍复用了信誉缓存") }
+
+        sample.time.addTimeInterval(299.875)
+        let visible = Task { await probe.monitor(running) }
+        try await Task.sleep(for: .milliseconds(20))
+        sample.time.addTimeInterval(0.125)
+        try await waitFor("停留概览时未自动刷新") { !probe.loading && probe.detected == sample.time }
+        visible.cancel()
+        await visible.value
+    }
+
+    static func exitCardStates() async throws {
+        try await exitCache()
+        for code in ["CN", "JP", "US", "GB", "HK", "SG", "DE", "KR"] {
+            guard let image = ExitFlag.image(for: code), image.size.width == image.size.height,
+                  image.size.width >= 88 else { throw Failure("缺少高清圆形旗帜 " + code) }
+        }
+        guard ExitFlag.image(for: "ZZ") == nil else { throw Failure("未知地区不应匹配旗帜") }
+        let session = AppSession(environment: .preview)
+        let model = session.overview
+        let probe = model.exitIP
+        let key = ExitInspection.Key(path: .system, enabled: true, refresh: 0)
+        await probe.load(key)
+        guard probe.quality?.score == 93, let date = probe.checked else { throw Failure("出口样例评分错误") }
+        probe.fetch = { query, path in
+            guard case .address = query else { throw CancellationError() }
+            return try await AppEnvironment.sampleExit(query, path)
+        }
+        await probe.load(key)
+        guard probe.checked == date else { throw Failure("地址未变时应复用信誉报告") }
+        await probe.load(.init(path: .system, enabled: true, refresh: 1))
+        guard probe.reportFailed, probe.checked == date, probe.quality?.score == 93,
+              probe.address != nil else { throw Failure("信誉刷新失败时未保留同一 IP 的上次评分") }
+        await probe.load(.init(path: .system, enabled: false, refresh: 1))
+        guard probe.quality == nil, probe.address == nil else { throw Failure("关闭后仍有出口数据") }
+        probe.fetch = AppEnvironment.sampleExit
+        await probe.load(key)
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for (appearance, width) in [(NSAppearance.Name.aqua, 423.0), (.darkAqua, 396.0), (.aqua, 365.0), (.darkAqua, 284.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            let card = WaylineCard(height: .fill) { StatusView(model: model, compact: width < 365) }
+                .frame(width: width, height: 186).waylineTheme(.standard)
+            window.contentView = NSHostingView(rootView: card)
+            window.setContentSize(.init(width: width, height: 186))
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.contentView = NSHostingView(rootView: ExitDetails(inspection: probe, hidden: width < 365))
+            window.setContentSize(.init(width: 594, height: 500))
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        let view = OverviewView(model: model, activity: session.panel.activity, openRules: {}, openPorts: {},
+                                openProxies: {}, subscriptions: session.subscriptions, openProfile: {}, openConnections: { _ in })
+        let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = host
+        window.orderBack(nil)
+        for (appearance, width) in [(NSAppearance.Name.aqua, 987.0), (.darkAqua, 660.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 718))
+            try await Task.sleep(for: .milliseconds(950))
+            host.layoutSubtreeIfNeeded()
+            guard host.bounds.width <= width + 1 else { throw Failure("概览超出窗口") }
+            if let folder = ProcessInfo.processInfo.environment["WAYLINE_OVERVIEW_PREVIEW"],
+               let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("overview-\(Int(width)).png"))
+            }
+        }
+    }
+
+    static func connectionExitMenuChecks() throws {
+        let name = "🇯🇵 东京 01"
+        let exits: [Connection.Exit] = [.direct, .init(.proxy, name), .init(.proxy, name),
+            .init(.proxy, "示例链路 A", region: .country("US")),
+            .init(.proxy, "同名", region: .country("JP")), .init(.proxy, "同名", region: .country("US"))]
+        let rows = exits.map { outlet in
+            Connection(session: .now, started: .now, process: .init(), host: nil, ip: nil, port: 443,
+                       transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil, origin: .configuration,
+                       rule: "MATCH", exit: outlet, revision: UUID(), profile: "fixture")
+        }
+        final class Selection { var filter = ConnectionFilter() }
+        let selection = Selection()
+        selection.filter.exit = name
+        let view = ConnectionFilterMenu(filter: Binding(get: { selection.filter }, set: { selection.filter = $0 }),
+                                        history: .constant(false), source: rows)
+        let host = NSHostingView(rootView: view.frame(width: 32, height: 32))
+        host.frame.size = .init(width: 32, height: 32)
+        host.layoutSubtreeIfNeeded()
+        func button(_ view: NSView) -> ConnectionFilterMenu.FilterButton? {
+            if let match = view as? ConnectionFilterMenu.FilterButton { return match }
+            for child in view.subviews { if let match = button(child) { return match } }
+            return nil
+        }
+        guard let menu = button(host)?.makeMenu?().item(withTitle: "出口")?.submenu,
+              menu.numberOfItems == 5,
+              let tokyo = menu.item(withTitle: "东京 01"), tokyo.state == .on, tokyo.image != nil,
+              let chain = menu.item(withTitle: "示例链路 A"), chain.image != nil,
+              menu.item(withTitle: "DIRECT")?.image == nil, menu.item(withTitle: "同名")?.image == nil
+        else { throw Failure("连接出口筛选未正确合并名称或显示地区") }
+        menu.performActionForItem(at: menu.index(of: chain))
+        guard selection.filter.exit == "示例链路 A" else { throw Failure("出口切换未生效") }
+        menu.performActionForItem(at: menu.index(of: tokyo))
+        guard selection.filter.exit == name, rows.filter({ selection.filter.matches($0) }).count == 2
+        else { throw Failure("出口筛选未保留带国旗的原始名称") }
+    }
+
+    static func run() async throws {
+        _ = NSApplication.shared
+        try connectionExitMenuChecks()
+        try await componentChecks()
+        try await toggleLayouts()
+        try await serverChecks()
+        try await chainChecks()
+        try await feedbackStates()
+        try badgeStates()
+        try cardLayouts()
+        try await cardPreviews()
+        try await exitCardStates()
+        try await serviceCardStates()
+        try await firstRunSheets()
+        var environment = AppEnvironment.preview
+        environment.makePowerSession = { PowerSession(step: .zero) {} }
+        let exitSamples = ExitSamples()
+        environment.inspectExit = { try await exitSamples.reply($0, path: $1) }
+        let session = AppSession(environment: environment)
+        let main = MainWindow(session: session)
+        let model = main.testedModel
+        let personal = model.personal
+        let bar = WaylineMenu(session: session)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: main)
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitFor("个人规则初始化超时") { !personal.busy && personal.document != nil }
+
+        var first = PersonalRule()
+        first.name = "Z"
+        first.ports = "8443"
+        first.exit = .direct
+        var second = PersonalRule()
+        second.name = "A"
+        second.ports = "443"
+        second.exit = .reject
+        second.enabled = false
+        try await checkCorePresentation(session, rule: first)
+        let rows = [first, second]
+        try await personal.saveRules(rows, revision: personal.value.revision)
+        personal.pauseRules()
+
+        // A preselection in the window must not mark the menu as capturing.
+        model.capture = .tun
+        try bar.verifySelection(capturing: false, tun: true, paused: true)
+        let activity = session.panel.activity
+        guard activity.retainedPage == nil else { throw Failure("首次打开不应预加载其他页面") }
+        window.orderBack(nil)
+        try await waitFor("概览未完成首次出口检测") { model.exitIP.quality != nil }
+        let detected = model.exitIP.detected
+        session.navigation.destination = .proxies
+        try await waitFor("进入代理时未保留概览") { activity.retainedPage == .overview }
+        session.navigation.destination = .overview
+        try await waitFor("返回概览时未保留代理") { activity.retainedPage == .proxies }
+        session.navigation.destination = .logs
+        try await waitFor("离开概览与代理后未释放隐藏页面") {
+            session.navigation.destination == nil && activity.retainedPage == nil
+        }
+        session.navigation.destination = .proxies
+        try await waitFor("从日志跳转代理失败") { session.navigation.destination == nil }
+        guard activity.retainedPage == nil else { throw Failure("日志不应留在后台") }
+        session.navigation.destination = .overview
+        try await waitFor("再次切换时未保留代理") { activity.retainedPage == .proxies }
+        try await Task.sleep(for: .milliseconds(450))
+        guard exitSamples.addresses == 1, exitSamples.reports == 3, model.exitIP.detected == detected,
+              model.exitIP.quality?.score == 93 else { throw Failure("切页后重复查询或丢失出口信息") }
+        window.close()
+        try await waitFor("主窗口关闭事件未到达共享会话") { session.panel.activity.closed }
+        guard activity.retainedPage == nil else { throw Failure("关窗时未释放隐藏页面") }
+
+        var sceneOpens = 0
+        session.panel.present {
+            sceneOpens += 1
+            window.makeKeyAndOrderFront(nil)
+        }
+        session.panel.present { sceneOpens += 1 }
+        guard sceneOpens == 1, window.isVisible, !activity.closed else { throw Failure("关窗后应恢复一次场景，置前时应复用窗口") }
+        window.close()
+        try await waitFor("再次关闭窗口未暂停") { activity.closed }
+        try await bar.verifyMeasurements()
+        let steps: [(String, CaptureMode, PowerSession.Phase)] = [
+            ("系统代理", .tun, .running), ("系统代理", .tun, .localOnly),
+            ("系统代理", .tun, .running), ("TUN 模式", .system, .running),
+            ("TUN 模式", .tun, .running), ("系统代理", .tun, .localOnly),
+            ("TUN 模式", .system, .localOnly), ("系统代理", .system, .running),
+            ("系统代理", .system, .localOnly), ("停止本地代理", .system, .stopped),
+            ("TUN 模式", .tun, .stopped), ("TUN 模式", .system, .stopped)
+        ]
+        for (title, mode, phase) in steps {
+            if title == "系统代理" || title == "TUN 模式" {
+                try bar.pressCapture(title)
+            } else {
+                try bar.invoke(title)
+            }
+            try await waitFor("\(title) 后概览状态未同步") {
+                model.power.phase == phase && model.capture == mode &&
+                    model.settings.activeCapture == (phase == .running ? mode : nil)
+            }
+            if phase == .running && mode == .system {
+                try await waitFor("网速采样未启动") { session.menuStatus.sample != nil }
+                for name in [NSAppearance.Name.aqua, .darkAqua] {
+                    NSApp.appearance = NSAppearance(named: name)
+                    for rate in [0.000027, 0.987, 99.9, 999.0] {
+                        let icon = RouteIcon(model: model, sample: (rate, rate), reduceMotion: true)
+                        let image = icon.image()
+                        guard image.size.width == 72, image.tiffRepresentation != nil,
+                              icon.label.contains("上传"), icon.label.contains("下载") else {
+                            throw Failure("双行网速宽度、渲染或辅助功能异常")
+                        }
+                    }
+                }
+                NSApp.appearance = nil
+                session.menuStatus.appearance.singleLine = true
+                let single = RouteIcon(model: model, sample: (99.9, 0.987), reduceMotion: true)
+                guard single.image().size.width == 162 else { throw Failure("单行网速宽度异常") }
+                session.menuStatus.appearance.singleLine = false
+            }
+            guard session.panel.activity.closed, personal.value.rules == rows, personal.paused else {
+                throw Failure("\(title) 后窗口被打开或个人规则发生变化")
+            }
+            try bar.verifySelection(capturing: phase == .running, tun: mode == .tun, paused: true)
+        }
+
+        try bar.invoke("启用个人规则", inRules: true)
+        guard !personal.paused, personal.value.rules == rows else {
+            throw Failure("菜单恢复个人规则后，主窗口的暂停状态或逐条设置有误")
+        }
+        try bar.verifySelection(capturing: false, tun: false, paused: false)
+    }
+}
+
+private extension WaylineMenu {
+    // The parent uses an attributed title that includes the live rule count.
+    var rulesMenu: NSMenu? {
+        menu.items.compactMap(\.submenu).first { $0.item(withTitle: "启用个人规则") != nil }
+    }
+
+    func invoke(_ title: String, inRules: Bool = false) throws {
+        menuNeedsUpdate(menu)
+        let target = inRules ? rulesMenu : menu
+        guard let target, let item = target.item(withTitle: title), item.isEnabled, !item.isHidden else {
+            throw MenuSessionTests.Failure("菜单命令不可用：\(title)")
+        }
+        target.performActionForItem(at: target.index(of: item))
+    }
+
+    func pressCapture(_ title: String) throws {
+        menuNeedsUpdate(menu)
+        guard let item = menu.item(withTitle: title), item.isEnabled, !item.isHidden,
+              let view = item.view as? MenuCommandView else {
+            throw MenuSessionTests.Failure("缺少接管菜单动作")
+        }
+        item.isEnabled = false
+        view.syncState()
+        guard !view.accessibilityPerformPress() else { throw MenuSessionTests.Failure("禁用的接管动作可执行") }
+        item.isEnabled = true
+        view.syncState()
+        guard view.accessibilityPerformPress() else { throw MenuSessionTests.Failure("接管动作未执行") }
+    }
+
+    func verifySelection(capturing: Bool, tun: Bool, paused: Bool) throws {
+        menuNeedsUpdate(menu)
+        guard menu.item(withTitle: "关闭接管") == nil else {
+            throw MenuSessionTests.Failure("仍有多余的关闭接管命令")
+        }
+        for (title, checked) in [("系统代理", capturing), ("TUN 模式", tun)] {
+            guard menu.item(withTitle: title)?.state == (checked ? .on : .off) else {
+                throw MenuSessionTests.Failure("「\(title)」勾选有误")
+            }
+        }
+        guard let enable = rulesMenu?.item(withTitle: "启用个人规则") else {
+            throw MenuSessionTests.Failure("缺少「启用个人规则」菜单项")
+        }
+        guard enable.state == (paused ? .off : .on) else {
+            throw MenuSessionTests.Failure("菜单的个人规则启用状态与概览不一致")
+        }
+    }
+}
+
+private extension WaylineMenu {
+    func verifyMeasurements() async throws {
+        let nodes = model.nodes
+        let example = Subscription(name: "Example", host: "example.org", usage: .init(12, of: 40))
+        guard Self.subscriptionSummary(example)?.contains("GiB") == true,
+              Self.subscriptionSummary(.init(localFile: URL(fileURLWithPath: "/tmp/mock.yaml"))) == nil else {
+            throw MenuSessionTests.Failure("订阅用量摘要不正确")
+        }
+        menuNeedsUpdate(menu)
+        let snapshot = model.proxies
+        let pinned = snapshot.favorites.map(\.id)
+        let expected = pinned + snapshot.groups.map(\.id).filter { !pinned.contains($0) }
+        let visible = menu.items.compactMap { row in
+            row.submenu.flatMap { pendingGroups[ObjectIdentifier($0)]?.0.id }
+        }
+        guard !visible.isEmpty, expected.starts(with: visible),
+              menu.items.contains(where: { !$0.isHidden && $0.title.contains("模拟 · 未接管网络") })
+        else { throw MenuSessionTests.Failure("策略组顺序或模拟提示异常") }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            let header = NSMenu()
+            _ = header.branch("示例配置", value: "31.4/302.1 GiB · 剩余118天", style: .summary)
+            _ = header.branch("选择节点", value: "示例出口")
+            guard header.items.count == 2, header.items[0].toolTip == nil,
+                  header.items[1].view != nil, header.items[1].submenu != nil,
+                  let label = header.items[1].attributedTitle,
+                  label.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .labelColor,
+                  label.attribute(.foregroundColor, at: label.length - 1, effectiveRange: nil) as? NSColor == .secondaryLabelColor,
+                  header.size.width < 330 else { throw MenuSessionTests.Failure("菜单摘要或出口层级不正确") }
+        }
+        NSApp.appearance = nil
+        let list = NSMenu()
+        list.autoenablesItems = false
+        guard let group = model.proxies.groups.first else { throw MenuSessionTests.Failure("缺少测试组") }
+        nodes.clearDelays()
+        populate(list, group: group, snapshot: model.proxies)
+        menuWillOpen(menu)
+        defer { nodes.prepare = nil; menuDidClose(menu) }
+        guard let test = list.item(withTitle: "延迟测速")?.view as? MenuCommandView,
+              let retryItem = list.item(withTitle: "重测失败节点"), retryItem.isHidden,
+              let retry = retryItem.view as? MenuCommandView,
+              list.items.last?.title == "在代理页面中查看…",
+              list.items.dropLast().last?.isSeparatorItem == true else {
+            throw MenuSessionTests.Failure("缺少原位测速控件")
+        }
+        nodes.prepare = { _ in
+            NodeMeasurement(latency: { node in
+                switch node.id {
+                case "hk": return 100
+                case "hk2": return 300
+                case "jp1": return 301
+                case "de": throw RuntimeFailure.unavailable
+                case "fr": return nil
+                default: try await Task.sleep(for: .milliseconds(180)); return 50
+                }
+            })
+        }
+        _ = test.accessibilityPerformPress()
+        try await MenuSessionTests.waitFor("未逐项发布测速结果") { nodes.measuring && nodes.delays["hk"] == 100 }
+        try await MenuSessionTests.waitFor("测速未完成") { !nodes.measuring }
+        try await MenuSessionTests.waitFor("有失败项时未显示重测") { !retryItem.isHidden && retry.isAccessibilityEnabled() }
+        let speed = store.settings.kernel.speedTest
+        guard DelayLabel(nodes: nodes, id: "hk", speed: speed).tint == .fast,
+              DelayLabel(nodes: nodes, id: "hk2", speed: speed).tint == .fast,
+              DelayLabel(nodes: nodes, id: "jp1", speed: speed).tint == .medium,
+              DelayLabel(nodes: nodes, id: "de", speed: speed).tint == .unavailable,
+              DelayLabel(nodes: nodes, id: "fr", speed: speed).tint == .unavailable,
+              nodes.delayText("de") == "失败", nodes.delayText("fr") == "超时",
+              session.panel.activity.closed, tracking else { throw MenuSessionTests.Failure("节点结果或菜单状态不符") }
+        var custom = speed
+        custom.fastMilliseconds = 99
+        custom.slowMilliseconds = 300
+        let slow = DelayLabel(nodes: nodes, id: "hk2", speed: custom)
+        guard slow.tint == .slow, slow.badge() != nil,
+              DelayLabel(nodes: nodes, id: "hk", speed: custom).tint == .medium,
+              DelayLabel(nodes: nodes, id: "untested", speed: custom).text == "—" else {
+            throw MenuSessionTests.Failure("菜单未遵循自定义阈值")
+        }
+        for colors in [WaylineTheme.standard.light, WaylineTheme.standard.dark] {
+            guard colors.latencyColor(nodes.latencyLevel("hk2", speed: speed)) == colors.success,
+                  colors.latencyColor(nodes.latencyLevel("jp1", speed: speed)) == colors.warning,
+                  colors.latencyColor(nodes.latencyLevel("hk2", speed: custom)) == colors.error,
+                  colors.latencyColor(nodes.latencyLevel("fr", speed: speed)) == colors.error,
+                  colors.latencyColor(nodes.latencyLevel("de", speed: speed)) == colors.error,
+                  colors.latencyColor(nodes.latencyLevel("untested", speed: speed)) == colors.muted
+            else { throw MenuSessionTests.Failure("节点列表延迟颜色不一致") }
+        }
+        nodes.prepare = { _ in NodeMeasurement(latency: { _ in 25 }) }
+        _ = retry.accessibilityPerformPress()
+        try await MenuSessionTests.waitFor("重测失败项未更新") { nodes.delays["de"] == 25 && nodes.delays["fr"] == 25 }
+        try await MenuSessionTests.waitFor("重测成功后仍显示重测") { retryItem.isHidden }
+        guard nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("重测范围错误") }
+        nodes.prepare = { _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
+        _ = test.accessibilityPerformPress()
+        try await MenuSessionTests.waitFor("测速未开始") { nodes.measuring && !retryItem.isHidden && test.isAccessibilityEnabled() == false }
+        guard nodes.latencyLevel("hk", speed: speed) == nil else { throw MenuSessionTests.Failure("测速中残留旧颜色") }
+        _ = retry.accessibilityPerformPress()
+        try await MenuSessionTests.waitFor("测速未取消") { !nodes.measuring }
+        guard nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("取消后覆盖了结果") }
+
+        let targets = (0..<40).map { ProxyNode(id: "mock-\($0)", name: "Mock", region: "", source: "", transport: "") }
+        nodes.prepare = { _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .milliseconds(100)); return 100 }) }
+        for limit in [5, speed.concurrency] {
+            let start = ContinuousClock.now
+            let batch = Task { try await nodes.measure(targets, concurrency: limit) }
+            try await MenuSessionTests.waitFor("测速并发数未达到设置值") { nodes.active.count == limit }
+            guard try await batch.value == targets.count else { throw MenuSessionTests.Failure("未完成整组测速") }
+            print("40 个模拟节点，并发 \(limit)，耗时 \(start.duration(to: .now))")
+        }
+    }
+}
+
+private extension WaylineMenu {
+    func verifyMemberMenu(chain: ProxyNode) throws {
+        let hk = ProxyNode(id: "first", name: "🇭🇰 香港示例节点 01", region: "", source: "A", transport: "ss")
+        let added = ProxyNode(id: "second", name: hk.name, region: "", source: "B", transport: "ss")
+        let group = ProxyGroup(id: "menu", name: "选择节点",
+                               members: [.node(hk), .direct, .node(chain), .node(added)],
+                               currentID: chain.id, addedIDs: [chain.id, added.id])
+        let snapshot = ProxySelection(profile: "sample", groups: [group], state: SessionState())
+        let parent = NSMenu()
+        let originalSize = ExitFlag.image(for: "US")?.size
+        add(group, to: parent, snapshot: snapshot)
+        guard let main = parent.items.first, let list = main.submenu,
+              let text = main.attributedTitle, text.containsAttachments,
+              text.string.hasSuffix(chain.name) else {
+            throw MenuSessionTests.Failure("主菜单未展示当前代理链的出口旗帜")
+        }
+        menuNeedsUpdate(list)
+        let rows = list.items.filter { $0.image != nil }
+        guard rows.count == 3,
+              rows[0].state == .on, rows[0].image?.accessibilityDescription == "美国",
+              rows[0].image?.size.width == 15, ExitFlag.image(for: "US")?.size == originalSize,
+              rows[1].attributedTitle?.string.hasPrefix("香港示例节点 01 · B\t") == true,
+              rows[2].attributedTitle?.string.hasPrefix("香港示例节点 01 · A\t") == true,
+              rows[2].image?.accessibilityDescription == "香港",
+              list.item(withTitle: ProxyMember.direct.name)?.image == nil,
+              list.items.last?.title == "在代理页面中查看…" else {
+            throw MenuSessionTests.Failure("策略组菜单的置顶、选中、同名来源或地区图标有误")
+        }
+        let flag = rows[0].image
+        let batch = MeasurementMenu(NSMenu(), model: model, targets: [chain])
+        batch.append(rows[0], name: chain.name, id: chain.id)
+        batch.refresh()
+        guard rows[0].image === flag, rows[0].state == .on,
+              rows[0].attributedTitle?.containsAttachments == true else {
+            throw MenuSessionTests.Failure("刷新测速徽章丢失菜单旗帜或勾选状态")
+        }
+    }
+}

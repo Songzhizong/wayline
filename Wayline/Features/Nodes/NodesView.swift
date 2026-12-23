@@ -1,0 +1,273 @@
+import SwiftUI
+import WaylineDomain
+import WaylineApplication
+
+/// Both layouts render the same group, filters and selection.
+struct NodesView: View {
+    @Environment(\.wayline) private var theme
+    let model: OverviewModel
+    let route: GlobalRoute
+    private var snapshot: ProxySelection { route.selection }
+    let group: ProxyGroup
+    let browse: (String) -> Void
+    var personalCommands: AnyView?
+    @ViewState private var filter = MemberFilter()
+    @ViewState private var detail: ProxyMember?
+    @ViewState private var locateSelection = false
+    @ViewState private var filteredRows: FilteredRows?
+    @ViewState private var message: String?
+
+    private var list: Bool { model.settings.state.proxyListLayout == true }
+    private var favorite: Bool { snapshot.favorites.contains { $0.id == group.id } }
+
+    private var speed: KernelSettings.SpeedTest { model.settings.settings.kernel.speedTest }
+
+    private struct FilterRequest: Equatable, Sendable {
+        let group: ProxyGroup
+        let filter: MemberFilter
+        let delays: [String: Int]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.group === rhs.group && lhs.filter == rhs.filter && lhs.delays == rhs.delays
+        }
+    }
+
+    private struct FilteredRows: Sendable {
+        let request: FilterRequest
+        let members: [ProxyMember]
+        let ids: Set<String>
+        let nodeCount: Int
+
+        init(_ request: FilterRequest) throws {
+            self.request = request
+            let group = request.group
+            let ordered = request.filter.order == .original ? group.displayMembers : group.members
+            members = try request.filter.apply(to: ordered, delays: request.delays, checkCancellation: Task.checkCancellation)
+            ids = Set(members.lazy.map(\.id))
+            nodeCount = members.lazy.compactMap(\.node).count
+        }
+    }
+
+    var body: some View {
+        let request = filter == MemberFilter() ? nil : FilterRequest(group: group, filter: filter,
+            delays: filter.order == .latency ? model.nodes.sortingDelays : [:])
+        // Keep the grid mounted while a new query is running. Only settled
+        // results can be selected, measured, or used as a scroll target.
+        let result = request != nil && filteredRows?.request.group === group ? filteredRows : nil
+        let loading = request != nil && result?.request != request
+        let members = result?.members ?? group.displayMembers
+        let choice = snapshot.selected(group)
+        let hidden = choice.map { result?.ids.contains($0.id) == false } ?? false
+        let count = result?.nodeCount ?? group.nodeCount
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 0) {
+                header(choice, hidden: hidden, loading: loading).padding([.top, .horizontal], theme.metrics.large)
+                tools(members, count: count, loading: loading).padding(theme.metrics.large)
+                if let message {
+                    WaylineNotice(message, kind: .error).dismissible { self.message = nil }
+                        .padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.small)
+                }
+                MemberMeasurements(nodes: model.nodes, members: members, speed: speed, measure: measure)
+                    .padding(.horizontal, theme.metrics.large)
+                    .disabled(loading && !model.nodes.measuring)
+                if group.mode == .select && choice == nil && !group.members.isEmpty {
+                    Text(snapshot.selectionLabel(group)).foregroundStyle(theme.colors.warning)
+                        .padding(.horizontal, theme.metrics.large)
+                }
+                content(members, selected: choice?.id)
+                    .disabled(loading)
+                    .overlay {
+                        if loading { WaylineLoadingState(String(localized: "正在整理成员", table: "Nodes"), style: .local, delayed: true) }
+                    }
+            }
+            .onChange(of: group.id) {
+                filter = MemberFilter()
+                message = nil
+                detail = nil
+                locateSelection = false
+                if let first = group.displayMembers.first { proxy.scrollTo(first.id, anchor: .top) }
+            }
+            .onChange(of: locateSelection && !loading) { _, ready in
+                guard ready else { return }
+                if let choice { proxy.scrollTo(choice.id, anchor: .center) }
+                locateSelection = false
+            }
+        }
+        .task(id: request) {
+            guard let request else { filteredRows = nil; return }
+            let worker = Task.detached(priority: .userInitiated) { try FilteredRows(request) }
+            let rows = try? await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled { filteredRows = rows }
+        }
+        .sheet(item: $detail) { member in
+            MemberDetails(model: model, member: member) { id in
+                detail = nil
+                browse(id)
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ members: [ProxyMember], selected: String?) -> some View {
+        if members.isEmpty {
+            let empty = group.members.isEmpty
+            WaylineEmptyState(title: empty ? (group.pendingProviders ? String(localized: "代理集合尚未加载", table: "Nodes") : String(localized: "暂无成员")) : String(localized: "没有匹配的成员"),
+                              detail: empty ? (group.pendingProviders ? String(localized: "当前未下载代理集合，请检查配置来源。", table: "Nodes") : String(localized: "请检查策略组的配置。", table: "Nodes")) : String(localized: "请尝试其他关键词或筛选条件。"),
+                              reset: empty ? nil : .init { clearFilters() })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            if list {
+                WaylineTableHeader { MemberColumns(identity: nil) { Text("延迟", tableName: "Nodes") } }
+                    .padding(.horizontal, theme.metrics.large)
+            }
+            WaylineScrollView {
+                LazyVGrid(columns: [list ? GridItem(.flexible()) :
+                    GridItem(.adaptive(minimum: 218), spacing: 10)], spacing: list ? 0 : 10) {
+                    ForEach(members) { member in
+                        MemberCell(identity: MemberIdentity(member, personal: model.personal),
+                                   added: group.addedIDs.contains(member.id), showSource: group.duplicateNames.contains(member.name),
+                                   list: list, separator: member.id != members.last?.id, selected: member.id == selected,
+                                   manual: group.mode == .select, nodes: model.nodes,
+                                   speed: speed,
+                                   choose: { model.select(member, in: group, using: snapshot) },
+                                   inspect: { detail = member }, browse: browse)
+                        .id(member.id)
+                        .contextMenu {
+                            if group.mode == .select {
+                                Button(String(localized: "选用此成员", table: "Nodes")) { model.select(member, in: group, using: snapshot) }
+                            }
+                            if case .group(let child, _) = member {
+                                Button("查看策略组") { browse(child) }
+                            }
+                            if let node = member.node {
+                                Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
+                            }
+                            if member != .direct && member != .reject, let id = model.globalID(for: member) {
+                                Button("设为全局出口") {
+                                    model.chooseExit(id, for: snapshot.profile, from: snapshot.profile)
+                                }.disabled(!route.resolve(id).usable)
+                            }
+                            Button("查看详情") { detail = member }
+                        }
+                    }
+                }.padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.large)
+            }
+        }
+    }
+
+    private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: group.name).font(theme.fonts.sheetTitle).help(group.name)
+                let info = Text("\(group.mode.localizedTitle) · \(group.members.count) 个成员", tableName: "Nodes")
+                    .font(theme.fonts.body).foregroundStyle(theme.colors.muted)
+                if let choice {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            info
+                            Divider().frame(height: 16)
+                            currentSelection(choice, hidden: hidden).disabled(loading)
+                        }.fixedSize()
+                        VStack(alignment: .leading, spacing: 5) {
+                            info
+                            currentSelection(choice, hidden: hidden).disabled(loading)
+                        }
+                    }
+                } else { info }
+            }.lineLimit(1)
+            Spacer()
+            Button {
+                model.toggleFavorite(group.id, using: snapshot)
+            } label: {
+                Image(systemName: favorite ? "star.fill" : "star")
+                    .foregroundStyle(favorite ? theme.colors.warning : theme.colors.muted)
+            }.buttonStyle(.waylineIcon).controlSize(.large)
+            .accessibilityLabel(favorite ? String(localized: "取消收藏") : String(localized: "收藏策略组", table: "Nodes"))
+                .help(favorite ? String(localized: "取消收藏") : String(localized: "收藏策略组", table: "Nodes"))
+            Menu {
+                personalCommands
+                FavoriteCommands(model: model, data: snapshot, group: group)
+                Divider()
+                Button("清除筛选") { filter = MemberFilter() }
+            } label: {
+                Image(systemName: "ellipsis")
+            }.menuStyle(.button)
+                .buttonStyle(.waylineIcon).controlSize(.large).menuIndicator(.hidden).accessibilityLabel("更多操作").help("更多操作")
+        }
+    }
+
+    private func currentSelection(_ choice: ProxyMember, hidden: Bool) -> some View {
+        let identity = MemberIdentity(choice, personal: model.personal)
+        return Button {
+            if hidden { clearFilters() }
+            locateSelection = true
+        } label: {
+            HStack(spacing: 8) {
+                Text("当前选择", tableName: "Nodes").foregroundStyle(theme.colors.muted).fixedSize()
+                identity.icon(19)
+                Text(verbatim: identity.title(in: group)).fontWeight(.medium).truncationMode(.middle)
+                if let node = choice.node {
+                    MemberDelay(node: node, nodes: model.nodes, speed: speed)
+                }
+                Image(systemName: hidden ? "line.3.horizontal.decrease.circle" : "scope")
+                    .foregroundStyle(theme.colors.accent).fixedSize()
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).font(theme.fonts.body)
+        .help(hidden ? String(localized: "清除筛选并定位当前选择", table: "Nodes") : String(localized: "定位当前选择", table: "Nodes"))
+        .accessibilityHint(hidden ? String(localized: "清除筛选并定位当前选择", table: "Nodes") : String(localized: "定位当前选择", table: "Nodes"))
+    }
+
+    private func clearFilters() {
+        filter.query = ""
+        filter.transport = nil
+        filter.source = nil
+    }
+
+    private func tools(_ members: [ProxyMember], count: Int, loading: Bool) -> some View {
+        WaylineFilterBar {
+            WaylineSearchField(title: String(localized: "搜索成员", table: "Nodes"), query: $filter.query).waylineFilterSearch()
+            actions(members, count: count, loading: loading)
+        }
+    }
+
+    @ViewBuilder private func actions(_ members: [ProxyMember], count: Int, loading: Bool) -> some View {
+        let filtered = filter.source != nil || filter.transport != nil
+        WaylineFilterMenu(title: filtered ? String(localized: "已筛选") : String(localized: "筛选"), style: .standard) {
+            Picker("来源", selection: $filter.source) {
+                Text("全部来源").tag(nil as String?)
+                ForEach(group.sources, id: \.self) { Text($0).tag(Optional($0)) }
+            }
+            Picker("协议", selection: $filter.transport) {
+                Text("全部协议").tag(nil as String?)
+                ForEach(group.transports, id: \.self) { Text($0).tag(Optional($0)) }
+            }
+            Divider()
+            Button(String(localized: "清除条件", table: "Nodes")) { clearFilters() }
+        }.fixedSize()
+        WaylinePicker(title: String(localized: "排序"), selection: $filter.order,
+                      choices: MemberFilter.Order.allCases.map { ($0, $0.localizedTitle) }, fillsWidth: false)
+            .fixedSize()
+        WaylineSegments(title: String(localized: "成员布局", table: "Nodes"), values: [false, true], selection: Binding(
+            get: { list }, set: { useList in model.settings.updateState { $0.proxyListLayout = useList } }
+        ), label: { $0 ? String(localized: "列表") : String(localized: "网格") }) { list in
+            Image(systemName: list ? "list.bullet" : "square.grid.2x2.fill").font(theme.fonts.input)
+        }.controlSize(.large).frame(width: 94)
+        Button {
+            measure(members.compactMap(\.node))
+        } label: {
+            Label(count == group.nodeCount ? String(localized: "延迟测速") : String(localized: "测速 (\(count))", table: "Nodes"), systemImage: "speedometer")
+        }.buttonStyle(.waylineSecondary).controlSize(.large).fixedSize()
+        .waylineLoading(model.nodes.measuring).disabled(count == 0 || loading)
+            .help(String(localized: "测试当前结果中的 \(count) 个节点", table: "Nodes"))
+    }
+
+    private func measure(_ nodes: [ProxyNode]) {
+        guard !model.nodes.measuring else { return }
+        message = nil
+        Task {
+            do {
+                _ = try await model.nodes.measure(nodes, concurrency: speed.concurrency)
+            } catch is CancellationError {} catch { message = String(localized: "测速未完成，请检查运行状态和节点是否已加载。") }
+        }
+    }
+}

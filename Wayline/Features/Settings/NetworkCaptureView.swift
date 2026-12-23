@@ -1,0 +1,76 @@
+import SwiftUI
+import WaylineApplication
+import WaylineDomain
+
+struct NetworkCaptureView: View {
+    @Environment(\.wayline) private var theme
+    @Environment(SettingsFeedback.self) private var feedback
+    @Bindable var model: OverviewModel
+    let editor: CaptureEditor
+    private var system: SystemProxyEditor { editor.system }
+    private var tun: TUNEditor { editor.tun }
+    let openPorts: () -> Void
+
+    private func sectionHeader(_ mode: CaptureMode) -> some View {
+        WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
+            if model.capture == mode {
+                WaylineTag(String(localized: "已选择"), kind: .highlighted)
+            }
+        } actions: {
+            if mode == .system {
+                SettingsDefaultsButton(
+                    field: .systemDefaults, isDefault: system.draft == SystemProxySettings(),
+                    detail: String(localized: "将恢复代理协议、网络服务和网络变化处理等参数。接管方式、共用绕过列表和 TUN 设置保持不变。", table: "Settings"),
+                    overwrite: system.changed ? String(localized: "系统代理分组尚未保存的修改将被覆盖。", table: "Settings") : nil
+                ) { system.load(SystemProxySettings()) }
+            } else {
+                SettingsDefaultsButton(
+                    field: .tunDefaults, isDefault: tun.isDefault,
+                    detail: String(localized: "将清空包含和排除网段，并恢复路由、网卡、DNS、IPv6 和其他高级参数。接管方式、共用绕过列表和系统代理设置保持不变。", table: "Settings"),
+                    overwrite: tun.changed ? String(localized: "TUN 分组尚未保存的修改将被覆盖。", table: "Settings") : nil
+                ) { tun.load(TUNSettings()) }
+            }
+        }.padding(.top, theme.metrics.medium)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WaylineScrollView {
+                VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
+                    Text("网络接管").font(theme.fonts.pageTitle).padding(.bottom, 5)
+                    WaylineSettingsSection("接管方式", symbol: "network", spacing: theme.metrics.small, actions: {
+                        Toggle("TUN 模式", isOn: $model.prefersTUN).waylineSwitch(.compact)
+                            .disabled(!model.canToggleTUN)
+                            .help(model.tunHelp)
+                            .setting(.capture)
+                    }) {
+                        if model.settings.issues.contains(where: { $0.id == .capture }) {
+                            HStack {
+                                Text("接管方式无效，请重新选择。", tableName: "Settings").foregroundStyle(theme.colors.error)
+                                Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
+                                    .buttonStyle(.waylineSecondary).controlSize(.regular)
+                            }
+                        } else if model.installation?.mode == .local {
+                            Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
+                                .buttonStyle(.waylineSecondary).controlSize(.regular)
+                        }
+                        Text(String(localized: "在概览或菜单栏勾选「系统代理」开始接管，取消勾选时保留 TUN 偏好。", table: "Settings") + (model.power.localRuntime ? SimulationNotice.network : String(localized: "模拟运行，未接管网络。", table: "Settings")))
+                            .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                    }
+                    BypassCard(editor: editor)
+                    sectionHeader(.system)
+                    SystemProxySettingsView(editor: system, openPorts: openPorts)
+                    sectionHeader(.tun)
+                    TUNSettingsView(editor: tun)
+                }.padding(20)
+            }
+            if feedback.presentation.changed.contains(.capture) || feedback.presentation.changed.count > 1 {
+                DraftActions(page: .capture, discard: editor.discard) {
+                    feedback.saveCurrent(.capture)
+                }
+            }
+        }
+        .font(theme.fonts.body)
+        .disabled(model.settings.loadError != nil)
+    }
+}

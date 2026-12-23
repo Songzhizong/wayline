@@ -1,0 +1,145 @@
+import Darwin
+import Foundation
+import os
+import WaylineDomain
+
+public enum DNSChannel {
+    static let names = OSAllocatedUnfairLock(initialState: [String:String]())
+    public static func routes(_ ids: [String], primary: String?) -> [String:String] {
+        names.withLock { names in
+            var result = names.filter { ids.contains($0.key) }
+            if let primary { result["main"] = result[primary] }
+            return result
+        }
+    }
+}
+
+public struct DNSRequest: Encodable, Sendable {
+    var op: String
+    public var config: DNSSettings
+    public var network: DNSNetwork
+    public var routes: [String:String]
+    public var canary = "", domain = "", kind = "A"
+    public var tests: [DNSServer] = []
+    public var https = false
+    public init(_ op: String, config: DNSSettings, network: DNSNetwork, routes: [String:String]) {
+        self.op = op; self.config = config; self.network = network; self.routes = routes
+    }
+}
+
+public struct DNSRecord: Decodable, Sendable, Identifiable {
+    public let id = UUID()
+    public let name, kind, rule, source, route, transport, status, address: String
+    public let ms, time, ttl: Int
+    public let hit: Bool
+    public let builtinRule: Bool?
+    enum CodingKeys: String, CodingKey {
+        case name = "Name", kind = "Kind", rule = "Rule", source = "Source", route = "Route"
+        case transport = "Transport", status = "Status", address = "Address"
+        case ms = "MS", time = "Time", ttl = "TTL", hit = "Hit", builtinRule = "BuiltinRule"
+    }
+}
+
+public extension DNSRecord {
+    var ruleTitle: String {
+        guard builtinRule == true else { return rule }
+        return switch rule {
+        case "网络冲突": String(localized: "网络冲突", table: "DNS")
+        case "内网保护": String(localized: "内网保护", table: "DNS")
+        case "IPv6 已关闭": String(localized: "IPv6 已关闭", table: "DNS")
+        case "代理节点": String(localized: "代理节点", table: "DNS")
+        case "默认策略": String(localized: "默认策略", table: "DNS")
+        case "直连出口": String(localized: "直连出口", table: "DNS")
+        case "国内域名": String(localized: "国内域名", table: "DNS")
+        case "其他域名": String(localized: "其他域名", table: "DNS")
+        default: rule
+        }
+    }
+
+    var sourceTitle: String {
+        builtinRule == true && rule == "内网保护" ? String(localized: "专用 DNS", table: "DNS") : source
+    }
+
+    static func statusTitle(_ status: String) -> String {
+        switch status {
+        case "已保护": String(localized: "已保护")
+        case "失败": String(localized: "失败")
+        case "出口或服务器不可用": String(localized: "出口或服务器不可用", table: "DNS")
+        case "NOERROR · 跳过 HTTPS": String(localized: "NOERROR · 跳过 HTTPS", table: "DNS")
+        case "NOERROR · 域名无效": String(localized: "NOERROR · 域名无效", table: "DNS")
+        case "NOERROR · HTTPS 失败": String(localized: "NOERROR · HTTPS 失败", table: "DNS")
+        default: status
+        }
+    }
+}
+
+public struct DNSResponse: Decodable, Sendable {
+    public let ok: Bool
+    public let port, count, hits, size: Int
+    public let records: [DNSRecord]?
+    enum CodingKeys: String, CodingKey {
+        case ok = "OK", port = "Port", count = "Count", hits = "Hits", size = "Size", records = "Records"
+    }
+}
+
+// One owner per child. Probes get their own short-lived process and cannot
+// hold up the system resolver's lease renewal or its shutdown.
+public actor DNSProcess {
+    private var child: Child?
+    private var ownsListeners = false
+    public init() {}
+    public var pid: Int32 { child?.process.processIdentifier ?? 0 }
+
+    public func send(_ request: DNSRequest) throws -> DNSResponse {
+        if request.op == "start" || request.op == "probe" {
+            guard child == nil else { throw DNSIssue(String(localized: "已有 DNS 服务运行。", table: "DNS")) }
+            let contents = Bundle.main.bundleURL.appending(path: "Contents")
+            let hash = try Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))
+            child = try Child.launch(contents.appending(path: "Helpers/WaylineCore"), digest: hash,
+                                     lockDirectory: nil, country: nil, delayOnly: false, dns: true)
+            ownsListeners = request.op == "start"
+        }
+        guard let child else { throw DNSIssue(String(localized: "DNS 服务未启动。", table: "DNS")) }
+        let failure = DNSIssue(String(localized: "DNS 服务连接中断或超时。", table: "DNS"))
+        var data = try JSONEncoder().encode(request)
+        data.append(10)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(["probe","check"].contains(request.op) ? 9 : 4))
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        var response = Data()
+        var offset = 0
+        while .now < deadline && response.count < 8 << 20 {
+            try Task.checkCancellation()
+            let writing = offset < data.count
+            var fd = pollfd(fd: (writing ? child.input : child.output).fileDescriptor,
+                            events: Int16(writing ? POLLOUT : POLLIN), revents: 0)
+            if poll(&fd, 1, 80) <= 0 { continue }
+            let n = writing ? data.withUnsafeBytes { ptr in
+                Darwin.write(fd.fd, ptr.baseAddress!.advanced(by: offset), ptr.count - offset)
+            } : Darwin.read(fd.fd, &buffer, buffer.count)
+            if n < 0 && (errno == EAGAIN || errno == EINTR) { continue }
+            guard n > 0 else { throw failure }
+            if writing { offset += n; continue }
+            response.append(contentsOf: buffer.prefix(n))
+            if response.last == 10 { return try JSONDecoder().decode(DNSResponse.self, from: response) }
+        }
+        throw failure
+    }
+
+    public func stop() async {
+        guard let instance = child else { return }
+        try? instance.input.close()
+        let process = instance.process
+        let cleanup = Task.detached {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled && process.isRunning { process.terminate() }
+        }
+        await instance.exit.value
+        cleanup.cancel()
+        if child === instance {
+            if ownsListeners, let path = Child.linkDirectory {
+                for name in ["node", "direct", "rule"] { _ = unlink(path + "/" + name) }
+            }
+            child = nil
+        }
+    }
+}

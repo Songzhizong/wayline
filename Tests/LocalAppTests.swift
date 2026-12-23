@@ -1,0 +1,125 @@
+
+// Optional real-engine session in a disposable, locally signed app bundle.
+private extension MenuSessionTests {
+    static func localApp() async throws {
+        guard let relayPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试中转端口") }
+        try await localChain(relayPort)
+        let session = AppSession(environment: .localTest)
+        let model = session.overview
+        let menu = WaylineMenu(session: session)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MainWindow(session: session))
+        defer { window.close() }
+        try await waitFor("等待本地代理配置") { model.effective != nil }
+        guard let port = Int(CommandLine.arguments.last ?? ""), model.power.phase == .stopped,
+              model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预览设置无效") }
+        let startTime = ContinuousClock.now
+        try menu.invoke("启动本地代理")
+        try await waitFor("本地启动超时") { model.power.phase == .localOnly || model.power.phase == .failed }
+        guard let initial = model.local?.status, initial.listeners.mixedPort.port == port,
+              model.settings.activeCapture == nil else { throw Failure(model.local?.message ?? "监听未生效") }
+        let startLatency = startTime.duration(to: .now)
+        for (appearance, size) in [(NSAppearance.Name.aqua, NSSize(width: 1100, height: 720)),
+                                   (.darkAqua, NSSize(width: 900, height: 560))] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(size)
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try menu.verifyLocal()
+        guard let webPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试网站端口") }
+        let sites = (1...6).map { ServiceTarget("Local \($0)", "http://127.0.0.1:\(webPort)/\($0)") }
+        guard model.saveTargets(sites) else { throw Failure("检测目标保存失败") }
+        model.checks.run(model, targets: model.targets)
+        try await waitFor("批量检测超时") { model.checks.pending.isEmpty }
+        guard model.checks.results.count == 6,
+              model.checks.results.values.allSatisfy({ $0.code == 204 && $0.exit == "直连" }) else {
+            throw Failure("服务检测未确认直连出口")
+        }
+        try FileHandle.standardOutput.write(contentsOf: Data("LISTENING\n".utf8))
+        try await waitFor("未观察到真实回环连接") {
+            model.connections.active.contains { $0.exit.result == .direct && $0.uploaded > 0 }
+        }
+        guard let first = model.connections.active.first(where: { $0.exit.result == .direct && $0.uploaded > 0 }) else {
+            throw Failure("未找到回环连接")
+        }
+        guard first.revision == initial.revision else { throw Failure("连接缺少初始版本") }
+        var rule = PersonalRule()
+        rule.name = "Local"
+        rule.addresses = ["127.0.0.1"]
+        rule.exit = .reject
+        let editTime = ContinuousClock.now
+        try await model.personal.saveRules([rule], revision: model.personal.value.revision)
+        try await waitFor("未应用新规则") {
+            model.local?.status?.revision != initial.revision || model.local?.message != nil
+        }
+        guard model.local?.status?.session == initial.session, model.local?.message == nil else {
+            let reason = model.local?.message ?? "未保留原会话"
+            await model.local?.stop()
+            throw Failure(reason)
+        }
+        try await waitFor("未完成应用") { model.local?.applying == false && model.canCheck }
+        let editLatency = editTime.duration(to: .now)
+        guard model.checks.stale == Set(sites.map(\.id)) else { throw Failure("旧检测结果未失效") }
+        model.checks.run(model, targets: [sites[0]])
+        try await waitFor("拒绝规则检测超时") { model.checks.pending.isEmpty }
+        guard let denied = model.checks.results[sites[0].id], denied.code == 0,
+              !model.checks.stale.contains(sites[0].id) else { throw Failure("检测绕过了个人拒绝规则") }
+        guard model.connections.active.contains(where: { $0.id == first.id && $0.revision == initial.revision }) else {
+            throw Failure("重载错误覆盖了旧连接")
+        }
+        try FileHandle.standardOutput.write(contentsOf: Data("RELOADED\n".utf8))
+        try await waitFor("旧连接未结束") { model.connections.active.isEmpty }
+        model.settings.restartPower()
+        try await waitFor("本地重启失败") {
+            if let current = model.local?.status { return current.session != initial.session }
+            return false
+        }
+        let stopTime = ContinuousClock.now
+        try menu.invoke("停止本地代理")
+        try await waitFor("停止未完成") { model.power.phase == .stopped && model.local?.status == nil }
+        let stopLatency = stopTime.duration(to: .now)
+        try await systemCapture(port: port)
+        print("AppSession menu start \(startLatency), rule save to applied \(editLatency), menu stop \(stopLatency)")
+        try FileHandle.standardOutput.write(contentsOf: Data("PASS signed AppSession: cold start, light/dark layout, menu, apply, restart, port replacement, simulated capture, stop\n".utf8))
+    }
+}
+
+private extension WaylineMenu {
+    func verifyLocal() throws {
+        menuNeedsUpdate(menu)
+        guard !menu.items.contains(where: { !$0.isHidden && $0.title == model.statusTitle + " · " + model.runtimeNotice })
+        else { throw MenuSessionTests.Failure("正常运行时仍显示重复状态") }
+        for title in ["系统代理", "TUN 模式"] {
+            guard menu.item(withTitle: title)?.isEnabled == false else {
+                throw MenuSessionTests.Failure("不应开放接管")
+            }
+        }
+    }
+}
+
+private extension MenuSessionTests {
+    static func localChain(_ port: Int) async throws {
+        var environment = AppEnvironment.localTest
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            for (name, number) in [("Relay", port), ("Exit", 23456)] {
+                library.servers.append(.init(yaml: "{name: \(name), type: http, server: 127.0.0.1, port: \(number)}"))
+            }
+            var path = PersonalLibrary.Chain(name: "Loopback", relay: library.endpoints[0], exit: library.endpoints[1])
+            path.testAddress = "http://127.0.0.1:34567/chain-test"
+            library.chains = [path]
+            return library
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("回环代理链未加载") { model.personal.catalog?.chains.count == 1 && model.effective != nil }
+        guard let chain = model.personal.catalog?.chains.first else { throw Failure("缺少回环代理链") }
+        let count = try await model.nodes.measure([chain], concurrency: 1)
+        guard count == 1, let result = model.nodes.chainResults[chain.id]?.result,
+              result.relayMS != nil, result.exitMS != nil, result.responseMS != nil,
+              model.power.phase == .stopped else { throw Failure("独立内核未返回两跳耗时和目标响应") }
+    }
+}

@@ -1,0 +1,77 @@
+import SwiftUI
+import WaylineApplication
+import WaylineDomain
+
+/// Keep one native menu tree for the entire interaction. Periodic table updates
+/// supply the next snapshot without replacing the submenu under the pointer.
+struct ConnectionFilterMenu: NSViewRepresentable {
+    @Binding var filter: ConnectionFilter
+    @Binding var history: Bool
+    let source: [Connection]
+
+    func makeNSView(context: Context) -> FilterButton {
+        let button = FilterButton()
+        button.isBordered = false
+        button.title = ""
+        button.toolTip = String(localized: "筛选连接", table: "Connections")
+        button.setAccessibilityLabel(String(localized: "筛选连接", table: "Connections"))
+        button.target = button
+        button.action = #selector(FilterButton.showFilters)
+        return button
+    }
+
+    func updateNSView(_ button: FilterButton, context: Context) {
+        button.makeMenu = makeMenu
+    }
+
+    final class FilterButton: NSButton {
+        var makeMenu: (() -> NSMenu)?
+
+        @objc func showFilters() {
+            let point = NSPoint(x: 0, y: isFlipped ? bounds.maxY : bounds.minY)
+            makeMenu?().popUp(positioning: nil, at: point, in: self)
+        }
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "筛选连接", table: "Connections"))
+        menu.autoenablesItems = false
+        func choices<Value: Equatable>(_ title: String, _ binding: Binding<Value?>,
+                                       _ values: [(String, Value)]) {
+            let submenu = menu.branch(title)
+            submenu.command(String(localized: "全部"), checked: binding.wrappedValue == nil) { binding.wrappedValue = nil }
+            for (label, value) in values {
+                submenu.command(label, checked: binding.wrappedValue == value) { binding.wrappedValue = value }
+            }
+        }
+        choices(String(localized: "规则来源", table: "Connections"), $filter.origin, Connection.Origin.allCases.map { ($0.localizedTitle, $0) })
+        choices(String(localized: "入站"), $filter.inbound, [("TUN", "TUN"), ("HTTP", "HTTP"), ("SOCKS5", "SOCKS5"), (String(localized: "内核内部"), "Inner")])
+        choices(String(localized: "协议"), $filter.transport, ["TCP", "UDP"].map { ($0, $0) })
+
+        var apps = [String: String]()
+        for row in source { apps[row.process.key] = row.process.label }
+        let options = apps.map { ($0.value, $0.key) }.sorted { $0 < $1 }
+        choices(String(localized: "应用"), $filter.application, options)
+        let exits = menu.branch(String(localized: "出口"))
+        exits.command(String(localized: "全部"), checked: filter.exit == nil) { filter.exit = nil }
+        // The filter key is the raw name. Same-name exits can have different recorded regions.
+        let groups = Dictionary(grouping: source, by: \.exit.name)
+        for name in groups.keys.sorted() {
+            guard let rows = groups[name] else { continue }
+            let region = rows.first?.exit.region
+            let icon = rows.allSatisfy { $0.exit.region == region } ? region?.menuImage : nil
+            let title = icon == nil ? name : MemberIdentity.displayName(name)
+            exits.command(title, checked: filter.exit == name) { filter.exit = name }.image = icon
+        }
+        choices(String(localized: "应用归属", table: "Connections"), $filter.identified, [(String(localized: "已识别"), true), (String(localized: "未知应用", table: "Connections"), false)])
+        menu.command(String(localized: "隐藏内部连接", table: "Connections"), checked: filter.hideInternal) { filter.hideInternal.toggle() }
+        menu.command(String(localized: "仅看失败连接", table: "Connections")) {
+            history = true
+            filter = ConnectionFilter()
+            filter.failedOnly = true
+        }
+        menu.divide()
+        menu.command(String(localized: "清除筛选")) { filter = ConnectionFilter() }
+        return menu
+    }
+}

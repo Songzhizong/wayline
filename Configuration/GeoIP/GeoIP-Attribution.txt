@@ -1,0 +1,10 @@
+IP to Country Lite by DB-IP.com (December 2026)
+https://db-ip.com/db/download/ip-to-country-lite
+https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+
+Wayline distributes the unmodified, decompressed MMDB as Country.mmdb.
+The database is provided without warranty. DB-IP does not endorse Wayline.
+This notice applies to the bundled database, not to separately downloaded updates.

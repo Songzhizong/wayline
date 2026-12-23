@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+.lab/
+.DS_Store
+
+.private/
+/Reports/

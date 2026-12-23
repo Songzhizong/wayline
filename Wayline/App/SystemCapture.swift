@@ -1,0 +1,276 @@
+import Foundation
+import Observation
+import WaylineApplication
+import WaylineDomain
+import WaylineSystemProxy
+
+protocol CaptureClient: Sendable {
+    var status: String { get async }
+    var registration: ServiceRegistration { get async }
+    func health() async throws
+    func start(_ plan: ProxyPlan) async throws
+    func stop() async throws
+    func verify() async throws
+    func register() async throws
+    func activate() async throws
+    func unregister() async throws
+}
+
+extension HelperClient: CaptureClient {}
+
+@MainActor @Observable
+final class SystemCapture {
+    enum Action { case check, register, activate, unregister, reinstall }
+    private let client: any CaptureClient
+    private weak var model: OverviewModel?
+    private weak var logs: LogJournal?
+    private(set) var service = String(localized: "正在检查")
+    private(set) var notice = String(localized: "未接管系统网络")
+    private(set) var warning: String?
+    private(set) var uncertain = false
+    private(set) var management: Action?
+    var managing: Bool { management != nil }
+    var registration: ServiceRegistration { get async { await client.registration } }
+    var hasLease: Bool { active != nil }
+    var acquiring: Bool { requested && !hasLease }
+    private(set) var connected = false
+    private(set) var needsApproval = false
+    private(set) var lastFailure: HelperFailure?
+    var notify: (() -> Void)?
+    var canReinstall: Bool { lastFailure == .version && !uncertain && !hasLease && !requested }
+    var canActivate: Bool {
+        guard !connected, !uncertain, let lastFailure else { return false }
+        return [.publication, .unavailable, .timeout].contains(lastFailure)
+    }
+
+    func refreshApproval() async {
+        guard !managing, !requested, let helper = client as? HelperClient else { return }
+        if needsApproval, case .pending = await helper.registration { return }
+        guard !Task.isCancelled, !managing, !requested else { return }
+        await manage(.check)
+    }
+
+    func unregisterForRemoval() async throws {
+        guard !managing, !requested else { throw HelperFailure.busy }
+        await tail?.value
+        guard !uncertain, active == nil else { throw HelperFailure.recovery }
+        try await client.unregister()
+        connected = false
+        needsApproval = false
+        lastFailure = nil
+        warning = nil
+        notice = String(localized: "未接管系统网络")
+        service = await client.status
+    }
+    private var active: ProxyPlan? {
+        didSet {
+            // Capture can change while the overview is unmounted and the kernel revision stays the same.
+            if (oldValue == nil) != (active == nil) { model?.exitIP.invalidatePath() }
+        }
+    }
+    private var requested = false
+    private var verified: ProxyPlan?
+    private var restoredListeners: ProxySettings?
+    @ObservationIgnored private var tail: Task<Void, Never>?
+
+    init(client: any CaptureClient) { self.client = client }
+
+    func connect(_ model: OverviewModel, logs: LogJournal) {
+        self.model = model
+        self.logs = logs
+        Task { await manage(.check) }
+    }
+
+    private func log(_ text: StaticString, error: Bool = false) {
+        guard let model else { return }
+        logs?.append(text, .capture, source: .helper, level: error ? .error : .info,
+                     preferences: model.settings.settings.advanced)
+    }
+
+    // Keep release behind an outstanding start, even when its caller was cancelled.
+    private func serialized(_ operation: @escaping @MainActor () async -> Void) async {
+        let previous = tail
+        let next = Task {
+            await previous?.value
+            await operation()
+        }
+        tail = next
+        await next.value
+    }
+
+    func manage(_ action: Action) async {
+        guard !managing else { return }
+        management = action
+        defer { management = nil }
+        await serialized { [self] in
+            guard active == nil, !requested else { return }
+            do {
+                switch action {
+                case .check: try await client.health()
+                case .register:
+                    log("请求注册特权服务")
+                    try await client.register()
+                case .activate:
+                    log("请求启动特权服务")
+                    try await client.activate()
+                case .reinstall:
+                    guard canReinstall else { return }
+                    // Recheck before removing anything: the service may already have been updated.
+                    do { try await client.health() }
+                    catch HelperFailure.version {
+                        try await client.unregister()
+                        connected = false
+                        lastFailure = nil
+                        try Task.checkCancellation()
+                        try await client.register()
+                    }
+                case .unregister: try await client.unregister()
+                }
+                lastFailure = nil
+                needsApproval = false
+                connected = action != .unregister
+                service = action == .unregister ? await client.status : String(localized: "已连接 · 协议 v\(HelperIdentity.version)", table: "Runtime")
+                log(action == .unregister ? "特权服务已注销" : "特权服务身份、协议与恢复状态核验通过")
+                if !requested {
+                    warning = nil
+                    uncertain = false
+                    notice = String(localized: "未接管系统网络")
+                }
+            } catch {
+                if error is CancellationError {
+                    service = await client.status
+                    warning = String(localized: "已取消管理员授权。", table: "Runtime")
+                    return
+                }
+                connected = false
+                lastFailure = error as? HelperFailure
+                needsApproval = lastFailure == .approval
+                service = await client.status
+                if needsApproval {
+                    warning = nil
+                    notice = String(localized: "等待 macOS 批准后台服务", table: "Runtime")
+                } else if action == .check && lastFailure == .installation {
+                    warning = nil
+                    if !uncertain { notice = String(localized: "未接管系统网络") }
+                } else {
+                    warning = error.localizedDescription
+                    log("特权服务未通过检查，请核对授权和恢复状态", error: true)
+                    if lastFailure == .recovery { markUncertain() }
+                }
+            }
+        }
+    }
+
+    func start(_ live: ProxySettings) async throws {
+        verified = nil
+        restoredListeners = nil
+        requested = true
+        log("请求开启系统代理")
+        await reconcile(live)
+        guard active != nil else { throw HelperFailure.unavailable }
+    }
+
+    func reconcile(_ live: ProxySettings, rollback: Bool = false) async {
+        await serialized { [self] in
+            guard requested, let model else { return }
+            do {
+                let saved = model.settings.settings
+                let plan: ProxyPlan
+                if let verified, live.credentialID == nil, saved.proxy.credentialID == nil,
+                   ListenerPorts(live).differsFrom(ListenerPorts(saved.proxy)),
+                   rollback || restoredListeners == live {
+                    // Only resume the previously verified endpoints after Runtime rolled back.
+                    var previous = saved
+                    previous.proxy = live
+                    guard try ProxyPlan(settings: previous, live: live) == verified else { throw ProxyPlan.Issue.listeners }
+                    restoredListeners = live
+                    plan = verified
+                } else {
+                    restoredListeners = nil
+                    plan = try ProxyPlan(settings: saved, live: live)
+                }
+                if active == plan { return }
+                if active != nil { try await detach() }
+                guard requested else { return }
+                notice = String(localized: "正在接管", table: "Runtime")
+                log(plan.services == nil ? "本地监听就绪，自动选择网络服务" : "本地监听就绪，核验指定网络服务")
+                try await client.start(plan)
+                connected = true
+                verified = plan
+                active = plan
+                uncertain = false
+                warning = nil
+                service = String(localized: "已连接 · 协议 v\(HelperIdentity.version)", table: "Runtime")
+                notice = String(localized: "系统代理已接管", table: "Runtime")
+                log("恢复快照已保存，代理配置已提交并通过读回核验")
+            } catch { await fail(error) }
+        }
+    }
+
+    func verify() async {
+        await serialized { [self] in
+            guard requested, active != nil else { return }
+            do { try await client.verify() }
+            catch { await fail(error) }
+        }
+    }
+
+    private func markUncertain() {
+        uncertain = true
+        notice = String(localized: "系统代理待核实", table: "Runtime")
+        log("无法确认恢复结果，请检查系统代理残留", error: true)
+    }
+
+    private func fail(_ error: Error) async {
+        requested = false
+        warning = error.localizedDescription
+        service = await client.status
+        notify?()
+        let failure = error as? HelperFailure
+        lastFailure = failure
+        needsApproval = failure == .approval
+        connected = false
+        if failure == .changed {
+            log("网络或系统代理被外部修改，停止接管", error: true)
+            if model?.settings.settings.systemProxy.conflictPolicy == .notify {
+                model?.settings.errorMessage = warning
+            }
+        } else { log("系统代理未通过核验", error: true) }
+        if active != nil {
+            do { try await detach() }
+            catch { warning = error.localizedDescription }
+        } else if let failure, [.recovery, .timeout, .unavailable, .busy].contains(failure) {
+            markUncertain()
+        }
+        if !uncertain { notice = failure == .changed ? String(localized: "外部设置已变更", table: "Runtime") : String(localized: "系统代理接管失败", table: "Runtime") }
+        model?.power.lostCapture()
+    }
+
+    private func detach() async throws {
+        guard active != nil else { return }
+        notice = String(localized: "正在恢复系统代理", table: "Runtime")
+        log("正在恢复原系统代理")
+        defer { active = nil }
+        do {
+            try await client.stop()
+            uncertain = false
+            notice = String(localized: "未接管系统网络")
+            log("系统代理恢复完成")
+        } catch {
+            if error as? HelperFailure != .changed { markUncertain() }
+            throw error
+        }
+    }
+
+    func suspend() async {
+        await serialized { [self] in
+            do { try await detach() }
+            catch { await fail(error) }
+        }
+    }
+
+    func stop() async {
+        requested = false
+        await suspend()
+    }
+}

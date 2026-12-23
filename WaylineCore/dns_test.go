@@ -1,0 +1,254 @@
+package main
+
+import (
+	"context"
+	"crypto/x509"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/miekg/dns"
+)
+
+func dnsFixture(t *testing.T) (*dnsEngine, *atomic.Int32) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := new(atomic.Int32)
+	server := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, m *dns.Msg) {
+		calls.Add(1)
+		w.WriteMsg(fixedDNS(m, []string{"192.0.2.42"}, 300))
+	})}
+	go server.ActivateAndServe()
+	t.Cleanup(func() { server.Shutdown(); pc.Close() })
+	e := newDNS()
+	e.cfg = &dnsConfig{Primary: []string{"a"}, Plaintext: true, Cache: true, Capacity: 10, TTL: 60,
+		Servers: []dnsServer{{ID: "a", Transport: "UDP", Address: pc.LocalAddr().String(), Route: "direct", Enabled: true}}}
+	return e, calls
+}
+
+func TestDNSPrivateNeverFallsBack(t *testing.T) {
+	e, calls := dnsFixture(t)
+	c := e.cfg
+	c.Protected = "corp.example"
+	c.VPNDNS = "127.0.0.1"
+	c.Learned = []string{"remembered.example"}
+	c.Network.Zones = map[string][]string{"office.example": {}, "dev.office.example": {"10.8.0.2"}}
+	c.Rules = []dnsRule{{Enabled: true, Kind: "suffix", Domains: "example", Server: "a"}}
+	c.Hosts = []dnsHost{{Enabled: true, Name: "www.corp.example", Addresses: "192.0.2.9"}}
+	if ips, ok := c.private("db.dev.office.example"); !ok || len(ips) != 1 || ips[0] != "10.8.0.2" {
+		t.Fatal("wrong supplemental resolver")
+	}
+	for _, name := range []string{"www.corp.example", "office.example", "private.remembered.example", "printer.local", "printer", "home.arpa"} {
+		for _, role := range []string{"system", "node", "direct", "rule"} {
+			m := new(dns.Msg).SetQuestion(dns.Fqdn(name), dns.TypeA)
+			if r := e.answer(m, role); r.Rcode != dns.RcodeServerFailure {
+				t.Fatal("private query escaped", name, role)
+			}
+		}
+		cmd := dnsCommand{Config: *c, Domain: name, Kind: "A", Tests: c.Servers}
+		if rows := cmd.probe(); len(rows) != 1 || rows[0].Rule != "内网保护" {
+			t.Fatal("private probe escaped")
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatal("leak to public upstream")
+	}
+	if r := e.answer(new(dns.Msg).SetQuestion("notcorp.example.", dns.TypeA), "system"); r.Rcode != 0 || calls.Load() != 1 {
+		t.Fatal("suffix boundary")
+	}
+}
+func TestDNSPolicyCacheAndHosts(t *testing.T) {
+	e, calls := dnsFixture(t)
+	q := new(dns.Msg).SetQuestion("www.example.org.", dns.TypeA)
+	for i := 0; i < 2; i++ {
+		q.Id++
+		r := e.answer(q, "system")
+		if !validReply(q, r) || ttlOf(r) > 60 || len(answerIPs(r)) != 1 {
+			t.Fatal("bad reply")
+		}
+	}
+	if e.hits != 1 || calls.Load() != 1 || len(e.entries) != 0 {
+		t.Fatal("cache or privacy")
+	}
+	e.cfg.Record = true
+	e.cfg.Hosts = []dnsHost{{Name: "test.example.org", Enabled: true, Addresses: "192.0.2.5", Expiry: float64(time.Now().Unix() + 30)}}
+	q.SetQuestion("test.example.org.", dns.TypeA)
+	if got := answerIPs(e.answer(q, "system")); len(got) != 1 || got[0] != "192.0.2.5" {
+		t.Fatal("hosts")
+	}
+	e.cfg.Hosts[0].Expiry = 1
+	if got := answerIPs(e.answer(q, "system")); len(got) != 1 || got[0] != "192.0.2.42" || len(e.entries) != 2 {
+		t.Fatal("expired")
+	}
+}
+func TestDNSNoSilentDirect(t *testing.T) {
+	e, calls := dnsFixture(t)
+	e.cfg.Servers[0].Route = "missing"
+	q := new(dns.Msg).SetQuestion("www.example.org.", dns.TypeA)
+	if e.answer(q, "system").Rcode != dns.RcodeServerFailure {
+		t.Fatal("missing route")
+	}
+	e.cfg.Servers[0].Route = "direct"
+	e.cfg.Strategy = "secure"
+	if e.answer(q, "system").Rcode != dns.RcodeServerFailure || calls.Load() != 0 {
+		t.Fatal("plaintext fallback")
+	}
+	e.cfg.Servers[0].Transport = "DoH"
+	e.cfg.Rules = []dnsRule{{Enabled: true, Kind: "glob", Name: "first", Domains: "*.example.org", Server: "a", Route: "missing"}, {Enabled: true, Kind: "suffix", Name: "second", Domains: "example.org", Server: "a"}}
+	if plan := e.cfg.plan("www.example.org", "system"); plan.rule != "first" || plan.route != "missing" {
+		t.Fatal("rule order")
+	}
+	if s, ok := e.cfg.pick("a", "missing"); ok || s.Route == "direct" {
+		t.Fatal("missing outlet")
+	}
+}
+func TestDNSLoopbackTCPUDPAndCore(t *testing.T) {
+	dir, err := os.MkdirTemp("/private/tmp", "wld-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("WAYLINE_DNS_DIR", dir)
+	e, _ := dnsFixture(t)
+	e.canary = "check.example"
+	e.cfg.Canary = e.canary
+	port, stop, err := e.start()
+	defer stop()
+	if err != nil || port < 1024 {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	l := linkedResolver{role: "rule"}
+	if !l.Invalid() {
+		t.Fatal("not active")
+	}
+	ips, err := l.LookupIPv4(ctx, "www.example.org")
+	if err != nil || len(ips) != 1 || ips[0].String() != "192.0.2.42" {
+		t.Fatal("core link", err)
+	}
+}
+
+func TestDNSSmartPolicyUsesLivePrimary(t *testing.T) {
+	c := dnsConfig{Strategy: "smart", Primary: []string{"local"}, Domestic: []string{"cn"}, Foreign: "foreign", ForeignWhenConnected: true}
+	if p := c.plan("www.example.org", "system"); p.ids[0] != "local" {
+		t.Fatal("missing standalone policy")
+	}
+	c.Routes = map[string]string{"main": "live"}
+	if p := c.plan("www.example.org", "system"); p.ids[0] != "foreign" || p.customRule {
+		t.Fatal("missing foreign resolver")
+	}
+	if p := c.plan("example.cn", "system"); p.ids[0] != "cn" {
+		t.Fatal("domestic pool bypassed")
+	}
+	c.Rules = []dnsRule{{Name: "其他域名", Enabled: true, Server: "special", Kind: "suffix", Domains: "example.org"}}
+	c.Routes = nil
+	if p := c.plan("www.example.org", "system"); p.ids[0] != "special" || !p.customRule {
+		t.Fatal("explicit rule overridden")
+	}
+}
+
+func TestDNSNumericProxyNeedsNoResolver(t *testing.T) {
+	t.Setenv("WAYLINE_DNS_DIR", t.TempDir())
+	l := linkedResolver{role: "node"}
+	ctx := context.Background()
+	ips, err := l.LookupIP(ctx, "127.0.0.1")
+	if err != nil || len(ips) != 1 || ips[0].String() != "127.0.0.1" {
+		t.Fatal("numeric proxy sent to DNS", err)
+	}
+	ips, err = l.LookupIPv6(ctx, "2001:db8::1")
+	if err != nil || len(ips) != 1 || ips[0].String() != "2001:db8::1" {
+		t.Fatal("IPv6 proxy sent to DNS", err)
+	}
+	if _, err = l.LookupIPv6(ctx, "::ffff:192.0.2.1"); err == nil {
+		t.Fatal("wrong address family")
+	}
+}
+
+func TestDNSDoHReuseAndConcurrentIDs(t *testing.T) {
+	var requests, connections atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			t.Error("HTTP/2 disabled")
+		}
+		data, err := io.ReadAll(r.Body)
+		m := new(dns.Msg)
+		if err != nil || m.Unpack(data) != nil {
+			t.Error("invalid query")
+			return
+		}
+		if requests.Add(1) == 1 {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		wire, err := fixedDNS(m, []string{"192.0.2.7"}, 60).Pack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		w.Write(wire)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	p := &dohPool{}
+	defer p.close()
+	key := dohKey{"127.0.0.1", strings.TrimPrefix(srv.URL, "https://"), "direct"}
+	tr := p.transport(key, (&net.Dialer{}).DialContext)
+	tr.TLSClientConfig.RootCAs = x509.NewCertPool()
+	tr.TLSClientConfig.RootCAs.AddCert(srv.Certificate())
+	if p.transport(dohKey{key.host, key.address, "second"}, nil) == tr {
+		t.Fatal("route boundary")
+	}
+	if p.transport(dohKey{key.host, "127.0.0.1:1", key.route}, nil) == tr {
+		t.Fatal("pin boundary")
+	}
+	e := newDNS()
+	e.cfg = &dnsConfig{pool: p, Cache: true, Capacity: 20, Primary: []string{"a"}, Servers: []dnsServer{{ID: "a", Address: srv.URL + "/dns-query", Route: "direct", Enabled: true, Transport: "DoH"}}}
+	const count = 12
+	done := make(chan bool, count)
+	for i := range count {
+		go func() {
+			q := new(dns.Msg).SetQuestion("www.example.org.", dns.TypeA)
+			q.Id = uint16(i)
+			r := e.answer(q, "system")
+			done <- validReply(q, r) && len(answerIPs(r)) == 1
+		}()
+	}
+	deadline := time.Now().Add(time.Second)
+	for len(e.gate) < count && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	for range count {
+		if !<-done {
+			t.Fatal("shared response corrupted")
+		}
+	}
+	if requests.Load() != 1 {
+		t.Fatal("duplicate upstream queries", requests.Load())
+	}
+	q := new(dns.Msg).SetQuestion("other.example.org.", dns.TypeA)
+	if len(answerIPs(e.answer(q, "system"))) != 1 || requests.Load() != 2 || connections.Load() != 1 {
+		t.Fatal("DoH connection not reused")
+	}
+}

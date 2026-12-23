@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+import WaylineApplication
+import WaylineRuntimeAPI
+import WaylineDomain
+import WaylineMock
+import WaylineRuntime
+import WaylineCoreSPI
+import Synchronization
+
+@Test func runtimeServiceWorksWithInMemoryBridge() async throws {
+    let service: any RuntimeService = RuntimeSession(bridge: MockBridge())
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    await #expect(throws: RuntimeFailure.unavailable) { try await service.sample() }
+    let first = try await service.apply(input, profile: "test", labels: [:], restart: false)
+    let sample = try await service.sample()
+    #expect(sample.status.revision == first.revision)
+    #expect(sample.status.mode == .direct && sample.status.profile == "test")
+    #expect(sample.rows.isEmpty && sample.events.isEmpty)
+    let node = try #require(MockEngine.nodes.first)
+    let latency = try await service.latencyMilliseconds(for: node)
+    #expect(latency == MockEngine.sampleDelays[node.id])
+    let next = try await service.apply(input, profile: "next", labels: [:], restart: false)
+    #expect(next.session == first.session)
+    let restarted = try await service.apply(input, profile: "next", labels: [:], restart: true)
+    #expect(restarted.session != next.session)
+    await service.stop()
+    #expect(await service.status == nil)
+    await #expect(throws: RuntimeFailure.unavailable) { try await service.close([]) }
+}
+
+private actor ProbeBridge: CoreBridge {
+    enum VendorError: Error { case unexpected }
+    static let descriptor = CoreDescriptor(name: "Probe", version: "test")
+    static func preview(_ rule: PersonalRule, target: String) -> String? { nil }
+
+    let mock = MockBridge()
+    let id = UUID()
+    let resolutions = Mutex(0)
+    var samples = 0
+    var rejectRestart = false
+    func failNextRestart() { rejectRestart = true }
+
+    func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
+                 reusing old: MockBridge.State?) async throws -> Preparation<MockBridge.Candidate, MockBridge.State> {
+        if profile == "invalid" { throw VendorError.unexpected }
+        return try await mock.prepare(input, profile: profile, labels: labels, reusing: old)
+    }
+
+    func install(_ candidate: MockBridge.Candidate, replacing old: MockBridge.State?,
+                 restart: Bool) async throws -> MockBridge.State {
+        if restart && rejectRestart {
+            rejectRestart = false
+            throw VendorError.unexpected
+        }
+        return try await mock.install(candidate, replacing: old, restart: restart)
+    }
+
+    func restore(_ previous: MockBridge.State) async throws -> MockBridge.State { try await mock.restore(previous) }
+    private(set) var stops = 0
+    func stop() async { stops += 1 }
+    func close(_ id: UUID, in state: MockBridge.State) async throws { throw VendorError.unexpected }
+    func latencyMilliseconds(for node: ProxyNode, in state: MockBridge.State) async throws -> Int? {
+        throw VendorError.unexpected
+    }
+
+    func checkService(_ target: ServiceTarget, in state: MockBridge.State) async throws -> ServiceResult { throw VendorError.unexpected }
+
+    func snapshot(_ state: MockBridge.State) async throws -> CoreSnapshot {
+        samples += 1
+        let row = CoreObservation(id: id, uploaded: samples, downloaded: samples * 2) { [self] in
+            resolutions.withLock { $0 += 1 }
+            return Connection(id: id, session: state.status.sessionStarted, started: .now,
+                process: .init(), host: nil, ip: nil, port: 80, transport: "TCP", inbound: "HTTP",
+                capture: "", domainSource: nil, origin: .personal, rule: "", exit: .direct,
+                revision: state.status.revision, profile: state.status.profile)
+        }
+        return CoreSnapshot(rows: [row], events: [], upload: 0, download: 0)
+    }
+
+    func resolutionCount() -> Int { resolutions.withLock { $0 } }
+}
+
+@Test func runtimeOwnsConnectionHistoryAcrossReloadAndRestart() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    #expect(session.core.descriptor == ProbeBridge.descriptor)
+    let first = try await session.apply(input, profile: "a")
+    _ = try await session.sample()
+    _ = try await session.apply(input, profile: "b")
+    let second = try await session.sample()
+    #expect(second.rows.first?.revision == first.revision)
+    #expect(second.rows.first?.uploaded == 2 && second.rows.first?.downloaded == 4)
+    #expect(await bridge.resolutionCount() == 1)
+    let restarted = try await session.apply(input, profile: "c", restart: true)
+    let third = try await session.sample()
+    #expect(third.rows.first?.revision == restarted.revision)
+    #expect(await bridge.resolutionCount() == 2)
+    await session.stop()
+}
+
+@Test func vendorErrorsStayBehindRuntimeAPI() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    let status = try await session.apply(input)
+    _ = try await session.sample()
+    await #expect(throws: RuntimeFailure.communication) { try await session.apply(input, profile: "invalid") }
+    await #expect(throws: RuntimeFailure.communication) { try await session.close([bridge.id]) }
+    await #expect(throws: RuntimeFailure.communication) {
+        try await session.latencyMilliseconds(for: MockEngine.nodes[0])
+    }
+    #expect(await session.status?.revision == status.revision)
+    await session.stop()
+}
+
+@Test func failedRestartRestoresPreviousSession() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try compilationInput(compilationDocument("rules: ['GEOIP,CN,REJECT','MATCH,DIRECT']"))
+    let old = try await session.apply(input, profile: "previous")
+    await bridge.failNextRestart()
+    await #expect(throws: RuntimeFailure.restored) {
+        try await session.apply(input, profile: "replacement", restart: true)
+    }
+    let restored = try #require(await session.status)
+    #expect(restored.profile == old.profile)
+    #expect(restored.session != old.session)
+    await session.stop()
+}
+
+@Test func supersededPreparationKeepsVerifiedRuntime() async throws {
+    let service = RuntimeSession(bridge: ProbeBridge())
+    let input = try compilationInput(compilationDocument("rules: ['MATCH,DIRECT']"))
+    let original = try await service.apply(input, profile: "original")
+    await #expect(throws: CancellationError.self) {
+        try await service.apply(input, profile: "obsolete", restart: true, isCurrent: { false })
+    }
+    #expect(await service.status?.revision == original.revision)
+    let latest = try await service.apply(input, profile: "latest")
+    #expect(latest.session == original.session && latest.profile == "latest")
+    await service.stop()
+}
+
+@Test func stopRetiresLiveListenerBeforePreparationDrains() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try compilationInput(compilationDocument("rules: ['MATCH,DIRECT']"))
+    _ = try await session.apply(input)
+    let (entered, signal) = AsyncStream<Void>.makeStream()
+    let (release, gate) = AsyncStream<Void>.makeStream()
+    let preparing = Task {
+        try await session.apply(input, profile: "pending", isCurrent: {
+            signal.finish()
+            // Model non-interruptible work by waiting outside the cancelled task.
+            await Task { for await _ in release {} }.value
+            return true
+        })
+    }
+    for await _ in entered {}
+    let stop = Task { await session.stop() }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await bridge.stops == 0 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await bridge.stops == 1)
+    #expect(await session.status == nil)
+    gate.finish()
+    await stop.value
+    await #expect(throws: CancellationError.self) { try await preparing.value }
+    #expect(await session.status == nil)
+    #expect(await bridge.stops == 1)
+}

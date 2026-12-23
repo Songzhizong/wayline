@@ -1,0 +1,204 @@
+import Foundation
+import ServiceManagement
+import os
+
+private enum Command: Sendable {
+    case dns(UUID,Int32,Int), health, drain, start(UUID, Data), stop(UUID), verify(UUID)
+}
+
+// A handshake authorizes one bounded operation. Reconnection always repeats
+// both signature checks, the root check and the version negotiation.
+private final class Exchange: @unchecked Sendable {
+    private let connection = NSXPCConnection(machServiceName: HelperIdentity.mach, options: .privileged)
+    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
+
+    private func finish(_ error: HelperFailure?) {
+        let pending = continuation.withLock { slot in
+            defer { slot = nil }
+            return slot
+        }
+        guard let pending else { return }
+        connection.invalidate()
+        if let error { pending.resume(throwing: error) } else { pending.resume() }
+    }
+
+    func run(_ command: Command, installation: UUID) async throws {
+        connection.remoteObjectInterface = NSXPCInterface(with: WaylineHelperProtocol.self)
+        connection.setCodeSigningRequirement(try HelperIdentity.requirement(client: false))
+        connection.resume()
+        try await withCheckedThrowingContinuation { callback in
+            continuation.withLock { $0 = callback }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { [self] in finish(.timeout) }
+            guard let remote = connection.remoteObjectProxyWithErrorHandler({ [self] _ in finish(.unavailable) })
+                    as? WaylineHelperProtocol else { return finish(.unavailable) }
+            let nonce = UUID().uuidString
+            let expected: Int
+            if case .dns = command { expected = HelperIdentity.dnsVersion } else { expected = HelperIdentity.version }
+            remote.handshake(nonce, version: expected) { [self] echo, version, pid, instance in
+                guard version == expected else { return finish(.incompatibleProtocol) }
+                guard echo == nonce, UUID(uuidString: instance) == installation, pid > 1,
+                      pid == connection.processIdentifier, connection.effectiveUserIdentifier == 0 else {
+                    return finish(.identity)
+                }
+                guard continuation.withLock({ $0 != nil }) else { return }
+                guard let remote = connection.remoteObjectProxyWithErrorHandler({ [self] _ in finish(.unavailable) })
+                        as? WaylineHelperProtocol else { return finish(.unavailable) }
+                let reply: @Sendable (Int) -> Void = { [self] result in
+                    finish(result == 0 ? nil : HelperFailure(rawValue: result) ?? .unavailable)
+                }
+                switch command {
+                case .dns(let id, let pid, let port): remote.dns(id.uuidString, pid: pid, port: port, reply: reply)
+                case .health: remote.health(reply: reply)
+                case .drain: remote.drain(reply: reply)
+                case .start(let id, let data): remote.start(id.uuidString, plan: data, reply: reply)
+                case .verify(let id): remote.verify(id.uuidString, reply: reply)
+                case .stop(let id): remote.stop(id.uuidString, reply: reply)
+                }
+            }
+        }
+    }
+}
+
+public actor HelperClient {
+    private var session: UUID?
+    // Proxy publication and DNS have independent leases in the daemon.
+    // A proxy transition may span several DNS heartbeats.
+    enum Transition {
+        case idle, proxy, maintenance
+
+        func allowsDNS(port: Int) -> Bool {
+            self != .maintenance || port == 0
+        }
+    }
+    private var transition = Transition.idle
+    private let perform: @MainActor @Sendable (ServiceOperation) throws -> Void
+    private let log = Logger(subsystem: HelperIdentity.label, category: "lifecycle")
+
+    public init(perform: @escaping @MainActor @Sendable (ServiceOperation) throws -> Void) {
+        self.perform = perform
+    }
+
+    public var registration: ServiceRegistration {
+        .resolve(absent: ServiceFiles.absent, installation: ServiceFiles.installation(owner: getuid()),
+                 status: SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: HelperIdentity.plist)))
+    }
+    public var status: String { registration.description }
+
+    private func requireInstalledApp() throws {
+        #if DEBUG
+        guard Bundle.main.bundleIdentifier == HelperIdentity.clientID else { throw HelperFailure.installation }
+        #endif
+        guard Bundle.main.bundleURL.resolvingSymlinksInPath().path == HelperIdentity.app,
+              getuid() != 0, getuid() == geteuid() else { throw HelperFailure.installation }
+    }
+
+    private func request(_ command: Command) async throws {
+        try requireInstalledApp()
+        let state = registration
+        let target = try state.target()
+        switch command {
+        case .health, .start, .dns:
+            #if !DEBUG
+            try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
+                                  bundled: Bundle.main.bundleURL.appending(path: "Contents/Helpers/WaylineHelper"),
+                                  requirement: HelperIdentity.requirement(client: false))
+            #endif
+            if case .dns(_, _, let port) = command, port != 0 { try state.requirePermission() }
+            if case .start = command { try state.requirePermission() }
+        case .stop, .drain, .verify: break
+        }
+        do {
+            try await Exchange().run(command, installation: target)
+        } catch HelperFailure.unavailable {
+            // A transition to disabled can invalidate an in-flight connection.
+            if case .pending = registration { throw HelperFailure.approval }
+            throw HelperFailure.unavailable
+        }
+    }
+
+    public func dns(_ session: UUID, pid: Int32, port: Int) async throws {
+        guard transition.allowsDNS(port: port) else { throw HelperFailure.busy }
+        try await request(.dns(session, pid, port))
+    }
+
+    public func health() async throws {
+        try await request(.health)
+        log.notice("Root XPC identity, installation, protocol and recovery verified")
+    }
+
+    public func register() async throws { try await install(activate: false) }
+    public func activate() async throws { try await install(activate: true) }
+
+    private func install(activate: Bool) async throws {
+        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        try requireInstalledApp()
+        transition = .maintenance
+        defer { transition = .idle }
+        if let operation = try registration.registrationAction(activate: activate) {
+            if case .activate = operation {
+                // An idle job can be woken by XPC without any administrator UI.
+                do { try await health(); return }
+                catch HelperFailure.unavailable { }
+            }
+            try Task.checkCancellation()
+            try await perform(operation)
+        }
+        try await health()
+    }
+
+    public func unregister() async throws {
+        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        let state = registration
+        if state == .absent { return }
+        try requireInstalledApp()
+        transition = .maintenance
+        defer { transition = .idle }
+        let target: UUID
+        switch state {
+        case .absent, .incomplete: throw HelperFailure.incomplete
+        case .pending(let id), .eligible(let id), .unconfirmed(let id): target = id
+        }
+        // An unreachable service may only be removed if the privileged
+        // preflight independently proves both job and process are absent.
+        let drained: Bool
+        do {
+            try await Exchange().run(.drain, installation: target)
+            drained = true
+        } catch HelperFailure.unavailable {
+            drained = false
+        }
+        try await perform(.remove(target, drained: drained))
+        guard ServiceFiles.absent else { throw HelperFailure.service }
+    }
+
+    public func start(_ plan: ProxyPlan) async throws {
+        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        try plan.validate()
+        transition = .proxy
+        defer { transition = .idle }
+        let id = UUID()
+        do {
+            try await request(.start(id, JSONEncoder().encode(plan)))
+            session = id
+        } catch {
+            if let failure = error as? HelperFailure, [.timeout, .unavailable].contains(failure) {
+                try? await request(.stop(id))
+            }
+            throw error
+        }
+    }
+
+    public func verify() async throws {
+        guard let session else { throw HelperFailure.expired }
+        do { try await request(.verify(session)) }
+        catch HelperFailure.unavailable { try await request(.verify(session)) }
+    }
+
+    public func stop() async throws {
+        guard transition == .idle else { throw HelperFailure.busy }
+        guard let id = session else { return }
+        transition = .proxy
+        defer { transition = .idle; session = nil }
+        try await request(.stop(id))
+    }
+}

@@ -1,0 +1,518 @@
+import Foundation
+import WaylineApplication
+import Observation
+import WaylineDomain
+import WaylineRuntimeAPI
+
+@MainActor @Observable
+final class OverviewModel {
+    let core: any CoreDefinition.Type
+    let personal = PersonalModel()
+    let exitIP = ExitInspection()
+    var geography: GeographyModel?
+    let ruleApplications: RuleApplications
+    let data: DashboardData
+    let nodes: NodesViewModel
+    var browsing: [String: String] = [:]
+    var proxyJump: String?
+    var ruleJump: UUID?
+    var connectionJump: UUID?
+    let settings: SettingsStore
+    struct ExitRequest: Identifiable {
+        let id = UUID()
+        let profile: String
+        let origin: String
+        let route: GlobalRoute
+    }
+    var exitRequest: ExitRequest?
+    var mode: RoutingMode {
+        get {
+            if usingFiles && profile.isEmpty && settings.state.mockMode == RoutingMode.rule.rawValue { return .direct }
+            return RoutingMode(rawValue: settings.state.mockMode) ?? .rule
+        }
+        set {
+            if usingFiles && profile.isEmpty && newValue == .rule {
+                settings.errorMessage = String(localized: "请先选择一份配置。", table: "Overview")
+                return
+            }
+            if newValue == .global {
+                switchGlobal(to: profile)
+            } else {
+                settings.updateState { $0.mockMode = newValue.rawValue }
+            }
+        }
+    }
+    var capture: CaptureMode {
+        get { CaptureMode(rawValue: settings.settings.captureMode) ?? .system }
+        set {
+            settings.selectCapture(newValue)
+            if newValue == .system { try? installation?.remember(.system) }
+        }
+    }
+
+    // The master checkmark reflects the session. The TUN checkmark survives a stop.
+    var captureEnabled: Bool {
+        get { power.capturing }
+        set {
+            guard canToggleCapture, newValue != power.capturing else { return }
+            if newValue { settings.startCapture(capture) }
+            else { settings.stopCapture() }
+        }
+    }
+
+    var prefersTUN: Bool {
+        get { capture == .tun }
+        set {
+            guard canToggleTUN, newValue != prefersTUN else { return }
+            capture = newValue ? .tun : .system
+        }
+    }
+
+    var canChangeCapture: Bool {
+        if case .starting = power.phase { return false }
+        return !power.stopping && !settings.checkingPorts && settings.portRequest == nil && settings.loadError == nil
+    }
+
+    var canToggleCapture: Bool {
+        canChangeCapture && (!power.localRuntime || (power.supportsSystem && (!prefersTUN || power.capturing)))
+    }
+
+    var canToggleTUN: Bool {
+        // Real TUN is unavailable. Allow clearing an existing preference from an older configuration.
+        canChangeCapture && (!power.localRuntime || prefersTUN)
+    }
+
+    var tunHelp: String {
+        if power.localRuntime {
+            return prefersTUN ? String(localized: "TUN 尚未开放。取消勾选后可使用系统代理。", table: "Overview") : String(localized: "TUN 尚未开放。", table: "Overview")
+        }
+        return String(localized: "关闭系统代理时保留此选择，下次开启时恢复 TUN 模式。", table: "Overview")
+    }
+    private(set) var configurations = [ConfigurationCatalog]()
+    private var loading: Task<Void, Never>?
+    private(set) var generation = UUID()
+    var installation: AppInstallation?
+    var local: LocalProxy?
+    // A listening local proxy does not by itself route system traffic.
+    var exitLookupPath: ExitLookupPath? {
+        guard let local else { return .system } // Isolated preview fetch.
+        guard !power.stopping, !local.applying, local.capture?.uncertain != true else { return nil }
+        let captured = local.capture?.hasLease == true
+        switch power.phase {
+        case .running:
+            guard captured, let revision = local.status?.revision else { return nil }
+            return .kernel(revision)
+        case .localOnly:
+            return !captured && local.status != nil ? .system : nil
+        case .stopped:
+            return !captured && local.status == nil ? .system : nil
+        case .starting, .failed:
+            return nil
+        }
+    }
+
+    var runtimeNotice: String { local?.capture?.notice ?? (local == nil ? String(localized: "模拟 · 未接管网络", table: "Overview") : String(localized: "未接管系统网络")) }
+    func traffic(_ tick: Int) -> (down: Double, up: Double) {
+        local?.rate(tick) ?? data.traffic(tick)
+    }
+    private var usingFiles = false
+    var current: ConfigurationCatalog? { configurations.first { $0.key == profile } }
+    private(set) var referenceIssues = [UUID: String]()
+    var choices: [String] {
+        usingFiles ? [""] + configurations.filter { $0.eligible && referenceIssues[$0.id] == nil }.map(\.key) : data.profiles.keys.sorted()
+    }
+    func label(_ key: String) -> String {
+        if !usingFiles { return key }
+        return configurations.first { $0.key == key }?.label ?? (key.isEmpty ? String(localized: "无当前配置", table: "Overview") : String(localized: "配置不可用"))
+    }
+    var profile: String {
+        get {
+            let key = settings.state.mockProfile
+            return usingFiles && UUID(uuidString: key) == nil ? "" : key
+        }
+        set {
+            guard choices.contains(newValue), newValue != profile else { return }
+            if mode == .global && !newValue.isEmpty {
+                switchGlobal(to: newValue)
+                return
+            }
+            settings.updateState {
+                $0.mockProfile = newValue
+                if newValue.isEmpty { $0.mockMode = RoutingMode.direct.rawValue }
+            }
+        }
+    }
+    var global: GlobalRoute { route(for: profile, pin: settings.state.globalExits?[profile]) }
+
+    private func route(for key: String, pin: String?) -> GlobalRoute {
+        let source = configurations.first { $0.key == key }
+        let selection: ProxySelection
+        if key == profile {
+            selection = proxies
+        } else {
+            let groups = usingFiles ? source?.preview(in: configurations, personal: personal.catalog).groups : data.groups[key]
+            selection = ProxySelection(profile: key, groups: (groups ?? []) + personal.groups, state: settings.state)
+        }
+        return GlobalRoute(selection: selection, sources: configurations, library: personal.catalog,
+                           primary: usingFiles ? source?.defaultOutlet : "group:" + Policy.primary.rawValue, pin: pin)
+    }
+
+    func globalID(for member: ProxyMember) -> String? {
+        if let owner = personal.catalog?.dynamicOwners[member.id] {
+            return configurations.first { $0.id == owner }?.node(named: member.name)?.id
+        }
+        return member.id
+    }
+
+    func requestExit(_ route: GlobalRoute) {
+        exitRequest = ExitRequest(profile: route.profile, origin: profile, route: route)
+    }
+
+    private func switchGlobal(to key: String) {
+        let candidate = route(for: key, pin: settings.state.globalExits?[key])
+        guard candidate.result.usable else { requestExit(candidate); return }
+        commit(candidate)
+    }
+
+    @discardableResult
+    func chooseExit(_ pin: String?, for key: String, from origin: String) -> Bool {
+        guard profile == origin, key == profile || choices.contains(key) else { return false }
+        let candidate = route(for: key, pin: pin)
+        guard candidate.result.usable else { return false }
+        commit(candidate)
+        return true
+    }
+
+    private func commit(_ route: GlobalRoute) {
+        if route.profile != profile {
+            configuredGroups = route.selection.groups.filter { !$0.id.hasPrefix("personal:") }
+        }
+        settings.updateState { _ = route.apply(to: &$0) }
+    }
+
+    private(set) var configuredGroups = [ProxyGroup]()
+    private(set) var configurationNotice: String?
+    var primaryID: String {
+        if !usingFiles { return Policy.primary.rawValue }
+        return current?.primary ?? (configuredGroups.count == 1 ? configuredGroups[0].id : "")
+    }
+
+    func connect(_ store: SubscriptionStore) {
+        guard store.canLoadDocuments || local != nil else { return }
+        usingFiles = true
+        store.resourceBlocker = { [weak self, weak store] token in
+            guard let self, let store, store.items.filter({ $0.cacheID != nil }).allSatisfy({ item in
+                configurations.contains { $0.id == item.id && $0.version == item.cacheID && $0.revision == store.revisions[item.id, default: 0] }
+            }) else { return String(localized: "请等待配置载入后再删除资源。", table: "Overview") }
+            if mode == .global && global.protects(token) { return String(localized: "此资源正在用作全局出口，请先更换出口或切换模式。", table: "Overview") }
+            if let owner = configurations.first(where: { $0.savedLinks.uses(token) || $0.savedLinks.uses("group:" + token) }) {
+                return String(localized: "「\(owner.label)」仍在使用此资源，请先调整关联规则或策略组。", table: "Overview")
+            }
+            return nil
+        }
+        store.configurationBlocker = { [weak self, weak store] id in
+            guard let self else { return String(localized: "请等待配置加载。", table: "Overview") }
+            guard let store, store.items.filter({ $0.cacheID != nil && $0.id != id }).allSatisfy({ item in
+                configurations.contains { $0.id == item.id && $0.version == item.cacheID && $0.revision == store.revisions[item.id, default: 0] }
+            }) else { return String(localized: "请等待其余配置载入后再删除。", table: "Overview") }
+            if profile == id.uuidString { return String(localized: "请先切换或清除当前配置。", table: "Overview") }
+            if mode == .global, global.target?.hasPrefix(id.uuidString + ":") == true {
+                return String(localized: "全局出口正在使用此配置，请先更换出口或切换模式。", table: "Overview")
+            }
+            if let other = configurations.first(where: { $0.id != id && $0.savedLinks.dependencies.contains(id) }) {
+                return String(localized: "「\(other.label)」仍使用此配置，请先调整关联规则、节点来源或组成员。", table: "Overview")
+            }
+            return nil
+        }
+        observeCatalog(store)
+    }
+
+    private struct CompositionInput: Equatable {
+        let proxy: ProxySettings
+        let credentialGeneration: UInt64
+        let kernel: KernelSettings
+        let items: [Subscription]
+        let revisions: [UUID: Int]
+        let profile, mode: String
+        let pin: String?
+        let selections, shared: [String: String]?
+        let personal: UUID?
+        let library: UUID
+        let paused, failed, inaccessible: Bool
+    }
+    @ObservationIgnored private var lastInput: CompositionInput?
+    private var pendingChoices = [String: [String: String]]()
+
+    private var desiredState: SessionState {
+        var state = settings.state
+        for (scope, choices) in pendingChoices {
+            state.mockSelections[scope, default: [:]].merge(choices) { _, latest in latest }
+        }
+        return state
+    }
+
+    func finishChoices(verified: Bool) {
+        guard !pendingChoices.isEmpty else { return }
+        if verified {
+            let accepted = pendingChoices.filter { $0.key == profile || $0.key == "personal" }
+            guard !accepted.isEmpty else { return }
+            settings.updateState { state in
+                for (scope, choices) in accepted {
+                    state.mockSelections[scope, default: [:]].merge(choices) { _, latest in latest }
+                }
+            }
+            for scope in accepted.keys { pendingChoices[scope] = nil }
+        } else {
+            pendingChoices.removeAll()
+        }
+    }
+    private struct PreviewInput: Equatable {
+        let sources: [UUID]
+        let personal: UUID?
+        let profile: String
+    }
+    @ObservationIgnored private var previewCache: (input: PreviewInput, result: ConfigurationCatalog.Preview?)?
+    @ObservationIgnored private var ruleCache: ConfigurationRules?
+    private(set) var effective: EffectiveConfiguration?
+    @ObservationIgnored var checkedConfiguration: ((ConfigurationComposer.Issue?) -> Void)?
+    private(set) var compositionIssue: ConfigurationComposer.Issue?
+
+    func isCurrent(_ revision: UUID, store: SubscriptionStore) -> Bool {
+        revision == generation && compositionInput(store) == lastInput
+    }
+
+    private func compositionInput(_ store: SubscriptionStore) -> CompositionInput {
+        let state = desiredState
+        return CompositionInput(proxy: settings.settings.proxy, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
+                                mode: state.mockMode, pin: state.globalExits?[profile],
+                                selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
+                                personal: personal.catalog?.snapshotID, library: personal.value.revision,
+                                paused: personal.paused, failed: store.loadFailed, inaccessible: personal.failure != nil)
+    }
+
+    private func observeCatalog(_ store: SubscriptionStore) {
+        let input = withObservationTracking {
+            compositionInput(store)
+        } onChange: { [weak self, weak store] in
+            Task { @MainActor in
+                if let self, let store { self.observeCatalog(store) }
+            }
+        }
+        // Session state also changes on favorites, layout and power updates. Re-arm observation
+        // without invalidating an in-flight composition for these unrelated changes.
+        guard input != lastInput else { return }
+        lastInput = input
+        generation = UUID()
+        if local?.status == nil { nodes.clearDelays() }
+        effective = nil
+        compositionIssue = nil
+        local?.configurationChanged()
+        guard loading == nil else { return }
+        loading = Task { [weak self] in
+            guard let self else { return }
+            defer { loading = nil }
+            repeat {
+                let token = generation
+                guard let latest = lastInput else { return }
+                await compose(latest, store: store, token: token)
+                if generation == token, effective != nil || compositionIssue != nil {
+                    await local?.schedule(generation: token)?.value
+                }
+                if generation == token { return }
+            } while !Task.isCancelled
+        }
+    }
+
+    private func compose(_ input: CompositionInput, store: SubscriptionStore, token: UUID) async {
+        let library = personal.value
+        let catalog = personal.catalog
+        let cached = configurations
+        var all = [ConfigurationCatalog]()
+        for item in input.items where item.cacheID != nil && !input.failed {
+            guard generation == token else { return }
+            let label = store.displayLabel(for: item)
+            if let old = cached.first(where: { $0.id == item.id && $0.version == item.cacheID && $0.label == label && $0.revision == input.revisions[item.id, default: 0] }) {
+                all.append(old)
+            } else if let catalog = try? await store.catalog(for: item) {
+                all.append(catalog)
+            }
+        }
+        guard !Task.isCancelled, generation == token else { return }
+        let sourceIDs = all.map(\.snapshotID)
+        let previewInput = PreviewInput(sources: sourceIDs, personal: catalog?.snapshotID, profile: profile)
+        if previewCache?.input.sources != sourceIDs || previewCache?.input.personal != previewInput.personal {
+            let issues = await Task.detached { [all] in
+                ConfigurationCatalog.referenceIssues(in: all, personal: catalog)
+            }.value
+            guard !Task.isCancelled, generation == token else { return }
+            previewCache = nil
+            if referenceIssues != issues { referenceIssues = issues }
+        }
+        if configurations.map(\.snapshotID) != sourceIDs { configurations = all }
+        let issues = referenceIssues
+        if !input.profile.isEmpty && UUID(uuidString: input.profile) == nil {
+            if !running, let first = all.first(where: { $0.eligible && issues[$0.id] == nil && ($0.nodes.count > 0 || $0.primary != nil) }) {
+                profile = first.key
+                if profile == first.key { return }
+            }
+        }
+        let active = current
+        let result: ConfigurationCatalog.Preview?
+        if let cached = previewCache, cached.input == previewInput {
+            result = cached.result
+        } else {
+            result = await Task.detached { [all] in active?.preview(in: all, personal: catalog) }.value
+            guard !Task.isCancelled, generation == token else { return }
+            previewCache = (previewInput, result)
+        }
+        let groups = result?.groups ?? []
+        if !configuredGroups.elementsEqual(groups, by: { $0 === $1 }) { configuredGroups = groups }
+        configurationNotice = mode == .rule ? (active.flatMap { issues[$0.id] } ?? result?.issues.first) : nil
+        if input.inaccessible {
+            compositionIssue = .library
+            checkedConfiguration?(.library)
+            return
+        }
+        guard let catalog, catalog.revision == library.revision else { return }
+        let selectedMode = self.mode
+        let route = GlobalRoute(selection: selection(desiredState), sources: configurations, library: catalog,
+                                primary: active?.defaultOutlet, pin: input.pin)
+        do {
+            if let active, mode == .rule, ruleCache?.matches(active) != true,
+               let item = input.items.first(where: { $0.id == active.id }) {
+                let doc = try await store.document(for: item, cacheForEditing: false)
+                try Task.checkCancellation()
+                let index = try await Task.detached { try ConfigurationRules(doc) }.value
+                guard !Task.isCancelled, generation == token else { return }
+                guard index.matches(active) else { throw SourceIssue.stale }
+                ruleCache = index
+            }
+            if active?.id != ruleCache?.source { ruleCache = nil }
+            let rules = ruleCache
+            let output = try await Task.detached {
+                try ConfigurationComposer.compose(route: route, preview: result, rules: rules,
+                    library: library, personal: catalog, paused: input.paused, mode: selectedMode)
+            }.value
+            guard !Task.isCancelled, generation == token else { return }
+            effective = output
+            checkedConfiguration?(nil)
+        } catch {
+            guard !Task.isCancelled, generation == token else { return }
+            compositionIssue = error as? ConfigurationComposer.Issue ?? .configuration
+            checkedConfiguration?(compositionIssue)
+        }
+    }
+    let connections: ConnectionStore
+    let power: PowerSession
+    let checks = ServiceChecks()
+    var trafficClearedAt: Date? { didSet { local?.resetTotals() } }
+    var started: Date? { power.started }
+
+    init(core: any CoreDefinition.Type, data: DashboardData, nodes: NodesViewModel, connections: ConnectionStore, power: PowerSession, settings: SettingsStore, ruleApplications: RuleApplications) {
+        self.core = core
+        self.ruleApplications = ruleApplications
+        self.connections = connections
+        self.power = power
+        self.data = data
+        self.nodes = nodes
+        self.settings = settings
+        nodes.personal = personal
+        nodes.globalTestAddress = { [weak settings] in settings?.settings.kernel.speedTest.url ?? KernelSettings().speedTest.url }
+        nodes.timeout = { [weak settings] in settings?.settings.kernel.speedTest.timeout ?? 5 }
+        personal.invalidateDelays = { [weak nodes] in nodes?.clearPersonalDelays() }
+
+    }
+
+    var statusTitle: String { runtimeStatus.title }
+
+    var runtimeStatus: WaylineStatus {
+        if power.stopping { return .init(String(localized: "停止中"), .progress) }
+        if local?.applying == true { return .init(String(localized: "正在应用配置", table: "Overview"), .progress) }
+        if local?.message != nil && running { return .init(String(localized: "请检查运行状态", table: "Overview"), .warning) }
+        if let block = settings.startBlock, !block.issues.isEmpty {
+            return .init(running ? block.title + String(localized: "，当前会话保持运行", table: "Overview") : String(localized: "启动受阻"), .warning)
+        }
+        if let block = settings.portBlock {
+            if case .switchTo = block.target { return .init(String(localized: "切换受阻", table: "Overview"), .warning) }
+            if block.target == .restart { return .init(String(localized: "重启受阻", table: "Overview"), .warning) }
+            if power.phase == .localOnly { return .init(String(localized: "接管受阻", table: "Overview"), .warning) }
+            return .init(String(localized: "启动受阻"), .warning)
+        }
+        if settings.checkingPorts { return .init(String(localized: "检测端口中"), .progress) }
+        if settings.awaitingStart { return .init(String(localized: "等待确认", table: "Overview"), .warning) }
+        return power.phase.badgeStatus
+    }
+
+    var powerAction: String {
+        if settings.checkingPorts { return String(localized: "取消检测") }
+        if power.localRuntime && (!power.supportsSystem || installation?.mode == .local && !power.capturing) {
+            if power.retainingLocal { return running ? String(localized: "停止本地代理") : String(localized: "取消启动") }
+            return String(localized: "启动本地代理")
+        }
+        if power.capturing { return String(localized: "关闭接管", table: "Overview") }
+        if settings.portBlock != nil { return String(localized: "重新检测") }
+        if power.phase == .stopped || power.phase == .localOnly { return String(localized: "开启\(capture.localizedTitle)接管", table: "Overview") }
+        return power.phase.action
+    }
+
+    var running: Bool { started != nil }
+    func togglePower() {
+        if installation?.mode == .local && !power.capturing {
+            if settings.checkingPorts { settings.cancelPortCheck() }
+            else if case .starting = power.phase { settings.stopPower() }
+            else if running { settings.stopPower() }
+            else { settings.startLocal() }
+        } else { settings.togglePower() }
+    }
+
+    var proxies: ProxySelection { selection(settings.state) }
+
+    private func selection(_ state: SessionState) -> ProxySelection {
+        let key = profile
+        let prefix = key + ":"
+        let groups = usingFiles ? (key.isEmpty ? [] : configuredGroups.filter { $0.id.hasPrefix(prefix) }) : data.groups[key] ?? []
+        return ProxySelection(profile: key, groups: groups + personal.groups, state: state,
+                       initialFavorites: usingFiles ? [] : ["media", Policy.developer.rawValue])
+    }
+
+    func select(_ member: ProxyMember, in group: ProxyGroup, using snapshot: ProxySelection) {
+        guard snapshot.profile == profile else { return }
+        let live = proxies
+        guard !power.stopping else { return }
+        if local == nil || !running {
+            settings.updateState { live.choose(member.id, in: group.id, state: &$0) }
+            return
+        }
+        let scope = group.id.hasPrefix("personal:") ? "personal" : profile
+        var next = desiredState
+        guard next.mockSelections[scope]?[group.id] != member.id else { return }
+        live.choose(member.id, in: group.id, state: &next)
+        guard next.mockSelections[scope]?[group.id] == member.id else { return }
+        pendingChoices[scope, default: [:]][group.id] = member.id
+    }
+
+    func toggleFavorite(_ id: String, using snapshot: ProxySelection) {
+        guard profile == snapshot.profile else { return }
+        let current = proxies
+        let ids = current.favorites.map(\.id)
+        let next = ids.contains(id) ? ids.filter { $0 != id } : ids + [id]
+        settings.updateState { current.saveFavorites(next, state: &$0) }
+    }
+
+    @discardableResult
+    func moveFavorite(_ id: String, to target: String, using snapshot: ProxySelection) -> Bool {
+        guard profile == snapshot.profile, let next = proxies.moving(id, to: target) else { return false }
+        return settings.updateState { snapshot.saveFavorites(next, state: &$0) }
+    }
+
+    func exit(_ policy: Policy) -> ProxyMember? {
+        if policy == .primary, mode == .global {
+            if case .available(let value) = global.result { return value }
+            return nil
+        }
+        if policy == .primary, let id = current?.defaultOutlet, !id.hasPrefix("group:") { return global.member(id) }
+        return proxies.resolved(policy == .primary ? primaryID : policy.rawValue)
+    }
+
+    var connectionCount: Int { running ? connections.active.count : 0 }
+}

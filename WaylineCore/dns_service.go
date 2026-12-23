@@ -1,0 +1,237 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/miekg/dns"
+	"golang.org/x/sync/singleflight"
+)
+
+type dnsCommand struct {
+	Op, Canary, Domain, Kind string
+	Config                   dnsConfig
+	Network                  dnsNetwork
+	Routes                   map[string]string
+	Tests                    []dnsServer
+	HTTPS                    bool
+}
+type dnsResult struct {
+	Port, Count, Hits, Size int
+	Records                 []dnsEntry
+	OK                      bool
+}
+
+func (cmd *dnsCommand) probe() []dnsEntry {
+	c := &cmd.Config
+	if c.Network.Conflict || len(cmd.Tests) > 32 {
+		return nil
+	}
+	kind, ok := dns.StringToType[cmd.Kind]
+	if !ok {
+		return nil
+	}
+	if _, local := c.private(cmd.Domain); local {
+		cmd.Tests = []dnsServer{{ID: "private"}}
+	}
+	entries := make([]dnsEntry, len(cmd.Tests))
+	var group sync.WaitGroup
+	for i, s := range cmd.Tests {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			q := new(dns.Msg).SetQuestion(dns.Fqdn(cmd.Domain), kind)
+			e := dnsEntry{Name: cmd.Domain, Kind: cmd.Kind, Source: s.Name, Transport: s.Transport, Route: s.Route, Status: "失败"}
+			var r *dns.Msg
+			switch s.ID {
+			case "private", "policy":
+				r = c.resolve(ctx, q, cmd.Domain, "system", &e)
+			case "baseline":
+				for _, ip := range c.Network.LAN {
+					if net.ParseIP(ip) == nil {
+						continue
+					}
+					r, _ = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+					if r != nil {
+						break
+					}
+				}
+			default:
+				if s.Route != "direct" {
+					s.Route = c.Routes[s.Route]
+				}
+				if s.Route != "" {
+					r, _ = c.exchange(ctx, q, s)
+				}
+			}
+			e.MS = time.Since(start).Milliseconds()
+			if r != nil {
+				e.Status = dns.RcodeToString[r.Rcode]
+				e.TTL = ttlOf(r)
+				ips := answerIPs(r)
+				for _, ip := range ips {
+					if e.Address != "" {
+						e.Address += ", "
+					}
+					e.Address += ip
+				}
+				if cmd.HTTPS && len(ips) > 0 && s.ID != "private" {
+					e.Status += " · " + httpsProbe(ctx, cmd.Domain, ips[0])
+				}
+			}
+			entries[i] = e
+		}()
+	}
+	group.Wait()
+	return entries
+}
+
+func httpsProbe(ctx context.Context, name, ip string) string {
+	addr := net.ParseIP(ip)
+	if addr == nil || addr.IsPrivate() || !addr.IsGlobalUnicast() || addr.IsLoopback() {
+		return "跳过 HTTPS"
+	}
+	t := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
+	}}
+	req, err := http.NewRequestWithContext(ctx, "HEAD", "https://"+name+"/", nil)
+	if err != nil {
+		return "域名无效"
+	}
+	resp, err := t.RoundTrip(req)
+	if err != nil {
+		return "HTTPS 失败"
+	}
+	resp.Body.Close()
+	return fmt.Sprintf("TLS ✓ · HTTP %d", resp.StatusCode)
+}
+
+func newDNS() *dnsEngine {
+	return &dnsEngine{pending: new(singleflight.Group), gate: make(chan struct{}, 128), cache: make(map[string]dnsCached)}
+}
+func (e *dnsEngine) start() (int, func(), error) {
+	var closers []func()
+	closeAll := func() {
+		for _, f := range closers {
+			f()
+		}
+	}
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, closeAll, err
+	}
+	closers = append(closers, func() { tcp.Close() })
+	udp, err := net.ListenPacket("udp4", tcp.Addr().String())
+	if err != nil {
+		return 0, closeAll, err
+	}
+	closers = append(closers, func() { udp.Close() })
+	for _, srv := range []*dns.Server{{Listener: tcp, Handler: e}, {PacketConn: udp, Handler: e}} {
+		go srv.ActivateAndServe()
+	}
+	for _, proto := range []string{"tcp", "udp"} {
+		m := new(dns.Msg).SetQuestion(dns.Fqdn(e.cfg.Canary), dns.TypeA)
+		r, _, err := (&dns.Client{Net: proto, Timeout: time.Second}).Exchange(m, tcp.Addr().String())
+		if err != nil || len(answerIPs(r)) != 1 || answerIPs(r)[0] != "192.0.2.117" {
+			return 0, closeAll, unavailable
+		}
+	}
+	for _, role := range []string{"direct", "node", "rule"} {
+		l, err := serveLink(role, e.handleCore(role))
+		if err != nil {
+			return 0, closeAll, err
+		}
+		closers = append(closers, func() { l.Close() })
+	}
+	return tcp.Addr().(*net.TCPAddr).Port, closeAll, nil
+}
+func serveDNS(out io.Writer) {
+	e := newDNS()
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 2<<20)
+	enc := json.NewEncoder(out)
+	port := 0
+	for in.Scan() {
+		var cmd dnsCommand
+		if json.Unmarshal(in.Bytes(), &cmd) != nil {
+			return
+		}
+		cmd.Config.Network = cmd.Network
+		cmd.Config.Routes = cmd.Routes
+		cmd.Config.Canary = cmd.Canary
+		if cmd.Op == "probe" {
+			enc.Encode(dnsResult{Records: cmd.probe(), OK: true})
+			return
+		}
+		switch cmd.Op {
+		case "start", "update":
+			if cmd.Network.Conflict || cmd.Canary == "" {
+				return
+			}
+			e.mu.Lock()
+			if e.cfg != nil {
+				e.cfg.pool.close()
+			}
+			cmd.Config.pool = &dohPool{}
+			e.pending = new(singleflight.Group)
+			e.cfg = &cmd.Config
+			e.canary = cmd.Canary
+			clear(e.cache)
+			if !e.cfg.Record {
+				e.entries = nil
+			}
+			e.mu.Unlock()
+			if cmd.Op == "start" {
+				var closeAll func()
+				var err error
+				port, closeAll, err = e.start()
+				defer closeAll()
+				if err != nil {
+					return
+				}
+			}
+		case "check":
+			// Prove the default pool can answer before publishing a system resolver.
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
+			r, _ := e.cfg.upstream(ctx, q, e.cfg.plan("example.com", "system"))
+			cancel()
+			if enc.Encode(dnsResult{OK: len(answerIPs(r)) > 0}) != nil {
+				return
+			}
+			continue
+		case "clear":
+			e.mu.Lock()
+			clear(e.cache)
+			e.mu.Unlock()
+		case "erase":
+			e.mu.Lock()
+			e.entries = nil
+			e.mu.Unlock()
+		case "stats":
+		default:
+			return
+		}
+		e.mu.Lock()
+		if cmd.Canary != "" {
+			e.canary = cmd.Canary
+		}
+		data := dnsResult{port, e.queries, e.hits, len(e.cache), e.entries, true}
+		e.entries = nil
+		e.mu.Unlock()
+		if enc.Encode(data) != nil {
+			return
+		}
+	}
+}

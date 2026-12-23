@@ -1,0 +1,201 @@
+import SwiftUI
+import WaylineDomain
+import WaylineBridgeMihomo
+
+struct DNSEditor: View {
+    @Environment(\.wayline) var theme
+    @Environment(\.dismiss) var dismiss
+    let model: DNSModel
+    let panel: DNSPanel
+    @ViewState var draft: DNSSettings
+    @ViewState var server = DNSServer()
+    @ViewState var host = DNSHost()
+    @ViewState var rule = DNSRule()
+    @ViewState var section = "保护与解析"
+    @ViewState var expiry = "长期"
+    @ViewState var duration = "3600"
+    @ViewState var until = Date.now.addingTimeInterval(3600)
+    @ViewState var error: String?
+    @ViewState var result = ""
+    @ViewState var testing = false
+    @ViewState var example = ""
+    var colors: WaylineTheme.Palette { theme.colors }
+    var labels: [String:String] { Dictionary(uniqueKeysWithValues: draft.servers.map { ($0.id,$0.name + ($0.enabled ? "" : String(localized: "（已停用）", table: "DNS"))) }) }
+    var ids: [String] { draft.servers.map(\.id) }
+
+    init(model: DNSModel, panel: DNSPanel) {
+        self.model = model
+        self.panel = panel
+        _draft = .init(initialValue: model.settings)
+        switch panel {
+        case .advanced(let name): _section = .init(initialValue: name)
+        case .server(let item): _server = .init(initialValue: item)
+        case .host(let item):
+            _host = .init(initialValue: item)
+            if item.expiry != 0 {
+                _expiry = .init(initialValue: "指定时间")
+                _until = .init(initialValue: Date(timeIntervalSince1970: item.expiry))
+            }
+        case .rule(let item): _rule = .init(initialValue: item)
+        default: break
+        }
+    }
+
+    var body: some View {
+        FrostDialog(size: .large,title: panel.title,subtitle: subtitle,symbol: symbol,
+                    error: error,busy: testing,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
+            switch panel {
+            case .advanced: advanced
+            case .policy: policy
+            case .server: serverForm
+            case .rule: ruleForm
+            case .host: hostForm
+            default: EmptyView()
+            }
+        }
+        .onAppear { model.refresh(); model.reloadHosts() }
+    }
+    private var symbol: String {
+        switch panel {
+        case .advanced: "slider.horizontal.3"
+        case .policy: "square.3.layers.3d"
+        case .server: "server.rack"
+        case .rule: "point.3.connected.trianglepath.dotted"
+        default: "globe"
+        }
+    }
+    private var subtitle: String {
+        switch panel {
+        case .server: String(localized: "按服务器设置协议和查询出口。", table: "DNS")
+        case .rule: String(localized: "规则按顺序匹配，内网保护优先。", table: "DNS")
+        case .host: String(localized: "仅在 Wayline 中生效，不修改系统 Hosts。", table: "DNS")
+        case .policy: String(localized: "应用于未命中分域规则的查询。", table: "DNS")
+        default: String(localized: "保存后更新运行中的解析服务。", table: "DNS")
+        }
+    }
+
+    private func configuration() throws -> DNSSettings {
+        var next = draft
+        func upsert<T: Identifiable>(_ item: T, into items: inout [T]) {
+            if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item }
+            else { items.append(item) }
+        }
+        switch panel {
+        case .server:
+            upsert(server,into: &next.servers)
+        case .rule:
+            upsert(rule,into: &next.rules)
+        case .host:
+            var item = host
+            item.name = DNSSettings.clean(host.name)
+            item.expiry = expiry == "长期" ? 0 : expiry == "临时" ? Date.now.timeIntervalSince1970 + (Double(duration) ?? 3600) : until.timeIntervalSince1970
+            guard !item.expired || !item.enabled else { throw DNSIssue(String(localized: "请设置将来的到期时间。", table: "DNS")) }
+            upsert(item,into: &next.hosts)
+        default: break
+        }
+        try next.validate()
+        return next
+    }
+
+    private func save() {
+        do { try model.save(configuration()); dismiss() } catch { self.error = error.localizedDescription }
+    }
+
+    func segments(_ name: String,_ selection: Binding<String>,_ values: [String],_ labels: [String:String] = [:]) -> some View {
+        WaylineSegments(title: name,values: values,selection: selection,label: { labels[$0] ?? NSLocalizedString($0, comment: "") }) {
+            Text(labels[$0] ?? NSLocalizedString($0, comment: ""))
+        }
+    }
+    func sectionTitle(_ name: String) -> some View { Text(name).font(theme.fonts.section) }
+    func hint(_ text: String) -> some View {
+        Text(text).font(theme.fonts.compactBody).foregroundStyle(colors.muted).fixedSize(horizontal: false,vertical: true)
+    }
+    func serverPicker(_ title: String, _ binding: Binding<String>, empty: String? = nil) -> some View {
+        DialogPicker(title: title, selection: binding, choices: (empty == nil ? [] : [""]) + ids,
+                     labels: labels.merging(["":empty ?? ""]) { $1 })
+    }
+    private func routePicker(_ binding: Binding<String>, inherit: Bool = false) -> some View {
+        let paths = model.outlets
+        var options = (inherit ? [""] : []) + ["direct","main"] + paths.keys.sorted()
+        if !options.contains(binding.wrappedValue) { options.append(binding.wrappedValue) }
+        var names = paths
+        names["direct"] = String(localized: "直连"); names["main"] = String(localized: "跟随主要出口"); names[""] = String(localized: "跟随服务器")
+        if names[binding.wrappedValue] == nil { names[binding.wrappedValue] = String(localized: "出口不可用") }
+        return OutletPicker(title: String(localized: "查询出口", table: "DNS"), selection: binding,
+                            choices: options.map { ($0, names[$0] ?? String(localized: "出口不可用")) }, local: model.local)
+    }
+    @ViewBuilder private var serverForm: some View {
+        HStack {
+            DialogField(title:String(localized: "名称"),text:$server.name,autofocus:true)
+            Toggle("启用",isOn:$server.enabled).waylineSwitch()
+        }
+        sectionTitle(String(localized: "解析协议", table: "DNS"))
+        segments(String(localized: "协议"),$server.transport,["UDP","TCP","DoH","DoT","DoQ"])
+        DialogField(title:String(localized: "服务地址", table: "DNS"),text:$server.address,prompt:server.transport == "DoH" ? "https://dns.example.com/dns-query" : String(localized: "主机或 IP，可带端口", table: "DNS"))
+        routePicker($server.route)
+        DialogField(title:String(localized: "引导地址（可选）", table: "DNS"),text:$server.bootstrap,prompt:String(localized: "IP 地址，多个用空格分隔", table: "DNS"))
+        hint(String(localized: "填入 IP 可跳过引导查询，TLS 仍校验证书。UDP 和 DoQ 仅支持直连。", table: "DNS"))
+        if ["TCP","UDP"].contains(server.transport) {
+            WaylineNotice(String(localized: "明文查询可能受污染。仅在允许普通 DNS 时可用于解析，测速会直接测试该协议。", table: "DNS"))
+        }
+        testBar(String(localized: "测试解析", table: "DNS")) {
+            let data = try configuration()
+            let rows = try await model.probe("example.com",servers:[server],draft:data)
+            return rows.first.map { "\($0.status) · \($0.ms) ms" } ?? String(localized: "测试失败", table: "DNS")
+        }
+        .onChange(of: server) { result = "" }
+    }
+    @ViewBuilder private var ruleForm: some View {
+        HStack {
+            DialogField(title:String(localized: "名称"),text:$rule.name,autofocus:true)
+            Toggle("启用",isOn:$rule.enabled).waylineSwitch()
+        }
+        segments(String(localized: "匹配方式"),$rule.kind,["exact","suffix","glob","set"],dnsKinds)
+        DialogField(title:rule.kind == "set" ? String(localized: "内联后缀规则集", table: "DNS") : String(localized: "匹配域名", table: "DNS"),text:$rule.domains,prompt:String(localized: "每行一个域名", table: "DNS"),multiline:true)
+        if rule.kind == "glob" { hint(String(localized: "用 * 匹配任意长度的字符，? 匹配单个字符。", table: "DNS")) }
+        HStack { serverPicker(String(localized: "DNS 服务器"),$rule.server); routePicker($rule.route,inherit:true) }
+        serverPicker(String(localized: "解析失败时", table: "DNS"),$rule.backup,empty:String(localized: "返回失败", table: "DNS"))
+        DialogField(title:String(localized: "匹配预览"),text:$example,prompt:String(localized: "输入测试域名，不发起查询", table: "DNS"))
+        if !example.isEmpty {
+            if draft.isProtected(example,network:model.network) { WaylineNotice(String(localized: "内网保护优先。", table: "DNS"), kind: .info) }
+            else { hint(rule.matches(example) ? String(localized: "命中当前规则", table: "DNS") : String(localized: "未命中当前规则", table: "DNS")) }
+        }
+        hint(String(localized: "只有指定的备用服务器会收到重试。不会回退到系统 DNS。", table: "DNS"))
+    }
+    @ViewBuilder private var hostForm: some View {
+        HStack {
+            DialogField(title:String(localized: "域名"),text:$host.name,autofocus:true)
+            Toggle("启用",isOn:$host.enabled).waylineSwitch()
+        }
+        DialogField(title:String(localized: "IP 地址"),text:$host.addresses,prompt:String(localized: "IPv4 或 IPv6，每行一个地址", table: "DNS"),multiline:true)
+        sectionTitle(String(localized: "有效期"))
+        segments(String(localized: "有效期"),$expiry,["长期","临时","指定时间"])
+        if expiry == "临时" {
+            DialogPicker(title:String(localized: "生效时长", table: "DNS"),selection:$duration,choices:["900","3600","86400"],labels:["900":String(localized: "15 分钟"),"3600":String(localized: "1 小时"),"86400":String(localized: "24 小时")])
+        } else if expiry == "指定时间" { DatePicker("到期时间",selection:$until) }
+        DialogField(title:String(localized: "备注"),text:$host.note)
+        if model.systemHosts.contains(where: { $0.name == DNSSettings.clean(host.name) }) { WaylineNotice(String(localized: "该域名已有系统 Hosts 映射，应用可能优先读取系统记录。", table: "DNS")) }
+        if !host.name.isEmpty && draft.isProtected(host.name,network:model.network) { WaylineNotice(String(localized: "内网保护优先，此映射不会覆盖内网 DNS。", table: "DNS")) }
+        testBar(String(localized: "测试 HTTPS", table: "DNS")) {
+            let data = try configuration()
+            guard host.enabled else { throw DNSIssue(String(localized: "请先启用映射。", table: "DNS")) }
+            let kind = host.addresses.dnsWords.allSatisfy { $0.contains(":") } ? "AAAA" : "A"
+            let rows = try await model.probe(host.name,kind:kind,servers:[DNSServer("policy")],https:true,draft:data)
+            return rows.first?.status ?? String(localized: "测试失败", table: "DNS")
+        }
+        .onChange(of: host) { result = "" }
+    }
+    private func testBar(_ title:String, run: @escaping @MainActor () async throws -> String) -> some View {
+        HStack {
+            Text(result).foregroundStyle(colors.muted)
+            Spacer()
+            Button(title,systemImage:"arrow.clockwise") {
+                testing = true; error = nil
+                Task {
+                    defer { testing = false }
+                    do { result = try await run() } catch { self.error = error.localizedDescription }
+                }
+            }.buttonStyle(.waylineSecondary)
+        }
+    }
+}

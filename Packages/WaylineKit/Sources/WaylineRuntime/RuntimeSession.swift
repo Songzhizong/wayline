@@ -1,0 +1,195 @@
+import Foundation
+import WaylineApplication
+import WaylineCoreSPI
+import WaylineDomain
+import WaylineRuntimeAPI
+
+public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
+    private let bridge: Bridge
+    private var active: Bridge.State?
+    private var operation = UUID()
+    private var pending: Task<RuntimeStatus, Error>?
+    private var installing = false
+    private var draining: Task<Void, Never>?
+    private var connections = [UUID: Connection]()
+    private var sampling = false
+    private var lastSample = Date.distantPast
+    public var status: RuntimeStatus? { active?.status }
+    public nonisolated var core: any CoreDefinition.Type { Bridge.self }
+    private var changing: Bool { pending != nil || draining != nil }
+
+    public init(bridge: Bridge) { self.bridge = bridge }
+
+    public func apply(_ input: RuntimeConfiguration, profile: String = "", labels: [String:String] = [:],
+                      restart: Bool = false, isCurrent: @escaping @Sendable () async -> Bool = { true }) async throws -> RuntimeStatus {
+        try Task.checkCancellation()
+        guard draining == nil else { throw CancellationError() }
+        let token = UUID()
+        operation = token
+        let previous = pending
+        previous?.cancel()
+        let task = Task {
+            _ = await previous?.result
+            try Task.checkCancellation()
+            if let old = active, !old.sameAuthentication(input) {
+                // Revoke the old listener even if compilation or validation fails.
+                active = nil
+                connections.removeAll()
+                await bridge.stop()
+                try Task.checkCancellation()
+            }
+            guard input.target == .localOnly, !input.settings.proxy.allowLan,
+                  input.settings.kernel.interfaceName.isEmpty else { throw RuntimeFailure.scope }
+            let result = try await bridge.prepare(input, profile: profile, labels: labels,
+                                                  reusing: restart ? nil : active)
+            try Task.checkCancellation()
+            guard await isCurrent() else { throw CancellationError() }
+            try Task.checkCancellation()
+            switch result {
+            case .verified(let state):
+                active = state
+                return state.status
+            case .ready(let candidate):
+                return try await install(candidate, restart: restart, token: token)
+            }
+        }
+        pending = task
+        defer { if operation == token { pending = nil } }
+        do {
+            return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    private func install(_ next: Bridge.Candidate, restart: Bool, token: UUID) async throws -> RuntimeStatus {
+        installing = true
+        defer { installing = false }
+        let old = active
+        do {
+            let verified = try await bridge.install(next, replacing: old, restart: restart)
+            try Task.checkCancellation()
+            guard operation == token else { throw CancellationError() }
+            if verified.status.session != old?.status.session { connections.removeAll() }
+            active = verified
+            return verified.status
+        } catch let rejection as CoreRejection {
+            throw rejection.reason
+        } catch {
+            // A write with unknown outcome invalidates the child. Authentication
+            // changes already discarded the old state before preparation.
+            active = nil
+            connections.removeAll()
+            await bridge.stop()
+            if old == nil, let failure = error as? RuntimeFailure, failure.isStartupFailure { throw failure }
+            guard let old, draining == nil else { throw RuntimeFailure.failed }
+            let recovery = Task { try await bridge.restore(old) }
+            do {
+                let restored = try await recovery.value
+                guard draining == nil else { throw CancellationError() }
+                active = restored
+            }
+            catch { await bridge.stop(); throw RuntimeFailure.failed }
+            throw RuntimeFailure.restored
+        }
+    }
+
+    public func stop() async {
+        if let draining { await draining.value; return }
+        operation = UUID()
+        let previous = pending
+        previous?.cancel()
+        pending = nil
+        // Preparation only reads the live state. Revoke its listener immediately
+        // even if a compiler takes time to notice cancellation. An install may
+        // itself be replacing the child, so settle that write before final teardown.
+        let stopBeforeDrain = active != nil && !installing
+        active = nil
+        connections.removeAll()
+        let stop = Task {
+            if stopBeforeDrain { await bridge.stop() }
+            _ = await previous?.result
+            if !stopBeforeDrain { await bridge.stop() }
+        }
+        draining = stop
+        await stop.value
+        draining = nil
+    }
+
+    public func latencyMilliseconds(for node: ProxyNode) async throws -> Int? {
+        guard let live = active, !changing else { throw RuntimeFailure.unavailable }
+        let ms: Int?
+        do { ms = try await bridge.latencyMilliseconds(for: node, in: live) }
+        catch { throw RuntimeFailure.sanitized(error) }
+        guard !changing, active?.status.revision == live.status.revision else { throw CancellationError() }
+        return ms
+    }
+
+    public func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply {
+        guard let live = active, !changing, live.status.revision == revision else { throw RuntimeFailure.unavailable }
+        let stamp = operation
+        try Task.checkCancellation()
+        let reply = try await bridge.exitLookup(query, in: live)
+        try Task.checkCancellation()
+        guard stamp == operation, !changing else { throw CancellationError() }
+        return reply
+    }
+
+    public func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
+        guard target.valid, let live = active, !changing, revision == live.status.revision else {
+            throw RuntimeFailure.unavailable
+        }
+        let stamp = operation
+        do {
+            try Task.checkCancellation()
+            let result = try await bridge.checkService(target, in: live)
+            try Task.checkCancellation()
+            guard !changing, stamp == operation else { throw CancellationError() }
+            return result
+        } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    public func close(_ ids: Set<UUID>) async throws {
+        guard let live = active, !changing else { throw RuntimeFailure.unavailable }
+        for id in ids where connections[id] != nil {
+            guard active?.status.session == live.status.session else { throw CancellationError() }
+            do { try await bridge.close(id, in: live) }
+            catch { throw RuntimeFailure.sanitized(error) }
+        }
+    }
+
+    public func sample() async throws -> RuntimeSample {
+        guard !changing, !sampling else { throw CancellationError() }
+        guard let live = active else { throw RuntimeFailure.unavailable }
+        sampling = true
+        defer { sampling = false }
+        let token = operation
+        do {
+            return try await readSample(live)
+        } catch {
+            guard token == operation, !changing else { throw CancellationError() }
+            throw RuntimeFailure.sanitized(error)
+        }
+    }
+
+    private func readSample(_ live: Bridge.State) async throws -> RuntimeSample {
+        let snapshot = try await bridge.snapshot(live)
+        let date = Date()
+        guard active?.status.revision == live.status.revision, !changing else { throw CancellationError() }
+        var next = [UUID: Connection]()
+        let elapsed = max(0.001, date.timeIntervalSince(lastSample))
+        for item in snapshot.rows {
+            let previous = connections[item.id]
+            var row = previous ?? item.resolve()
+            if previous != nil {
+                row.up = Int(Double(max(0, item.uploaded - row.uploaded)) / elapsed)
+                row.down = Int(Double(max(0, item.downloaded - row.downloaded)) / elapsed)
+            }
+            row.uploaded = item.uploaded
+            row.downloaded = item.downloaded
+            next[item.id] = row
+        }
+        connections = next
+        lastSample = date
+        return RuntimeSample(status: live.status, rows: next.values.sorted { $0.started > $1.started },
+                      events: snapshot.events, upload: snapshot.upload, download: snapshot.download)
+    }
+}

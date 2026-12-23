@@ -1,0 +1,426 @@
+import Foundation
+import Observation
+import WaylineApplication
+import WaylineDomain
+import WaylineRuntimeAPI
+
+@MainActor @Observable
+final class LocalProxy {
+    let capture: SystemCapture?
+    let engine: any RuntimeService
+    private weak var model: OverviewModel?
+    private let sources: SubscriptionStore
+    private let logs: LogJournal
+    private(set) var status: RuntimeStatus? {
+        didSet {
+            if oldValue?.revision != status?.revision { model?.exitIP.invalidatePath() }
+            if let status { model?.checks.applied(status.revision) }
+        }
+    }
+    private(set) var message: String?
+    private(set) var applying = false
+    var paused = false
+    @ObservationIgnored private var update: Task<Void, Never>?
+    @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private var revocation: Task<Void, Never>?
+    private var appliedGeneration: UUID?
+    private var updateGeneration: UUID?
+    private var token = UUID()
+    private var tearingDown = false
+    private(set) var totals: (down: Int64, up: Int64) = (0, 0)
+    private var baseline: (down: Int64, up: Int64) = (0, 0)
+    private(set) var outlets: [String:String] = [:]
+    private(set) var outletRegions: [String: ServerRegion] = [:]
+
+    func resetTotals() {
+        baseline = (baseline.down + totals.down, baseline.up + totals.up)
+        totals = (0, 0)
+    }
+
+    private var rates = [Int: (down: Double, up: Double)]()
+
+    init(_ engine: any RuntimeService, _ model: OverviewModel, _ sources: SubscriptionStore, _ logs: LogJournal, capture: SystemCapture? = nil) {
+        self.capture = capture
+        self.engine = engine
+        self.model = model
+        self.sources = sources
+        self.logs = logs
+        model.power.connectLocal { [weak self] in
+            guard let self else { throw CancellationError() }
+            try await start()
+        } stop: { [weak self] in await self?.stop() }
+        if let capture {
+            capture.connect(model, logs: logs)
+            model.power.acquire = { [weak self, weak model] in
+                guard let self, let model, !tearingDown, let status,
+                      status.listeners.credentialID == model.settings.settings.proxy.credentialID,
+                      await engine.status?.revision == status.revision else {
+                    throw RuntimeFailure.unavailable
+                }
+                try await capture.start(status.listeners)
+            }
+            model.power.release = { await capture.stop() }
+        }
+        model.settings.credentialsChanged = { [weak self] in self?.revokeCredentials() }
+        observePower(model)
+        model.power.restartLocal = { [weak self] in self?.schedule(restart: true) }
+        model.connections.requestClose = { [weak self] ids in
+            Task {
+                do { try await engine.close(ids) }
+                catch { self?.message = String(localized: "断开连接失败，请刷新后重试。", table: "Runtime") }
+            }
+        }
+    }
+
+    private func observePower(_ model: OverviewModel) {
+        let ready = withObservationTracking {
+            let phase = model.power.phase
+            return !model.power.stopping && (phase == .localOnly || phase == .running)
+        } onChange: { [weak self, weak model] in
+            Task { @MainActor in
+                if let self, let model { self.observePower(model) }
+            }
+        }
+        // A config can finish composing while a warm takeover/release is busy.
+        if ready, status != nil, model.effective != nil || model.compositionIssue != nil {
+            schedule(generation: model.generation)
+        }
+    }
+
+    // The status timer can fire before this second's controller response arrives.
+    func latestRate(at tick: Int) -> (down: Double, up: Double) {
+        for key in stride(from: tick, through: max(0, tick - 2), by: -1) {
+            if let sample = rates[key] { return sample }
+        }
+        return (0, 0)
+    }
+
+    func rate(_ tick: Int) -> (down: Double, up: Double) { rates[tick] ?? (0, 0) }
+
+    func measurement(_ nodes: [ProxyNode],
+                     make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
+        guard let model, !tearingDown, !applying, !model.power.stopping else { throw RuntimeFailure.unavailable }
+        // A custom target is bound to its own compiled proxy in a listener-free core.
+        let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
+        let custom = nodes.contains { chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom }
+        if !custom && status != nil && nodes.allSatisfy({ outlets[$0.id] != nil }) {
+            return NodeMeasurement(latency: { [engine] in try await engine.latencyMilliseconds(for: $0) })
+        }
+        let stamp = model.generation
+        let library = model.personal.value, personal = model.personal.catalog
+        let route = model.global, active = model.current, sources = model.configurations
+        var settings = AppSettings()
+        settings.kernel = model.settings.settings.kernel
+        let aliases = Dictionary(uniqueKeysWithValues: nodes.compactMap { node -> (String, String)? in
+            guard let key = model.globalID(for: .node(node)), key != node.id else { return nil }
+            return (node.id, key)
+        })
+        let ids = Set(nodes.map { aliases[$0.id] ?? $0.id })
+        let plan = try await Task.detached {
+            let preview = active?.preview(in: sources, personal: personal)
+            return try ConfigurationComposer.compose(route: route, preview: preview, rules: nil,
+                library: library, personal: personal, paused: true, mode: .direct, measurementNodes: ids)
+        }.value
+        var docs = [UUID: SourceDocument]()
+        for id in plan.versions.keys {
+            try Task.checkCancellation()
+            guard let item = self.sources.items.first(where: { $0.id == id }) else { throw RuntimeFailure.invalid }
+            docs[id] = try await self.sources.document(for: item, cacheForEditing: false)
+        }
+        try Task.checkCancellation()
+        guard stamp == model.generation else { throw CancellationError() }
+        let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
+                                         settings: settings, target: .localOnly)
+        return try await make(input, aliases)
+    }
+
+    private func start() async throws {
+        message = nil
+        do {
+            guard let model else { throw CancellationError() }
+            while true {
+                try Task.checkCancellation()
+                let generation = model.generation
+                do {
+                    try await apply(restart: false, generation: generation)
+                    if generation == model.generation { break }
+                } catch {
+                    if generation == model.generation { throw error }
+                }
+            }
+            try Task.checkCancellation()
+            monitor = Task { [weak self] in await self?.watch() }
+        } catch {
+            await stop()
+            if !Task.isCancelled { message = reason(error) }
+            throw error
+        }
+    }
+
+    private func reason(_ error: Error) -> String {
+        switch error {
+        case let e as CompilationDiagnostic: e.message
+        case let e as RuntimeFailure: e.localizedDescription
+        case let e as ConfigurationComposer.Issue: e.message
+        default: RuntimeFailure.communication.localizedDescription
+        }
+    }
+
+    private func revokeCredentials() {
+        guard let model, !tearingDown, model.power.started != nil || model.power.phase == .starting(1) else { return }
+        applying = true
+        // Revoke independently of a blocked composition or an in-flight install.
+        // Each replacement joins this barrier before admitting new listeners.
+        let previous = revocation
+        revocation = Task {
+            await previous?.value
+            await capture?.suspend()
+            await engine.stop()
+            appliedGeneration = nil
+            status = nil
+            model.settings.runningListeners = nil
+        }
+    }
+
+    func configurationChanged() {
+        if let model, model.power.started != nil, !tearingDown {
+            applying = true
+            model.checks.cancelBatch()
+        }
+    }
+
+    @discardableResult
+    func schedule(restart: Bool = false, generation requested: UUID? = nil) -> Task<Void, Never>? {
+        guard !tearingDown, let model, model.power.phase == .localOnly || model.power.capturing, !model.power.stopping else { return nil }
+        let generation = requested ?? model.generation
+        if !restart, updateGeneration == generation, let update { return update }
+        if requested != nil, appliedGeneration == generation, status != nil {
+            applying = false
+            return nil
+        }
+        let next = UUID()
+        token = next
+        if restart { update?.cancel() }
+        let previous = update
+        updateGeneration = generation
+        model.checks.cancelBatch()
+        applying = true
+        update = Task {
+            defer {
+                if token == next {
+                    applying = false
+                    update = nil
+                    updateGeneration = nil
+                }
+            }
+            await previous?.value
+            do {
+                try Task.checkCancellation()
+                try await apply(restart: restart, generation: generation)
+                if model.isCurrent(generation, store: sources) { model.finishChoices(verified: true) }
+            } catch {
+                guard !Task.isCancelled, token == next, generation == model.generation else { return }
+                await revocation?.value
+                guard !Task.isCancelled, generation == model.generation else { return }
+                let current = await engine.status
+                guard !Task.isCancelled, model.isCurrent(generation, store: sources) else { return }
+                if let current, current.listeners.credentialID == model.settings.settings.proxy.credentialID {
+                    status = current
+                    await capture?.reconcile(current.listeners, rollback: true)
+                    guard !Task.isCancelled, token == next, model.isCurrent(generation, store: sources) else { return }
+                    model.settings.runningListeners = ListenerPorts(current.listeners)
+                    message = reason(error) + String(localized: " 当前仍使用上次生效的配置（", table: "Runtime") + current.mode.localizedTitle + "）。"
+                } else {
+                    await stop()
+                    model.power.terminated()
+                    message = reason(error)
+                }
+                model.finishChoices(verified: false)
+                logs.append("运行配置未能应用", .configuration, source: .core, level: .error,
+                            preferences: model.settings.settings.advanced)
+            }
+        }
+        return update
+    }
+
+    private func apply(restart: Bool, generation stamp: UUID) async throws {
+        guard let model else { throw CancellationError() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while model.effective == nil || model.personal.busy || !model.personal.checkingNodes.isEmpty {
+            try Task.checkCancellation()
+            guard model.generation == stamp else { throw CancellationError() }
+            if let issue = model.compositionIssue, !model.personal.busy, model.personal.checkingNodes.isEmpty { throw issue }
+            guard ContinuousClock.now < deadline else { throw RuntimeFailure.unavailable }
+            // All readiness changes run on the main actor. Register before suspending
+            // so a composition that finishes on the next turn wakes us immediately.
+            let (changes, signal) = AsyncStream<Void>.makeStream()
+            withObservationTracking {
+                _ = model.generation
+                _ = model.effective
+                _ = model.compositionIssue
+                _ = model.personal.busy
+                _ = model.personal.checkingNodes
+            } onChange: { signal.finish() }
+            let timeout = Task {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                signal.finish()
+            }
+            for await _ in changes {}
+            timeout.cancel()
+        }
+        try Task.checkCancellation()
+        await revocation?.value
+        try Task.checkCancellation()
+        guard model.generation == stamp else { throw CancellationError() }
+        guard let plan = model.effective, model.settings.loadError == nil else { throw RuntimeFailure.invalid }
+        let library = model.personal.value, saved = model.settings.settings, profile = model.profile
+        var docs = [UUID: SourceDocument]()
+        var labels = [String:String]()
+        for id in plan.versions.keys {
+            try Task.checkCancellation()
+            guard let item = sources.items.first(where: { $0.id == id }) else { throw RuntimeFailure.invalid }
+            let doc = try await sources.document(for: item, cacheForEditing: false)
+            docs[id] = doc
+            for row in doc[.nodes] { labels[ConfigurationCatalog.identity(doc, row, .nodes)] = row.title }
+        }
+        var outletRegions = [String: ServerRegion]()
+        for node in model.personal.catalog?.byID.values ?? [:].values {
+            labels[node.id] = node.name
+            if plan.dependencies[node.id] != nil {
+                outletRegions[node.id] = model.personal.memberRegion(node)
+            }
+        }
+        for group in model.proxies.groups { labels["group:" + group.id] = group.name }
+        let login = try await model.settings.runtimeLogin()
+        try Task.checkCancellation()
+        guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
+              saved.kernel == model.settings.settings.kernel else { throw RuntimeFailure.invalid }
+        let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
+            settings: saved, target: .localOnly, login: login, outletRegions: outletRegions)
+        let result = try await engine.apply(input, profile: profile, labels: labels, restart: restart) { @MainActor [weak self] in
+            guard let self else { return false }
+            return model.isCurrent(stamp, store: sources) && !tearingDown && !model.power.stopping
+        }
+        try Task.checkCancellation()
+        guard !tearingDown, saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
+        appliedGeneration = stamp
+        outlets = labels.filter { plan.dependencies[$0.key] != nil }
+        self.outletRegions = outletRegions
+        status = result
+        if model.power.capturing { await capture?.reconcile(result.listeners) }
+        try Task.checkCancellation()
+        message = nil
+        model.settings.runningListeners = ListenerPorts(result.listeners)
+        model.nodes.clearDelays()
+        logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core,
+                    preferences: saved.advanced)
+    }
+
+    private func watch() async {
+        var previous: (UUID, Date, Int64, Int64)?
+        var failures = 0
+        var nextCheck = ContinuousClock.now
+        var retryAfter = ContinuousClock.now
+        var eventID: UInt64 = 0
+        while !Task.isCancelled, let model {
+            do {
+                let sample = try await engine.sample()
+                guard !Task.isCancelled else { return }
+                if model.power.capturing, !applying, ContinuousClock.now >= nextCheck {
+                    nextCheck = .now.advanced(by: .seconds(3))
+                    await capture?.reconcile(sample.status.listeners)
+                    await capture?.verify()
+                    guard !Task.isCancelled else { return }
+                }
+                if previous?.0 != sample.status.session {
+                    eventID = 0
+                    baseline = (0, 0)
+                }
+                totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
+                if sample.status.revision == status?.revision { model.checks.refresh(model) }
+                for event in sample.events where event.id > eventID {
+                    eventID = event.id
+                    let text: StaticString
+                    switch event.kind {
+                    case .listenersReady: text = "监听端口握手通过"
+                    case .configurationReloaded: text = "内核已重载配置"
+                    case .selectionChanged: text = "内核已切换策略组成员"
+                    case .connectionClosed: text = "内核已处理断开请求"
+                    case .warning: text = "内核报告警告，已隐藏原始内容"
+                    case .error: text = "内核报告错误，已隐藏原始内容"
+                    }
+                    logs.append(text, .system, source: .core,
+                                level: event.kind == .error ? .error : event.kind == .warning ? .warning : .info,
+                                preferences: model.settings.settings.advanced)
+                }
+                if !paused { model.connections.publish(sample.rows) }
+                if failures > 0 && message == String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime") { message = nil }
+                failures = 0
+                let now = Date()
+                if let before = previous, before.0 == sample.status.session, let start = model.started {
+                    let elapsed = max(0.01, now.timeIntervalSince(before.1)) * 1_000_000
+                    let tick = Int(now.timeIntervalSince(start))
+                    rates[tick] = (Double(max(0, sample.download - before.2)) / elapsed,
+                                   Double(max(0, sample.upload - before.3)) / elapsed)
+                    if rates.count > 920 { rates = rates.filter { (tick - 900...tick).contains($0.key) } }
+                }
+                previous = (sample.status.session, now, sample.download, sample.upload)
+            } catch is CancellationError {
+                if Task.isCancelled { return }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if applying {
+                    try? await Task.sleep(for: .seconds(1))
+                    continue
+                }
+                failures += 1
+                message = String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime")
+                if failures >= 3 || error as? RuntimeFailure == .unavailable {
+                    if model.power.capturing, ContinuousClock.now >= retryAfter {
+                        retryAfter = .now.advanced(by: .seconds(60))
+                        await capture?.suspend()
+                        guard !Task.isCancelled, !applying else { continue }
+                        failures = 0
+                        schedule(restart: true)
+                        continue
+                    }
+                    await stop()
+                    model.power.terminated()
+                    message = String(localized: "内核已退出或控制连接中断，本地代理已停止。", table: "Runtime")
+                    model.installation?.notifyFailure()
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    func stop() async {
+        model?.checks.invalidate()
+        model?.finishChoices(verified: false)
+        appliedGeneration = nil
+        tearingDown = true
+        let stopID = UUID()
+        token = stopID
+        monitor?.cancel()
+        monitor = nil
+        update?.cancel()
+        update = nil
+        applying = false
+        await capture?.stop()
+        await revocation?.value
+        await engine.stop()
+        guard token == stopID else { return }
+        tearingDown = false
+        model?.connections.publish([])
+        model?.settings.runningListeners = nil
+        model?.nodes.clearDelays()
+        rates.removeAll()
+        totals = (0, 0)
+        baseline = (0, 0)
+        outlets = [:]
+        outletRegions = [:]
+        status = nil
+        message = nil
+    }
+}

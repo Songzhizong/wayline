@@ -1,0 +1,118 @@
+import Foundation
+import WaylineDomain
+
+public enum LogReason: Codable, Sendable, Equatable {
+    case timeout, network, invalid, tooLarge, credentials, storage, fileRead, insecureRedirect, http(Int)
+    case stale, encryptedData, conflict, port, capture, dns, settings, interface, unavailable, rateLimited
+    case automatic, manual, launch, restore, listener
+
+    public var title: String {
+        switch self {
+        case .timeout: String(localized: "连接超时")
+        case .network: String(localized: "网络或证书错误", table: "Logs")
+        case .invalid: String(localized: "内容校验失败", table: "Logs")
+        case .tooLarge: String(localized: "文件过大", table: "Logs")
+        case .credentials: String(localized: "凭据不可用", table: "Logs")
+        case .storage: String(localized: "存储失败", table: "Logs")
+        case .fileRead: String(localized: "文件读取失败", table: "Logs")
+        case .insecureRedirect: String(localized: "不安全的重定向", table: "Logs")
+        case .http(let code): "HTTP \(code)"
+        case .stale: String(localized: "版本已变化", table: "Logs")
+        case .encryptedData: String(localized: "加密数据无法验证", table: "Logs")
+        case .conflict: String(localized: "存在引用冲突", table: "Logs")
+        case .port: String(localized: "监听端口", table: "Logs")
+        case .capture: String(localized: "网络接管")
+        case .dns: "DNS"
+        case .settings: String(localized: "参数设置", table: "Logs")
+        case .interface: String(localized: "网络接口", table: "Logs")
+        case .unavailable: String(localized: "服务不可用")
+        case .rateLimited: String(localized: "请求过于频繁", table: "Logs")
+        case .automatic: String(localized: "自动")
+        case .manual: String(localized: "手动")
+        case .launch: String(localized: "启动")
+        case .restore: String(localized: "恢复")
+        case .listener: String(localized: "本地代理")
+        }
+    }
+
+    public static func classify(_ error: Error) -> Self {
+        if let failure = error as? Subscription.Failure {
+            switch failure {
+            case .http(let code): return (100...599).contains(code) ? .http(code) : .network
+            case .network: return .network
+            case .fileRead: return .fileRead
+            case .invalid: return .invalid
+            case .tooLarge: return .tooLarge
+            case .credentials: return .credentials
+            case .storage: return .storage
+            case .insecureRedirect: return .insecureRedirect
+            }
+        }
+        if let issue = error as? SourceIssue { return issue == .stale ? .stale : .invalid }
+        if error is CredentialFailure { return .credentials }
+        if error is SettingsFileChanged { return .stale }
+        return .storage
+    }
+}
+
+/// Resource IDs are for live navigation only. The disk adapter replaces them with opaque fingerprints.
+public struct AppLogRecord: Sendable {
+    public let event: ApplicationEvent
+    public let date: Date
+    public let session: UUID?
+    public let operation: UUID?
+    public let resource: UUID?
+    public let reason: LogReason?
+
+    public init(_ event: ApplicationEvent, date: Date, session: UUID?, operation: UUID?,
+                resource: UUID? = nil, reason: LogReason? = nil) {
+        self.event = event
+        self.date = date
+        self.session = session
+        self.operation = operation
+        self.resource = resource
+        self.reason = reason
+    }
+
+    func entry(id: Int, link: LogLink?) -> LogEvent {
+        let message = Bundle.main.localizedLabel(event.message.description, table: "Logs") + (reason.map { " · " + $0.title } ?? "")
+        return LogEvent(id: id, date: date, source: .app, level: event.level, category: event.category,
+                        message: message, operation: operation, link: link ?? event.destination, detail: nil,
+                        session: session, resource: resource)
+    }
+}
+
+/// The next read ends at the start of the oldest returned line, regardless of timestamp ties.
+public struct LogCursor: Sendable, Equatable {
+    public let day: String
+    public let segment, offset, consumed: Int
+    public let inode: UInt64
+    public init(day: String, segment: Int, offset: Int, consumed: Int, inode: UInt64) {
+        self.day = day
+        self.segment = segment
+        self.offset = offset
+        self.consumed = consumed
+        self.inode = inode
+    }
+}
+
+public struct AppLogHistory: Sendable {
+    public let events: [LogEvent]
+    public let cursor: LogCursor?
+    public var truncated: Bool { cursor != nil }
+    public let skipped: Bool
+    public init(newestFirst: [AppLogRecord], cursor: LogCursor?, skipped: Bool, consumed: Int) {
+        self.cursor = cursor
+        self.skipped = skipped
+        events = newestFirst.enumerated().reversed().map { index, record in
+            record.entry(id: -(consumed + index + 1), link: nil)
+        }
+    }
+}
+
+public protocol AppLogRepository: Sendable {
+    func appendLogs(_ records: [AppLogRecord], preferences: AdvancedSettings, now: Date) throws -> Bool
+    func history(before: Date?, limit: Int, cursor: LogCursor?,
+                 cancelled: @Sendable () -> Bool) throws -> AppLogHistory
+    func clearLogs() throws
+}

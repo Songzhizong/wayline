@@ -1,0 +1,30 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "WaylineKit",
+    platforms: [.macOS(.v15)],
+    products: ["WaylineSystemProxy", "WaylineDomain", "WaylineApplication", "WaylinePersistence", "WaylineMock", "WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineBridgeMihomo", "WaylineRuntime"]
+        .map { .library(name: $0, targets: [$0]) } + [
+            .library(name: "WaylineStandalone", type: .static, targets: ["WaylineSystemProxy", "WaylinePersistence", "WaylineMock", "WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineBridgeMihomo", "WaylineRuntime"])
+        ],
+    dependencies: [.package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.1")],
+    targets: [
+        .target(name: "WaylineDomain"),
+        .target(name: "WaylineSystemProxy", dependencies: ["WaylineDomain"]),
+        .executableTarget(name: "WaylineHelper", dependencies: ["WaylineSystemProxy"]),
+        .target(name: "CWaylineHTTP", linkerSettings: [.linkedLibrary("curl")]),
+        .target(name: "WaylineRuntime", dependencies: ["WaylineDomain", "WaylineApplication", "WaylineRuntimeAPI", "WaylineCoreSPI"]),
+        .target(name: "WaylineBridgeMihomo", dependencies: [
+            "WaylineDomain", "WaylineApplication", "WaylineRuntimeAPI", "WaylineCoreSPI", "CWaylineHTTP", "Yams"
+        ]),
+        .target(name: "WaylineApplication", dependencies: ["WaylineDomain"]),
+        .target(name: "WaylinePersistence", dependencies: ["WaylineDomain", "WaylineApplication", "Yams"]),
+        .target(name: "WaylineRuntimeAPI", dependencies: ["WaylineDomain", "WaylineApplication"]),
+        .target(name: "WaylineCoreSPI", dependencies: ["WaylineDomain", "WaylineRuntimeAPI"]),
+        .target(name: "WaylineMock", dependencies: ["WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineApplication", "WaylineDomain"]),
+        .testTarget(name: "WaylineKitTests", dependencies: [
+            "WaylineSystemProxy", "WaylineDomain", "WaylineApplication", "WaylinePersistence", "WaylineMock", "WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineBridgeMihomo", "WaylineRuntime", "Yams"
+        ])
+    ]
+)

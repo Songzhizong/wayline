@@ -1,0 +1,107 @@
+import SwiftUI
+
+enum Destination: String, CaseIterable, Identifiable {
+    case overview = "概览", proxies = "代理", connections = "连接", logs = "日志"
+    case subscriptions = "配置"
+    case dns = "DNS", rules = "规则", settings = "设置"
+
+    var id: Self { self }
+    var localizedTitle: String {
+        switch self {
+        case .proxies: String(localized: "navigation.proxies", defaultValue: "Proxies", table: "Navigation")
+        case .subscriptions: String(localized: "navigation.profiles", defaultValue: "Profiles", table: "Navigation")
+        default: NSLocalizedString(rawValue, comment: "")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .overview: "gauge.with.dots.needle.50percent"
+        case .proxies: "square.3.layers.3d"
+        case .connections: "waveform.path.ecg"
+        case .logs: "doc.text"
+        case .subscriptions: "tray.full"
+        case .dns: "globe"
+        case .rules: "slider.horizontal.3"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+struct MainSidebar: View {
+    @Environment(\.wayline) private var theme
+    @Binding var selection: Destination
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                WaylineBrandLogo(size: 36)
+                Text("Wayline").font(theme.fonts.itemTitle).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 16).padding(.vertical, 14)
+            List(selection: $selection) {
+                Section("运行") { entries([.overview, .proxies, .connections, .logs]) }
+                Section("管理") { entries([.subscriptions, .rules, .dns]) }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 32)
+            Divider().padding(.horizontal, 15)
+            Button { selection = .settings } label: {
+                Label(Destination.settings.localizedTitle, systemImage: Destination.settings.icon)
+                    .font(theme.fonts.input)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                    .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection == .settings ? .isSelected : [])
+            .padding(10)
+        }
+        .background { SidebarConfiguration().allowsHitTesting(false).accessibilityHidden(true) }
+        .toolbar(removing: .sidebarToggle)
+        .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 245)
+    }
+
+    private func entries(_ destinations: [Destination]) -> some View {
+        ForEach(destinations) { page in
+            // The native highlight moves on mouse-down, before the binding changes.
+            Label(page.localizedTitle, systemImage: page.icon)
+                .font(theme.fonts.button)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 5)
+                .waylineScrollContent()
+                .tag(page)
+        }
+    }
+}
+
+private struct SidebarConfiguration: NSViewRepresentable {
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
+
+    final class Anchor: NSView {
+        private var observation: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observation = nil
+            guard window != nil, let sidebar else { return }
+            // SwiftUI can re-enable divider collapse after the split view is attached.
+            observation = sidebar.observe(\.canCollapse, options: [.initial, .new]) { item, change in
+                if change.newValue == true { item.canCollapse = false }
+            }
+        }
+
+        private var sidebar: NSSplitViewItem? {
+            var responder = nextResponder
+            while let current = responder {
+                if let split = current as? NSSplitViewController {
+                    return split.splitViewItems.first { $0.behavior == .sidebar }
+                }
+                responder = current.nextResponder
+            }
+            return nil
+        }
+    }
+}

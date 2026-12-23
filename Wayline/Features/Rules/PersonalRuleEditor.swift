@@ -1,0 +1,269 @@
+import SwiftUI
+import WaylineDomain
+
+struct RuleSheet: Identifiable {
+    let id = UUID()
+    let rule: PersonalRule
+    let revision: UUID
+    var after: UUID?
+    var fromConnection = false
+    var editingPorts = false
+}
+
+struct PersonalRuleEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: OverviewModel
+    let request: RuleSheet
+    let completed: (UUID) -> Void
+    @ViewState private var draft: PersonalRule
+    @ViewState private var entry = ApplicationEntry()
+    @ViewState private var hosts: String
+    @ViewState private var error: String?
+    @ViewState private var saving = false
+    @ViewState private var includeApp = true
+    @ViewState private var includeHost = true
+    @ViewState private var includePort = true
+    private var personal: PersonalModel { model.personal }
+
+    init(model: OverviewModel, request: RuleSheet, completed: @escaping (UUID) -> Void) {
+        self.model = model
+        self.request = request
+        self.completed = completed
+        _draft = State(initialValue: request.rule)
+        _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.rule)))
+        if request.fromConnection {
+            _includeApp = State(initialValue: !request.rule.applications.isEmpty)
+            _includeHost = State(initialValue: request.rule.applications.isEmpty)
+            _includePort = State(initialValue: false)
+        }
+        _hosts = State(initialValue: request.rule.addresses.joined(separator: "\n"))
+    }
+
+    private func resolved(_ input: PersonalRule) -> PersonalRule {
+        var rule = input
+        if !includeApp {
+            rule.bundlePaths = nil
+            rule.bundleIdentifiers = nil
+            rule.processes = []
+            rule.processPatterns = nil
+        }
+        if !includeHost { rule.addresses = [] }
+        else if hosts != input.addresses.joined(separator: "\n") { rule.addresses = RuleInputReport.addresses(hosts) }
+        if !includePort { rule.ports = "" }
+        rule.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rule.name.isEmpty {
+            rule.name = rule.addresses.first ?? rule.applications.first.map { ($0.value as NSString).lastPathComponent }
+                ?? (rule.ports.isEmpty ? rule.transport.localizedTitle : String(localized: "端口 \(rule.ports)"))
+        }
+        return rule
+    }
+
+    @Environment(\.wayline) private var theme
+    @Environment(\.dialogHeight) private var available
+    @FocusState private var focus: RuleEditorField?
+    @ViewState private var matchPreview: String?
+    @ViewState private var review: PersonalRule?
+
+    var body: some View {
+        let existing = personal.value.rules.contains { $0.id == draft.id }
+        let limit = theme.metrics.dialogLimit(available)
+        let height = min(78, max(54, (limit - 528) / 2))
+        let busy = saving || personal.busy
+        ScrollViewReader { scroll in
+            FrostDialog(size: .large, title: existing ? String(localized: "编辑个人规则", table: "Rules") : String(localized: "添加个人规则", table: "Rules"),
+                        subtitle: "", symbol: "slider.horizontal.3", tint: theme.colors.mint,
+                        headerAccessory: AnyView(Toggle("启用", isOn: $draft.enabled).waylineSwitch(.compact)),
+                        helpContent: AnyView(help), footerAccessory: AnyView(exitField),
+                        leadingAction: AnyView(previewButton), error: error, busy: busy, shortcut: .save,
+                        cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
+                WaylineFormField(title: String(localized: "名称"), inline: true) {
+                    WaylineTextField(title: String(localized: "名称"), text: $draft.name, prompt: String(localized: "留空自动命名", table: "Rules"))
+                }
+                VStack(alignment: .leading, spacing: theme.metrics.medium) {
+                    HStack {
+                        Text("匹配条件").font(theme.fonts.cardTitle)
+                        Spacer()
+                        Text("组内满足任一项，组间同时满足", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    }
+                    RuleApplicationField(lookup: model.ruleApplications, rule: $draft, entry: $entry,
+                                         error: $error, height: height, focus: $focus,
+                                         include: request.fromConnection ? $includeApp : nil)
+                        .id(RuleEditorField.apps)
+                    addresses(height: height).id(RuleEditorField.hosts)
+                    ports.id(RuleEditorField.ports)
+                }
+            }
+            .background {
+                RuleEditorKeys { field in
+                    guard !busy, review == nil, included(field) else { return false }
+                    focus = field
+                    return true
+                }
+            }
+            .onChange(of: focus) { _, field in
+                if let field { scroll.scrollTo(field) }
+            }
+            .onAppear {
+                focus = request.editingPorts ? .ports : includeApp ? .apps : .hosts
+            }
+            .onChange(of: entry.text) { error = nil }
+            .onChange(of: hosts) { error = nil }
+            .onChange(of: draft) { error = nil }
+            .onChange(of: [includeApp, includeHost, includePort]) { error = nil }
+            .popover(item: $review) { rule in
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("请核对新识别的应用和通配范围", tableName: "Rules").font(theme.fonts.section)
+                    RuleRecognitionList(items: rule.applications.map(\.summary))
+                    HStack {
+                        Spacer()
+                        Button(String(localized: "返回编辑", table: "Rules")) { review = nil }.buttonStyle(.waylineSecondary)
+                        Button(String(localized: "确认并保存", table: "Rules")) {
+                            review = nil
+                            persist(rule)
+                        }.buttonStyle(.waylinePrimary).keyboardShortcut("s").disabled(busy)
+                    }
+                }.padding()
+            }
+        }
+    }
+
+    private func included(_ field: RuleEditorField) -> Bool {
+        switch field {
+        case .apps: includeApp
+        case .hosts: includeHost
+        case .ports: includePort
+        }
+    }
+
+    private func addresses(height: CGFloat) -> some View {
+        let report = RuleInputReport(hosts: includeHost ? hosts : "")
+        return VStack(alignment: .leading, spacing: 6) {
+            RuleFieldLabel(field: .hosts, include: request.fromConnection ? $includeHost : nil)
+            RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.168.1.0/24",
+                          text: $hosts, field: .hosts, focus: $focus, invalid: report.issue != nil)
+                .frame(height: height).disabled(!includeHost)
+            RuleFeedback(report: report)
+        }
+    }
+
+    private var ports: some View {
+        var check = PersonalRule()
+        check.name = "端口"
+        check.exit = .direct
+        check.ports = draft.ports
+        let issue = includePort && !draft.ports.isEmpty ? check.issue : nil
+        return WaylineFormField(title: nil, error: issue) {
+            HStack(spacing: theme.metrics.medium) {
+                RuleFieldLabel(field: .ports, include: request.fromConnection ? $includePort : nil)
+                WaylineField(focused: focus == .ports, invalid: issue != nil) {
+                    TextField(String(localized: "任意端口", table: "Rules"), text: $draft.ports)
+                        .focused($focus, equals: .ports).accessibilityLabel("目标端口")
+                        .help(String(localized: "用 / 分隔端口，用 - 表示范围，如 80/443/8000-8100", table: "Rules"))
+                }.disabled(!includePort)
+                Text("协议").font(theme.fonts.label).fixedSize().padding(.leading, 12)
+                WaylineSegments(title: String(localized: "协议"), values: PersonalRule.Transport.allCases,
+                                selection: $draft.transport, subdued: true) { $0.localizedTitle }
+                    .frame(width: 218)
+            }
+        }
+    }
+
+    private var exitField: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.small) {
+            Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
+            RuleOutletCard(model: model, rule: draft, compact: true) { draft.exit = $0 }
+        }
+    }
+
+    private var previewButton: some View {
+        Button("匹配预览", systemImage: "eye") {
+            matchPreview = preview() ?? String(localized: "请先检查匹配条件并选择出口。", table: "Rules")
+        }.buttonStyle(.link).foregroundStyle(theme.colors.accent)
+            .popover(isPresented: Binding(get: { matchPreview != nil }, set: { if !$0 { matchPreview = nil } })) {
+                WaylineHelpPopover(title: String(localized: "匹配预览"), width: 430) {
+                    RulePreview(text: matchPreview ?? "")
+                }
+            }
+    }
+
+    private var help: some View {
+        WaylineHelpPopover(title: String(localized: "匹配条件")) {
+            Text("至少设置一个条件。留空表示任意，同一栏内匹配任一项即可，已设置的各栏需同时满足。", tableName: "Rules")
+            if request.fromConnection { Text("勾选要沿用的连接条件，协议可单独设置。", tableName: "Rules") }
+            Text("应用程序  ⌘1", tableName: "Rules").font(theme.fonts.label)
+            Text("用分号或换行分隔，也可拖入应用或可执行文件。整个应用包含包内辅助进程，需能识别连接来源。", tableName: "Rules")
+            Text("用 Editor.app 或 id:com.example.Editor 查找应用。名称含分号时用双引号包住整项。", tableName: "Rules")
+            Text("* 匹配任意个字符，? 匹配一个字符。路径通配区分大小写，不跨 /。开头加 = 可精确匹配原文。", tableName: "Rules")
+            Text("目标地址  ⌘2", tableName: "Rules").font(theme.fonts.label)
+            Text("用分号或换行分隔域名、IP 或网段。*.example.org 匹配子域名，根域名 example.org 需要单独添加。", tableName: "Rules")
+            Text("目标端口  ⌘3", tableName: "Rules").font(theme.fonts.label)
+            Text("用 / 分隔端口，用 - 表示范围，如 80/443/8000-8100。协议可单独设置。回车换行，⌘S 保存。", tableName: "Rules")
+        }
+    }
+
+    private func preview() -> String? {
+        if includeHost && RuleInputReport(hosts: hosts).issue != nil { return nil }
+        var copy = draft
+        var input = entry
+        if includeApp {
+            guard (try? input.apply(to: &copy, using: model.ruleApplications)) != nil, input.pending.isEmpty else { return nil }
+        }
+        let rule = resolved(copy)
+        guard rule.issue == nil else { return nil }
+        return model.core.preview(rule, target: model.outlet(rule.exit).title)
+    }
+
+    private func save() {
+        guard !saving && !personal.busy else { return }
+        var copy = draft
+        var needsReview = false
+        if includeApp {
+            var input = entry
+            do {
+                needsReview = try input.apply(to: &copy, using: model.ruleApplications)
+            } catch { focus = .apps; self.error = sourceMessage(error); return }
+            if !input.pending.isEmpty {
+                draft = copy
+                entry = input
+                focus = .apps
+                error = String(localized: "请选择或移除未确定的应用。", table: "Rules")
+                return
+            }
+        }
+        if includeHost, let issue = RuleInputReport(hosts: hosts).issue {
+            focus = .hosts
+            error = issue
+            return
+        }
+        let rule = resolved(copy)
+        if let issue = rule.issue {
+            if rule.exit != nil && !rule.ports.isEmpty { focus = .ports }
+            error = issue
+            return
+        }
+        if model.outlet(rule.exit).invalid && rule.enabled {
+            error = String(localized: "出口不可用，请更换出口或停用此规则。", table: "Rules")
+            return
+        }
+        error = nil
+        if needsReview { review = rule }
+        else { persist(rule) }
+    }
+
+    private func persist(_ rule: PersonalRule) {
+        var rows = personal.value.rules
+        if let index = rows.firstIndex(where: { $0.id == rule.id }) { rows[index] = rule }
+        else if let after = request.after, let index = rows.firstIndex(where: { $0.id == after }) {
+            rows.insert(rule, at: index + 1)
+        } else { rows.append(rule) }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await personal.saveRules(rows, revision: request.revision)
+                completed(rule.id)
+                dismiss()
+            } catch { self.error = sourceMessage(error) }
+        }
+    }
+}
