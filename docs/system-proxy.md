@@ -38,7 +38,7 @@ Debug 使用独立的 Mach 服务、安装记录和恢复目录。Helper 只信�
 
 [SystemCapture](../Wayline/App/SystemCapture.swift) 按顺序执行变更。Runtime 验证监听后才申请接管。HTTP 和 HTTPS 优先共用 HTTP 端口，SOCKS5 优先独立端口，各自可回退 Mixed。开启认证时拒绝接管。启用的手动代理、PAC 或自动发现会阻止接管，保留原设置。自动选择取 IPv4、IPv6 主服务中首个可用物理服务。手动选择可多选，必须包含该服务。不按 utun 编号识别 VPN。
 
-[事务](../Packages/WaylineKit/Sources/WaylineSystemProxy/Transaction.swift) 持有文件锁与 SCPreferences 锁，先写入原值和意图，再提交、应用和读回。只有已保存配置与动态全局代理都匹配才发布成功。恢复文件为 root 私有 `/Library/Wayline/Recovery/recovery.plist`，目录 0700，文件 0600，含原始配置，禁止复制进日志或备份。校验失败时停止自动写入。按服务 ID 逐项恢复，以启用标志、地址和端口为一组，例外列表与简单主机名单独比较。外部变化保留，发生冲突时退出整次接管。系统没有可供该接口使用的写入者身份，完全相同的外部重写无法识别。
+[事务](../Packages/WaylineKit/Sources/WaylineProxyService/Transaction.swift) 持有文件锁与 SCPreferences 锁，先写入原值和意图，再提交、应用和读回。只有已保存配置与动态全局代理都匹配才发布成功。恢复文件为 root 私有 `/Library/Wayline/Recovery/recovery.plist`，目录 0700，文件 0600，含原始配置，禁止复制进日志或备份。校验失败时停止自动写入。按服务 ID 逐项恢复，以启用标志、地址和端口为一组，例外列表与简单主机名单独比较。外部变化保留，发生冲突时退出整次接管。系统没有可供该接口使用的写入者身份，完全相同的外部重写无法识别。
 
 网络事件合并后重读，服务集合变化且原配置仍完整匹配时按偏好恢复并尝试转移。没有合适主服务或存在冲突时可能需要重新手动开启。网络短暂变化不会触发内核重启。正常关闭接管默认保留本地代理。受控重启先恢复系统设置，重新核验监听后才恢复接管，期间可能直连。热重载保持监听。Controller 样本失败时有限复查，接管期间至多每分钟尝试一次受控重启。没有 Kill Switch。
 

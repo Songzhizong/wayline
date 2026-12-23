@@ -34,6 +34,15 @@ if ! python3 -c 'import ds_store, mac_alias' 2>/dev/null; then
     python3 -m pip install --target "$PYTHONPATH" ds_store==1.3.4 mac_alias==2.2.4
 fi
 xcrun swift "$layout/Background.swift" "$stage/install.tiff"
+baseline="${WAYLINE_BASELINE_DIR:-$stage/baseline}"
+if [[ -z "${WAYLINE_BASELINE_DIR:-}" ]]; then
+    mkdir "$baseline"
+    python3 -I Scripts/release-baseline.py "$baseline"
+fi
+prior=("$baseline"/Wayline-*-Apple-Silicon.dmg)
+[[ ${#prior[@]} == 1 && -f "${prior[0]}" ]] || { echo 'Expected one baseline DMG pair' >&2; exit 1; }
+prior_base="${prior[0]%-Apple-Silicon.dmg}"
+[[ -f "$prior_base-Intel.dmg" ]]
 package_slice() (
 slice="$1"
 case "$slice" in
@@ -79,12 +88,18 @@ mounted=true
 cmp "$stage/$base-Install.txt" "$work/mount/安装说明.txt"
 cmp "$stage/install.tiff" "$work/mount/.background/install.tiff"
 verify_app "$work/mount/Wayline.app"
+./Scripts/verify-helper-update.sh "$prior_base-$chip.dmg" "$work/mount/Wayline.app" "$leaf" "$slice" || {
+    status=$?
+    [[ $status == 3 ]] || exit "$status"
+    touch "$stage/helper-change"
+}
 hdiutil detach -quiet "$work/mount"
 mounted=false
 mv "$work/$name.dmg" "$stage/"
 )
 package_slice arm64
 package_slice x86_64
+[[ ! -e "$stage/helper-change" ]] || exit 1
 (
     cd "$stage"
     for item in *.dmg *.tar.gz; do

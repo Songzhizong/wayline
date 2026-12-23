@@ -10,9 +10,11 @@ let package = Package(
         ],
     dependencies: [.package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.1")],
     targets: [
-        .target(name: "WaylineDomain"),
-        .target(name: "WaylineSystemProxy", dependencies: ["WaylineDomain"]),
-        .executableTarget(name: "WaylineHelper", dependencies: ["WaylineSystemProxy"]),
+        .target(name: "WaylineNetworkValues"),
+        .target(name: "WaylineDomain", dependencies: ["WaylineNetworkValues"]),
+        .target(name: "WaylineProxyService", dependencies: ["WaylineNetworkValues"]),
+        .target(name: "WaylineSystemProxy", dependencies: ["WaylineDomain", "WaylineProxyService"]),
+        .executableTarget(name: "WaylineHelper", dependencies: ["WaylineProxyService"]),
         .target(name: "CWaylineHTTP", linkerSettings: [.linkedLibrary("curl")]),
         .target(name: "WaylineRuntime", dependencies: ["WaylineDomain", "WaylineApplication", "WaylineRuntimeAPI", "WaylineCoreSPI"]),
         .target(name: "WaylineBridgeMihomo", dependencies: [
@@ -23,7 +25,7 @@ let package = Package(
         .target(name: "WaylineRuntimeAPI", dependencies: ["WaylineDomain", "WaylineApplication"]),
         .target(name: "WaylineCoreSPI", dependencies: ["WaylineDomain", "WaylineRuntimeAPI"]),
         .target(name: "WaylineMock", dependencies: ["WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineApplication", "WaylineDomain"]),
-        .testTarget(name: "WaylineKitTests", dependencies: [
+        .testTarget(name: "WaylineKitTests", dependencies: ["WaylineProxyService",
             "WaylineSystemProxy", "WaylineDomain", "WaylineApplication", "WaylinePersistence", "WaylineMock", "WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineBridgeMihomo", "WaylineRuntime", "Yams"
         ])
     ]

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import WaylineSystemProxy
+@testable import WaylineProxyService
 
 private final class MemoryPreferences: ProxyBackend {
     static var absent: ProxySnapshot { ProxySnapshot(present: false, enabled: false, configuration: nil) }

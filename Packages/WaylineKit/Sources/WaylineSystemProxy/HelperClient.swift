@@ -1,3 +1,4 @@
+import WaylineProxyService
 import Foundation
 import ServiceManagement
 import os

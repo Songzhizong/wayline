@@ -1,7 +1,7 @@
 import Foundation
 import SystemConfiguration
 import Testing
-@testable import WaylineSystemProxy
+@testable import WaylineProxyService
 
 @Test func macProxyPhysicalServicesOnly() {
     #expect(MacProxyBackend.physical(kSCNetworkInterfaceTypeIEEE80211, bsd: "en0"))

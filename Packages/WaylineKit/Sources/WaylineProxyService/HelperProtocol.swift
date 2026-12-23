@@ -49,7 +49,8 @@ public enum HelperIdentity {
     }
 }
 
-@objc public protocol WaylineHelperProtocol {
+// Preserve the original Objective-C name used by existing XPC peers.
+@objc(_TtP18WaylineSystemProxy21WaylineHelperProtocol_) public protocol WaylineHelperProtocol {
     func handshake(_ nonce: String, version: Int, reply: @escaping @Sendable (String, Int, Int32, String) -> Void)
     func start(_ session: String, plan: Data, reply: @escaping @Sendable (Int) -> Void)
     func verify(_ session: String, reply: @escaping @Sendable (Int) -> Void)

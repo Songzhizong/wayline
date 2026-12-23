@@ -1,6 +1,11 @@
 name: Build Wayline Release
 on:
   workflow_dispatch:
+    inputs:
+      allow_helper_change:
+        description: "Allow an intentional Helper change requiring administrator authorization"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
           WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
         run: |
           ./Scripts/test.sh
-          ./Scripts/dmg.sh
+          WAYLINE_ALLOW_HELPER_CHANGE="${{ inputs.allow_helper_change }}" ./Scripts/dmg.sh
           ./Scripts/test-update-image.sh dist/*.dmg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

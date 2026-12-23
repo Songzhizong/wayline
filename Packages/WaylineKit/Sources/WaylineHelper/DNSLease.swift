@@ -1,6 +1,6 @@
 import Foundation
 import SystemConfiguration
-import WaylineSystemProxy
+import WaylineProxyService
 
 /// Closing the dynamic store session removes only our transient registration.
 /// Nothing is written to a network service, /etc/resolv.conf or /etc/hosts.

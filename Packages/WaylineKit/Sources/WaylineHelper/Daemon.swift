@@ -1,5 +1,5 @@
 import Foundation
-import WaylineSystemProxy
+import WaylineProxyService
 
 private final class Endpoint: NSObject, WaylineHelperProtocol {
     let lease: HelperLease

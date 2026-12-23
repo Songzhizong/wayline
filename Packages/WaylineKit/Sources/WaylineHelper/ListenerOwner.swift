@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import Security
-import WaylineSystemProxy
+import WaylineProxyService
 
 struct ListenerOwner {
     let uid: uid_t

@@ -26,8 +26,10 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/SharedUI | 跨功能业务展示组件。Network 提供节点标识和延迟徽章，Routing 提供出口选择行，Sources 提供配置选择菜单。见[目录分工](wayline-components.md#目录分工) |
 | Wayline/Resources、PreviewContent | 原生资源目录和 Xcode 预览入口 |
 | Packages/WaylineKit | 八个 Swift 库、系统 libcurl 的 C 适配、供命令行链接的聚合静态库和一个 Swift Testing 测试 target |
-| Packages/WaylineKit/Sources/WaylineSystemProxy | 依赖 WaylineDomain。系统代理参数、原生网络配置、恢复事务、租约、XPC 和服务管理 |
-| Packages/WaylineKit/Sources/WaylineHelper | SwiftPM 可执行目标，依赖 WaylineSystemProxy，负责签名监听归属核对和独立恢复。由 Scripts/embed-helper.sh 打包，授权后正式版复制到 /Library/Wayline，开发版独立安装到 /Library/WaylineDev |
+| Packages/WaylineKit/Sources/WaylineSystemProxy | 应用侧系统代理客户端，负责设置转换、服务管理、升级核验和 DNS 探测 |
+| Packages/WaylineKit/Sources/WaylineNetworkValues | 系统代理和领域层共用的绕过列表解析与 DNS 值类型 |
+| Packages/WaylineKit/Sources/WaylineProxyService | 依赖 WaylineNetworkValues，包含原生网络配置、恢复事务、租约、XPC 和安装记录校验 |
+| Packages/WaylineKit/Sources/WaylineHelper | SwiftPM 可执行目标，依赖 WaylineProxyService，负责签名监听归属核对和独立恢复。由 Scripts/embed-helper.sh 打包，授权后正式版复制到 /Library/Wayline，开发版独立安装到 /Library/WaylineDev |
 | WaylineCore | 固定版本的 mihomo Go Module、离线校验与回环运行入口、开发回归脚本。命令行开发构建默认使用本机架构，可显式构建双架构；正式内核跟随发布包架构，签名后嵌入 Contents/Helpers |
 | Configuration | Xcode 基础、调试、发布配置与命令行应用元数据 |
 | Scripts、Fixtures | 本地开发命令及跨模块样例约定 |
