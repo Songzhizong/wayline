@@ -5,8 +5,8 @@ import WaylineDomain
 
 struct SubscriptionsView: View {
     @Environment(\.wayline) private var theme
+    @Environment(OverviewModel.self) private var model
     let store: SubscriptionStore
-    let compact: Bool
     @ViewState private var adding = false
 
     @ViewState private var choosing = false
@@ -24,23 +24,26 @@ struct SubscriptionsView: View {
     var body: some View {
         let metrics = theme.metrics
         GeometryReader { geo in
-            HStack(alignment: .top, spacing: 0) {
-                if store.items.count > 1 && !compact {
-                    WaylineScrollView {
-                        VStack(alignment: .leading, spacing: metrics.cardGap) {
-                            HStack {
-                                Text("全部配置").font(theme.fonts.itemTitle)
-                                WaylineCountBadge(store.items.count)
-                            }.padding(.vertical, metrics.small).padding(.leading, 5)
+            VStack(alignment: .leading, spacing: 0) {
+                if store.items.count > 1 && !store.loadFailed {
+                    ScrollView(.horizontal) {
+                        HStack {
                             ForEach(store.items) { item in
-                                SubscriptionSummary(item: item, store: store)
+                                Button {
+                                    store.select(item.id)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        ProfileArtwork(local: item.isLocal, size: 20)
+                                        Text(store.displayLabel(for: item))
+                                        if model.profile == item.id.uuidString { WaylineTag(String(localized: "使用中"), kind: .highlighted) }
+                                    }
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                }.buttonStyle(.waylineRow)
+                                    .waylineListRow(.compact, selected: store.selectedID == item.id, radius: metrics.fieldRadius)
+                                    .accessibilityAddTraits(store.selectedID == item.id ? .isSelected : [])
                             }
-                        }
-                        .padding(.leading, metrics.large)
-                        .padding(.trailing, metrics.cardGap / 2)
-                        .padding(.vertical, metrics.large)
-                    }
-                    .frame(width: min(350, max(272, geo.size.width * 0.325)))
+                        }.padding(.horizontal, metrics.large)
+                    }.padding(.top, metrics.medium)
                 }
                 if store.loadFailed {
                     WaylineErrorState(String(localized: "无法读取配置", table: "Subscriptions"), detail: store.errorMessage ?? String(localized: "请检查本地配置目录的访问权限后重试。", table: "Subscriptions"), actions: {
@@ -50,12 +53,11 @@ struct SubscriptionsView: View {
                     WaylineScrollView {
                         VStack(spacing: metrics.cardGap) {
                             SubscriptionDetail(item: item, store: store,
-                                               compact: geo.size.width - (store.items.count > 1 && !compact
-                                                   ? min(350, geo.size.width * 0.325) : 0) < 770) {
+                                               compact: geo.size.width < 770) {
                                 chooseFile(replacing: item.id)
                             }
                         }
-                            .padding(.leading, store.items.count == 1 || compact ? metrics.large : metrics.cardGap / 2)
+                            .padding(.leading, metrics.large)
                             .padding(.trailing, metrics.large).padding(.vertical, metrics.large)
                     }
                     .id(item.id)
@@ -101,17 +103,10 @@ struct SubscriptionsView: View {
             }
         }
         .toolbar {
-            WaylinePageHeader(title: Destination.subscriptions.localizedTitle) {
-                if compact, store.items.count > 1, let item = store.selected, !store.loadFailed {
-                    ConfigurationMenu(purpose: .browse, choices: store.items.map(\.id),
-                                      selection: Binding(get: { item.id }, set: { store.select($0) })) { id in
-                        store.items.first(where: { $0.id == id }).map { store.displayLabel(for: $0) } ?? String(localized: "配置不可用")
-                    }.frame(maxWidth: 220)
-                }
-            }
+            WaylinePageHeader(title: Destination.subscriptions.localizedTitle) {}
             if store.items.count > 1 && store.items.contains(where: { !$0.isLocal }) {
                 ToolbarItem {
-                    Button("更新订阅", systemImage: "arrow.triangle.2.circlepath") {
+                    Button(String(localized: "更新全部订阅", table: "Subscriptions"), systemImage: "arrow.triangle.2.circlepath") {
                         for item in store.items where !item.isLocal { store.refresh(item.id) }
                     }
                         .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(!store.busy.isEmpty).keyboardShortcut("r")
@@ -151,7 +146,7 @@ struct SubscriptionsView: View {
                 DialogSection { DialogField(title: String(localized: "配置名称", table: "Subscriptions"), text: $title, autofocus: true) }
             }
         }
-        .sheet(isPresented: $adding) { AddSubscription(store: store) }
+        .sheet(isPresented: $adding) { SubscriptionForm(store: store) }
     }
 }
 
@@ -160,7 +155,7 @@ struct IntervalPicker: View {
 
     var body: some View {
         WaylinePicker(title: String(localized: "更新间隔"), selection: $hours,
-                      choices: [1, 3, 6, 12, 24, 48].map { ($0, "每 \($0) 小时") },
+                      choices: [1, 3, 6, 12, 24, 48].map { ($0, String(localized: "每 \($0) 小时")) },
                       style: .compact, placeholder: String(localized: "每 \(hours) 小时"))
     }
 }

@@ -1,7 +1,15 @@
 import SwiftUI
 import WaylineApplication
+import WaylineDomain
 
-struct AddSubscription: View {
+struct SubscriptionEditDraft: Identifiable {
+    let item: Subscription
+    let address: URL
+    var id: UUID { item.id }
+}
+
+struct SubscriptionForm: View {
+    let original: SubscriptionEditDraft?
 
     let store: SubscriptionStore
     @Environment(\.dismiss) private var dismiss
@@ -12,16 +20,30 @@ struct AddSubscription: View {
     @ViewState private var automatic = true
     @ViewState private var hours = 12
 
+    init(store: SubscriptionStore, original: SubscriptionEditDraft? = nil) {
+        self.store = store
+        self.original = original
+        _address = State(initialValue: original?.address.absoluteString ?? "")
+        _name = State(initialValue: original?.item.name ?? "")
+        _automatic = State(initialValue: original?.item.automatic ?? true)
+        _hours = State(initialValue: original?.item.hours ?? 12)
+        _expanded = State(initialValue: original != nil)
+    }
+
     private var url: URL? { subscriptionURL(address) }
 
     var body: some View {
-        FrostDialog(size: .standard, title: String(localized: "添加订阅", table: "Subscriptions"), subtitle: String(localized: "粘贴服务商提供的链接，自动获取并更新配置。", table: "Subscriptions"),
-                    symbol: "link", error: store.errorMessage, enabled: url != nil,
-                    cancel: { dismiss() }, primary: String(localized: "添加订阅", table: "Subscriptions"), submit: submit) {
+        FrostDialog(size: .standard, title: original == nil ? String(localized: "添加订阅", table: "Subscriptions") : String(localized: "编辑订阅", table: "Subscriptions"), subtitle: original != nil ? "" : String(localized: "粘贴服务商提供的链接，自动获取并更新配置。", table: "Subscriptions"),
+                    symbol: "link", error: store.errorMessage, enabled: url != nil && !(original.map { store.busy.contains($0.id) } ?? false),
+                    cancel: { dismiss() }, primary: original == nil ? String(localized: "添加订阅", table: "Subscriptions") : String(localized: "保存"), submit: submit) {
             DialogSection {
                 WaylineFormField(title: String(localized: "订阅地址", table: "Subscriptions")) {
                     WaylineField(symbol: "link", focused: focus, invalid: !address.isEmpty && url == nil) {
-                        SecureField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $address).focused($focus).accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
+                        TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $address).focused($focus).accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
+                        if original != nil {
+                            WaylineCopyButton(title: String(localized: "复制")) { address }
+                                .buttonStyle(.waylineIcon).controlSize(.small)
+                        }
                         PasteSubscriptionLink(text: $address) { focus = true }
                     }
                 }
@@ -53,6 +75,11 @@ struct AddSubscription: View {
 
     private func submit() {
         guard let url else { return }
+        if let original {
+            if store.updateSubscription(original.item, url: url, previous: original.address,
+                                        name: name, automatic: automatic, hours: hours) { dismiss() }
+            return
+        }
         if store.addSource(url, name: name, automatic: automatic, hours: hours) { dismiss() }
     }
 }

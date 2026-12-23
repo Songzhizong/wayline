@@ -25,7 +25,7 @@ struct OverviewProfile: View {
                                              reset: "", label: { model.label($0) })
                     } label: {
                         if let item {
-                            SourceIcon(artwork: item.artwork, size: 32)
+                            ProfileArtwork(local: item.isLocal, size: 32)
                         } else {
                             Image(systemName: "square.3.layers.3d").foregroundStyle(theme.colors.accent)
                         }

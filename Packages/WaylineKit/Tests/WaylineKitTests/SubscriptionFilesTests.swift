@@ -1334,3 +1334,32 @@ dns: {enable: true}
     await #expect(throws: (any Error).self) { try await repo.document(item, cacheForEditing: false) }
     await #expect(throws: (any Error).self) { try await repo.catalog(item, label: first.label, revision: 0) }
 }
+
+@Test @MainActor func editingAddressRetainsLastGoodCacheAndChangesNextFetch() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let first = try #require(subscriptionURL("https://example.org/first"))
+    let second = try #require(subscriptionURL("https://new.example.org/second"))
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: SourceFiles(directory: root)) { url in
+        guard url == first else { throw Subscription.Failure.network }
+        return SubscriptionPayload(data: Data("proxies: [{name: Example, type: http, server: example.org, port: 80}]".utf8))
+    }
+    let store = SubscriptionStore(repository: files)
+    #expect(store.addSource(first))
+    try await settle(store)
+    let item = try #require(store.selected)
+    let version = try #require(item.cacheID)
+    #expect(store.updateSubscription(item, url: first, previous: first, name: "Example A", automatic: false, hours: 6))
+    #expect(store.busy.isEmpty)
+    let renamed = try #require(store.selected)
+    #expect(renamed.name == "Example A" && !renamed.automatic && renamed.hours == 6)
+    #expect(!store.updateSubscription(item, url: second, previous: first, name: "Stale", automatic: true, hours: 3))
+    #expect(store.updateSubscription(renamed, url: second, previous: first, name: "Example B", automatic: true, hours: 24))
+    try await settle(store)
+    let reopened = SubscriptionStore(repository: files)
+    let saved = try #require(reopened.selected)
+    #expect(try reopened.address(for: saved) == second)
+    #expect(saved.name == "Example B" && saved.automatic && saved.hours == 24)
+    #expect(saved.host == second.host && saved.failed && saved.cacheID == version)
+    #expect(!reopened.changeAddress(first.absoluteString, previous: first, id: item.id))
+}

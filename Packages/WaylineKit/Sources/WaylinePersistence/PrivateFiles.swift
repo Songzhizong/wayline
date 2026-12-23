@@ -30,6 +30,7 @@ enum PrivateFiles {
 struct SourceFiles: SubscriptionSecrets {
     let directory: URL
     func file(_ id: UUID) -> URL { directory.appending(path: "\(id.uuidString)/source.json") }
+    func replace(_ data: Data, id: UUID) throws { try PrivateFiles.write(data, to: file(id)) }
     func insert(_ data: Data, id: UUID) throws {
         try PrivateFiles.directory(directory)
         try PrivateFiles.write(data, to: file(id), replace: false)

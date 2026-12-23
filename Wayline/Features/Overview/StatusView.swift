@@ -52,7 +52,7 @@ struct StatusView: View {
                 Button { model.togglePower() } label: {
                     Image(systemName: "power").font(.system(size: compact ? 22 : 26, weight: .semibold))
                         .foregroundStyle(.white).frame(width: compact ? 48 : 62, height: compact ? 48 : 62)
-                        .background(theme.colors.action, in: Circle())
+                        .background(model.running ? theme.colors.action : Color.gray, in: Circle())
                         .contentShape(Circle())
                 }.accessibilityLabel(model.powerAction).help(model.powerAction)
             }.frame(maxHeight: .infinity)

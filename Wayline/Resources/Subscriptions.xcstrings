@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "编辑订阅" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Subscription"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑订阅"
+          }
+        }
+      }
+    },
+    "更新全部订阅" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update All Subscriptions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新全部订阅"
+          }
+        }
+      }
+    },
     " · %lld 个独立节点" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82,23 +116,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : " 引用了已移除的资源。"
-          }
-        }
-      }
-    },
-    " 手动更新" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " Manual update"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " 手动更新"
           }
         }
       }
@@ -337,23 +354,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : " 类型已变更，请重设成员。"
-          }
-        }
-      }
-    },
-    " 自动更新" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " Automatic update"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " 自动更新"
           }
         }
       }
@@ -5941,23 +5941,6 @@
         }
       }
     },
-    "导入失败，已保留原副本" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The import failed, and the original copy has been retained"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导入失败，已保留原副本"
-          }
-        }
-      }
-    },
     "导入文件" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6209,23 +6192,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未添加节点"
-          }
-        }
-      }
-    },
-    "已保存在本机" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved on this machine"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已保存在本机"
           }
         }
       }
@@ -9007,23 +8973,6 @@
         }
       }
     },
-    "未能导入文件" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to import the file"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未能导入文件"
-          }
-        }
-      }
-    },
     "未选择配置时使用我的代理。选中配置后，仅动态引入所选配置的独立节点。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9491,23 +9440,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在导入…"
-          }
-        }
-      }
-    },
-    "正在更新…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is being updated…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在更新…"
           }
         }
       }
@@ -14373,23 +14305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重命名将同步更新 %lld 处引用"
-          }
-        }
-      }
-    },
-    "重命名配置" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rename the configuration"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重命名配置"
           }
         }
       }

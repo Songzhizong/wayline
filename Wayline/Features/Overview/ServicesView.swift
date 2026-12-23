@@ -33,7 +33,7 @@ struct ServicesView: View {
                         if count < results.count { WaylineStatusBadge(.init(String(localized: "\(results.count - count) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
                     }
                 }.font(theme.fonts.caption).frame(height: 23)
-                ServiceScrollView {
+                ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(model.targets) { target in
                             ServiceTile(model: model, target: target)
@@ -52,6 +52,8 @@ struct ServicesView: View {
                         }
                     }
                 }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .sheet(item: $editing) { item in ServiceEditor(model: model, draft: item) }
@@ -109,43 +111,6 @@ struct ServicesView: View {
         let item = items.remove(at: source)
         items.insert(item, at: index)
         model.saveTargets(items)
-    }
-}
-
-private struct ServiceScrollMetrics: Equatable {
-    var offset: CGFloat = 0
-    var height: CGFloat = 0
-    var viewport: CGFloat = 0
-}
-
-private struct ServiceScrollView<Content: View>: View {
-    @Environment(\.wayline) private var theme
-    @ViewBuilder let content: () -> Content
-    @ViewState private var metrics = ServiceScrollMetrics()
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            content().padding(.trailing, 10)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: ServiceScrollMetrics.self) { scroll in
-            ServiceScrollMetrics(offset: scroll.visibleRect.minY, height: scroll.contentSize.height,
-                                 viewport: scroll.containerSize.height)
-        } action: { _, metrics in self.metrics = metrics }
-        .overlay(alignment: .topTrailing) {
-            if metrics.viewport > 0, metrics.height > metrics.viewport + 1 {
-                let thumb = min(metrics.viewport, max(24, metrics.viewport * metrics.viewport / metrics.height))
-                let travel = metrics.viewport - thumb
-                let offset = travel * metrics.offset / (metrics.height - metrics.viewport)
-                Capsule()
-                    .fill(theme.colors.muted.opacity(0.72))
-                    .frame(width: 6, height: thumb)
-                    .padding(.trailing, 2)
-                    .offset(y: min(travel, max(0, offset)))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 }
 

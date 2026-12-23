@@ -111,6 +111,67 @@ public final class SubscriptionStore {
         }
     }
 
+    private var previewAddresses: [UUID: URL] = [:]
+
+    public func address(for item: Subscription) throws -> URL? {
+        guard !item.isLocal else { return nil }
+        if let repository { return try repository.address(item.id) }
+        return previewAddresses[item.id] ?? URL(string: "https://example.org/sub/" + item.id.uuidString)
+    }
+
+    public func changeAddress(_ text: String, previous: URL, id: UUID) -> Bool {
+        guard let item = items.first(where: { $0.id == id }), let url = subscriptionURL(text) else { return false }
+        return updateSubscription(item, url: url, previous: previous, name: item.name, automatic: item.automatic, hours: item.hours)
+    }
+
+    public func updateSubscription(_ original: Subscription, url: URL, previous: URL, name: String,
+                                   automatic: Bool, hours: Int) -> Bool {
+        let id = original.id
+        guard !loadFailed, !busy.contains(id), editing != id,
+              let index = items.firstIndex(where: { $0.id == id && !$0.isLocal }),
+              let host = subscriptionURL(url.absoluteString)?.host else { return false }
+        var item = items[index]
+        guard item.addressRevision == original.addressRevision, item.name == original.name,
+              item.hours == original.hours, item.automatic == original.automatic else {
+            errorMessage = SourceIssue.stale.message
+            return false
+        }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.name = title.isEmpty ? host : title
+        if item.name != original.name || title.isEmpty { item.awaitingTitle = title.isEmpty ? true : nil }
+        item.automatic = automatic
+        item.hours = hours
+        guard item.name == host || safeSourceName(item.name, address: url) else {
+            errorMessage = String(localized: "来源名称不能包含订阅地址或凭据。", table: "Subscriptions")
+            return false
+        }
+        if url.absoluteString == previous.absoluteString {
+            guard (try? address(for: item))?.absoluteString == previous.absoluteString else {
+                errorMessage = SourceIssue.stale.message
+                return false
+            }
+            guard item != items[index] else { return true }
+            var next = items
+            next[index] = item
+            guard commit(next) else { return false }
+            emit(.sourceEdit, id, nil)
+            return true
+        }
+        item.host = host
+        item.addressRevision = UUID()
+        do {
+            if let repository { try repository.replaceAddress(url, previous: previous, item: item, replacing: items) }
+            else { previewAddresses[id] = url }
+            items[index] = item
+            emit(.sourceEdit, id, nil)
+            refresh(id)
+            return true
+        } catch {
+            errorMessage = (error as? SourceIssue)?.message ?? Subscription.Failure.storage.message
+            return false
+        }
+    }
+
     public func addSource(_ url: URL, name: String = "", automatic: Bool = true, hours: Int = 12) -> Bool {
         guard let host = subscriptionURL(url.absoluteString)?.host else { return false }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,6 +204,7 @@ public final class SubscriptionStore {
             try? repository?.discard(item.id)
             return false
         }
+        if repository == nil { previewAddresses[item.id] = url }
         selectedID = item.id
         added = true
         emit(.sourceAdded, item.id, nil)

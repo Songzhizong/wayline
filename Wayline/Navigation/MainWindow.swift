@@ -290,7 +290,7 @@ struct MainWindow: View {
         case .overview, .proxies:
             frequentPages
         case .subscriptions:
-            SubscriptionsView(store: subscriptions, compact: detailWidth < 960).environment(model)
+            SubscriptionsView(store: subscriptions).environment(model)
         case .connections:
             ConnectionsView(session: session) { page = $0 }
         case .dns:

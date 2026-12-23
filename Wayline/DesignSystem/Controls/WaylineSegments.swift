@@ -16,6 +16,8 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
     let label: (Value) -> String
     @ViewBuilder let content: (Value) -> Content
 
+    private let trackInset: CGFloat = 3
+
     private var compact: Bool { controlSize == .small || controlSize == .mini }
     private var height: CGFloat {
         if compact { return 28 }
@@ -43,7 +45,7 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
                 } label: {
                     // Reserve the intrinsic height of custom labels, including two-line summaries.
                     item(value).hidden()
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: height - 6)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: height - 2 * trackInset)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -71,14 +73,15 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
                         segments(at: CGFloat(index), stretch: 0, in: geometry.size)
                     }
                 } else {
-                    labels(theme.colors.ink)
+                    track(in: geometry.size, selection: nil)
+                    labels()
                 }
             }
             .accessibilityHidden(true)
         }
-        .padding(3)
+        .padding(trackInset)
+        .contentShape(Rectangle())
         .opacity(enabled ? 1 : 0.5)
-        .modifier(SegmentSurface(subdued: subdued))
         .accessibilityElement(children: .contain).accessibilityLabel(title)
         .onKeyPress(.leftArrow) { move(-1) }
         .onKeyPress(.rightArrow) { move(1) }
@@ -116,39 +119,38 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
         let extra = max(0, min(step * stretch / 2, left, size.width - left - step))
         let rect = CGRect(x: left - extra, y: 0, width: step + 2 * extra, height: size.height)
         let shape = RoundedRectangle(cornerRadius: theme.metrics.iconRadius)
-        // Cut both label colors along the same moving edge, including during a reversal.
-        let inside = shape.path(in: rect)
-        let outside = Path { path in
-            path.addRect(CGRect(origin: .zero, size: size))
-            path.addPath(inside)
-        }
-
         return ZStack(alignment: .topLeading) {
-            labels(theme.colors.ink, position: position)
-                .clipShape(outside, style: FillStyle(eoFill: true))
-            Group {
-                if subdued {
-                shape.fill(theme.colors.accent.opacity(0.13))
-            } else if #available(macOS 26.0, *), theme.materials.usesBackdrop {
-                    Color.clear.glassEffect(.regular.tint(theme.colors.action)
-                        .interactive(theme.materials.animation != nil), in: shape)
-                } else {
-                    shape.fill(theme.colors.action)
-                }
-            }
-            .frame(width: rect.width, height: rect.height)
-            .offset(x: rect.minX)
-            labels(subdued ? theme.colors.accent : .white).clipShape(inside)
+            track(in: size, selection: shape.path(in: rect))
+            shape.strokeBorder(theme.materials.controlBorder)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX)
+            labels(position: position)
         }
         .transaction { $0.animation = nil }
     }
 
-    private func labels(_ color: Color, position: CGFloat? = nil) -> some View {
+    @ViewBuilder
+    private func track(in size: CGSize, selection: Path?) -> some View {
+        if !subdued {
+            let bounds = CGRect(origin: .zero, size: size).insetBy(dx: -trackInset, dy: -trackInset)
+            let outline = RoundedRectangle(cornerRadius: theme.metrics.buttonRadius)
+            // Leave the selected segment open to the actual surface behind the control.
+            Path { path in
+                path.addPath(outline.path(in: bounds))
+                if let selection { path.addPath(selection) }
+            }
+            .fill(theme.materials.control, style: FillStyle(eoFill: true))
+            outline.inset(by: 0.5).path(in: bounds)
+                .stroke(theme.materials.controlBorder, lineWidth: 1)
+        }
+    }
+
+    private func labels(position: CGFloat? = nil) -> some View {
         HStack(spacing: 0) {
             ForEach(values.indices, id: \.self) { index in
                 let value = values[index]
                 item(value)
-                    .foregroundStyle(color)
+                    .foregroundStyle(theme.colors.ink)
                     .opacity(isDisabled(value) ? 0.45 : 1)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .leading) {
@@ -161,13 +163,6 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
             }
         }
         .allowsHitTesting(false)
-    }
-}
-
-private struct SegmentSurface: ViewModifier {
-    let subdued: Bool
-    func body(content: Content) -> some View {
-        if subdued { content } else { content.waylineControlSurface() }
     }
 }
 

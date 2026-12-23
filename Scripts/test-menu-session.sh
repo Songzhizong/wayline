@@ -33,8 +33,7 @@ xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayl
     "${sources[@]}" "$work"/*.swift "${objects[@]}" -o "$work/MenuSessionTests"
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
 cp "$work"/Wayline/Resources/Service-*.svg "$work/"
-cp "$work/Wayline/Resources/Icons/Tabler/server-2.svg" "$work/Tabler-server-2.svg"
-cp "$work/Wayline/Resources/Icons/Tabler/route.svg" "$work/Tabler-route.svg"
+cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
 if [[ "${1:-}" == --benchmark-proxies ]]; then
     "$work/MenuSessionTests" --benchmark-proxies
     exit

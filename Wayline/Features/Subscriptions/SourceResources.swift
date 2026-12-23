@@ -41,12 +41,29 @@ extension ResourceKind {
 struct SourceNavigation: View {
     @Binding var tab: SourceTab
 
+    let document: SourceDocument?
+    private let sections: [SourceTab] = [.overview, .nodes, .groups, .rules, .raw]
+
+    private var section: SourceTab {
+        switch tab {
+        case .proxyProviders: .nodes
+        case .ruleProviders: .rules
+        default: tab
+        }
+    }
+
+    private func title(_ value: SourceTab) -> String {
+        guard let kind = value.kind, let document else { return value.localizedTitle }
+        return value.localizedTitle + "  " + document[kind].count.formatted()
+    }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            WaylineSegments(title: String(localized: "配置内容", table: "Subscriptions"), values: SourceTab.allCases, selection: $tab) { $0.localizedTitle }
-                .frame(minWidth: CGFloat(SourceTab.allCases.count) * 68)
-            WaylinePicker(title: String(localized: "配置内容", table: "Subscriptions"), selection: $tab, choices: SourceTab.allCases.map { ($0, $0.localizedTitle) },
-                          style: .compact, showsTitle: true)
+        let selection = Binding(get: { section }, set: { tab = $0 })
+        WaylineSegments(title: String(localized: "配置内容", table: "Subscriptions"), values: sections, selection: selection) { title($0) }
+        if section == .nodes || section == .rules {
+            let entries: [SourceTab] = section == .nodes ? [.nodes, .proxyProviders] : [.rules, .ruleProviders]
+            WaylinePicker(title: String(localized: "配置内容", table: "Subscriptions"), selection: $tab,
+                          choices: entries.map { ($0, title($0)) }, style: .compact)
         }
     }
 }

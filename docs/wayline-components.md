@@ -130,8 +130,8 @@
 | 弹窗分组 | [DialogSection](../Wayline/DesignSystem/Dialogs/DialogSection.swift) | 使用统一的组内边距、边框和字段间距，底栏错误使用公共提示条 |
 | 表单与选择 | [DialogFields](../Wayline/DesignSystem/Dialogs/DialogFields.swift) | `DialogField` 和 `DialogPicker` 通过 WaylineFormField 组合输入框与单选框。保留密文遮罩与多行编辑行为 |
 | 搜索 | [WaylineSearchField](../Wayline/DesignSystem/Controls/WaylineSearchField.swift) | 页面、顶栏、弹窗与选择器统一使用。默认标准尺寸，顶栏用 `.compact`。可用 `label` 保留上方标题、`autofocus` 在打开时聚焦、`endSearch` 结束可收起的搜索。见[搜索框验收](wayline-ui.md#搜索框) |
-| 标签切换与分段单选 | [WaylineSegments](../Wayline/DesignSystem/Controls/WaylineSegments.swift) | 所有横向单选分段统一使用此组件。并排列表内的次级筛选可用 `subdued: true` 显示浅色选中底，主分段保留默认滑块。文字传入 `label`，图标、摘要、计数可通过 `@ViewBuilder` 组合，仍需提供可朗读的标签。见[标签切换](wayline-ui.md#标签切换) |
+| 标签切换与分段单选 | [WaylineSegments](../Wayline/DesignSystem/Controls/WaylineSegments.swift) | 所有横向单选分段统一使用此组件。并排列表内的次级筛选可用 `subdued: true` 省略底槽和分隔线。主分段和次级筛选共用中性选中滑块。文字传入 `label`，图标、摘要、计数可通过 `@ViewBuilder` 组合，仍需提供可朗读的标签。见[标签切换](wayline-ui.md#标签切换) |
 | 已加载出口 | [OutletPicker](../Wayline/SharedUI/Routing/OutletPicker.swift) | 服务检测、DNS 查询共用菜单与当前值，按出口 ID 读取地区 |
 | 节点与延迟 | [MemberIdentity、MemberLabel](../Wayline/SharedUI/Network/MemberIdentity.swift)、[MemberDelay](../Wayline/SharedUI/Network/MemberDelay.swift) | 在[功能层](../Wayline/Features/Nodes/MemberPresentation.swift)解析地区和测速状态。菜单与紧凑行沿用同一名称和地区。组内快捷切换用 `displayMembers`，排序只作用于展示 |
 | 出口选择行 | [ExitOption](../Wayline/SharedUI/Routing/ExitOption.swift) | 全局和规则选择器共用。传入原名、地区、选中及不可用状态，按需显示协议与已有延迟。由调用方保存实际出口 |
-| 跨页面业务展示 | [SourceIcon、UsageBar](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)、[ExitFlag](../Wayline/SharedUI/Network/ExitFlag.swift)、[ServerRegionIcon](../Wayline/SharedUI/Network/ServerRegionIcon.swift)、[ConnectionIcon](../Wayline/Features/Connections/ConnectionTable.swift) | 调用前检查业务值和选择语义，避免只凭外形替换 |
+| 跨页面业务展示 | [ProfileArtwork、UsageBar](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)、[ExitFlag](../Wayline/SharedUI/Network/ExitFlag.swift)、[ServerRegionIcon](../Wayline/SharedUI/Network/ServerRegionIcon.swift)、[ConnectionIcon](../Wayline/Features/Connections/ConnectionTable.swift) | 调用前检查业务值和选择语义，避免只凭外形替换 |

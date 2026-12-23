@@ -60,7 +60,7 @@ struct SubscriptionWelcome: View {
     private var input: some View {
         HStack(spacing: theme.metrics.medium) {
             Image(systemName: "link").font(theme.fonts.rowIcon).foregroundStyle(theme.colors.muted)
-            SecureField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $link)
+            TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $link)
                 .textFieldStyle(.plain).font(theme.fonts.section.weight(.regular))
                 .focused($focused).onSubmit(add)
                 .onChange(of: link) { invalid = false }

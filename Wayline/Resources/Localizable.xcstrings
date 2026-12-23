@@ -6464,7 +6464,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every %lld hour"
+            "value" : "Every %lld h"
           }
         },
         "zh-Hans" : {

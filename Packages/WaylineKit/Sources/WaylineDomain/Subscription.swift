@@ -43,7 +43,8 @@ public struct Subscription: Identifiable, Codable, Equatable, Sendable {
 
     public private(set) var id = UUID()
     public var name: String
-    public let host: String
+    public var host: String
+    public var addressRevision: UUID?
     public let artwork: Artwork
     // An app-created document has no original file.
     public var createdLocally: Bool?

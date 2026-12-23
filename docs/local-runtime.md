@@ -2,7 +2,7 @@
 
 ## 运行范围
 
-普通用户启动一个随应用签名的 Universal 2 WaylineCore。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.35。只提供 127.0.0.1 上的 HTTP、SOCKS5 和 Mixed。IPv6 出站选项不会创建 ::1 监听。关闭局域网访问、清空指定出站网卡后才能启动。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
+普通用户启动一个随应用签名的 WaylineCore。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.35。只提供 127.0.0.1 上的 HTTP、SOCKS5 和 Mixed。IPv6 出站选项不会创建 ::1 监听。关闭局域网访问、清空指定出站网卡后才能启动。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
 
 正式环境从概览本地代理开关、菜单栏或内核设置启停本地代理。概览电源控制[系统接管](system-proxy.md)。仅运行本地代理和恢复上次本地状态沿用保存的启动策略。调试参数 `-RuntimePreview` 使用真实内核及内存数据，初始停止。原模拟预览和样例仍使用 MockEngine。
 

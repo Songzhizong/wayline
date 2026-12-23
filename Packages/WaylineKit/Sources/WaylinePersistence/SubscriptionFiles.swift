@@ -6,9 +6,14 @@ import WaylineApplication
 import WaylineDomain
 
 protocol SubscriptionSecrets: Sendable {
+    func replace(_ data: Data, id: UUID) throws
     func insert(_ data: Data, id: UUID) throws
     func read(_ id: UUID) throws -> Data
     func delete(_ id: UUID) throws
+}
+
+extension SubscriptionSecrets {
+    func replace(_ data: Data, id: UUID) throws { throw Subscription.Failure.storage }
 }
 
 struct SourceAddress: Codable {
@@ -107,6 +112,28 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
     func save(_ items: [Subscription]) throws {
         try write(JSONEncoder().encode(Document(version: 1, items: items)), to: metadata)
+    }
+
+    public func address(_ id: UUID) throws -> URL {
+        guard let url = try JSONDecoder().decode(SourceAddress.self, from: secrets.read(id)).url else {
+            throw Subscription.Failure.credentials
+        }
+        return url
+    }
+
+    public func replaceAddress(_ url: URL, previous: URL, item: Subscription, replacing expected: [Subscription]) throws {
+        try withWriter {
+            guard try load() == expected, try address(item.id) == previous,
+                  let index = expected.firstIndex(where: { $0.id == item.id && !$0.isLocal }) else { throw SourceIssue.stale }
+            var next = expected
+            next[index] = item
+            let old = try secrets.read(item.id)
+            try secrets.replace(JSONEncoder().encode(SourceAddress(url: url)), id: item.id)
+            do { try save(next) } catch {
+                try secrets.replace(old, id: item.id)
+                throw error
+            }
+        }
     }
 
     public func register(_ id: UUID, url: URL) throws {

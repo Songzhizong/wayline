@@ -27,6 +27,9 @@ struct SubscriptionDetail: View {
     @ViewState private var history = false
     @ViewState private var renaming = false
     @ViewState private var draft = ""
+    @ViewState private var subscriptionDraft: SubscriptionEditDraft?
+    @FocusState private var focus: Field?
+    private enum Field { case name }
     private var single: Bool { store.items.count == 1 }
     private var busy: Bool { store.busy.contains(item.id) }
 
@@ -36,7 +39,8 @@ struct SubscriptionDetail: View {
             if document?.version == item.cacheID, document != nil, let error {
                 WaylineNotice(error, kind: .error).dismissible { self.error = nil }
             }
-            SourceNavigation(tab: $tab)
+            SourceNavigation(tab: $tab, document: document)
+            if tab == .overview { sourceSummary }
             if let document, document.version == item.cacheID {
                 if item.targetKindChanged == true {
                     WaylineNotice(String(localized: "更新后有同名节点和策略组互换了类型，请核对相关规则及成员。", table: "Subscriptions"))
@@ -55,7 +59,7 @@ struct SubscriptionDetail: View {
                         Button(String(localized: "启用覆写", table: "Subscriptions")) { apply(.enable(true)) }.buttonStyle(.waylineGhost).controlSize(.small)
                     }
                 }
-                if !document.notices.isEmpty {
+                if !document.notices.isEmpty && (tab == .overview || document.mergeBlocked) {
                     if document.notices.count == 1 {
                         notice(document, 0)
                     } else {
@@ -68,22 +72,12 @@ struct SubscriptionDetail: View {
                 }
                 switch tab {
                 case .overview:
-                    HStack {
-                        if overviewModel.profile == item.id.uuidString {
-                            WaylineStatusBadge(.init(String(localized: "当前配置"), .success), style: .inline, marker: .symbol)
-                            Button("取消使用并直连") { overviewModel.profile = "" }
-                        } else {
-                            Button(String(localized: "设为当前配置", table: "Subscriptions")) { overviewModel.profile = item.id.uuidString }
-                                .disabled(!overviewModel.choices.contains(item.id.uuidString) || busy)
-                        }
-                        if document.local {
-                            Button(String(localized: "默认节点来源（\(document.links.defaults.owners.count)）", table: "Subscriptions")) { editingDefaults = true }
-                        }
-                        Spacer()
-                        Text(overviewModel.runtimeNotice).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                    }.buttonStyle(.waylineGhost).controlSize(.small)
-                    .sheet(isPresented: $editingDefaults) {
-                        MembershipEditor(model: overviewModel, document: document, group: nil)
+                    if document.local {
+                        Button(String(localized: "默认节点来源（\(document.links.defaults.owners.count)）", table: "Subscriptions")) { editingDefaults = true }
+                            .buttonStyle(.waylineGhost).controlSize(.small)
+                            .sheet(isPresented: $editingDefaults) {
+                                MembershipEditor(model: overviewModel, document: document, group: nil)
+                            }
                     }
                     if !document.links.dependencies.subtracting([item.id]).isEmpty {
                         Text(String(localized: "使用其他配置 · ", table: "Subscriptions") + document.links.dependencies.subtracting([item.id]).map { overviewModel.label($0.uuidString) }.sorted().joined(separator: "、"))
@@ -120,7 +114,7 @@ struct SubscriptionDetail: View {
                             }.buttonStyle(.waylineGhost).controlSize(.small).disabled(busy)
                         }
                     }
-                    ResourceOverview(document: document, compact: compact, tab: $tab)
+
                 case .raw:
                     RawSourceView(document: document, revealed: $showRaw) { open(.raw) }
                 default:
@@ -140,7 +134,13 @@ struct SubscriptionDetail: View {
                 WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc",
                                   detail: item.isLocal ? String(localized: "请从本地文件导入配置。", table: "Subscriptions") : String(localized: "本机没有配置副本，请重新下载。", table: "Subscriptions"), size: .standard)
             }
-            if tab == .overview { overview }
+            if tab == .overview {
+                overview
+                DisclosureGroup(String(localized: "配置信息", table: "Subscriptions")) {
+                    information
+                    if let document { ResourceOverview(document: document, compact: compact, tab: $tab) }
+                }.disclosureGroupStyle(WaylineDisclosureStyle())
+            }
         }
         .task(id: [item.cacheID?.uuidString ?? "", String(revision), String(retry)]) { await load() }
         .alert(String(localized: "从文件替换配置？", table: "Subscriptions"), isPresented: $confirmingReplace) {
@@ -179,13 +179,8 @@ struct SubscriptionDetail: View {
                 }
             }
         }
-        .sheet(isPresented: $renaming) {
-            let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            FrostDialog(size: .small, title: String(localized: "重命名配置", table: "Subscriptions"), subtitle: "", symbol: "pencil",
-                        enabled: !name.isEmpty && safeSourceName(name), shortcut: .submitAndSave, cancel: { renaming = false }, primary: String(localized: "保存"),
-                        submit: { store.edit(item.id) { $0.name = name }; renaming = false }) {
-                DialogSection { DialogField(title: String(localized: "来源名称", table: "Subscriptions"), text: $draft, autofocus: true) }
-            }
+        .sheet(item: $subscriptionDraft) { original in
+            SubscriptionForm(store: store, original: original)
         }
         .sheet(isPresented: $history) {
             FrostDialog(size: .standard, title: historyTitle, subtitle: String(localized: "按时间从新到旧排列，最多保留 100 条", table: "Subscriptions"),
@@ -256,14 +251,6 @@ struct SubscriptionDetail: View {
     }
 
     @ViewBuilder private var overview: some View {
-        if item.isLocal {
-            information
-        } else if !compact {
-            HStack(spacing: theme.metrics.cardGap) { information; schedule }
-        } else {
-            information
-            schedule
-        }
         if !item.isLocal || !item.history.isEmpty {
             WaylineCard {
                 WaylineCardHeader(historyTitle) {
@@ -280,69 +267,106 @@ struct SubscriptionDetail: View {
     }
 
     private var header: some View {
-        WaylineCard {
-            VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
-                HStack(spacing: theme.metrics.medium) {
-                    SourceIcon(artwork: item.artwork, size: compact ? 48 : 64)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Text(item.name).font(compact ? theme.fonts.cardTitle : theme.fonts.itemTitle)
-                                .accessibilityAddTraits(.isHeader).help(item.name)
-                            if item.editedSizeKB != nil {
-                                WaylineTag(String(localized: "已修改"), kind: .highlighted).fixedSize()
-                            }
+        HStack(spacing: theme.metrics.medium) {
+            ProfileArtwork(local: item.isLocal, size: 32)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    if renaming {
+                        WaylineField(focused: focus == .name, size: .compact) {
+                            TextField(String(localized: "来源名称", table: "Subscriptions"), text: $draft)
+                            .focused($focus, equals: .name).onSubmit(saveName)
+                            .onExitCommand { renaming = false }
                         }
-                        Text(item.isLocal ? String(localized: "本地配置") : item.host).foregroundStyle(theme.colors.muted)
-                        if let document, document.addedCount + document.removedCount > 0 {
-                            Text(document.enabled ? String(localized: "附加 \(document.addedCount) 项 · 移除 \(document.removedCount) 项", table: "Subscriptions") : String(localized: "覆写已关闭", table: "Subscriptions"))
-                                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
+                        Button("保存", action: saveName).buttonStyle(.waylinePrimary)
+                        Button("取消") { renaming = false }.buttonStyle(.waylineSecondary)
+                    } else {
+                        Text(item.name).font(theme.fonts.itemTitle).accessibilityAddTraits(.isHeader)
+                        if item.isLocal {
+                            Button { beginRename() } label: { Image(systemName: "pencil") }
+                                .buttonStyle(.waylineIcon).controlSize(.small).accessibilityLabel(String(localized: "重命名"))
+                        } else {
+                            Button(String(localized: "编辑订阅", table: "Subscriptions"), systemImage: "pencil", action: editSubscription)
+                                .buttonStyle(.waylineSecondary).controlSize(.small)
                         }
-                        if let last = item.history.first, !item.failed && !busy {
-                            let tone = item.updateStatus(busy: false)?.tone ?? .success
-                            WaylineStatusBadge(.init(subscriptionTime(last.date) + item.updateTimeSuffix, tone),
-                                               style: .inline, marker: .symbol)
-                        }
-                    }.lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    Button {
-                        if item.isLocal { confirmingReplace = true } else { store.refresh(item.id) }
-                    } label: {
-                        Label(item.isLocal ? String(localized: "从文件替换", table: "Subscriptions") : item.failed ? String(localized: "重试") : String(localized: "立即更新", table: "Subscriptions"),
-                              systemImage: item.isLocal ? "square.and.arrow.down" : "arrow.triangle.2.circlepath")
                     }
-                    .buttonStyle(.waylineSecondary).controlSize(.large).fixedSize()
-                    .waylineLoading(busy).disabled(item.isLocal && store.importing)
-                    .keyboardShortcut("r", modifiers: single ? .command : [.command, .shift])
-                    if document?.local == true {
-                    Button { open(.raw) } label: {
-                        Label(String(localized: "编辑配置", table: "Subscriptions"), systemImage: "pencil")
+                    if item.editedSizeKB != nil {
+                        WaylineTag(String(localized: "已修改"), kind: .highlighted).fixedSize()
                     }
-                        .buttonStyle(.waylineSecondary).controlSize(.large).fixedSize().disabled(document == nil || document?.damagedOverrides == true || busy)
-                    }
-                    Menu {
-                        if let document {
-                            Button(String(localized: "复制为本地配置", table: "Subscriptions")) {
-                                Task { await store.createLocal(name: String(localized: "\(item.name) 副本"), copying: document) }
-                            }.disabled(busy || document.mergeBlocked || store.importing)
-                        }
-                        Button("重命名") { draft = item.name; renaming = true }
-                        Button(historyTitle) { history = true }
-                        Divider()
-                        if let document, !document.local, !document.damagedOverrides {
-                            Toggle(String(localized: "启用配置覆写", table: "Subscriptions"), isOn: Binding(get: { document.enabled }, set: { apply(.enable($0)) }))
-                                .disabled(busy)
-                            Button(String(localized: "清除全部覆写…", table: "Subscriptions")) { clearSnapshot = document; clearing = true }
-                                .disabled(busy || document.addedCount + document.removedCount == 0 && document.links.groups.isEmpty)
-                            Divider()
-                        }
-                        Button(String(localized: "删除配置", table: "Subscriptions"), role: .destructive) { deleting = true }.disabled(item.isLocal && busy)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }.menuStyle(.button)
-                        .buttonStyle(.waylineIcon).controlSize(.large).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel("更多操作").help("更多操作")
                 }
-                if let usage = item.usage { UsageBar(usage: usage, failed: item.failed) }
+            }.lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            if overviewModel.profile != item.id.uuidString && !renaming {
+                Button(String(localized: "设为当前配置", table: "Subscriptions")) { overviewModel.profile = item.id.uuidString }
+                    .buttonStyle(.waylinePrimary).disabled(!overviewModel.choices.contains(item.id.uuidString) || busy)
+            }
+            Button {
+                if item.isLocal { confirmingReplace = true } else { store.refresh(item.id) }
+            } label: {
+                Label(item.isLocal ? String(localized: "从文件替换", table: "Subscriptions") : item.failed ? String(localized: "重试") : String(localized: "立即更新", table: "Subscriptions"),
+                      systemImage: item.isLocal ? "square.and.arrow.down" : "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.waylineSecondary).controlSize(.large).fixedSize()
+            .waylineLoading(busy).disabled(item.isLocal && store.importing)
+            .keyboardShortcut("r", modifiers: single ? .command : [.command, .shift])
+            if document?.local == true {
+            Button { open(.raw) } label: {
+                Label(String(localized: "编辑配置", table: "Subscriptions"), systemImage: "pencil")
+            }
+                .buttonStyle(.waylineSecondary).controlSize(.large).fixedSize().disabled(document == nil || document?.damagedOverrides == true || busy)
+            }
+            Menu {
+                if let document {
+                    Button(String(localized: "复制为本地配置", table: "Subscriptions")) {
+                        Task { await store.createLocal(name: String(localized: "\(item.name) 副本"), copying: document) }
+                    }.disabled(busy || document.mergeBlocked || store.importing)
+                }
+                if overviewModel.profile == item.id.uuidString {
+                    Button("取消使用并直连") { overviewModel.profile = "" }
+                }
+                if item.isLocal { Button("重命名") { beginRename() } }
+                Button(historyTitle) { history = true }
+                Divider()
+                if let document, !document.local, !document.damagedOverrides {
+                    Toggle(String(localized: "启用配置覆写", table: "Subscriptions"), isOn: Binding(get: { document.enabled }, set: { apply(.enable($0)) }))
+                        .disabled(busy)
+                    Button(String(localized: "清除全部覆写…", table: "Subscriptions")) { clearSnapshot = document; clearing = true }
+                        .disabled(busy || document.addedCount + document.removedCount == 0 && document.links.groups.isEmpty)
+                    Divider()
+                }
+                Button(String(localized: "删除配置", table: "Subscriptions"), role: .destructive) { deleting = true }.disabled(item.isLocal && busy)
+            } label: {
+                Image(systemName: "ellipsis")
+            }.menuStyle(.button)
+                .buttonStyle(.waylineIcon).controlSize(.large).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("更多操作").help("更多操作")
+        }
+    }
+
+    private var sourceSummary: some View {
+        WaylineCard {
+            VStack(alignment: .leading, spacing: theme.metrics.large) {
+                if !item.isLocal {
+                    if let usage = item.usage {
+                        UsageBar(usage: usage, failed: item.failed)
+                    }
+                    theme.listDivider
+                    schedule
+                }
+                HStack {
+                    if let last = item.history.first, !item.failed {
+                        WaylineStatusBadge(.init(subscriptionTime(last.date) + item.updateTimeSuffix, .success),
+                                           style: .inline, marker: .symbol)
+                    }
+                    if let expiry = item.expiresAt {
+                        Text(String(localized: "到期时间") + " " + expiry.formatted(date: .abbreviated, time: .omitted))
+                    }
+                    Spacer()
+                    Text(overviewModel.runtimeNotice)
+                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                if let document, document.addedCount + document.removedCount > 0 {
+                    Text(document.enabled ? String(localized: "附加 \(document.addedCount) 项 · 移除 \(document.removedCount) 项", table: "Subscriptions") : String(localized: "覆写已关闭", table: "Subscriptions"))
+                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
+                }
                 if let problem = item.history.first?.result.problem, !busy, let status = item.updateStatus(busy: false) {
                     let extra = item.cacheID != nil ? String(localized: "，已保留上次成功的配置。", table: "Subscriptions") : item.isLocal ? String(localized: "，尚未导入配置。", table: "Subscriptions") : String(localized: "，尚未下载配置。", table: "Subscriptions")
                     WaylineNotice(problem + extra, kind: status.tone == .warning ? .warning : .error)
@@ -388,19 +412,36 @@ struct SubscriptionDetail: View {
     }
 
     private var schedule: some View {
-        WaylineSettingsSection(String(localized: "更新设置", table: "Subscriptions"), symbol: "arrow.triangle.2.circlepath") {
-            WaylineSettingsRow(title: String(localized: "自动更新")) {
-                Toggle("自动更新", isOn: binding(\.automatic)).waylineSwitch().labelsHidden()
+        HStack {
+            Toggle("自动更新", isOn: binding(\.automatic)).waylineSwitch()
+            IntervalPicker(hours: binding(\.hours)).fixedSize().disabled(!item.automatic)
+            if let date = item.nextUpdate {
+                Text(String(localized: "下次更新", table: "Subscriptions") + " " + subscriptionTime(date))
+                    .foregroundStyle(.secondary)
             }
-            separator
-            WaylineSettingsRow(title: String(localized: "更新间隔"), width: .short) {
-                IntervalPicker(hours: binding(\.hours)).labelsHidden().disabled(!item.automatic)
-            }
-            separator
-            WaylineSettingsRow(title: String(localized: "下次更新", table: "Subscriptions")) {
-                Text(busy ? String(localized: "更新中") : item.nextUpdate.map(subscriptionTime) ?? String(localized: "未安排", table: "Subscriptions"))
-            }
+            Spacer()
         }
+    }
+
+    private func beginRename() {
+        draft = item.name
+        renaming = true
+        focus = .name
+    }
+
+    private func saveName() {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        store.edit(item.id) { $0.name = name }
+        if store.selected?.name == name { renaming = false }
+    }
+
+    private func editSubscription() {
+        do {
+            if let address = try store.address(for: item) {
+                subscriptionDraft = SubscriptionEditDraft(item: item, address: address)
+            }
+        } catch { store.errorMessage = Subscription.Failure.credentials.message }
     }
 
     @ViewBuilder private func historyRows(limit: Int) -> some View {

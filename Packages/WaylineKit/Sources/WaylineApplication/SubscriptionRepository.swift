@@ -49,6 +49,8 @@ public protocol SubscriptionRepository: Sendable {
     func prepareEdit(_ change: SourceChange, document: SourceDocument, for item: Subscription) async throws -> SubscriptionDownload
     func load() throws -> [Subscription]
     func save(_ items: [Subscription], replacing expected: [Subscription], checking: SourceRevision?) throws
+    func address(_ id: UUID) throws -> URL
+    func replaceAddress(_ url: URL, previous: URL, item: Subscription, replacing expected: [Subscription]) throws
     func register(_ id: UUID, url: URL) throws
     func discard(_ id: UUID) throws
     func createLocal(_ item: Subscription, copying: SourceDocument?) async throws -> SubscriptionDownload

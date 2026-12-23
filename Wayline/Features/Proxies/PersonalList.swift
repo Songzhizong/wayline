@@ -32,7 +32,7 @@ struct PersonalList: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        TablerIcon(name: page.icon, size: 23, color: theme.colors.accent)
+                        page.icon(size: 20)
                         Text(page.localizedTitle)
                     }.font(theme.fonts.itemTitle)
                     Text("\(all.count) " + (paths ? String(localized: "条代理链", table: "Proxies") : String(localized: "台服务器", table: "Proxies")) + String(localized: " · 跨配置使用", table: "Proxies"))

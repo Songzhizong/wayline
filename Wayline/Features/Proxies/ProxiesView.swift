@@ -279,8 +279,7 @@ struct ProxiesView: View {
             page = entry
         } label: {
             HStack {
-                TablerIcon(name: entry.icon, size: 19, color: theme.colors.accent)
-                    .frame(width: 19)
+                entry.icon(size: 20)
                 Text(entry.localizedTitle).font(theme.fonts.label)
                 Spacer()
                 WaylineCountBadge(count, inline: true)

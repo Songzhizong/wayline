@@ -79,9 +79,7 @@ else
 fi
 cp Wayline/Resources/Flags/Flag-*.png Wayline/Resources/Flags/CircleFlags-LICENSE.txt "$out/Resources/"
 cp Wayline/Resources/Service-*.svg Wayline/Resources/SubscriptionFolder.png Wayline/Resources/WaylineBrand.png "$out/Resources/"
-cp Wayline/Resources/Icons/Tabler/server-2.svg "$out/Resources/Tabler-server-2.svg"
-cp Wayline/Resources/Icons/Tabler/route.svg "$out/Resources/Tabler-route.svg"
-cp Wayline/Resources/Icons/Tabler/LICENSE.txt "$out/Resources/Tabler-LICENSE.txt"
+cp Wayline/Resources/Icons/Personal/*.svg "$out/Resources/"
 mkdir -p "$work/AppIcon.iconset"
 cp Wayline/Resources/Assets.xcassets/AppIcon.appiconset/*.png "$work/AppIcon.iconset/"
 iconutil --convert icns "$work/AppIcon.iconset" --output "$out/Resources/WaylineCat.icns"

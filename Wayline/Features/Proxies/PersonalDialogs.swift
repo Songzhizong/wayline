@@ -5,7 +5,23 @@ import WaylineApplication
 enum PersonalPage: String, Identifiable, CaseIterable {
     case servers = "代理服务器", chains = "代理链"
     var id: Self { self }
-    var icon: String { self == .servers ? "Tabler-server-2" : "Tabler-route" }
+    @MainActor private static let serverImage = image(named: "PersonalServer")
+    @MainActor private static let chainImage = image(named: "PersonalChain")
+
+    private static func image(named name: String) -> NSImage? {
+        Bundle.main.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+    }
+
+    @MainActor func icon(size: CGFloat) -> some View {
+        let artwork = self == .servers ? Self.serverImage : Self.chainImage
+        let fallback = self == .servers ? "server.rack" : "link"
+        return (artwork.map { Image(nsImage: $0) } ?? Image(systemName: fallback))
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
     var add: String { self == .servers ? String(localized: "添加服务器") : String(localized: "新建代理链", table: "Proxies") }
 }
 
