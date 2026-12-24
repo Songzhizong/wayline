@@ -17,7 +17,7 @@ if [[ "$developer" == */CommandLineTools ]]; then
         test_args+=(-Xswiftc -Xfrontend -Xswiftc -disable-cross-import-overlays)
     fi
     swift test "${test_args[@]}" \
-        -Xswiftc "-F$frameworks" -Xlinker -rpath -Xlinker "$frameworks"
+        -Xswiftc "-F$frameworks" -Xlinker -rpath -Xlinker "$frameworks" "$@"
 else
-    swift test --package-path Packages/WaylineKit
+    swift test --package-path Packages/WaylineKit "$@"
 fi
