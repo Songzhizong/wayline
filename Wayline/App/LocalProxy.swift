@@ -33,7 +33,8 @@ final class LocalProxy {
     private(set) var chainHops: [String:[String]] = [:]
     private(set) var outletRegions: [String: ServerRegion] = [:]
 
-    func resetTotals() {
+    func resetTraffic() {
+        rates.removeAll()
         baseline = (baseline.down + totals.down, baseline.up + totals.up)
         totals = (0, 0)
     }

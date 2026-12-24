@@ -13,6 +13,9 @@ cp -R Wayline "$work/Wayline"
 sources=()
 while IFS= read -r file; do
     case "$file" in
+        Wayline/App/LocalProxy.swift)
+            cp "$file" "$work/LocalProxy.swift"
+            printf '\nextension LocalProxy { func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) } }\n' >> "$work/LocalProxy.swift" ;;
         Wayline/App/WaylineApp.swift)
             sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
         Wayline/Features/MenuBar/WaylineMenu.swift)

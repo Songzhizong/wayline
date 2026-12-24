@@ -33,13 +33,14 @@ struct TrafficView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1, paused: paused || !model.running || activity.occluded)) { context in
             let values = history(at: context.date)
+            let current = model.currentTraffic(at: context.date)
             VStack(alignment: .leading, spacing: 7) {
                 WaylineCardHeader(String(localized: "实时流量", table: "Overview"), size: .compact) {
                     Text("最近 \(Self.historySeconds) 秒", tableName: "Overview").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                 }
                 HStack(spacing: 18) {
-                    rate(values.last?.down ?? 0, "arrow.down", theme.colors.accent)
-                    rate(values.last?.up ?? 0, "arrow.up", theme.colors.mint)
+                    rate(current.down, "arrow.down", theme.colors.accent)
+                    rate(current.up, "arrow.up", theme.colors.mint)
                 }
                 Chart {
                     AreaPlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "下载"), \.down))
@@ -103,7 +104,9 @@ struct TrafficView: View {
                 .frame(width: 22, height: 22).background(color.opacity(0.1), in: Circle())
             let parts = model.settings.settings.appearance.rate(value).split(separator: " ", maxSplits: 1)
             Text(parts.first.map(String.init) ?? "—").monospacedDigit()
+                .frame(minWidth: 52, alignment: .trailing)
             if parts.count > 1 { Text(String(parts[1])).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted) }
         }.font(theme.fonts.itemTitle).lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

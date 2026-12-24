@@ -115,6 +115,13 @@ final class OverviewModel {
     func traffic(_ tick: Int) -> (down: Double, up: Double) {
         local?.rate(tick) ?? data.traffic(tick)
     }
+
+    func currentTraffic(at date: Date) -> (down: Double, up: Double) {
+        guard let started, date >= started, date >= (trafficClearedAt ?? started) else { return (0, 0) }
+        let tick = Int(date.timeIntervalSince(started))
+        return local?.latestRate(at: tick) ?? data.traffic(tick)
+    }
+
     private var usingFiles = false
     var current: ConfigurationCatalog? { configurations.first { $0.key == profile } }
     private(set) var referenceIssues = [UUID: String]()
@@ -419,7 +426,7 @@ final class OverviewModel {
     let connections: ConnectionStore
     let power: PowerSession
     let checks = ServiceChecks()
-    var trafficClearedAt: Date? { didSet { local?.resetTotals() } }
+    var trafficClearedAt: Date? { didSet { local?.resetTraffic() } }
     var started: Date? { power.started }
 
     init(core: any CoreDefinition.Type, data: DashboardData, nodes: NodesViewModel, connections: ConnectionStore, power: PowerSession, settings: SettingsStore, ruleApplications: RuleApplications) {

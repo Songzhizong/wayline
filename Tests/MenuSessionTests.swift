@@ -671,8 +671,31 @@ private struct MenuSessionTests {
         else { throw Failure("出口筛选未保留带国旗的原始名称") }
     }
 
+    static func trafficChecks() throws {
+        let start = Date.now.addingTimeInterval(-10)
+        var environment = AppEnvironment.localTest
+        environment.makePowerSession = { PowerSession(started: start) {} }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        guard let local = model.local else { throw Failure("缺少流量样例环境") }
+        let now = start.addingTimeInterval(10)
+        local.setTestRate(8, 3, 1)
+        guard model.currentTraffic(at: now) == (3, 1), model.traffic(10) == (0, 0),
+              model.currentTraffic(at: now.addingTimeInterval(1)) == (0, 0) else {
+            throw Failure("实时数字未短暂保留最近采样，或历史曲线被补值")
+        }
+        local.setTestRate(9, 2, 0)
+        guard model.currentTraffic(at: now) == (2, 0) else { throw Failure("未采用最近采样") }
+        local.setTestRate(10, 0, 0)
+        guard model.currentTraffic(at: now) == (0, 0) else { throw Failure("真实零速被旧采样覆盖") }
+        local.setTestRate(10, 1, 2)
+        model.trafficClearedAt = now
+        guard model.currentTraffic(at: now) == (0, 0) else { throw Failure("清零后仍显示旧采样") }
+    }
+
     static func run() async throws {
         _ = NSApplication.shared
+        try trafficChecks()
         try connectionExitMenuChecks()
         try await componentChecks()
         try await toggleLayouts()
