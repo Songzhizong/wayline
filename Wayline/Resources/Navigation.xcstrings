@@ -35,6 +35,23 @@
         }
       }
     },
+    "navigation.general" : {
+      "comment" : "Main sidebar section for Overview and Proxies.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常用"
+          }
+        }
+      }
+    },
     "navigation.profiles" : {
       "comment" : "Destination title in the main window and sidebar.",
       "localizations" : {
@@ -47,7 +64,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置"
+            "value" : "配置来源"
           }
         }
       }
@@ -235,6 +252,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。"
+          }
+        }
+      }
+    },
+    "监测" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monitoring"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "监测"
           }
         }
       }

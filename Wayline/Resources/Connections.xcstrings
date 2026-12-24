@@ -642,19 +642,19 @@
         }
       }
     },
-    "定位命中规则" : {
+    "查看代理绕过列表" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Positioning hit rules"
+            "value" : "View Proxy Bypass List"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "定位命中规则"
+            "value" : "查看代理绕过列表"
           }
         }
       }

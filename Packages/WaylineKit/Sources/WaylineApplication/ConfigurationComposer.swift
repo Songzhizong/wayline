@@ -152,9 +152,9 @@ public enum ConfigurationComposer {
         public var message: String {
             switch self {
             case .library: String(localized: "个人代理和规则读取失败，请重新读取。", table: "Subscriptions")
-            case .configuration: String(localized: "当前配置不可用，请检查配置。", table: "Subscriptions")
+            case .configuration: String(localized: "当前配置不可用，请检查「配置来源」。", table: "Subscriptions")
             case .fallback: String(localized: "缺少默认出口，请在配置规则中添加兜底规则。", table: "Subscriptions")
-            case .personal(let n): String(localized: "第 \(n) 条个人规则的出口或条件失效，请前往规则检查。", table: "Subscriptions")
+            case .personal(let n): String(localized: "第 \(n) 条个人规则的出口或条件失效，请前往「个人规则」检查。", table: "Subscriptions")
             case .global: String(localized: "全局出口不可用，请重新选择。", table: "Subscriptions")
             case .group(let name): String(localized: "「\(name)」的成员不可用，请检查来源和选择。", table: "Subscriptions")
             case .missing: String(localized: "分流所需的资源失效，请检查配置引用。", table: "Subscriptions")

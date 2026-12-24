@@ -289,7 +289,9 @@ struct ConnectionsView: View {
             }
             Divider()
             if !item.isInternal { Button(String(localized: "创建个人规则…", table: "Connections")) { create(item) } }
-            if let locate = locateRule(item) { Button(String(localized: "定位命中规则", table: "Connections"), action: locate) }
+            if let locate = locateRule(item) {
+                Button(item.origin == .preference ? String(localized: "查看代理绕过列表", table: "Connections") : String(localized: "定位个人规则"), action: locate)
+            }
             if let locate = locateProxy(item) { Button(String(localized: "查看使用的代理", table: "Connections"), action: locate) }
             Divider()
             Button(String(localized: "仅显示此应用", table: "Connections")) { filter.application = item.process.key }

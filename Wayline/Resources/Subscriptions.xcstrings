@@ -6720,19 +6720,19 @@
         }
       }
     },
-    "当前配置不可用，请检查配置。" : {
+    "当前配置不可用，请检查「配置来源」。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The current configuration is not available, please check the configuration."
+            "value" : "The current profile is unavailable. Check it in Profiles."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前配置不可用，请检查配置。"
+            "value" : "当前配置不可用，请检查「配置来源」。"
           }
         }
       }
@@ -10628,19 +10628,19 @@
         }
       }
     },
-    "第 %lld 条个人规则的出口或条件失效，请前往规则检查。" : {
+    "第 %lld 条个人规则的出口或条件失效，请前往「个人规则」检查。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The exit or condition of Article %lld Personal Rules is invalid, please go to the rules to check."
+            "value" : "Rule %lld has an invalid outbound or condition. Check it in Personal Rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %lld 条个人规则的出口或条件失效，请前往规则检查。"
+            "value" : "第 %lld 条个人规则的出口或条件失效，请前往「个人规则」检查。"
           }
         }
       }

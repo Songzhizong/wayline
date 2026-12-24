@@ -1832,19 +1832,19 @@
         }
       }
     },
-    "请先在配置中添加订阅或导入本地配置。" : {
+    "请先在「配置来源」中添加订阅或导入本地配置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please add a subscription or import the local configuration in the configuration first."
+            "value" : "Go to Profiles to add a subscription or import a local profile first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先在配置中添加订阅或导入本地配置。"
+            "value" : "请先在「配置来源」中添加订阅或导入本地配置。"
           }
         }
       }

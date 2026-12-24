@@ -3313,6 +3313,23 @@
         }
       }
     },
+    "定位个人规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Personal Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定位个人规则"
+          }
+        }
+      }
+    },
     "实时" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5982,6 +5999,23 @@
         }
       }
     },
+    "查看个人规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Personal Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看个人规则"
+          }
+        }
+      }
+    },
     "查看代理" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6056,7 +6090,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the rules"
+            "value" : "View Rule"
           }
         },
         "zh-Hans" : {
@@ -6118,19 +6152,19 @@
         }
       }
     },
-    "查看配置" : {
+    "查看配置来源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the configuration"
+            "value" : "View Profiles"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看配置"
+            "value" : "查看配置来源"
           }
         }
       }
@@ -8629,23 +8663,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输入有误"
-          }
-        }
-      }
-    },
-    "运行" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activity"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行"
           }
         }
       }

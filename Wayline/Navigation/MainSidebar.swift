@@ -1,9 +1,10 @@
 import SwiftUI
 
 enum Destination: String, CaseIterable, Identifiable {
-    case overview = "概览", proxies = "代理", connections = "连接", logs = "日志"
-    case subscriptions = "配置"
-    case dns = "DNS", rules = "个人规则", settings = "设置"
+    case overview = "概览", proxies = "代理"
+    case subscriptions = "配置来源", rules = "个人规则", dns = "DNS"
+    case connections = "连接", logs = "日志"
+    case settings = "设置"
 
     var id: Self { self }
     var localizedTitle: String {
@@ -41,8 +42,11 @@ struct MainSidebar: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 16).padding(.vertical, 14)
             List(selection: $selection) {
-                Section("运行") { entries([.overview, .proxies, .connections, .logs]) }
+                Section(String(localized: "navigation.general", defaultValue: "General", table: "Navigation")) {
+                    entries([.overview, .proxies])
+                }
                 Section("管理") { entries([.subscriptions, .rules, .dns]) }
+                Section(String(localized: "监测", table: "Navigation")) { entries([.connections, .logs]) }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)

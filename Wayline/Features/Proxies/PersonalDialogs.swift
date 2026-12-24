@@ -109,7 +109,7 @@ struct PersonalDialog: View {
                 WaylineInfoRow(String(localized: "原节点", table: "Proxies"), value: existing.original)
             }
             if model.sources?.items.isEmpty != false {
-                WaylineNotice(String(localized: "请先在配置中添加订阅或导入本地配置。", table: "Proxies"), kind: .info)
+                WaylineNotice(String(localized: "请先在「配置来源」中添加订阅或导入本地配置。", table: "Proxies"), kind: .info)
             }
             WaylinePicker(title: String(localized: "profiles.picker.label", defaultValue: "Profile", table: "Proxies"), selection: $source, choices: [(nil, String(localized: "选择配置"))] + (model.sources?.items ?? []).map {
                 (Optional($0.id), model.sources?.displayLabel(for: $0) ?? $0.name)

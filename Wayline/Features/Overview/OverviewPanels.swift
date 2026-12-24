@@ -16,7 +16,7 @@ struct OverviewProfile: View {
                     Button("更新订阅", systemImage: "arrow.clockwise") { store.refresh(item.id) }
                         .buttonStyle(.waylineIcon).controlSize(.small).waylineLoading(store.busy.contains(item.id)).help("更新订阅")
                 }
-                Button(String(localized: "管理 ›", table: "Overview"), action: open).buttonStyle(.waylineGhost).controlSize(.small)
+                Button(String(localized: "配置来源 ›", table: "Overview"), action: open).buttonStyle(.waylineGhost).controlSize(.small)
             }
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
@@ -43,7 +43,7 @@ struct OverviewProfile: View {
                 } else if let current = model.current {
                     Text("\(current.nodes.count) 个节点 · \(current.ruleSets.count) 个规则集", tableName: "Overview")
                 } else {
-                    Button(model.profile.isEmpty ? String(localized: "选择或导入配置…", table: "Overview") : String(localized: "查看配置"), action: open)
+                    Button(model.profile.isEmpty ? String(localized: "选择或导入配置…", table: "Overview") : String(localized: "查看配置来源"), action: open)
                         .buttonStyle(.waylineGhost).controlSize(.small)
                 }
                 if let item {

@@ -98,13 +98,13 @@ struct MainWindow: View {
                 Spacer()
                 switch issue {
                 case .personal, .library:
-                    if page != .rules { Button("查看规则") { page = .rules } }
+                    if page != .rules { Button("查看个人规则") { page = .rules } }
                 case .global:
                     Button("选择出口") { model.requestExit(model.global) }
                 case .group:
                     if page != .proxies { Button("查看代理") { page = .proxies } }
                 default:
-                    Button("查看配置") {
+                    Button("查看配置来源") {
                         if let id = model.current?.id { subscriptions.select(id) }
                         page = .subscriptions
                     }

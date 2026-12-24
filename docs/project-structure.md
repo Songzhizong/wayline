@@ -1,6 +1,6 @@
 # 工程结构
 
-Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按运行与配置分组。
+Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按「常用」（概览、代理）、「管理」（配置来源、个人规则、DNS）和「监测」（连接、日志）分组，设置固定在底部。
 
 ## 当前目录
 

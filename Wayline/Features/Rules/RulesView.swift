@@ -286,8 +286,7 @@ struct RulesView: View {
                     WaylineScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(matches, id: \.element.id) { entry in
-                                record(entry, chosen: active?.element.id == entry.element.id, compact: compact,
-                                       separator: entry.element.id != ids.last)
+                                record(entry, chosen: active?.element.id == entry.element.id, compact: compact)
                                     .id(entry.element.id)
                             }
                         }.padding(.horizontal, theme.metrics.medium)
@@ -332,7 +331,7 @@ struct RulesView: View {
         Button(String(localized: "删除规则…", table: "Rules"), role: .destructive) { removing = row }
     }
 
-    private func record(_ entry: Entry, chosen: Bool, compact: Bool, separator: Bool) -> some View {
+    private func record(_ entry: Entry, chosen: Bool, compact: Bool) -> some View {
         let row = entry.element
         let outlet = model.outlet(row.exit)
         let issue = warning(row)
@@ -370,7 +369,7 @@ struct RulesView: View {
             })).waylineSwitch(.compact).labelsHidden()
         }
         .padding(.horizontal, theme.metrics.small)
-        .waylineListRow(.detailed, selected: chosen, separator: separator && !chosen, radius: theme.metrics.groupRadius)
+        .waylineListRow(.detailed, selected: chosen, radius: theme.metrics.groupRadius)
         .contentShape(Rectangle())
         .onHover { inside in
             if inside { hovered = row.id } else if hovered == row.id { hovered = nil }

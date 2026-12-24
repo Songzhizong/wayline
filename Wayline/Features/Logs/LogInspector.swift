@@ -134,14 +134,14 @@ extension LogsView {
         switch event.link {
         case .configuration(let id):
             if session.subscriptions.items.contains(where: { $0.id == id }) {
-                Button("查看配置") {
+                Button("查看配置来源") {
                     session.subscriptions.select(id)
                     session.navigation.destination = .subscriptions
                 }
             }
         case .rule(let id):
             if session.overview.personal.value.rules.contains(where: { $0.id == id }) {
-                Button(String(localized: "定位规则", table: "Logs")) {
+                Button("定位个人规则") {
                     session.overview.ruleJump = id
                     session.navigation.destination = .rules
                 }
@@ -159,7 +159,7 @@ extension LogsView {
                     session.navigation.destination = .connections
                 }
                 if let rule = item.ruleID, model.personal.value.rules.contains(where: { $0.id == rule }) {
-                    Button(String(localized: "定位规则", table: "Logs")) {
+                    Button("定位个人规则") {
                         model.ruleJump = rule
                         session.navigation.destination = .rules
                     }

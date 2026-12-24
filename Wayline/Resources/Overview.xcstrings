@@ -2103,19 +2103,19 @@
         }
       }
     },
-    "管理 ›" : {
+    "配置来源 ›" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Management ›"
+            "value" : "Profiles ›"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 ›"
+            "value" : "配置来源 ›"
           }
         }
       }
@@ -2466,7 +2466,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select or import configuration…"
+            "value" : "Select or Import a Profile…"
           }
         },
         "zh-Hans" : {
