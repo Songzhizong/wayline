@@ -191,7 +191,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 
 | 分类 | 已实现的能力与限制 | 保存方式 |
 | --- | --- | --- |
-| 应用 · [通用](../Wayline/Features/Settings/GeneralSettingsView.swift) | 登录时自动启动和静默启动默认关闭，启动时的代理状态默认为「恢复上次状态」 | 自动保存到 `general`，后两项下次启动生效 |
+| 应用 · [通用](../Wayline/Features/Settings/GeneralSettingsView.swift) | 登录时自动启动和静默启动默认关闭，界面语言默认跟随系统，启动时的代理状态默认为「恢复上次状态」 | 语言保存到 macOS 应用偏好，其余保存到 `general`。静默启动、语言和代理策略下次启动生效 |
 | 应用 · [外观](../Wayline/Features/Settings/AppearanceSettingsView.swift) | 系统或指定深浅色、降低透明度、流量单位、菜单栏预览与刷新。可显示节点和路由模式，网速支持单行或双行、1/2/5 秒刷新。菜单栏无其他内容时保留猫咪入口 | 即时保存到 `appearance` |
 | 网络 · [本地代理](../Packages/WaylineKit/Sources/WaylineApplication/ProxyEditor.swift) | 端口、停止后的本地服务、地址与命令复制、局域网访问、单组认证 | 草稿显式保存到 `proxy`，凭据单独保存到 `Credentials/<UUID>.json` |
 | 网络 · [网络接管](../Wayline/Features/Settings/NetworkCaptureView.swift) | 共用绕过、系统协议、只读枚举网络服务、切网和冲突偏好。[TUN](../Wayline/Features/Settings/TUNSettingsView.swift) 包括自动路由、出口网卡检测、DNS 劫持、IPv6、协议栈、MTU、接口名、严格路由与接管网段 | 方式写入 `captureMode`，参数显式保存到 `bypass`、`systemProxy`、`tun` |
@@ -200,6 +200,10 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | 其他 · [关于](../Wayline/Features/Settings/AboutSettingsView.swift) | 版本和环境摘要、随包更新记录及离线许可。手动匿名查询 GitHub Releases 最新正式版本，查询失败或无发布时不判为最新，已安装正式版支持确认下载、独立的自动更新开关及[手动重启安装](distribution.md#github-release-与在线升级) | 信息与操作页 |
 
 [启动偏好](../Packages/WaylineKit/Sources/WaylineApplication/StartupPreferences.swift)通过 `SMAppService.mainApp` 同步实际登录项状态。首次未注册按关闭显示，待批准或原先启用却无法确认时提示检查。静默启动抑制主窗口，菜单栏可打开管理面板。显式使用 `-OpenSubscriptions` 仍显示来源页。预览使用内存登录项。
+
+### 界面语言
+
+「通用 → 启动行为 → 界面语言」提供「跟随系统」（System Default）、简体中文和 English。选择后自动保存，退出并重新打开 Wayline 生效。[语言偏好](../Packages/WaylineKit/Sources/WaylineApplication/LanguagePreferences.swift)与 macOS 单个应用的语言设置共用 `AppleLanguages`。跟随系统时移除本应用的覆盖值。语言不随设置备份、导入或重置而改变。隔离预览只在内存中记录选择。
 
 ### 窗口与 Dock
 

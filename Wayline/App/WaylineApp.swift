@@ -14,6 +14,7 @@ final class AppSession {
     let softwareUpdate: SoftwareUpdate
     let maintenance: MaintenanceFiles?
     let startup: StartupPreferences
+    let language: LanguagePreferences
     let installation: AppInstallation?
     let dock: DockPreferences
     let panel: MacPanel
@@ -41,6 +42,7 @@ final class AppSession {
     private var updateTask: Task<Void, Never>?
 
     init(environment: AppEnvironment) {
+        language = environment.makeLanguage()
         installation = environment.installation
         softwareUpdate = environment.makeSoftwareUpdate(environment.installation?.preview == false)
         maintenance = environment.maintenance

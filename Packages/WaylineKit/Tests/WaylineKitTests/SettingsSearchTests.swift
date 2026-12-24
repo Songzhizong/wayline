@@ -39,6 +39,8 @@ import WaylineDomain
     #expect(ids("JSON") == [.restore])
     #expect(ids("导出设置") == [.backup])
     #expect(SettingItem[.reset].group == "备份与恢复")
+    #expect(ids("简体中文") == [.language])
+    #expect(ids("language") == [.language])
     #expect(ids("程序坞") == [.dock])
     #expect(ids("dock 图标").first == .dock)
     #expect(ids("诊断") == [.diagnostics])

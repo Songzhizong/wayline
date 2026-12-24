@@ -33,6 +33,8 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.login, .general, "启动行为", "登录时自动启动", "开机自启 开机启动 登录项"),
         .init(.silent, .general, "启动行为", "静默启动", "后台运行"),
 
+        .init(.language, .general, "启动行为", "界面语言", "语言切换 跟随系统 简体中文 英文 英语 English Language System Default"),
+
         .init(.dock, .general, "窗口与 Dock", "Dock 图标", "程序坞 程序坞图标 隐藏Dock 后台运行 窗口关闭 应用切换 ⌘Tab 始终显示 仅在管理窗口打开时显示 始终隐藏"),
 
         .init(.startup, .general, "代理运行", "启动时的代理状态", "启动策略 启动时自动运行代理 自动启动代理 保持停止 仅运行本地代理 恢复上次状态"),

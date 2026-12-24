@@ -45,6 +45,7 @@ struct GeneralSettingsView: View {
     @Environment(\.scenePhase) private var phase
     let startup: StartupPreferences
     let dock: DockPreferences
+    let language: LanguagePreferences
 
     var body: some View {
         WaylineScrollView {
@@ -66,6 +67,8 @@ struct GeneralSettingsView: View {
                     }
                     Divider()
                     row(String(localized: "静默启动", table: "Settings"), String(localized: "启动时不显示主窗口，可从菜单栏打开管理面板。", table: "Settings"), binding(\.silentLaunch)).setting(.silent)
+                    Divider()
+                    languageRow
                 }
                 dockCard
                 WaylineSettingsSection(String(localized: "代理运行", table: "Settings"), symbol: "network") {
@@ -88,8 +91,22 @@ struct GeneralSettingsView: View {
             .padding(20)
         }
         .task(id: phase == .active) {
-            if phase == .active { await startup.refreshInBackground() }
+            if phase == .active {
+                language.refresh()
+                await startup.refreshInBackground()
+            }
         }
+    }
+
+    private var languageRow: some View {
+        let title = String(localized: "界面语言", table: "Settings")
+        let hint = String(localized: "退出并重新打开 Wayline 后生效。", table: "Settings")
+        return WaylineSettingsRow(title: title, detail: hint, width: .wide) {
+            WaylinePicker(title: title, selection: Binding(get: { language.selection }, set: { language.choose($0) }),
+                          choices: [(.system, String(localized: "跟随系统")), (.simplifiedChinese, "简体中文"), (.english, "English")],
+                          style: .compact)
+                .accessibilityHint(hint)
+        }.setting(.language)
     }
 
     private var dockCard: some View {

@@ -57,6 +57,7 @@ struct AppEnvironment: Sendable {
         [.init(id: "wifi", name: "Wi-Fi"), .init(id: "ethernet", name: "以太网")]
     }
     var showDockIcon: @MainActor @Sendable (Bool) -> Bool = { _ in true }
+    var makeLanguage: @MainActor @Sendable () -> LanguagePreferences = { LanguagePreferences() }
     var makeLoginItem: @MainActor @Sendable () -> any LoginItemService = { PreviewLoginItem() }
     var makePowerSession: @MainActor @Sendable () -> PowerSession = {
         PowerSession() {
@@ -100,6 +101,7 @@ struct AppEnvironment: Sendable {
                     interfaceNames: KernelInterfaces.names,
                     networkServices: ProxyNetworkServices.current,
                     showDockIcon: MacPanel.setDockVisible,
+                    makeLanguage: { LanguagePreferences(defaults: .standard) },
                     makeLoginItem: { MacLoginItem() })
     }
 
