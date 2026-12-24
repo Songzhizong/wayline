@@ -31,9 +31,17 @@ struct DNSGraph: View {
                 .foregroundStyle(LinearGradient(colors: [theme.colors.accent.opacity(0.27),.clear], startPoint: .top, endPoint: .bottom))
             LineMark(x: .value(String(localized: "序号"), i), y: .value(String(localized: "数值"), value))
                 .foregroundStyle(theme.colors.accent)
-            if values.count < 12 { PointMark(x: .value(String(localized: "序号"), i), y: .value(String(localized: "数值"), value)).foregroundStyle(theme.colors.accent) }
+            PointMark(x: .value(String(localized: "序号"), i), y: .value(String(localized: "数值"), value)).foregroundStyle(theme.colors.accent).symbolSize(22)
         }
-        .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 54)
+        .chartXAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine(stroke: StrokeStyle(dash: [3, 3])).foregroundStyle(theme.materials.divider)
+            }
+        }
+        .chartXScale(range: .plotDimension(padding: 5))
+        .chartYScale(range: .plotDimension(padding: 5))
+        .frame(height: 76)
         .overlay { if values.isEmpty { Text("暂无数据", tableName: "DNS").foregroundStyle(theme.colors.muted) } }
     }
 }
@@ -46,6 +54,7 @@ struct DNSPage: View {
     @ViewState var panel: DNSPanel?
     @ViewState var query = ""
     @ViewState var filter = ""
+    @ViewState var querySource = ""
     @ViewState var selected = ""
     @ViewState var match = ""
     @ViewState var extra = false
@@ -78,7 +87,12 @@ struct DNSPage: View {
                             .buttonStyle(.waylineSecondary).controlSize(.regular)
                     }
                 } else {
-                    if let notice = model.notice { WaylineNotice(notice, kind: .error) }
+                    if let error = model.protectionError { WaylineNotice(error, kind: .error) }
+                    if let notice = model.notice {
+                        WaylineNotice(notice.message, kind: .error).dismissible {
+                            if model.notice == notice { model.notice = nil }
+                        }
+                    }
                     switch tab {
                     case "服务器": servers
                     case "分域规则": rules
@@ -93,7 +107,9 @@ struct DNSPage: View {
         .toolbar {
             WaylinePageHeader(title: "DNS", compact: compact) {
                 WaylineSegments(title: String(localized: "DNS 管理", table: "DNS"), values: ["概览","服务器","分域规则","Hosts","查询记录"],
-                                selection: $tab, label: { NSLocalizedString($0, comment: "") }) { Text(LocalizedStringKey($0)) }
+                                selection: $tab, label: { NSLocalizedString($0, comment: "") }) {
+                    Text(LocalizedStringKey($0)).lineLimit(1).minimumScaleFactor(0.85)
+                }
                     .frame(width: compact ? 355 : 440).disabled(model.unreadable)
             }
             ToolbarItem(placement: .primaryAction) {
@@ -108,15 +124,23 @@ struct DNSPage: View {
         }
         .onAppear { model.refresh() }
         .onChange(of: tab) { _, value in
-            selected = ""; filter = ""; query = ""; extra = false; paused = nil
+            selected = ""; filter = ""; querySource = ""; query = ""; extra = false; paused = nil
             if value == "Hosts" { model.reloadHosts() }
         }
         .onChange(of: model.probeContext) { _, _ in
             measurement?.cancel()
             measurement = nil
             samples = [:]
+            if case .measurement = model.notice { model.notice = nil }
         }
-        .onDisappear { measurement?.cancel(); measurement = nil }
+        .onChange(of: model.notice == .outletUnavailable && model.local?.applying != true, initial: true) { _, recovered in
+            if recovered { model.notice = nil }
+        }
+        .onDisappear {
+            measurement?.cancel()
+            measurement = nil
+            model.clearMeasurementNotice()
+        }
         .onChange(of: settings.record) { _, on in if !on { paused = nil } }
         .sheet(item: $panel) { item in
             if case .diagnostics(let name) = item {
@@ -140,54 +164,16 @@ struct DNSPage: View {
 
     func diagnose(_ name: String) { model.reloadHosts(); panel = .diagnostics(name) }
 
-    var overview: some View {
-        let grid = compact ? AnyLayout(VStackLayout(spacing: m.cardGap)) : AnyLayout(HStackLayout(alignment: .top, spacing: m.cardGap))
-        return Group {
-            grid { protection; statistics }
-            grid { policy; serverSummary }
-            WaylineCard {
-                heading(String(localized: "最近查询", table: "DNS"), String(localized: "查看全部")) { tab = "查询记录" }
-                if model.records.isEmpty {
-                    emptyQueries(size: .compact)
-                } else {
-                    ForEach(model.records.prefix(4)) { row in
-                        Button {
-                            tab = "查询记录"
-                        } label: { logRow(row) }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
     static func protectionStatus(busy: Bool, running: Bool) -> WaylineStatus {
         if busy { return .init(String(localized: "正在切换…", table: "DNS"), .progress) }
         return running ? .init(String(localized: "运行中"), .success) : .init(String(localized: "已关闭"), .neutral)
     }
 
-    private var protection: some View {
-        WaylineCard {
-            WaylineCardHeader(String(localized: "DNS 保护", table: "DNS")) {
-                WaylineStatusBadge(Self.protectionStatus(busy: model.busy, running: model.running),
-                                   marker: .dot, size: .compact)
-            } actions: {}
-            HStack {
-                VStack(alignment: .leading, spacing: m.small) {
-                    Text(dnsScopes[settings.scope] ?? "").font(f.pageTitle)
-                    Text([model.network.service, settings.scope == "core" && model.outlets.isEmpty ? String(localized: "等待代理启动", table: "DNS") : String(localized: "真实 IP", table: "DNS"),String(localized: "无需 TUN", table: "DNS")].filter { !$0.isEmpty }.joined(separator: "  ·  ")).foregroundStyle(c.muted)
-                }
-                Spacer()
-                Button(action: model.toggle) {
-                    Image(systemName: "power").font(f.pageTitle).foregroundStyle(.white)
-                        .frame(width: 58, height: 58).background(model.running ? c.accent : c.muted, in: Circle())
-                }.buttonStyle(.plain).disabled(model.preview || model.busy || settings.scope == "off")
-                    .accessibilityLabel(model.running ? String(localized: "关闭 DNS 保护", table: "DNS") : String(localized: "开启 DNS 保护", table: "DNS"))
-            }
-            vpnBanner.padding(.top, m.small)
-        }
+    var vpnBanner: some View {
+        vpnLink(inset: m.small).background(c.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: m.fieldRadius))
     }
 
-    var vpnBanner: some View {
+    func vpnLink(inset: CGFloat) -> some View {
         let count = Set(model.network.protected + settings.learned + settings.protected.dnsWords).count
         return Button { panel = .advanced("VPN 与局域网") } label: {
             HStack {
@@ -195,61 +181,8 @@ struct DNSPage: View {
                 Text(count > 0 ? String(localized: "内网域名保护 · \(count) 个后缀", table: "DNS") : String(localized: "VPN 分域 · 暂未识别内网后缀", table: "DNS"))
                 Spacer()
                 Image(systemName: "chevron.right")
-            }.padding(m.small).background(c.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: m.fieldRadius))
+            }.padding(inset).contentShape(Rectangle())
         }.buttonStyle(.plain)
-    }
-
-    private var statistics: some View {
-        WaylineCard {
-            heading(String(localized: "查询统计", table: "DNS"),String(localized: "本次运行", table: "DNS")) { tab = "查询记录" }
-            HStack {
-                VStack(alignment: .leading) { Text("查询次数", tableName: "DNS"); Text("\(model.total)").font(f.dialogTitle) }
-                Spacer()
-                VStack(alignment: .leading) {
-                    Text("缓存命中率", tableName: "DNS")
-                    Text(model.total == 0 ? "—" : (Double(model.hits) / Double(model.total)).formatted(.percent.precision(.fractionLength(1)))).font(f.dialogTitle)
-                }
-                Spacer()
-            }
-            DNSGraph(values: model.trend).accessibilityLabel(String(localized: "最近两分钟查询量", table: "DNS"))
-        }
-    }
-
-    private var policy: some View {
-        WaylineCard {
-            heading(String(localized: "解析策略", table: "DNS"), dnsStrategies[settings.strategy] ?? "") { panel = .policy }
-            policyRow(String(localized: "默认 DNS", table: "DNS"), "square.3.layers.3d", settings.primary)
-            policyRow(String(localized: "国内域名", table: "DNS"), "globe", settings.strategy == "smart" ? settings.domestic : settings.primary)
-            if settings.strategy == "smart" && !settings.foreign.isEmpty {
-                let linked = !settings.foreignWhenConnected || model.routes["main"] != nil
-                policyRow(String(localized: "其他域名", table: "DNS"), "network", linked ? [settings.foreign] : settings.primary)
-            }
-            policyRow(String(localized: "节点 DNS", table: "DNS"), "point.3.connected.trianglepath.dotted", [settings.node])
-            Button { tab = "分域规则" } label: {
-                HStack { Label("分域规则", systemImage: "list.bullet"); Spacer(); Text("\(settings.rules.filter(\.enabled).count) 条已启用  ›", tableName: "DNS") }
-            }.buttonStyle(.plain)
-        }
-    }
-    private func policyRow(_ name: String, _ icon: String, _ ids: [String]) -> some View {
-        HStack {
-            Label(name, systemImage: icon)
-            Spacer()
-            Text(ids.compactMap { settings.server($0)?.name }.joined(separator: "、")).lineLimit(1)
-        }
-    }
-    private var serverSummary: some View {
-        WaylineCard {
-            heading(String(localized: "DNS 服务器"), testing ? String(localized: "测速中…") : String(localized: "全部测速", table: "DNS")) { test(settings.servers.filter(\.enabled)) }
-            ForEach(settings.servers.prefix(4)) { s in
-                Button { tab = "服务器" } label: {
-                    HStack {
-                        Label(s.name,systemImage: "cloud").foregroundStyle(c.accent)
-                        Spacer(); WaylineTag(s.transport, inline: true)
-                        latency(s).frame(width: 88,alignment: .trailing)
-                    }
-                }.buttonStyle(.plain)
-            }
-        }
     }
 
     func heading(_ title: String, _ action: String, perform: @escaping () -> Void) -> some View {
@@ -284,8 +217,14 @@ struct DNSPage: View {
                         samples[server.id] = Array(((samples[server.id] ?? []) + [sample]).suffix(10))
                     }
                 }
+                model.clearMeasurementNotice()
+            } catch is DNSOutletUnavailable {
+                guard !Task.isCancelled, context == model.probeContext, model.local?.applying == true else { return }
+                model.notice = .outletUnavailable
             } catch {
-                if !Task.isCancelled { model.notice = (error as? DNSIssue)?.localizedDescription ?? String(localized: "无法完成 DNS 测速，请检查服务器和查询出口。", table: "DNS") }
+                guard !Task.isCancelled, context == model.probeContext else { return }
+                model.notice = .measurement((error as? DNSIssue)?.localizedDescription ??
+                    String(localized: "无法完成 DNS 测速，请检查服务器和查询出口。", table: "DNS"))
             }
         }
     }

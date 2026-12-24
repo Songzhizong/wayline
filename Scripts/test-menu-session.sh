@@ -15,7 +15,14 @@ while IFS= read -r file; do
     case "$file" in
         Wayline/App/LocalProxy.swift)
             cp "$file" "$work/LocalProxy.swift"
-            printf '\nextension LocalProxy { func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) } }\n' >> "$work/LocalProxy.swift" ;;
+            cat >> "$work/LocalProxy.swift" <<'SWIFT'
+
+extension LocalProxy {
+    func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) }
+    func setTestApplying(_ value: Bool) { applying = value }
+}
+SWIFT
+            ;;
         Wayline/App/AppInstallation.swift)
             cp "$file" "$work/AppInstallation.swift"
             cat >> "$work/AppInstallation.swift" <<'SWIFT'
@@ -42,6 +49,9 @@ SWIFT
             Self.testCompositionCount += 1
 ' "$file" > "$work/OverviewModel.swift"
             printf '\nextension OverviewModel { static var testCompositionCount = 0 }\n' >> "$work/OverviewModel.swift" ;;
+        Wayline/Features/DNS/DNSModel.swift)
+            cp "$file" "$work/DNSModel.swift"
+            printf '\nextension DNSModel { func setTestProtectionError(_ message: String?) { protectionError = message } }\n' >> "$work/DNSModel.swift" ;;
         Wayline/Features/DNS/DNSDiagnostics.swift)
             sed 's/^    var body: some View {$/    var example: DNSRecord? = nil\
     @ViewBuilder var body: some View {\

@@ -91,7 +91,7 @@ struct DNSOutletPanel: View {
                 Text("选择查询出口", tableName: "DNS")
                     .font(theme.fonts.dialogTitle).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 5) {
-                    Image(systemName: "globe").foregroundStyle(theme.colors.accent)
+                    DNSServerIcon(server: server)
                     if !server.name.isEmpty {
                         Text(verbatim: server.name).truncationMode(.middle)
                         Text(verbatim: "·")
@@ -115,7 +115,10 @@ struct DNSOutletPanel: View {
             if !directOnly { filters }
             VStack(spacing: 0) {
                 pinned("direct", String(localized: "直连"), "globe")
-                if !directOnly { pinned("main", String(localized: "跟随主要出口"), "arrow.left.arrow.right") }
+                if !directOnly {
+                    theme.listDivider.padding(.leading, 36)
+                    pinned("main", String(localized: "跟随主要出口"), "arrow.left.arrow.right")
+                }
             }
             .background(theme.colors.field, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.colors.line) }
@@ -206,28 +209,29 @@ struct DNSOutletPanel: View {
 
     private func table(_ rows: [DNSOutlet]) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Toggle(sources: rows.map { membership($0.id, in: $tests.selected) }, isOn: \.self) {
-                    Text("全选当前结果", tableName: "DNS")
-                }
-                .waylineCheckbox(.compact).labelsHidden().disabled(rows.isEmpty || tests.running)
-                .help(String(localized: "全选当前结果", table: "DNS"))
-                Text("节点名称").frame(maxWidth: .infinity, alignment: .leading)
-                Text("来源").frame(width: sourceWidth, alignment: .leading)
-                Button {
-                    tests.order.toggle()
-                    position.scrollTo(edge: .top)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("延迟", tableName: "Nodes")
-                        Image(systemName: tests.order == .original ? "arrow.up.arrow.down" :
-                              tests.order == .fastestFirst ? "arrow.up" : "arrow.down").accessibilityHidden(true)
+            WaylineTableHeader {
+                HStack(spacing: 10) {
+                    Toggle(sources: rows.map { membership($0.id, in: $tests.selected) }, isOn: \.self) {
+                        Text("全选当前结果", tableName: "DNS")
                     }
-                }.buttonStyle(.plain).frame(width: 91, alignment: .trailing)
-                    .accessibilityValue(sortDescription).help(sortDescription)
+                    .waylineCheckbox(.compact).labelsHidden().disabled(rows.isEmpty || tests.running)
+                    .help(String(localized: "全选当前结果", table: "DNS"))
+                    Text("节点名称").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("来源").frame(width: sourceWidth, alignment: .leading)
+                    Button {
+                        tests.order.toggle()
+                        position.scrollTo(edge: .top)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("延迟", tableName: "Nodes")
+                            Image(systemName: tests.order == .original ? "arrow.up.arrow.down" :
+                                  tests.order == .fastestFirst ? "arrow.up" : "arrow.down").accessibilityHidden(true)
+                        }
+                    }.buttonStyle(.plain).frame(width: 91, alignment: .trailing)
+                        .accessibilityValue(sortDescription).help(sortDescription)
+                }
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10).frame(height: 32).font(theme.fonts.compactBody.weight(.medium))
-            .background(theme.colors.group, in: RoundedRectangle(cornerRadius: 6))
             if rows.isEmpty {
                 WaylineEmptyState(title: tests.rows.isEmpty ? String(localized: "暂无可选项") : String(localized: "没有匹配项"),
                                   size: .compact).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -236,14 +240,14 @@ struct DNSOutletPanel: View {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
                             node(row, in: rows)
-                            Divider().padding(.leading, 36)
+                            if row.id != rows.last?.id { theme.listDivider.padding(.leading, 36) }
                         }
                     }
                 }
                 .scrollPosition($position)
                 .frame(maxHeight: .infinity)
             }
-        }
+        }.waylineListContainer()
     }
 
     private func pinned(_ id: String, _ label: String, _ symbol: String) -> some View {

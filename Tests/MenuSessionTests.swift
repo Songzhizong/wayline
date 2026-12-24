@@ -324,6 +324,18 @@ private struct MenuSessionTests {
                 else { throw Failure("状态标签与数量徽章尺寸或数字对齐错误") }
             }
         }
+        var host = DNSHost()
+        let conflict = DNSPage.hostStatus(host, conflict: true)
+        host.enabled = false
+        let disabled = DNSPage.hostStatus(host, conflict: true)
+        host.expiry = 1
+        let expired = DNSPage.hostStatus(host, conflict: true)
+        host.id = "readonly:example.org"
+        guard conflict == .init("与系统冲突", .warning), disabled == .init("已停用", .neutral),
+              expired == .init("已过期", .warning),
+              DNSPage.hostStatus(host, conflict: true) == .init("固定映射", .warning),
+              DNSPage.hostStatus(host, conflict: false) == .init("只读", .neutral)
+        else { throw Failure("系统 Hosts 和手动映射的冲突、停用或过期状态混淆") }
         guard PowerSession.Phase.starting(1).badgeStatus.tone == .progress,
               PowerSession.Phase.stopped.badgeStatus.tone == .neutral,
               PowerSession.Phase.failed.badgeStatus.tone == .error,

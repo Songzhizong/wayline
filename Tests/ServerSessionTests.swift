@@ -173,6 +173,28 @@ private extension MenuSessionTests {
 
         let dns = session.dns
         guard dns.preview, let server = dns.settings.servers.first else { throw Failure("缺少隔离的 DNS 出口") }
+        let page = NSHostingView(rootView: DNSPage(model: dns, compact: true)
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = page
+        window.setContentSize(.init(width: 655, height: 540))
+        local.setTestApplying(true)
+        dns.notice = .outletUnavailable
+        try await Task.sleep(for: .milliseconds(200))
+        guard dns.notice == .outletUnavailable else { throw Failure("出口切换未结束时提前清除了提示") }
+        try capture(page, "dns-outlet")
+        local.setTestApplying(false)
+        try await waitFor("出口恢复后旧提示未消失") { dns.notice == nil }
+        dns.setTestProtectionError(String(localized: "本地 DNS 监听失败。", table: "DNS"))
+        dns.notice = .measurement("example.org")
+        dns.clearMeasurementNotice()
+        guard dns.notice == nil else { throw Failure("测速完成后仍保留测速错误") }
+        dns.change { $0.capacity = 0 }
+        dns.clearMeasurementNotice()
+        guard case .settings = dns.notice else { throw Failure("测速清除了无关的保存失败提示") }
+        try dns.save(dns.settings)
+        guard dns.notice == nil, dns.protectionError != nil else { throw Failure("保存成功未单独清除保存提示") }
+        dns.setTestProtectionError(nil)
+        print("PASS DNS notice recovery and protection error isolation")
         let staleDraft = dns.settings
         var learned = staleDraft
         learned.learned = ["example.com", "zone.example.org"]

@@ -7,6 +7,10 @@ import WaylinePersistence
 import WaylineSystemProxy
 import WaylineBridgeMihomo
 
+struct DNSOutletUnavailable: LocalizedError {
+    var errorDescription: String? { String(localized: "出口不可用") }
+}
+
 @MainActor @Observable
 final class DNSModel {
     private let files: DNSFiles?
@@ -30,9 +34,31 @@ final class DNSModel {
     private(set) var total = 0
     private(set) var hits = 0
     private(set) var size = 0
-    private(set) var trend = [Int]()
+    private(set) var trend: [(time: Date, count: Int)] = []
     private(set) var systemHosts = [DNSHost]()
-    var notice: String?
+    // Protection failures must survive unrelated actions, including a settings save.
+    private(set) var protectionError: String?
+    enum Notice: Equatable {
+        case hosts, network, settings(String), measurement(String), outletUnavailable
+
+        var message: String {
+            switch self {
+            case .hosts: String(localized: "无法读取系统 Hosts。", table: "DNS")
+            case .network: String(localized: "无法读取系统 DNS 状态。", table: "DNS")
+            case .settings(let message), .measurement(let message): message
+            case .outletUnavailable: DNSOutletUnavailable().localizedDescription
+            }
+        }
+    }
+    var notice: Notice?
+
+    func clearMeasurementNotice() {
+        switch notice {
+        case .measurement, .outletUnavailable: notice = nil
+        default: break
+        }
+    }
+
     var preview: Bool { files == nil }
     var local: LocalProxy? { overview?.local }
     var outlets: [String:String] { local?.outlets ?? [:] }
@@ -83,7 +109,7 @@ final class DNSModel {
             settings = try files.read()
             updateDependencies()
             unreadable = false
-            notice = nil
+            if case .settings = notice { notice = nil }
         } catch { unreadable = true }
     }
 
@@ -105,7 +131,8 @@ final class DNSModel {
                 h.id = "readonly:" + name; h.name = name; h.addresses = index[name] ?? ""
                 return h
             }
-        } catch { notice = String(localized: "无法读取系统 Hosts。", table: "DNS") }
+            if notice == .hosts { notice = nil }
+        } catch { notice = .hosts }
     }
 
     // The app observer and the running resolver see the same snapshot at
@@ -123,8 +150,10 @@ final class DNSModel {
 
     func refresh() {
         guard !preview, !unreadable, task == nil else { return }
-        do { network = try MacDNS.current() }
-        catch { notice = String(localized: "无法读取系统 DNS 状态。", table: "DNS") }
+        do {
+            network = try MacDNS.current()
+            if notice == .network { notice = nil }
+        } catch { notice = .network }
     }
 
     func save(_ draft: DNSSettings) throws {
@@ -140,13 +169,13 @@ final class DNSModel {
         settings = next
         updateDependencies()
         if !settings.record { erase() }
-        notice = nil
+        if case .settings = notice { notice = nil }
     }
 
     func change(_ update: (inout DNSSettings) -> Void) {
         var draft = settings
         update(&draft)
-        do { try save(draft) } catch { notice = error.localizedDescription }
+        do { try save(draft) } catch { notice = .settings(error.localizedDescription) }
     }
     func clear() { if running { command = "clear" } }
     func erase() { records = []; if running { command = "erase" } }
@@ -155,7 +184,6 @@ final class DNSModel {
         guard !busy, !unreadable, let helper, settings.scope != "off" else { return }
         if running { Task { await stop() }; return }
         busy = true
-        notice = nil
         task = Task { await self.run(helper) }
     }
 
@@ -243,6 +271,10 @@ final class DNSModel {
                 }
                 try Task.checkCancellation()
                 network = state; previous = config; lastRoutes = paths; lastNetwork = revision
+                if starting {
+                    protectionError = nil
+                    if notice == .network { notice = nil }
+                }
                 if settings.record && command != "erase" {
                     records = Array(((data.records ?? []).reversed() + records).prefix(2000))
                     if settings.retention > 0 {
@@ -250,7 +282,7 @@ final class DNSModel {
                         records.removeAll { $0.time < cutoff }
                     }
                 }
-                trend = Array((trend + [max(0, data.count - total)]).suffix(60))
+                trend = Array((trend + [(.now, max(0, data.count - total))]).suffix(60))
                 total = data.count; hits = data.hits; size = data.size
                 running = true; busy = false
                 if revision == local?.networkRevision && config == settings {
@@ -258,12 +290,12 @@ final class DNSModel {
                 }
             }
         } catch {
-            if !Task.isCancelled { notice = Self.describe(error) }
+            if !Task.isCancelled { protectionError = Self.describe(error) }
         }
         busy = true; running = false
         if published {
             do { try await helper.dns(session, pid: 0, port: 0) }
-            catch { notice = (notice ?? "") + String(localized: " 未确认系统服务已撤销配置，租约到期后会自动释放。", table: "DNS") }
+            catch { protectionError = (protectionError ?? "") + String(localized: " 未确认系统服务已撤销配置，租约到期后会自动释放。", table: "DNS") }
         }
         await process.stop()
         size = 0; command = ""; busy = false; task = nil
@@ -291,7 +323,7 @@ final class DNSModel {
             cfg = protectedDraft(draft ?? settings)
             try cfg.validate()
         }
-        guard local?.applying != true else { throw DNSIssue(String(localized: "出口不可用")) }
+        guard local?.applying != true else { throw DNSOutletUnavailable() }
         let paths = routeSnapshot
         var request = DNSRequest("probe", config: cfg, network: state, routes: paths)
         request.domain = name; request.kind = kind; request.tests = servers; request.https = https

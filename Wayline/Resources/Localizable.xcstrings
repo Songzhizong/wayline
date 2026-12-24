@@ -1,23 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "   ·   从上到下匹配，首条命中生效" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "   · Match from top to bottom, and the first hit will take effect"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "   ·   从上到下匹配，首条命中生效"
-          }
-        }
-      }
-    },
     " 秒" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1127,7 +1110,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protection and Resolution"
+            "value" : "Protection & DNS"
           }
         },
         "zh-Hans" : {

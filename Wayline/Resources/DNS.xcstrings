@@ -1,6 +1,312 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "从上到下匹配，首条命中生效" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules run top to bottom. First match wins."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从上到下匹配，首条命中生效"
+          }
+        }
+      }
+    },
+    "编辑 DNS 服务器" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit DNS Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 DNS 服务器"
+          }
+        }
+      }
+    },
+    "编辑分域规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Split DNS Rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分域规则"
+          }
+        }
+      }
+    },
+    "编辑 Hosts 映射" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Hosts Entry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 Hosts 映射"
+          }
+        }
+      }
+    },
+    "固定映射" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "固定映射"
+          }
+        }
+      }
+    },
+    "与系统冲突" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflict"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与系统冲突"
+          }
+        }
+      }
+    },
+    "引导地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bootstrap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引导地址"
+          }
+        }
+      }
+    },
+    "关联规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linked Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联规则"
+          }
+        }
+      }
+    },
+    "最低 %lld ms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Min %lld ms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低 %lld ms"
+          }
+        }
+      }
+    },
+    "平均 %lld ms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avg %lld ms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均 %lld ms"
+          }
+        }
+      }
+    },
+    "最高 %lld ms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max %lld ms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高 %lld ms"
+          }
+        }
+      }
+    },
+    "记录类型" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Type"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录类型"
+          }
+        }
+      }
+    },
+    "复制域名" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Domain"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制域名"
+          }
+        }
+      }
+    },
+    "返回地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Addresses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回地址"
+          }
+        }
+      }
+    },
+    "%lld 秒" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld s"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 秒"
+          }
+        }
+      }
+    },
+    "系统 Hosts 仅供查看" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Hosts are read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统 Hosts 仅供查看"
+          }
+        }
+      }
+    },
+    "仅保存在内存中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept in memory only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅保存在内存中"
+          }
+        }
+      }
+    },
+    "仅检查规则，不发送 DNS 查询" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local match only. No DNS query is sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅检查规则，不发送 DNS 查询"
+          }
+        }
+      }
+    },
     "本次查询已取消" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -409,23 +715,6 @@
         }
       }
     },
-    "   ·   TTL %lld 秒   ·   %lld ms" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "   · TTL %lld seconds · %lld ms"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "   ·   TTL %lld 秒   ·   %lld ms"
-          }
-        }
-      }
-    },
     " 未确认系统服务已撤销配置，租约到期后会自动释放。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -545,19 +834,19 @@
         }
       }
     },
-    "%lld 条已启用  ›" : {
+    "%lld 条已启用" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enabled: %lld  ›"
+            "value" : "%lld enabled"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 条已启用  ›"
+            "value" : "%lld 条已启用"
           }
         }
       }
@@ -755,7 +1044,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fake-IP exception"
+            "value" : "Fake-IP Exceptions"
           }
         },
         "zh-Hans" : {
@@ -1040,7 +1329,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VPN dedicated DNS"
+            "value" : "VPN DNS"
           }
         },
         "zh-Hans" : {
@@ -1057,7 +1346,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The domain name and local domain name in VPN are excluded by default."
+            "value" : "Private VPN and LAN domains are excluded by default."
           }
         },
         "zh-Hans" : {
@@ -1074,7 +1363,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VPN subdomain · Intranet suffix not recognized "
+            "value" : "Split DNS · No private suffixes detected"
           }
         },
         "zh-Hans" : {
@@ -1141,7 +1430,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only Wayline"
+            "value" : "Wayline Only"
           }
         },
         "zh-Hans" : {
@@ -1158,7 +1447,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conflict only"
+            "value" : "Conflicts Only"
           }
         },
         "zh-Hans" : {
@@ -1175,7 +1464,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is only effective in Wayline, and the system Hosts are not modified."
+            "value" : "Applies only in Wayline. System Hosts stay unchanged."
           }
         },
         "zh-Hans" : {
@@ -1192,7 +1481,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use other domain name policies only when the main proxy outbound is available"
+            "value" : "Use this policy only when the primary proxy is available"
           }
         },
         "zh-Hans" : {
@@ -1209,7 +1498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only abnormal"
+            "value" : "Errors Only"
           }
         },
         "zh-Hans" : {
@@ -1243,7 +1532,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only test the HTTPS homepage, and do not perform the WebSocket handshake with login state."
+            "value" : "Only the HTTPS homepage was tested. No authenticated WebSocket handshake was attempted."
           }
         },
         "zh-Hans" : {
@@ -1310,7 +1599,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy node (direct connection only)"
+            "value" : "Proxy Nodes (Direct Only)"
           }
         },
         "zh-Hans" : {
@@ -1327,7 +1616,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save and update the running parsing service."
+            "value" : "Saving updates the running DNS service."
           }
         },
         "zh-Hans" : {
@@ -1378,7 +1667,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retention time"
+            "value" : "Retention"
           }
         },
         "zh-Hans" : {
@@ -1395,7 +1684,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retain the system domain and search domain. The manual address is only used for the above suffix, and the route must go through the tunnel. Block the query when the disconnection or parsing fails, and do not go back to the public DNS."
+            "value" : "System split DNS and search domains stay in place. Manual servers apply only to these suffixes over the tunnel. Failed queries never fall back to public DNS."
           }
         },
         "zh-Hans" : {
@@ -1429,7 +1718,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Allow the use of configured ordinary DNS (UDP / TCP)"
+            "value" : "Allow configured plaintext DNS (UDP / TCP)"
           }
         },
         "zh-Hans" : {
@@ -1463,7 +1752,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All encryption modes will reject the public network clear text DNS. Intranet-specific DNS and boot query are processed independently."
+            "value" : "Encrypted mode blocks public plaintext DNS. Private DNS and bootstrap queries are handled separately."
           }
         },
         "zh-Hans" : {
@@ -1497,30 +1786,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A total of %lld"
+            "value" : "%lld total"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "共 %lld 条"
-          }
-        }
-      }
-    },
-    "关联规则　" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Association rules　"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关联规则　"
           }
         }
       }
@@ -1683,7 +1955,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Internal domain name protection"
+            "value" : "Private Domain Protection"
           }
         },
         "zh-Hans" : {
@@ -1700,7 +1972,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Internal domain name protection · %lld suffix"
+            "value" : "Protected domain suffixes: %lld"
           }
         },
         "zh-Hans" : {
@@ -1717,7 +1989,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inlink suffix rule set"
+            "value" : "Inline Suffix List"
           }
         },
         "zh-Hans" : {
@@ -1750,7 +2022,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatically empty after switching the network, upstream or rules to avoid using the wrong analysis results."
+            "value" : "Changing networks, servers or rules clears stale answers."
           }
         },
         "zh-Hans" : {
@@ -1767,7 +2039,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create DNS Rule"
+            "value" : "Create Rule"
           }
         },
         "zh-Hans" : {
@@ -1801,7 +2073,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Match the domain name"
+            "value" : "Domains"
           }
         },
         "zh-Hans" : {
@@ -1818,7 +2090,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only the specified backup server will receive a retry. It will not go back to the system DNS."
+            "value" : "Retries go only to the specified backup server. System DNS is never used as a fallback."
           }
         },
         "zh-Hans" : {
@@ -1869,7 +2141,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable the cache"
+            "value" : "Enable Cache"
           }
         },
         "zh-Hans" : {
@@ -1920,7 +2192,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hit strategy"
+            "value" : "Matched Policy"
           }
         },
         "zh-Hans" : {
@@ -1954,7 +2226,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Domestic domain names include.cn and some common sites, and the rest use other domain name policies."
+            "value" : "Domestic domains include .cn and selected sites. All others use the Other Domains policy."
           }
         },
         "zh-Hans" : {
@@ -1988,7 +2260,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fill in the IP to skip the boot query, and TLS still validate the certificate. UDP and DoQ only support direct connection."
+            "value" : "Bootstrap IPs skip the initial lookup. TLS certificates are still verified. UDP and DoQ require a direct connection."
           }
         },
         "zh-Hans" : {
@@ -2107,7 +2379,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The local domain name uses the current network DNS. Keep the Bonjour multicast analysis of.local."
+            "value" : "LAN domains use the current network’s DNS. Bonjour handles .local via multicast."
           }
         },
         "zh-Hans" : {
@@ -2124,7 +2396,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local area domain name suffix"
+            "value" : "LAN Domain Suffixes"
           }
         },
         "zh-Hans" : {
@@ -2141,7 +2413,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The display has been suspended"
+            "value" : "Display Paused"
           }
         },
         "zh-Hans" : {
@@ -2175,7 +2447,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld has been used"
+            "value" : "%lld entries used"
           }
         },
         "zh-Hans" : {
@@ -2226,7 +2498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Query applied to unhit subdomain rules."
+            "value" : "Applies when no split DNS rule matches."
           }
         },
         "zh-Hans" : {
@@ -2294,7 +2566,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open the record"
+            "value" : "Enable Logging"
           }
         },
         "zh-Hans" : {
@@ -2328,7 +2600,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boot DNS"
+            "value" : "Bootstrap DNS"
           }
         },
         "zh-Hans" : {
@@ -2356,30 +2628,13 @@
         }
       }
     },
-    "引导地址　" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guide address　"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引导地址　"
-          }
-        }
-      }
-    },
     "引导地址（可选）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boot address (optional)"
+            "value" : "Bootstrap IPs (optional)"
           }
         },
         "zh-Hans" : {
@@ -2396,7 +2651,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The real IP is currently used. The TUN data surface has not been accessed. The following presets are only saved and will not return Fake-IP to the system."
+            "value" : "Real IPs are in use. TUN is unavailable. These presets are saved only and have no effect on DNS answers."
           }
         },
         "zh-Hans" : {
@@ -2447,7 +2702,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restore the default value of this page"
+            "value" : "Reset This Tab"
           }
         },
         "zh-Hans" : {
@@ -2481,7 +2736,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set the protocol and query output by server."
+            "value" : "Choose the protocol and route for this server."
           }
         },
         "zh-Hans" : {
@@ -2498,7 +2753,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for domain name, IP or source"
+            "value" : "Search domains, IPs or resolvers"
           }
         },
         "zh-Hans" : {
@@ -2515,7 +2770,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search domain name or IP"
+            "value" : "Search domains or IPs"
           }
         },
         "zh-Hans" : {
@@ -2532,7 +2787,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for servers or addresses"
+            "value" : "Server or address"
           }
         },
         "zh-Hans" : {
@@ -2566,7 +2821,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The whole system"
+            "value" : "Entire System"
           }
         },
         "zh-Hans" : {
@@ -2583,7 +2838,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The whole system uses the default parsing path of macOS without turning on TUN. Applications with DNS may be bypassed. Please turn off the protection before switching the range."
+            "value" : "System-wide protection uses macOS DNS without TUN. Apps with their own DNS may bypass it. Turn protection off to change the scope."
           }
         },
         "zh-Hans" : {
@@ -2736,7 +2991,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No need for TUN"
+            "value" : "No TUN required"
           }
         },
         "zh-Hans" : {
@@ -2787,7 +3042,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pause the display"
+            "value" : "Pause"
           }
         },
         "zh-Hans" : {
@@ -2804,7 +3059,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is no DNS server "
+            "value" : "No DNS Servers"
           }
         },
         "zh-Hans" : {
@@ -2821,7 +3076,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is no Hosts mapping "
+            "value" : "No Hosts Entries"
           }
         },
         "zh-Hans" : {
@@ -2838,7 +3093,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There are no domain rules"
+            "value" : "No Split DNS Rules"
           }
         },
         "zh-Hans" : {
@@ -2872,7 +3127,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is no query record "
+            "value" : "No Queries"
           }
         },
         "zh-Hans" : {
@@ -2906,7 +3161,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last 10 speed tests · ms"
+            "value" : "Last 10 Tests · ms"
           }
         },
         "zh-Hans" : {
@@ -2917,19 +3172,19 @@
         }
       }
     },
-    "最近两分钟查询量" : {
+    "近期查询量" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Queries in the Last Two Minutes"
+            "value" : "Recent Query Volume"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最近两分钟查询量"
+            "value" : "近期查询量"
           }
         }
       }
@@ -3025,7 +3280,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Service address"
+            "value" : "Endpoint"
           }
         },
         "zh-Hans" : {
@@ -3059,7 +3314,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the default DNS when the main exit is not enabled. The domain name that hits the subdomain rule always uses the exit specified by the rule."
+            "value" : "Default DNS applies while the primary route is off. Split DNS rules always use their own routes."
           }
         },
         "zh-Hans" : {
@@ -3076,7 +3331,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to hit the domain rule, use the analysis strategy"
+            "value" : "No rule matched. The resolver policy applies."
           }
         },
         "zh-Hans" : {
@@ -3093,7 +3348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to hit the current rules"
+            "value" : "No Match"
           }
         },
         "zh-Hans" : {
@@ -3178,7 +3433,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This operation"
+            "value" : "This session"
           }
         },
         "zh-Hans" : {
@@ -3229,7 +3484,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the VPN domain protection"
+            "value" : "View VPN Split DNS"
           }
         },
         "zh-Hans" : {
@@ -3263,7 +3518,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Query the domain name"
+            "value" : "Domain"
           }
         },
         "zh-Hans" : {
@@ -3280,7 +3535,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Number of queries"
+            "value" : "Queries"
           }
         },
         "zh-Hans" : {
@@ -3416,7 +3671,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mapping without conflict"
+            "value" : "No Conflicting Entries"
           }
         },
         "zh-Hans" : {
@@ -3467,7 +3722,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is no abnormal query"
+            "value" : "No Query Errors"
           }
         },
         "zh-Hans" : {
@@ -3535,7 +3790,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test analysis"
+            "value" : "Test DNS"
           }
         },
         "zh-Hans" : {
@@ -3552,7 +3807,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add mapping"
+            "value" : "Add Entry"
           }
         },
         "zh-Hans" : {
@@ -3569,7 +3824,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clear the query record"
+            "value" : "Clear Query Log"
           }
         },
         "zh-Hans" : {
@@ -3586,7 +3841,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clear the cache"
+            "value" : "Clear Cache"
           }
         },
         "zh-Hans" : {
@@ -3603,7 +3858,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clear the record"
+            "value" : "Clear Log"
           }
         },
         "zh-Hans" : {
@@ -3790,7 +4045,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The system /etc/hosts has fixed this domain name, and the application may skip the DNS query. It is only read here."
+            "value" : "This read-only entry in /etc/hosts may cause apps to skip DNS queries."
           }
         },
         "zh-Hans" : {
@@ -3858,7 +4113,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continue to display"
+            "value" : "Resume"
           }
         },
         "zh-Hans" : {
@@ -4027,7 +4282,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Name of the rule"
+            "value" : "Rule Name"
           }
         },
         "zh-Hans" : {
@@ -4044,7 +4299,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The rules are matched in order, and intranet protection takes priority."
+            "value" : "Rules run in order. Private domains take priority."
           }
         },
         "zh-Hans" : {
@@ -4061,7 +4316,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analysis and regression"
+            "value" : "Resolution and Fallback"
           }
         },
         "zh-Hans" : {
@@ -4078,7 +4333,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analysis protocol"
+            "value" : "DNS Protocol"
           }
         },
         "zh-Hans" : {
@@ -4095,7 +4350,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When the analysis fails"
+            "value" : "On Failure"
           }
         },
         "zh-Hans" : {
@@ -4129,7 +4384,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analysis source"
+            "value" : "Resolver"
           }
         },
         "zh-Hans" : {
@@ -4163,7 +4418,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Record DNS query"
+            "value" : "Log DNS Queries"
           }
         },
         "zh-Hans" : {
@@ -4180,7 +4435,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In the record"
+            "value" : "Recording"
           }
         },
         "zh-Hans" : {
@@ -4214,7 +4469,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diagnose this domain name"
+            "value" : "Diagnose"
           }
         },
         "zh-Hans" : {
@@ -4231,7 +4486,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The domain name has been mapped by the system Hosts, and the application may give priority to reading system records."
+            "value" : "Apps may use the existing system Hosts entry for this domain first."
           }
         },
         "zh-Hans" : {
@@ -4486,7 +4741,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Follow the strategy"
+            "value" : "Use Policy"
           }
         },
         "zh-Hans" : {
@@ -4503,7 +4758,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Follow the default DNS"
+            "value" : "Use Default DNS"
           }
         },
         "zh-Hans" : {
@@ -4520,7 +4775,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter the domain name, only local matching"
+            "value" : "Enter a domain to match locally"
           }
         },
         "zh-Hans" : {
@@ -4537,7 +4792,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter the test domain name and do not initiate the query"
+            "value" : "Enter a domain to test without sending a query"
           }
         },
         "zh-Hans" : {
@@ -4554,7 +4809,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Expired strategy"
+            "value" : "TTL Policy"
           }
         },
         "zh-Hans" : {
@@ -4571,7 +4826,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to return"
+            "value" : "Return an Error"
           }
         },
         "zh-Hans" : {
@@ -4690,7 +4945,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default Query Route"
+            "value" : "Default Route"
           }
         },
         "zh-Hans" : {
@@ -4730,6 +4985,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（已停用）"
+          }
+        }
+      }
+    },
+    "主要出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主要出口"
+          }
+        }
+      }
+    },
+    "响应时间" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latency"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应时间"
+          }
+        }
+      }
+    },
+    "DNS 服务器" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 服务器"
           }
         }
       }

@@ -25,7 +25,6 @@ struct DNSEditor: View {
     @ViewState var example = ""
     var colors: WaylineTheme.Palette { theme.colors }
     var labels: [String:String] { Dictionary(uniqueKeysWithValues: draft.servers.map { ($0.id,$0.name + ($0.enabled ? "" : String(localized: "（已停用）", table: "DNS"))) }) }
-    var ids: [String] { draft.servers.map(\.id) }
 
     init(model: DNSModel, panel: DNSPanel) {
         self.model = model
@@ -76,7 +75,8 @@ struct DNSEditor: View {
     }
 
     private var editor: some View {
-        FrostDialog(size: .large,title: panel.title,subtitle: subtitle,symbol: symbol,
+        FrostDialog(size: .large,title: editorTitle,subtitle: subtitle,symbol: symbol,
+                    leadingAction: resetAction,
                     error: error,busy: testing,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {
             case .advanced: advanced
@@ -86,6 +86,18 @@ struct DNSEditor: View {
             case .host: hostForm
             default: EmptyView()
             }
+        }
+    }
+
+    private var editorTitle: String {
+        switch panel {
+        case .server(let item):
+            draft.server(item.id) == nil ? String(localized: "添加服务器") : String(localized: "编辑 DNS 服务器", table: "DNS")
+        case .rule(let item):
+            draft.rules.contains { $0.id == item.id } ? String(localized: "编辑分域规则", table: "DNS") : String(localized: "添加规则")
+        case .host(let item):
+            draft.hosts.contains { $0.id == item.id } ? String(localized: "编辑 Hosts 映射", table: "DNS") : String(localized: "添加映射", table: "DNS")
+        default: panel.title
         }
     }
 
@@ -140,14 +152,58 @@ struct DNSEditor: View {
             Text(labels[$0] ?? NSLocalizedString($0, comment: ""))
         }
     }
-    func sectionTitle(_ name: String) -> some View { Text(name).font(theme.fonts.section) }
     func hint(_ text: String) -> some View {
         Text(text).font(theme.fonts.compactBody).foregroundStyle(colors.muted).fixedSize(horizontal: false,vertical: true)
     }
-    func serverPicker(_ title: String, _ binding: Binding<String>, empty: String? = nil) -> some View {
-        DialogPicker(title: title, selection: binding, choices: (empty == nil ? [] : [""]) + ids,
-                     labels: labels.merging(["":empty ?? ""]) { $1 })
+    func setting<Content: View>(_ title: String, inline: Bool = true, @ViewBuilder control: @escaping () -> Content) -> some View {
+        WaylineFormField(title: title, inline: inline) {
+            if inline { Spacer(minLength: 0) }
+            control().frame(width: inline ? 316 : nil)
+        }
     }
+
+    func serverPicker(_ title: String, _ binding: Binding<String>, empty: String? = nil, inline: Bool = true) -> some View {
+        let names = labels
+        let current = binding.wrappedValue
+        return setting(title, inline: inline) {
+            WaylinePickerMenu(style: inline ? .compact : .standard, fillsWidth: true) {
+                Picker(title, selection: binding) {
+                    if let empty { Text(empty).tag("") }
+                    ForEach(draft.servers) { item in
+                        Text(verbatim: names[item.id] ?? item.name).tag(item.id)
+                    }
+                }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                if let item = draft.server(current) {
+                    DNSServerIcon(server: item)
+                    Text(verbatim: names[current] ?? item.name)
+                    if inline {
+                        Text(item.transport).foregroundStyle(colors.muted).font(theme.fonts.compactBody)
+                    }
+                } else {
+                    Text(current.isEmpty ? empty ?? String(localized: "请选择") : current)
+                }
+            }.accessibilityLabel(title).disabled(draft.servers.isEmpty && empty == nil)
+        }
+    }
+
+    private func identity(_ title: String, name: Binding<String>, enabled: Binding<Bool>) -> some View {
+        WaylineFormField(title: title, inline: true) {
+            WaylineTextField(title: title, text: name, autofocus: true)
+            Toggle("启用", isOn: enabled).waylineSwitch().fixedSize()
+        }
+    }
+
+    private func entries(_ title: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: theme.metrics.formLabelGap) {
+            HStack {
+                Text(title).font(theme.fonts.formLabel)
+                WaylineCountBadge(text.wrappedValue.dnsWords.count, size: .compact)
+            }
+            WaylineTextField(title: title, text: text, prompt: prompt, kind: .multiline)
+        }
+    }
+
     private func routePicker(_ binding: Binding<String>, inherit: Bool = false) -> some View {
         let paths = model.outlets
         var options = (inherit ? [""] : []) + ["direct","main"] + paths.keys.sorted()
@@ -159,12 +215,10 @@ struct DNSEditor: View {
                             choices: options.map { ($0, names[$0] ?? String(localized: "出口不可用")) }, local: model.local)
     }
     @ViewBuilder private var serverForm: some View {
-        HStack {
-            DialogField(title:String(localized: "名称"),text:$server.name,autofocus:true)
-            Toggle("启用",isOn:$server.enabled).waylineSwitch()
+        identity(String(localized: "名称"), name: $server.name, enabled: $server.enabled)
+        WaylineFormField(title: String(localized: "解析协议", table: "DNS")) {
+            segments(String(localized: "协议"), $server.transport, ["UDP","TCP","DoH","DoT","DoQ"])
         }
-        sectionTitle(String(localized: "解析协议", table: "DNS"))
-        segments(String(localized: "协议"),$server.transport,["UDP","TCP","DoH","DoT","DoQ"])
         DialogField(title:String(localized: "服务地址", table: "DNS"),text:$server.address,prompt:server.transport == "DoH" ? "https://dns.example.com/dns-query" : String(localized: "主机或 IP，可带端口", table: "DNS"))
         DNSOutletPicker(model: model, server: server, tests: outletTests, open: $choosingOutlet)
         if !model.preview, model.local?.status == nil, !["main", "direct"].contains(server.route) {
@@ -191,30 +245,32 @@ struct DNSEditor: View {
         .onChange(of: server) { cancelTest() }
     }
     @ViewBuilder private var ruleForm: some View {
-        HStack {
-            DialogField(title:String(localized: "名称"),text:$rule.name,autofocus:true)
-            Toggle("启用",isOn:$rule.enabled).waylineSwitch()
-        }
+        identity(String(localized: "名称"), name: $rule.name, enabled: $rule.enabled)
         segments(String(localized: "匹配方式"),$rule.kind,["exact","suffix","glob","set"],dnsKinds)
-        DialogField(title:rule.kind == "set" ? String(localized: "内联后缀规则集", table: "DNS") : String(localized: "匹配域名", table: "DNS"),text:$rule.domains,prompt:String(localized: "每行一个域名", table: "DNS"),multiline:true)
+        entries(rule.kind == "set" ? String(localized: "内联后缀规则集", table: "DNS") : String(localized: "匹配域名", table: "DNS"),text:$rule.domains,prompt:String(localized: "每行一个域名", table: "DNS"))
         if rule.kind == "glob" { hint(String(localized: "用 * 匹配任意长度的字符，? 匹配单个字符。", table: "DNS")) }
-        HStack { serverPicker(String(localized: "DNS 服务器"),$rule.server); routePicker($rule.route,inherit:true) }
-        serverPicker(String(localized: "解析失败时", table: "DNS"),$rule.backup,empty:String(localized: "返回失败", table: "DNS"))
+        DialogSection {
+            HStack(spacing: theme.metrics.medium) {
+                serverPicker(String(localized: "DNS 服务器", table: "DNS"), $rule.server, inline: false)
+                routePicker($rule.route, inherit: true)
+            }
+            serverPicker(String(localized: "解析失败时", table: "DNS"), $rule.backup, empty: String(localized: "返回失败", table: "DNS"))
+            hint(String(localized: "只有指定的备用服务器会收到重试。不会回退到系统 DNS。", table: "DNS"))
+        }
         DialogField(title:String(localized: "匹配预览"),text:$example,prompt:String(localized: "输入测试域名，不发起查询", table: "DNS"))
         if !example.isEmpty {
             if draft.isProtected(example,network:model.network) { WaylineNotice(String(localized: "内网保护优先。", table: "DNS"), kind: .info) }
-            else { hint(rule.matches(example) ? String(localized: "命中当前规则", table: "DNS") : String(localized: "未命中当前规则", table: "DNS")) }
+            else if rule.matches(example) {
+                Label(String(localized: "命中当前规则", table: "DNS"), systemImage: "checkmark.circle").foregroundStyle(colors.success)
+            } else { hint(String(localized: "未命中当前规则", table: "DNS")) }
         }
-        hint(String(localized: "只有指定的备用服务器会收到重试。不会回退到系统 DNS。", table: "DNS"))
     }
     @ViewBuilder private var hostForm: some View {
-        HStack {
-            DialogField(title:String(localized: "域名"),text:$host.name,autofocus:true)
-            Toggle("启用",isOn:$host.enabled).waylineSwitch()
+        identity(String(localized: "域名"), name: $host.name, enabled: $host.enabled)
+        entries(String(localized: "IP 地址"),text:$host.addresses,prompt:String(localized: "IPv4 或 IPv6，每行一个地址", table: "DNS"))
+        WaylineFormField(title: String(localized: "有效期")) {
+            segments(String(localized: "有效期"), $expiry, ["长期","临时","指定时间"])
         }
-        DialogField(title:String(localized: "IP 地址"),text:$host.addresses,prompt:String(localized: "IPv4 或 IPv6，每行一个地址", table: "DNS"),multiline:true)
-        sectionTitle(String(localized: "有效期"))
-        segments(String(localized: "有效期"),$expiry,["长期","临时","指定时间"])
         if expiry == "临时" {
             DialogPicker(title:String(localized: "生效时长", table: "DNS"),selection:$duration,choices:["900","3600","86400"],labels:["900":String(localized: "15 分钟"),"3600":String(localized: "1 小时"),"86400":String(localized: "24 小时")])
         } else if expiry == "指定时间" { DatePicker("到期时间",selection:$until) }
@@ -236,7 +292,8 @@ struct DNSEditor: View {
         result = ""
     }
 
-    private func testBar(_ title:String, run: @escaping @MainActor () async throws -> String) -> some View {
+    @ViewBuilder private func testBar(_ title:String, run: @escaping @MainActor () async throws -> String) -> some View {
+        Divider()
         HStack {
             Text(result).foregroundStyle(colors.muted)
             Spacer()
@@ -253,7 +310,7 @@ struct DNSEditor: View {
                         if !Task.isCancelled { self.error = error.localizedDescription }
                     }
                 }
-            }.buttonStyle(.waylineSecondary).disabled(testing)
+            }.buttonStyle(.waylineSecondary).waylineLoading(testing)
         }
     }
 }

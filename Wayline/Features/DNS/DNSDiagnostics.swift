@@ -26,40 +26,26 @@ struct DNSDiagnostics: View {
                     error:error,enabled:!testing && !local && DNSSettings.domain(name) && name.contains("."),
                     cancelTitle:String(localized: "关闭"),cancel:{ dismiss() },primary:String(localized: "创建分域规则", table: "DNS"),submit: newRule) {
             HStack {
-                WaylineTextField(title:String(localized: "域名"),text:$domain,prompt:"chatgpt.com",autofocus:true)
+                WaylineTextField(title:String(localized: "域名"),text:$domain,prompt:"example.org",autofocus:true)
                 WaylinePicker(title:String(localized: "类型"),selection:$kind,choices:[("A","A · IPv4"),("AAAA","AAAA · IPv6")]).frame(width:132)
                 Button(rows.isEmpty ? String(localized: "开始诊断", table: "DNS") : String(localized: "重新诊断", table: "DNS"),systemImage:"arrow.clockwise",action:run)
                     .buttonStyle(.waylinePrimary).waylineLoading(testing).disabled(name.isEmpty)
             }
             if local { WaylineNotice(String(localized: "内网保护生效。只查询专用 DNS，不向公共服务器发送此域名。", table: "DNS"), kind: .info) }
             else {
-                Toggle(String(localized: "同时向本地网络 DNS 明文查询此域名", table: "DNS"),isOn:$compare).waylineCheckbox()
-                Toggle(String(localized: "直连各结果的首个 IP，校验证书并请求 HTTPS 首页", table: "DNS"),isOn:$https).waylineCheckbox()
+                VStack(alignment: .leading, spacing: theme.metrics.small) {
+                    Toggle(String(localized: "同时向本地网络 DNS 明文查询此域名", table: "DNS"),isOn:$compare).waylineCheckbox()
+                    Toggle(String(localized: "直连各结果的首个 IP，校验证书并请求 HTTPS 首页", table: "DNS"),isOn:$https).waylineCheckbox()
+                }
             }
             if let system { WaylineNotice(String(localized: "系统 Hosts 已固定地址 \(system.addresses)。使用系统解析的应用可能跳过下方结果。", table: "DNS")) }
             if !rows.isEmpty {
                 verdict
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("解析对比", tableName: "DNS").font(theme.fonts.section)
-                    ForEach(rows) { row in
-                        Button { selected = row.id } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.sourceTitle)
-                                    if row.probe?.policy == true {
-                                        Text("当前策略", tableName: "DNS").font(.caption).foregroundStyle(theme.colors.muted)
-                                    }
-                                }.frame(width:118,alignment:.leading)
-                                Text(row.address.isEmpty ? "—" : row.address).frame(maxWidth:.infinity,alignment:.leading)
-                                Text("\(row.ms) ms").monospacedDigit()
-                                WaylineStatusBadge(DNSPage.diagnosticStatus(row.status), style: .text)
-                                    .frame(width: 162, alignment: .leading).help(DNSRecord.statusTitle(row.status))
-                            }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
-                        }.buttonStyle(.plain).background(selected == row.id ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius:8))
-                    }
-                }
+                comparison
                 if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
-                    details(row)
+                    DialogSection(title: String(localized: "连接详情 · \(row.sourceTitle)", table: "DNS")) {
+                        details(row)
+                    }
                 }
             }
         }
@@ -72,12 +58,50 @@ struct DNSDiagnostics: View {
         .onAppear { model.refresh() }
     }
 
+    private var comparison: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.small) {
+            Text("解析对比", tableName: "DNS").font(theme.fonts.section)
+            VStack(spacing: 0) {
+                WaylineTableHeader { columns(nil) }
+                ForEach(rows) { row in
+                    Button { selected = row.id } label: {
+                        columns(row).waylineListRow(selected: selected == row.id, separator: rows.last?.id != row.id)
+                    }.buttonStyle(.waylineRow).accessibilityAddTraits(selected == row.id ? .isSelected : [])
+                }
+            }.waylineListContainer()
+        }
+    }
+
+    private func columns(_ row: DNSRecord?) -> some View {
+        HStack(spacing: theme.metrics.small) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: row?.sourceTitle ?? String(localized: "解析来源", table: "DNS"))
+                    .lineLimit(1).truncationMode(.middle).help(row?.sourceTitle ?? "")
+                if row?.probe?.policy == true {
+                    Text("当前策略", tableName: "DNS").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                }
+            }.waylineColumn(.init(116))
+            if let row {
+                Text(verbatim: row.address.isEmpty ? "—" : row.address)
+                    .lineLimit(1).truncationMode(.middle).help(row.address).waylineColumn(.init())
+                Text(verbatim: "\(row.ms) ms").waylineNumberColumn(74)
+                WaylineStatusBadge(DNSPage.diagnosticStatus(row.status), style: .inline, marker: .symbol)
+                    .waylineColumn(.init(202)).help(DNSRecord.statusTitle(row.status))
+            } else {
+                Text("返回地址", tableName: "DNS").waylineColumn(.init())
+                Text("耗时").waylineNumberColumn(74)
+                Text("状态").waylineColumn(.init(202))
+            }
+        }
+        .padding(.horizontal, theme.metrics.medium).padding(.vertical, 4)
+        .frame(minHeight: theme.metrics.list.regular).contentShape(Rectangle())
+    }
+
     private func details(_ row: DNSRecord) -> some View {
         let attempts = row.probe?.attempts ?? []
         let paths = attempts.map { $0.path(labels: outletLabels) }
         let shared = Set(paths).count == 1 && Set(attempts.map(\.confirmed)).count == 1
         return VStack(alignment: .leading, spacing: 8) {
-            Text("连接详情 · \(row.sourceTitle)", tableName: "DNS").font(theme.fonts.section)
             if !row.address.isEmpty {
                 Text(String(localized: "\(row.address)   ·   TTL \(row.ttl) 秒   ·   \(DNSRecord.statusTitle(row.status))", table: "DNS"))
             } else if attempts.isEmpty || attempts.last?.failure.isEmpty == true {
@@ -180,7 +204,8 @@ struct DNSDiagnostics: View {
                 selected = rows.first?.id
             } catch {
                 guard !Task.isCancelled else { return }
-                let reason = (error as? DNSIssue)?.localizedDescription ?? String(localized: "请检查解析策略和服务器。", table: "DNS")
+                let reason = error is DNSIssue || error is DNSOutletUnavailable
+                    ? error.localizedDescription : String(localized: "请检查解析策略和服务器。", table: "DNS")
                 self.error = rows.isEmpty ? reason : String(localized: "诊断失败，仍显示上次结果。", table: "DNS") + reason
             }
         }
