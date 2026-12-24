@@ -79,7 +79,7 @@ public actor HelperClient {
         self.perform = perform
     }
 
-    public var registration: ServiceRegistration {
+    public nonisolated var registration: ServiceRegistration {
         .resolve(absent: ServiceFiles.absent, installation: ServiceFiles.installation(owner: getuid()),
                  status: SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: HelperIdentity.plist)))
     }

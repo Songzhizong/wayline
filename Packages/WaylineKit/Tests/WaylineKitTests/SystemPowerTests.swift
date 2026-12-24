@@ -57,11 +57,12 @@ import WaylineSystemProxy
         store.startCapture(.system)
         try await settle(power)
         #expect(power.capturing)
+        let previous = store.proxyStateAtExit
         power.stop()
         await power.waitUntilStopped()
         #expect(events == ["ready", "verified", "restore", "verified", "restore", "shutdown"])
         #expect(power.phase == .stopped)
-        store.recordNormalExit(wasSystem: true)
+        store.recordNormalExit(previous)
         #expect(store.state.lastProxyState == .running)
     }
 
@@ -126,7 +127,7 @@ import WaylineSystemProxy
         $0.general.proxyStartup = .restorePrevious
         $0.proxy.keepRunningWhenDisabled = false
     }
-    store.recordNormalExit(wasSystem: true)
+    store.recordNormalExit(.running)
     store.beginSession()
     for _ in 0..<100 where !power.capturing { try await Task.sleep(for: .milliseconds(2)) }
     #expect(store.activeCapture == .system)
@@ -137,7 +138,7 @@ import WaylineSystemProxy
 }
 
 @Test @MainActor func firstSetupSuppressesSavedAutomaticCapture() {
-    for preference in [AppSettings.General.ProxyStartup.stopped, .automatic, .restorePrevious] {
+    for preference in AppSettings.General.ProxyStartup.allCases {
         let power = PowerSession {}
         let store = SettingsStore()
         power.connectLocal {} stop: {}
@@ -145,32 +146,10 @@ import WaylineSystemProxy
         power.release = {}
         store.attach(power)
         store.update { $0.general.proxyStartup = preference }
-        store.recordNormalExit(wasSystem: true)
-        store.beginSession(allowAutomatic: false)
+        store.recordNormalExit(.running)
+        store.beginSession(timing: .disabled)
+        store.completeAuthorization()
         #expect(power.phase == .stopped)
         #expect(store.settings.general.proxyStartup == preference)
-    }
-}
-
-@Test @MainActor func updatedSessionResumesOnlyCleanActiveSystemProxy() async throws {
-    for (clean, active) in [(true, true), (false, true), (true, false)] {
-        let power = PowerSession {}
-        let store = SettingsStore()
-        power.connectLocal {} stop: {}
-        power.acquire = {}
-        power.release = {}
-        store.attach(power)
-        store.update { $0.general.proxyStartup = .stopped }
-        store.updateState {
-            $0.cleanExit = clean
-            $0.lastProxyState = active ? .running : .stopped
-        }
-        store.beginSession(resumeUpdatedSystem: true)
-        await power.waitUntilStopped()
-        for _ in 0..<100 where clean && active && !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(power.capturing == (clean && active))
-        #expect(store.settings.general.proxyStartup == .stopped)
-        power.stop()
-        await power.waitUntilStopped()
     }
 }

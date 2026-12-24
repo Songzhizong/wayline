@@ -16,6 +16,23 @@ while IFS= read -r file; do
         Wayline/App/LocalProxy.swift)
             cp "$file" "$work/LocalProxy.swift"
             printf '\nextension LocalProxy { func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) } }\n' >> "$work/LocalProxy.swift" ;;
+        Wayline/App/AppInstallation.swift)
+            cp "$file" "$work/AppInstallation.swift"
+            cat >> "$work/AppInstallation.swift" <<'SWIFT'
+
+extension AppInstallation {
+    func testPreparation(_ session: AppSession, hadService: Bool) async throws {
+        guard preview else { throw CancellationError() }
+        let previous = await stop(session)
+        try finishUpdate(session, previous: previous, hadService: hadService, reusableService: nil, candidate: nil)
+    }
+}
+SWIFT
+            ;;
+        Wayline/App/OnlineUpdate.swift)
+            # Exercise the actual swap and setup migration without launching an application.
+            sed 's/try launcher.run()/try UpdateLaunchFixture.check(launcher, app: destination, service: service)/' "$file" > "$work/OnlineUpdate.swift"
+            grep -q 'try UpdateLaunchFixture.check' "$work/OnlineUpdate.swift" ;;
         Wayline/App/WaylineApp.swift)
             sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
         Wayline/Features/MenuBar/WaylineMenu.swift)

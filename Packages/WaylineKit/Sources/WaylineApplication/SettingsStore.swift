@@ -76,13 +76,12 @@ public final class SettingsStore {
     public func dismissRecoveryNotice() { archivedFile = nil }
     public var awaitingStart: Bool { portRequest != nil && portRequest != .selectSystem }
     public enum StartupNotice: Sendable {
-        case interrupted, missingListener, retentionDisabled, historyUnavailable
+        case interrupted, missingListener, historyUnavailable
 
         public var message: String {
             switch self {
             case .interrupted: String(localized: "上次未正常退出，本次已暂停自动恢复。", table: "Settings")
             case .missingListener: String(localized: "没有启用的本地端口，未启动本地代理。", table: "Settings")
-            case .retentionDisabled: String(localized: "已关闭保留本地服务，本次未恢复本地代理。", table: "Settings")
             case .historyUnavailable: String(localized: "无法安全记录运行状态，本次已暂停自动恢复。", table: "Settings")
             }
         }
@@ -270,24 +269,44 @@ public final class SettingsStore {
         power = session
     }
 
-    func beginSession(allowAutomatic: Bool = true, resumeUpdatedSystem: Bool = false) {
+    public enum StartupTiming: Sendable { case immediate, afterAuthorization, disabled }
+
+    private struct StartupHistory {
+        let cleanExit: Bool?
+        let lastProxyState: SessionState.ProxyState?
+        let marked: Bool
+    }
+    @ObservationIgnored private var deferredStartup: StartupHistory?
+
+    func beginSession(timing: StartupTiming = .immediate) {
         let previous = state
         if !stateReadable { logEvent?(.stateReadFailed) }
         if previous.cleanExit == false && settings.general.proxyStartup != .restorePrevious { logEvent?(.previousExit) }
         // Mark the session before starting the engine. Only a normal exit may mark it clean.
         let marked = updateState { $0.cleanExit = false }
-        guard allowAutomatic, loadError == nil, power?.phase == .stopped else { return }
+        guard loadError == nil, power?.phase == .stopped else { return }
+        let history = StartupHistory(cleanExit: previous.cleanExit, lastProxyState: previous.lastProxyState, marked: marked)
+        switch timing {
+        case .immediate: applyStartup(history)
+        case .afterAuthorization: deferredStartup = history
+        case .disabled: break
+        }
+    }
+
+    public func cancelDeferredStartup() { deferredStartup = nil }
+
+    public func completeAuthorization() {
+        guard let history = deferredStartup else { return }
+        deferredStartup = nil
+        guard loadError == nil, power?.phase == .stopped, !checkingPorts, portRequest == nil else { return }
+        applyStartup(history)
+    }
+
+    private func applyStartup(_ previous: StartupHistory) {
         automaticStart = true
         defer { automaticStart = false }
-        if resumeUpdatedSystem {
-            guard marked, previous.cleanExit == true, previous.lastProxyState == .running,
-                  power?.supportsSystem == true else { return }
-            logEvent?(.startupRestore)
-            startCapture(.system)
-            return
-        }
         if power?.supportsSystem == true && settings.general.proxyStartup == .automatic {
-            guard marked else { startupNotice = .historyUnavailable; return }
+            guard previous.marked else { startupNotice = .historyUnavailable; return }
             guard previous.cleanExit != false else { startupNotice = .interrupted; return }
         }
         switch settings.general.proxyStartup {
@@ -296,7 +315,7 @@ public final class SettingsStore {
         case .automatic: logEvent?(.startupAuto); togglePower()
         case .localOnly: logEvent?(.startupLocal); startLocal()
         case .restorePrevious:
-            guard marked else { startupNotice = .historyUnavailable; return }
+            guard previous.marked else { startupNotice = .historyUnavailable; return }
             guard previous.cleanExit != false else { startupNotice = .interrupted; return }
             guard previous.cleanExit == true else { return }
             switch previous.lastProxyState {
@@ -304,23 +323,31 @@ public final class SettingsStore {
             case .running: logEvent?(.startupRestore); togglePower()
             case .localOnly:
                 if !settings.proxy.hasListener { startupNotice = .missingListener }
-                else if settings.proxy.keepRunningWhenDisabled { logEvent?(.startupRestore); startLocal() }
-                else { startupNotice = .retentionDisabled }
+                else { logEvent?(.startupRestore); startLocal() }
             case .stopped, nil: break
             }
         }
     }
 
-    public func recordNormalExit(wasLocal: Bool = false, wasSystem: Bool = false) {
-        guard let power else { return }
-        let stable: SessionState.ProxyState = switch power.phase {
+    // Capture before teardown. A clean exit is committed only after network recovery.
+    public var proxyStateAtExit: SessionState.ProxyState {
+        guard let power, !power.stopping, portRequest != .start else { return .stopped }
+        if power.phase == .stopped, let history = deferredStartup, history.cleanExit == true, history.marked {
+            return history.lastProxyState ?? .stopped
+        }
+        return switch power.phase {
         case .running: .running
         case .localOnly: .localOnly
         case .stopped, .starting, .failed: .stopped
         }
+    }
+
+    public func recordNormalExit(_ previous: SessionState.ProxyState? = nil) {
+        guard power != nil else { return }
+        let last = previous ?? proxyStateAtExit
         updateState {
             $0.cleanExit = true
-            $0.lastProxyState = portRequest == .start ? .stopped : (wasSystem ? .running : wasLocal ? .localOnly : stable)
+            $0.lastProxyState = last
         }
     }
 
@@ -379,6 +406,7 @@ public final class SettingsStore {
     }
 
     public func stopPower() {
+        deferredStartup = nil
         startBlock = nil
         cancelPortCheck()
         portRequest = nil
@@ -386,6 +414,7 @@ public final class SettingsStore {
     }
 
     private func preflight(_ target: StartTarget) {
+        deferredStartup = nil
         cancelPortCheck()
         startBlock = nil
         if requiresListener(target) { afterCredentialCheck { $0.checkPorts(target) } }

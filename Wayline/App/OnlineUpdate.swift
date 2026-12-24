@@ -1,5 +1,6 @@
 import Foundation
 import WaylineSystemProxy
+import WaylineApplication
 
 enum OnlineUpdate {
     // The app pins both the outer disk image and the copied application to the
@@ -30,18 +31,24 @@ enum OnlineUpdate {
                            imageRequirement: HelperIdentity.diskImageRequirement())
     }
 
-    static func replace(_ destination: URL, with staged: URL, resumeSystem: UUID?) throws {
+    static func replace(_ destination: URL, with staged: URL, setup: SetupRecord?, service: UUID?) throws {
         guard renamex_np(staged.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let launcher = Process()
         launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
-        launcher.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do /bin/sleep 1; done; shift; exec /usr/bin/open "$@""#, "relaunch", String(getpid()), destination.path]
-        if let resumeSystem { launcher.arguments?.append(contentsOf: ["--args", "-WaylineResumeSystem", resumeSystem.uuidString]) }
-        do { try launcher.run() } catch {
+        launcher.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do /bin/sleep 1; done; shift; exec /usr/bin/open "$@""#, "relaunch", String(getpid())]
+            + UpdateLaunch.arguments(for: destination, service: service)
+        var transferred: SetupMode?
+        do {
+            let next = InstalledFile(path: destination.path).installationID
+            transferred = try setup?.transfer(to: next, reusingService: service != nil)
+            try launcher.run()
+        } catch {
             if renamex_np(staged.path, destination.path, UInt32(RENAME_SWAP)) != 0 {
                 throw CocoaError(.fileWriteUnknown)
             }
+            if let transferred { try setup?.finish(transferred) }
             throw error
         }
     }

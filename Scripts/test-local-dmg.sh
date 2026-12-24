@@ -9,7 +9,27 @@ source_app="${1:-.build/release/$arch/Wayline.app}"
 root="$(mktemp -d)"
 trap 'rm -r "$root"' EXIT
 mkdir -p "$root/test/.build" "$root/stage"
-xcrun swiftc -swift-version 6 -parse-as-library -D LOCAL_INSTALL_TEST Wayline/App/{UpdateArchive,UpdateImage}.swift \
+# Fail permission setup in an isolated copy. Publication must not replace the old installation ID.
+cp Packages/WaylineKit/Sources/WaylineApplication/SetupRecord.swift "$root/Permissions.swift"
+cat >> "$root/Permissions.swift" <<'SWIFT'
+
+private func fchmod(_ fd: Int32, _ mode: mode_t) -> Int32 { -1 }
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
+let id = UUID()
+let record = SetupRecord(root: root, installation: id)
+try Data((id.uuidString + "\nlocal").utf8).write(to: root.appending(path: "setup-v1"))
+do {
+    _ = try record.transfer(to: UUID(), reusingService: false)
+    fatalError("expected permission failure")
+} catch CocoaError.fileWriteNoPermission {}
+precondition(record.completed == .local)
+let remaining = try FileManager.default.contentsOfDirectory(atPath: root.path)
+precondition(!remaining.contains { $0.hasPrefix(".setup-") })
+SWIFT
+xcrun swift -swift-version 6 "$root/Permissions.swift" "$root"
+xcrun swiftc -swift-version 6 -parse-as-library -D LOCAL_INSTALL_TEST Wayline/App/{UpdateArchive,UpdateImage,UpdateLaunch}.swift \
+    Packages/WaylineKit/Sources/WaylineApplication/SetupRecord.swift \
+    Packages/WaylineKit/Sources/WaylineProxyService/{InstalledFile,HelperProtocol,ServiceFiles}.swift \
     Packages/WaylineKit/Sources/WaylineApplication/ReleaseCheck.swift Scripts/LocalInstall.swift Tests/LocalInstallTests.swift -o "$root/test-install"
 cp -R Scripts Configuration "$root/test/"
 if [[ -d .build/dmg-tools ]]; then cp -R .build/dmg-tools "$root/test/.build/"; fi

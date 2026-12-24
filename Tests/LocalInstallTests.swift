@@ -13,8 +13,30 @@ enum LocalInstallTests {
         try Data("example".utf8).write(to: data.appending(path: "settings.json"))
         let id = try LocalInstall.identity(app)
         let install = Array(args.dropFirst()) + [id]
+        let original = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
+        try original.finish(.system)
+        let serviceID = UUID()
+        let launch = UpdateLaunch.arguments(for: app, service: serviceID)
+        precondition(launch == [app.path, "--args", "-WaylineUpdateService", serviceID.uuidString])
+        precondition(UpdateLaunch.matchesService(launch, installed: serviceID))
+        precondition(!UpdateLaunch.matchesService(launch, installed: UUID()))
+        precondition(!UpdateLaunch.matchesService(launch, installed: nil))
+        precondition(!UpdateLaunch.matchesService(["-WaylineResumeSystem", serviceID.uuidString], installed: UUID()))
+        precondition(UpdateLaunch.arguments(for: app, service: nil) == [app.path])
+        let binary = service.appending(path: "Wayline/WaylineHelper")
+        let plist = service.appending(path: "LaunchDaemons/local.wayline.helper.plist")
+        for (source, target) in [("Contents/Helpers/WaylineHelper", binary),
+                                  ("Contents/Resources/local.wayline.helper.plist", plist)] {
+            try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: app.appending(path: source), to: target)
+        }
         func run(_ values: [String], start: (URL) throws -> Void) throws {
-            try LocalInstall.install(values, app: app, support: root, library: service, start: start)
+            try LocalInstall.install(values, app: app, support: root, library: service, serviceInstallation: { serviceID }) {
+                installed, expected in
+                let next = SetupRecord(root: data, installation: InstalledFile(path: installed.path).installationID)
+                precondition(expected == serviceID && next.completed == .system && original.completed == nil)
+                try start(installed)
+            }
         }
         var failed = false
         do {
@@ -25,7 +47,7 @@ enum LocalInstallTests {
             fatalError("expected rollback")
         } catch is LocalInstall.Failure {}
         let restored = try LocalInstall.identity(app)
-        precondition(failed && id == restored)
+        precondition(failed && id == restored && original.completed == .system)
         let backup = root.appending(path: "WaylineBuild/LocalBackup")
         for name in ["Previous-Wayline.zip", "Previous-Data.zip"] {
             let file = backup.appending(path: name)
@@ -34,7 +56,6 @@ enum LocalInstallTests {
             try UpdateArchive.run("/usr/bin/unzip", ["-tqq", file.path])
         }
         let helper = app.appending(path: "Contents/Helpers/WaylineHelper")
-        let plist = app.appending(path: "Contents/Resources/local.wayline.helper.plist")
         try LocalInstall.checkService(app, binary: helper, plist: plist, leaf: args[3])
         do {
             try LocalInstall.checkService(app, binary: helper, plist: data.appending(path: "settings.json"), leaf: args[3])
@@ -54,6 +75,15 @@ enum LocalInstallTests {
         let changed = try LocalInstall.identity(app)
         let settings = try Data(contentsOf: data.appending(path: "settings.json"))
         precondition(changed != id && settings == Data("example".utf8))
-        print("PASS isolated replacement, rollback, backup, service guard and upgrade comparison")
+        try files.removeItem(at: binary)
+        try files.removeItem(at: plist)
+        try SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID).requireReauthorization()
+        let reinstall = Array(args.dropFirst()) + [changed]
+        try LocalInstall.install(reinstall, app: app, support: root, library: service, serviceInstallation: { nil }) {
+            installed, expected in
+            let next = SetupRecord(root: data, installation: InstalledFile(path: installed.path).installationID)
+            precondition(expected == nil && next.completed == nil && next.requiresReauthorization)
+        }
+        print("PASS isolated replacement, setup transfer, reauthorization, rollback, backup, service guard and upgrade comparison")
     }
 }

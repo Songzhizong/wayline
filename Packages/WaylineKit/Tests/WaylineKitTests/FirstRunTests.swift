@@ -24,6 +24,60 @@ import WaylineSystemProxy
     #expect((attrs[.posixPermissions] as? Int) == 0o600)
 }
 
+@Test func replacementCarriesOnlyCompletedCompatibleSetup() throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = SetupRecord(root: root, installation: UUID())
+    let id = UUID()
+    let next = SetupRecord(root: root, installation: id)
+    #expect(try original.transfer(to: id, reusingService: true) == nil)
+    try original.finish(.system)
+    #expect(try original.transfer(to: id, reusingService: false) == nil)
+    #expect(next.completed == nil && original.completed == .system)
+    #expect(next.requiresReauthorization)
+    #expect(try original.transfer(to: id, reusingService: true) == .system)
+    #expect(next.completed == .system && original.completed == nil)
+    #expect(try original.transfer(to: UUID(), reusingService: true) == nil)
+    try original.finish(.local)
+    #expect(try original.transfer(to: id, reusingService: false) == .local)
+    #expect(next.completed == .local)
+}
+
+@Test func pendingAuthorizationSurvivesReplacementButCannotCompleteSetup() throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = SetupRecord(root: root, installation: UUID())
+    let id = UUID()
+    let next = SetupRecord(root: root, installation: id)
+    #expect(!original.requiresReauthorization)
+    try original.finish(.local)
+    #expect(!next.requiresReauthorization)
+    try original.requireReauthorization()
+    #expect(original.completed == nil && original.requiresReauthorization)
+    #expect(try original.transfer(to: id, reusingService: false) == nil)
+    #expect(next.completed == nil && next.requiresReauthorization)
+    try next.finish(.system)
+    #expect(next.completed == .system && !next.requiresReauthorization)
+}
+
+@Test func setupPublicationFailureLeavesOriginalAndNoTemporaryFiles() throws {
+    let files = FileManager.default
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let record = SetupRecord(root: root, installation: UUID())
+    try record.finish(.local)
+    let path = root.appending(path: "setup-v1").path
+    try files.setAttributes([.immutable: true], ofItemAtPath: path)
+    defer { try? files.setAttributes([.immutable: false], ofItemAtPath: path) }
+    #expect(throws: CocoaError.self) { try record.transfer(to: UUID(), reusingService: true) }
+    #expect(record.completed == .local)
+    #expect(try files.contentsOfDirectory(atPath: root.path) == ["setup-v1"])
+    #expect(try files.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+}
+
 @Test func setupSuggestedPortsRejectStaleReport() {
     var proxy = ProxySettings()
     let report = PortReport(listeners: ListenerPorts(proxy), results: [.mixed:.occupied], suggestions: [.mixed:7893])

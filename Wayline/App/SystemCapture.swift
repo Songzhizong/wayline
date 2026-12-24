@@ -45,7 +45,7 @@ final class SystemCapture {
 
     func refreshApproval() async {
         guard !managing, !requested, let helper = client as? HelperClient else { return }
-        if needsApproval, case .pending = await helper.registration { return }
+        if needsApproval, case .pending = helper.registration { return }
         guard !Task.isCancelled, !managing, !requested else { return }
         await manage(.check)
     }
@@ -126,9 +126,19 @@ final class SystemCapture {
                     }
                 case .unregister: try await client.unregister()
                 }
+                if action != .unregister, model?.installation?.reauthorizing == true {
+                    // A successful health probe alone cannot confirm background permission.
+                    switch await client.registration {
+                    case .eligible: break
+                    case .pending: throw HelperFailure.approval
+                    default: throw HelperFailure.permissionUnknown
+                    }
+                }
+                let authorized = needsApproval || action == .register || action == .activate || action == .reinstall
                 lastFailure = nil
                 needsApproval = false
                 connected = action != .unregister
+                if authorized && connected { model?.installation?.verifiedSystemService() }
                 service = action == .unregister ? await client.status : String(localized: "已连接 · 协议 v\(HelperIdentity.version)", table: "Runtime")
                 log(action == .unregister ? "特权服务已注销" : "特权服务身份、协议与恢复状态核验通过")
                 if !requested {
@@ -199,6 +209,7 @@ final class SystemCapture {
                 verified = plan
                 active = plan
                 uncertain = false
+                model.installation?.verifiedSystemService()
                 warning = nil
                 service = String(localized: "已连接 · 协议 v\(HelperIdentity.version)", table: "Runtime")
                 notice = String(localized: "系统代理已接管", table: "Runtime")

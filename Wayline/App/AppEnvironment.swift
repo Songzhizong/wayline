@@ -75,7 +75,7 @@ struct AppEnvironment: Sendable {
         var bridge = bundledBridge(root: paths.root, loadCountry: { country.snapshot() })
         bridge.beforeListenerStop = { await capture.suspend() }
         let runtime = RuntimeSession(bridge: bridge)
-        return Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
+        return Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
                     exitPath: MacLANAddresses.exitPath, service: NodeService(nodes: [],
                                          repository: JSONFavorites(directory: paths.data),
                                          engine: runtime),

@@ -315,12 +315,8 @@ import WaylineDomain
         #expect(store.startupNotice == nil && power.phase == .stopped)
         store.updateState { $0.cleanExit = true }
         _ = StartupPreferences(store: store, service: TestLoginItem(), power: power)
-        if policy == .restorePrevious {
-            #expect(store.startupNotice == .retentionDisabled && power.phase == .stopped)
-        } else {
-            #expect(power.retainingLocal)
-            power.stop()
-        }
+        #expect(power.retainingLocal && store.startupNotice == nil)
+        power.stop()
     }
 }
 
@@ -435,4 +431,97 @@ import WaylineDomain
     try await startup.removeLoginItem()
     #expect(login.calls == [false])
     #expect(startup.loginStatus == .disabled)
+}
+
+@Test(arguments: [SettingsStore.StartupTiming.immediate, .afterAuthorization])
+@MainActor func restartUsesSavedPolicyAfterRuntimeTeardown(timing: SettingsStore.StartupTiming) async throws {
+    for prior in [SessionState.ProxyState.stopped, .localOnly, .running] {
+        for policy in AppSettings.General.ProxyStartup.allCases {
+            let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let files = SettingsFiles(directory: root)
+            let store = SettingsStore(repository: files)
+            let power = PowerSession {}
+            power.connectLocal {} stop: {}
+            power.acquire = {}
+            power.release = {}
+            store.update {
+                $0.general.proxyStartup = policy
+                $0.proxy.keepRunningWhenDisabled = false
+            }
+            _ = StartupPreferences(store: store, service: TestLoginItem(), power: power, timing: .disabled)
+            if prior == .running { store.startCapture(.system) }
+            if prior == .localOnly { store.startLocal() }
+            try await settleStartup(power)
+            let snapshot = store.proxyStateAtExit
+            #expect(snapshot == prior)
+            power.stop()
+            await power.waitUntilStopped()
+            #expect(store.state.cleanExit == false)
+            store.recordNormalExit(snapshot)
+            #expect(store.state.cleanExit == true && store.state.lastProxyState == prior)
+
+            let reopened = SettingsStore(repository: files)
+            _ = StartupPreferences(store: reopened, service: TestLoginItem(), power: power, timing: timing)
+            if timing == .afterAuthorization {
+                #expect(power.phase == .stopped && reopened.state.cleanExit == false)
+                #expect(reopened.proxyStateAtExit == prior)
+                reopened.completeAuthorization()
+            }
+            try await settleStartup(power)
+            let expected: PowerSession.Phase = switch policy {
+            case .stopped: .stopped
+            case .automatic: .running
+            case .localOnly: .localOnly
+            case .restorePrevious: prior == .running ? .running : prior == .localOnly ? .localOnly : .stopped
+            }
+            #expect(power.phase == expected)
+            #expect(reopened.settings.general.proxyStartup == policy)
+            power.stop()
+            await power.waitUntilStopped()
+            reopened.completeAuthorization()
+            #expect(power.phase == .stopped)
+        }
+    }
+}
+
+@Test @MainActor func deferredStartupRespectsSafetyAndManualChanges() async throws {
+    for policy in [AppSettings.General.ProxyStartup.automatic, .restorePrevious] {
+        for action in ["interrupted", "skip", "manual", "ports", "pendingQuit"] {
+            let store = SettingsStore()
+            store.update { $0.general.proxyStartup = policy }
+            store.updateState {
+                $0.cleanExit = action != "interrupted"
+                $0.lastProxyState = .running
+            }
+            let power = PowerSession {}
+            power.connectLocal {} stop: {}
+            power.acquire = { Issue.record("Unexpected system capture") }
+            _ = StartupPreferences(store: store, service: TestLoginItem(), power: power, timing: .afterAuthorization)
+            switch action {
+            case "skip": store.cancelDeferredStartup()
+            case "manual":
+                store.startLocal()
+                try await settleStartup(power)
+                #expect(power.phase == .localOnly)
+                power.stop()
+                await power.waitUntilStopped()
+            case "ports":
+                let saved = store.update {
+                    $0.proxy.keepRunningWhenDisabled = false
+                    $0.proxy.mixedPort.enabled = false
+                }
+                #expect(saved && !store.settings.proxy.hasListener)
+            case "pendingQuit":
+                store.recordNormalExit()
+                #expect(store.state.lastProxyState == .running && store.state.cleanExit == true)
+                continue
+            default: break
+            }
+            store.completeAuthorization()
+            #expect(power.phase == .stopped)
+            #expect(store.awaitingStart == (action == "ports"))
+            #expect((store.startupNotice == .interrupted) == (action == "interrupted"))
+        }
+    }
 }

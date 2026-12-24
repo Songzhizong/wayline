@@ -16,7 +16,6 @@ extension AppSession {
         switch settings.startupNotice {
         case .interrupted: log(.startupInterrupted)
         case .missingListener: log(.startupNoListener)
-        case .retentionDisabled: log(.startupNoRetention)
         default: break
         }
         if subscriptions.loadFailed { log(.sourcesReadFailed) }

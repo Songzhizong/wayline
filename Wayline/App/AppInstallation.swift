@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import UserNotifications
 import WaylineApplication
+import WaylineDomain
 import WaylineSystemProxy
 
 @MainActor @Observable
@@ -11,16 +12,17 @@ final class AppInstallation {
     var servicePrepared: Bool { !preview && ServiceFiles.installation(owner: getuid()) != nil }
     var canRefreshService: Bool { !preview && !removed && !busy && watched?.isOriginal == true }
 
-    private(set) var resumeSystemOnExit = false
-    var resumeUpdatedSystem: Bool {
-        guard !preview, !presenting, let id = ServiceFiles.installation(owner: getuid()) else { return false }
-        return CommandLine.arguments.suffix(2).elementsEqual(["-WaylineResumeSystem", id.uuidString])
-    }
+    private(set) var proxyStateBeforeUpdate: SessionState.ProxyState?
 
     let preview: Bool
     private let record: SetupRecord?
     private let root: URL?
     var presenting: Bool
+    private(set) var reauthorizing: Bool
+    var startupTiming: SettingsStore.StartupTiming {
+        guard presenting else { return .immediate }
+        return reauthorizing ? .afterAuthorization : .disabled
+    }
     private(set) var mode: SetupMode
     private(set) var busy = false
     private(set) var removed = false
@@ -31,14 +33,38 @@ final class AppInstallation {
 
     @ObservationIgnored private var watched: InstalledFile?
 
-    static func live(_ root: URL) -> AppInstallation? {
+    static func live(_ root: URL, helper: HelperClient) -> AppInstallation? {
         #if DEBUG
         return nil
         #else
         guard Bundle.main.bundlePath == HelperIdentity.app else { return nil }
-        return AppInstallation(preview: false, root: root,
-                               installation: InstalledFile(path: HelperIdentity.app).installationID)
+        let current = InstalledFile(path: HelperIdentity.app).installationID
+        let installation = AppInstallation(preview: false, root: root, installation: current)
+        installation.checkLaunchService(helper.registration, arguments: CommandLine.arguments)
+        return installation
         #endif
+    }
+
+    func checkLaunchService(_ registration: ServiceRegistration, arguments: [String]) {
+        guard !presenting else { return }
+        let installed: UUID?
+        switch registration {
+        case .eligible(let id), .pending(let id), .unconfirmed(let id): installed = id
+        case .absent, .incomplete: installed = nil
+        }
+        if !UpdateLaunch.matchesService(arguments, installed: installed) {
+            // A different, already installed service must not silently inherit the prior lease.
+            presenting = true
+            reauthorizing = installed == nil
+        } else {
+            let pinned = UpdateLaunch.pinsService(arguments)
+            switch registration {
+            case .pending where mode == .system || pinned, .unconfirmed where pinned:
+                presenting = true
+                reauthorizing = true
+            default: break
+            }
+        }
     }
 
     init(preview: Bool, root: URL? = nil, installation: UUID? = nil) {
@@ -46,8 +72,10 @@ final class AppInstallation {
         self.root = root
         let setup = root.flatMap { dir in installation.map { SetupRecord(root: dir, installation: $0) } }
         record = setup
-        mode = setup?.completed ?? .system
-        presenting = setup?.completed == nil
+        let completed = setup?.completed
+        mode = completed ?? .system
+        presenting = completed == nil
+        reauthorizing = completed == nil && setup?.requiresReauthorization == true
         notifications = !preview && UserDefaults.standard.bool(forKey: "Wayline.networkAlerts")
     }
 
@@ -55,6 +83,26 @@ final class AppInstallation {
         try record?.finish(selection)
         stopApprovalWatch()
         mode = selection
+    }
+
+    func finishSetup(_ selection: SetupMode, in session: AppSession) throws {
+        guard presenting else { return }
+        if selection == .system {
+            guard let capture = session.overview.local?.capture, capture.connected, !capture.uncertain,
+                  !capture.needsApproval, !capture.managing else { return }
+        }
+        try remember(selection)
+        presenting = false
+        reauthorizing = false
+        if selection == .system { session.overview.settings.completeAuthorization() }
+        else { session.overview.settings.cancelDeferredStartup() }
+    }
+
+    // A user can install the service later or turn on capture directly from the menu.
+    func verifiedSystemService() {
+        guard !presenting, mode == .local else { return }
+        do { try remember(.system) }
+        catch { message = String(localized: "无法保存设置，请检查应用数据目录权限。", table: "Settings") }
     }
 
     func observe(_ session: AppSession) {
@@ -70,7 +118,7 @@ final class AppInstallation {
                 // Do not remove any files at the original path.
                 busy = true
                 stopApprovalWatch()
-                await stop(session)
+                _ = await stop(session)
                 // Moving the GUI does not confer permission to remove a system
                 // daemon. Its lease still protects a client that exits abruptly.
                 busy = false
@@ -154,13 +202,15 @@ final class AppInstallation {
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
-    private func stop(_ session: AppSession) async {
+    private func stop(_ session: AppSession) async -> SessionState.ProxyState {
         session.overview.settings.cancelPortCheck()
         let power = session.overview.power
         await power.waitUntilStopped()
+        let previous = session.overview.settings.proxyStateAtExit
         power.stop()
         await power.waitUntilStopped()
         await session.overview.local?.capture?.stop()
+        return previous
     }
 
     func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false, update: PreparedUpdate? = nil) async {
@@ -225,9 +275,10 @@ final class AppInstallation {
         }
         var stage = String(localized: "恢复系统代理", table: "Settings")
         do {
-            let wasCapturing = session.overview.power.capturing && !session.overview.power.stopping
+            let hadService = !ServiceFiles.absent
+            var previous: SessionState.ProxyState = .stopped
             try await InstallationCleanup.perform {
-                await self.stop(session)
+                previous = await self.stop(session)
                 guard !capture.uncertain, session.overview.power.phase == .stopped else { throw HelperFailure.recovery }
             } unregister: {
                 guard reusableService == nil else { return }
@@ -281,21 +332,10 @@ final class AppInstallation {
                     session.overview.settings.recordNormalExit()
                 }
             }
-            if let candidate {
+            if !uninstall {
                 stage = String(localized: "安装新版 Wayline", table: "Settings")
-                guard watched?.isOriginal == true, !session.hasChanges else { throw HelperFailure.changed }
-                if let reusableService {
-                    guard try ServiceFiles.reusableInstallation(for: candidate) == reusableService else { throw HelperFailure.changed }
-                }
-                let resume = wasCapturing ? reusableService : nil
-                let completed = record?.completed
-                try OnlineUpdate.replace(Bundle.main.bundleURL, with: candidate, resumeSystem: resume)
-                if reusableService != nil, let completed {
-                    let next = InstalledFile(path: Bundle.main.bundlePath).installationID
-                    try? SetupRecord(root: root, installation: next).finish(completed)
-                }
-                resumeSystemOnExit = resume != nil
-                monitor?.cancel()
+                try finishUpdate(session, previous: previous, hadService: hadService,
+                                 reusableService: reusableService, candidate: candidate)
             }
             busy = false
             if uninstall {
@@ -314,6 +354,24 @@ final class AppInstallation {
             } else { reason = (error as? HelperFailure)?.localizedDescription ?? String(localized: "请检查授权状态后重试。", table: "Settings") }
             message = String(localized: "未能完成“\(stage)”。\(reason) 个人数据已保留。", table: "Settings")
         }
+    }
+
+    private func finishUpdate(_ session: AppSession, previous: SessionState.ProxyState, hadService: Bool,
+                              reusableService: UUID?, candidate: URL?) throws {
+        // The original setup choice can still be local after installing a service later.
+        if reusableService == nil, hadService || record?.completed == .system {
+            try record?.requireReauthorization()
+        }
+        if let candidate {
+            guard watched?.isOriginal == true, !session.hasChanges else { throw HelperFailure.changed }
+            if let reusableService {
+                guard try ServiceFiles.reusableInstallation(for: candidate) == reusableService else { throw HelperFailure.changed }
+            }
+            try OnlineUpdate.replace(Bundle.main.bundleURL, with: candidate, setup: record, service: reusableService)
+            monitor?.cancel()
+        }
+        // Manual preparation exits without a staged candidate.
+        proxyStateBeforeUpdate = previous
     }
 
     private static func removeUserData(_ root: URL) throws {

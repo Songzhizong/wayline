@@ -63,8 +63,8 @@ enum LocalInstall {
         if !running(app).isEmpty { throw Failure(reason: "应用尚未退出，取消替换。") }
     }
 
-    static func launch(_ app: URL) throws {
-        try UpdateArchive.run("/usr/bin/open", [app.path])
+    static func launch(_ app: URL, service: UUID?) throws {
+        try UpdateArchive.run("/usr/bin/open", UpdateLaunch.arguments(for: app, service: service))
         let end = Date().addingTimeInterval(30)
         while Date() < end {
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
@@ -86,7 +86,7 @@ enum LocalInstall {
     }
 
     static func install(_ args: [String], app: URL, support: URL, library: URL,
-                        start: (URL) throws -> Void) throws {
+                        serviceInstallation: () -> UUID?, start: (URL, UUID?) throws -> Void) throws {
         guard args.count == 7 else { throw Failure(reason: "请使用 ./Scripts/local-dmg.sh --install。") }
         let disk = URL(fileURLWithPath: args[0])
         let arch = args[1], leaf = args[2], version = args[3], build = args[4], stamp = args[5], original = args[6]
@@ -114,26 +114,33 @@ enum LocalInstall {
                              plist: library.appending(path: "LaunchDaemons/local.wayline.helper.plist"), leaf: leaf)
         }
         try checkCurrent()
+        let service = serviceInstallation()
         let wasRunning = !running(app).isEmpty
         try quit(app)
+        let setup = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
         do {
             print("正在备份旧应用和正式数据…")
             try backup(app: app, data: data, destination: saved, requirement: requirement)
             try checkCurrent()
+            guard serviceInstallation() == service else { throw Failure(reason: "系统服务已变更，停止替换。") }
             guard running(app).isEmpty else { throw Failure(reason: "检测到应用重新启动，停止替换。") }
             try swap(candidate, app)
         } catch {
-            if wasRunning, running(app).isEmpty, (try? identity(app)) == original { try? start(app) }
+            if wasRunning, running(app).isEmpty, (try? identity(app)) == original { try? start(app, nil) }
             throw error
         }
+        var transferred: SetupMode?
         do {
-            try start(app)
+            let next = InstalledFile(path: app.path).installationID
+            transferred = try setup.transfer(to: next, reusingService: service != nil)
+            try start(app, service)
         } catch {
             guard running(app).isEmpty else { throw error }
             cleanup = false
             try swap(candidate, app)
             cleanup = true
-            if wasRunning { try? start(app) }
+            if let transferred { try setup.finish(transferred) }
+            if wasRunning { try? start(app, nil) }
             throw Failure(reason: "新版未启动，已还原原应用。数据备份保留在 WaylineBuild/LocalBackup。")
         }
         print("已启动 Wayline \(version) (\(build)) · 本地构建 \(stamp)。备份位于 ~/Library/Application Support/WaylineBuild/LocalBackup。")
@@ -142,7 +149,8 @@ enum LocalInstall {
     static func main() {
         do {
             try install(Array(CommandLine.arguments.dropFirst()), app: URL(fileURLWithPath: "/Applications/Wayline.app"),
-                        support: URL.applicationSupportDirectory, library: URL(fileURLWithPath: "/Library"), start: launch)
+                        support: URL.applicationSupportDirectory, library: URL(fileURLWithPath: "/Library"),
+                        serviceInstallation: { ServiceFiles.installation(owner: getuid()) }, start: launch)
         }
         catch {
             print((error as? Failure)?.reason ?? "本地安装失败，请检查签名、备份空间和写入权限。")

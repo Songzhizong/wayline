@@ -4,7 +4,8 @@ import os
 
 private actor IsolatedCaptureClient: CaptureClient {
     let status = "隔离测试"
-    let registration = ServiceRegistration.eligible(UUID())
+    let registration: ServiceRegistration
+    init(registration: ServiceRegistration = .eligible(UUID())) { self.registration = registration }
     var operations: [Int] = []
     nonisolated let network = OSAllocatedUnfairLock(initialState: 0)
     var changed = false
@@ -106,6 +107,10 @@ private extension MenuSessionTests {
         let capture = SystemCapture(client: client)
         var environment = AppEnvironment.isolatedRuntime(capture: capture)
         environment.exitPath = { client.network.withLock { $0 } }
+        let installation = AppInstallation(preview: true)
+        try installation.remember(.local)
+        installation.presenting = false
+        environment.installation = installation
         let session = AppSession(environment: environment)
         let model = session.overview
         let menu = WaylineMenu(session: session)
@@ -134,6 +139,7 @@ private extension MenuSessionTests {
         guard !model.prefersTUN, model.power.phase == .stopped else { throw Failure("清除 TUN 偏好意外启动了代理") }
         try menu.invoke("系统代理")
         try await waitFor("接管未通过") { model.power.capturing }
+        guard installation.mode == .system else { throw Failure("菜单接管后仍保留仅本地记录") }
         try menu.verifyCaptureNotice()
         let active = ServiceCardStatus.resolve(capture, registration: client.registration, stopping: false)
         guard active.title == "使用中", active.action == nil else { throw Failure("接管中仍显示服务操作") }

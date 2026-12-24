@@ -46,9 +46,10 @@ version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 build="$(plutil -extract CFBundleVersion raw "$info")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
 export WAYLINE_LOCAL_VERSION="$version" WAYLINE_LOCAL_BUILD="$build"
-export WAYLINE_LOCAL_STAGE="$stage" WAYLINE_LOCAL_STAMP="$(date +%Y%m%d-%H%M%S)"
+export WAYLINE_LOCAL_STAGE="$stage" WAYLINE_LOCAL_STAMP WAYLINE_LOCAL_ORIGINAL
+WAYLINE_LOCAL_STAMP="$(date +%Y%m%d-%H%M%S)"
 export WAYLINE_LOCAL_BASE="$app"
-export WAYLINE_LOCAL_ORIGINAL="$(stat -f '%d:%i' "$app")"
+WAYLINE_LOCAL_ORIGINAL="$(stat -f '%d:%i' "$app")"
 # Preserve the signed Helper across toolchain differences only for unchanged inputs.
 export WAYLINE_LOCAL_REUSE_HELPER=0
 inputs=(Packages/WaylineKit/{Package.swift,Package.resolved,Sources/{WaylineHelper,WaylineProxyService,WaylineNetworkValues}}
@@ -64,7 +65,9 @@ else
 fi
 if "$install"; then
     [[ -w /Applications ]] || { echo '当前用户无法写入 /Applications。' >&2; exit 1; }
-    xcrun swiftc -swift-version 6 -parse-as-library Wayline/App/{UpdateArchive,UpdateImage}.swift \
+    xcrun swiftc -swift-version 6 -parse-as-library Wayline/App/{UpdateArchive,UpdateImage,UpdateLaunch}.swift \
+        Packages/WaylineKit/Sources/WaylineApplication/SetupRecord.swift \
+        Packages/WaylineKit/Sources/WaylineProxyService/{InstalledFile,HelperProtocol,ServiceFiles}.swift \
         Scripts/LocalInstall.swift -o "$stage/install"
 fi
 official="$HOME/Library/Application Support/WaylineBuild/official"

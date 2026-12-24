@@ -88,8 +88,7 @@ final class AppSession {
         }
         overview.connect(subscriptions)
         startup = StartupPreferences(store: settings, service: environment.makeLoginItem(), power: power,
-                                     allowAutomatic: installation?.presenting != true,
-                                     resumeUpdatedSystem: installation?.resumeUpdatedSystem == true)
+                                     timing: installation?.startupTiming ?? .immediate)
         menuStatus = MenuBarStatus(model: overview)
         softwareUpdate.attach(self)
         connectLogs()
@@ -188,20 +187,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finish(_ sender: NSApplication, _ session: AppSession) -> NSApplication.TerminateReply {
         confirming = true
+        // Do not let a pending setup completion start the proxy while quitting.
+        session.installation?.presenting = false
         session.overview.settings.cancelPortCheck()
         Task {
             await session.softwareUpdate.stop()
             await session.dns.stop()
             let power = session.overview.power
             await power.waitUntilStopped()
-            let wasSystem = session.installation?.resumeSystemOnExit == true || (power.capturing && !power.stopping)
-            let wasLocal = power.phase == .localOnly && !power.stopping
+            let previous = session.installation?.proxyStateBeforeUpdate ?? session.overview.settings.proxyStateAtExit
             if power.localRuntime {
                 power.stop()
                 await power.waitUntilStopped()
             }
             if session.overview.local?.capture?.uncertain != true {
-                session.overview.settings.recordNormalExit(wasLocal: wasLocal, wasSystem: wasSystem)
+                session.overview.settings.recordNormalExit(previous)
             }
             session.log(.terminated)
             if let disk = session.logs.disk, !(await disk.finish()) {

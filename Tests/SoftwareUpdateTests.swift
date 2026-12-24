@@ -1,4 +1,16 @@
 
+import WaylineSystemProxy
+
+enum UpdateLaunchFixture {
+    static func check(_ launcher: Process, app: URL, service: UUID?) throws {
+        let args = UpdateLaunch.arguments(for: app, service: service)
+        guard launcher.arguments?.suffix(args.count).elementsEqual(args) == true else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if app.lastPathComponent == "Rollback.app" { throw CancellationError() }
+    }
+}
+
 // Compiled with the native menu to verify the status row in place.
 private extension MenuSessionTests {
     actor TransferFixture {
@@ -16,7 +28,131 @@ private extension MenuSessionTests {
         func finish() { proceed = true }
     }
 
+    static func replacementChecks() throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        defer { try? files.removeItem(at: root) }
+        for (mode, service, rollback): (SetupMode, UUID?, Bool) in [
+            (.system, UUID(), true), (.system, UUID(), false), (.system, nil, false), (.local, nil, false)
+        ] {
+            let dir = root.appending(path: UUID().uuidString)
+            let app = dir.appending(path: rollback ? "Rollback.app" : "Wayline.app")
+            let staged = dir.appending(path: "Update.app")
+            try files.createDirectory(at: app, withIntermediateDirectories: true)
+            try files.createDirectory(at: staged, withIntermediateDirectories: true)
+            let old = InstalledFile(path: app.path).installationID
+            let new = InstalledFile(path: staged.path).installationID
+            let setup = SetupRecord(root: dir, installation: old)
+            try setup.finish(mode)
+            do {
+                try OnlineUpdate.replace(app, with: staged, setup: setup, service: service)
+                if rollback { throw Failure("更新启动失败后未回滚") }
+            } catch is CancellationError where rollback {}
+            let current = InstalledFile(path: app.path).installationID
+            let expected = mode == .system && service == nil ? nil : mode
+            guard current == (rollback ? old : new), SetupRecord(root: dir, installation: current).completed == expected else {
+                throw Failure("更新后首次设置记录与安装或服务状态不符")
+            }
+        }
+    }
+
+    static func updateAuthorizationChecks() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        defer { try? files.removeItem(at: root) }
+        let app = root.appending(path: "Wayline.app")
+        let staged = root.appending(path: "Update.app")
+        try files.createDirectory(at: app, withIntermediateDirectories: true)
+        try files.createDirectory(at: staged, withIntermediateDirectories: true)
+        func installation() -> AppInstallation {
+            AppInstallation(preview: true, root: root, installation: InstalledFile(path: app.path).installationID)
+        }
+        func session(_ installation: AppInstallation, _ capture: SystemCapture) -> AppSession {
+            var environment = AppEnvironment.isolatedRuntime(capture: capture)
+            environment.installation = installation
+            environment.settingsRepository = SettingsFiles(directory: root)
+            environment.portChecker = AppEnvironment.preview.portChecker
+            let result = AppSession(environment: environment)
+            result.overview.power.connectLocal {} stop: {}
+            result.overview.power.acquire = {}
+            return result
+        }
+        let setup = SetupRecord(root: root, installation: InstalledFile(path: app.path).installationID)
+        try setup.finish(.local)
+        let original = installation()
+        let capture = SystemCapture(client: IsolatedCaptureClient())
+        let before = session(original, capture)
+        try await waitFor("服务检查未完成") { capture.connected && !capture.managing }
+        await capture.manage(.register)
+        guard setup.completed == .system else { throw Failure("补装服务后未更新设置记录") }
+        let id = UUID()
+        let launch = UpdateLaunch.arguments(for: app, service: id)
+        let mismatched = installation()
+        mismatched.checkLaunchService(.eligible(UUID()), arguments: launch)
+        let pending = installation()
+        pending.checkLaunchService(.pending(id), arguments: launch)
+        guard mismatched.startupTiming == .disabled, pending.startupTiming == .afterAuthorization else {
+            throw Failure("未区分服务身份变化和等待后台批准")
+        }
+        let unknown = SystemCapture(client: IsolatedCaptureClient(registration: .unconfirmed(id)))
+        let unconfirmed = session(pending, unknown)
+        try await waitFor("后台权限未确认时误判为可接管") {
+            unknown.lastFailure == .permissionUnknown && !unknown.managing
+        }
+        guard unconfirmed.overview.power.phase == .stopped else { throw Failure("后台权限未确认时提前启动") }
+        // Older versions could retain the initial local choice even after enabling capture.
+        try setup.finish(.local)
+        before.overview.power.toggle()
+        try await waitFor("更新前未开启模拟代理") { before.overview.power.capturing }
+        try await original.testPreparation(before, hadService: true)
+        guard original.proxyStateBeforeUpdate == .running, before.overview.power.phase == .stopped,
+              setup.completed == nil, setup.requiresReauthorization else { throw Failure("手动准备更新丢失接管记录") }
+        before.overview.settings.recordNormalExit(original.proxyStateBeforeUpdate)
+        try OnlineUpdate.replace(app, with: staged, setup: setup, service: nil)
+        let next = installation()
+        let client = IsolatedCaptureClient()
+        await client.failHealth(.installation)
+        let service = SystemCapture(client: client)
+        let reopened = session(next, service)
+        let power = reopened.overview.power
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 640),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = NSHostingView(rootView: MainWindow(session: reopened))
+        panel.orderBack(nil)
+        try await waitFor("更新后没有等待授权") {
+            panel.attachedSheet != nil && next.reauthorizing && service.lastFailure == .installation && !service.managing
+        }
+        await client.cancelNextInstall()
+        await service.manage(.register)
+        try next.finishSetup(.system, in: reopened)
+        guard next.presenting, power.phase == .stopped else { throw Failure("取消管理员授权后提前启动") }
+        await client.failHealth(.approval)
+        await service.manage(.check)
+        guard service.needsApproval, power.phase == .stopped else { throw Failure("等待后台批准时提前启动") }
+        await client.failHealth(nil)
+        await service.manage(.check)
+        guard service.connected else { throw Failure("后台批准后核验失败") }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: appearance)
+            panel.setContentSize(appearance == .aqua ? NSSize(width: 1100, height: 720) : NSSize(width: 900, height: 560))
+            panel.attachedSheet?.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let sheet = panel.attachedSheet, sheet.frame.width <= panel.frame.width,
+                  sheet.frame.height <= panel.frame.height else { throw Failure("重新授权提示超出窗口范围") }
+        }
+        try await waitFor("重新授权后没有按上次状态启动") {
+            !next.presenting && panel.attachedSheet == nil && power.capturing
+        }
+        guard !installation().presenting else { throw Failure("授权成功后仍重复引导") }
+        power.stop()
+        await power.waitUntilStopped()
+    }
+
     static func softwareUpdateChecks() async throws {
+        try await updateAuthorizationChecks()
+        try replacementChecks()
         let cache = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let suite = "local.wayline.update-test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

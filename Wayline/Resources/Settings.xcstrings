@@ -5155,23 +5155,6 @@
         }
       }
     },
-    "已关闭保留本地服务，本次未恢复本地代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The local service has been closed, and the local proxy has not been restored this time."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已关闭保留本地服务，本次未恢复本地代理。"
-          }
-        }
-      }
-    },
     "已加密" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8084,6 +8067,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更改自动保存。静默启动和代理启动策略在下次启动时生效。%@"
+          }
+        }
+      }
+    },
+    "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once the system service is verified, Wayline will follow your proxy startup preference."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。"
           }
         }
       }

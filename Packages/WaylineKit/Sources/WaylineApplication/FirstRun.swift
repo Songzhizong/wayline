@@ -1,26 +1,7 @@
 import Foundation
 import WaylineDomain
 
-public enum SetupMode: String, Sendable { case system, local }
-
-public struct SetupRecord: Sendable {
-    private let file: URL
-    private let installation: UUID
-    public init(root: URL, installation: UUID) {
-        file = root.appendingPathComponent("setup-v1")
-        self.installation = installation
-    }
-    public var completed: SetupMode? {
-        guard let content = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        let fields = content.components(separatedBy: "\n")
-        guard fields.count == 2, fields[0] == installation.uuidString else { return nil }
-        return SetupMode(rawValue: fields[1])
-    }
-    public func finish(_ mode: SetupMode) throws {
-        try Data((installation.uuidString + "\n" + mode.rawValue).utf8).write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-    }
-
+extension SetupRecord {
     public static func suggested(_ report: PortReport, current: ProxySettings) -> ProxySettings? {
         guard report.listeners == ListenerPorts(current), !report.suggestions.isEmpty else { return nil }
         var copy = current

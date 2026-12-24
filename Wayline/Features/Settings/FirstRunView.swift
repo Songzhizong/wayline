@@ -33,6 +33,9 @@ struct FirstRunView: View {
     }
 
     private var subtitle: String {
+        if installation.reauthorizing, failure == nil, edit == nil, !pending {
+            return String(localized: "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。", table: "Settings")
+        }
         if running { return String(localized: "完成验证后将自动继续。此时不会接管网络。", table: "Settings") }
         if connected { return String(localized: "已验证服务连接。你可以随时从菜单栏开启系统代理。", table: "Settings") }
         if capture?.canReinstall == true { return String(localized: "重新安装需要管理员授权。完成后会自动检查连接。", table: "Settings") }
@@ -179,8 +182,7 @@ struct FirstRunView: View {
 
     private func finish(_ mode: SetupMode) {
         do {
-            try installation.remember(mode)
-            installation.presenting = false
+            try installation.finishSetup(mode, in: session)
         } catch { self.error = String(localized: "无法保存设置，请检查应用数据目录权限。", table: "Settings") }
     }
 }
