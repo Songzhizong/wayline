@@ -30,8 +30,9 @@ struct TrafficView: View {
                 date.addingTimeInterval(Double(tick - elapsed)) < reset
             } ?? false
             guard tick >= 0, !beforeReset else { return Sample(id: index, down: 0, up: 0, kind: .missing) }
-            let (rate, kind) = model.local?.chartRate(at: tick, through: elapsed) ?? (model.traffic(tick), .measured)
-            return Sample(id: index, down: rate.down, up: rate.up, kind: kind)
+            let point = model.local?.chartRate(at: tick, through: elapsed)
+                ?? (rate: model.traffic(tick), kind: .measured)
+            return Sample(id: index, down: point.rate.down, up: point.rate.up, kind: point.kind)
         }
     }
 
@@ -91,7 +92,7 @@ struct TrafficView: View {
 
     private struct Inspector: View {
         @Environment(\.wayline) private var theme
-        @State private var selection: Int?
+        @ViewState private var selection: Int?
         private let readoutWidth: CGFloat = 132
         let proxy: ChartProxy
         let samples: [Sample]
