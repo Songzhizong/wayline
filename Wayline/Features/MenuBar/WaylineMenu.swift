@@ -48,6 +48,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
     private var tracking = false
     private var pendingGroups: [ObjectIdentifier: (ProxyGroup, ProxySelection)] = [:]
     private var generation = 0
+    private var ruleMenu: RuleMenu?
     private var measurements: [MeasurementMenu] = []
     private weak var updateRow: NSMenuItem?
     private var refreshCapture: (() -> Void)?
@@ -143,6 +144,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
 
     private func clearRows() {
         refreshCapture = nil
+        ruleMenu = nil
         measurements = []
         pendingGroups = [:]
         menu.removeAllItems()
@@ -181,14 +183,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         menu.divide()
         let personal = model.personal
         if !personal.value.rules.isEmpty || personal.failure != nil {
-            let rules = menu.branch(String(localized: "个人规则"), value: model.ruleStatus)
-            rules.command(String(localized: "启用个人规则"), checked: !personal.paused && personal.failure == nil,
-                          enabled: panel.canNavigateFromMenu && personal.failure == nil && !personal.busy) {
-                personal.toggleRules()
-                if personal.confirmPause { panel.presentFromMenu(.rules) }
-            }
-            rules.divide()
-            rules.command(String(localized: "管理个人规则…", table: "MenuBar"), enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.rules) }
+            ruleMenu = RuleMenu(parent: menu, model: model, panel: panel)
         }
         let modes = menu.branch(String(localized: "默认代理模式"), value: model.mode.localizedTitle)
         for mode in RoutingMode.allCases {

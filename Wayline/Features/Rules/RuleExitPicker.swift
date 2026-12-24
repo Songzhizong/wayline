@@ -18,11 +18,13 @@ extension OverviewModel {
 
     var ruleStatus: String {
         if personal.failure != nil { return String(localized: "读取失败", table: "Rules") }
-        if personal.paused { return String(localized: "已暂停") }
-        let rows = rulePlan.personal
+        let rules = personal.value.rules
+        guard !rules.isEmpty else { return String(localized: "未设置") }
+        let rows = rules.filter(\.enabled)
+        if personal.paused { return String(localized: "已暂停 \(rows.count)/\(rules.count)", table: "Rules") }
         if rows.contains(where: { outlet($0.exit).checking }) { return String(localized: "检查出口中", table: "Rules") }
         if rows.contains(where: { outlet($0.exit).invalid }) { return String(localized: "出口待修复", table: "Rules") }
-        return String(localized: "\(rows.count) 条已启用", table: "Rules")
+        return String(localized: "已启用 \(rows.count)/\(rules.count)", table: "Rules")
     }
 
     func outlet(_ exit: PersonalRule.Exit?) -> RuleOutlet {

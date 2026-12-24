@@ -33,7 +33,7 @@ private final class MenuAction: NSObject {
     // Dispatch the same action on release and retain the native keyboard command.
     func captureCommand(_ title: String, perform: @escaping @MainActor () -> Void) -> NSMenuItem {
         let row = command(title, perform: perform)
-        row.view = MenuCommandView(title, showsState: true) { [weak row] in
+        row.view = MenuCommandView(title, style: .capture) { [weak row] in
             guard let row, row.isEnabled, let menu = row.menu else { return }
             menu.cancelTrackingWithoutAnimation()
             perform()
@@ -155,24 +155,34 @@ private final class BranchView: NSView {
 
 @MainActor
 final class MenuCommandView: NSView {
+    enum Style { case measurement, capture, rule }
     private let label = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let action: () -> Void
     private var enabled = true
     private var pressed = false
-    private let showsState: Bool
+    private let style: Style
+    private var showsState: Bool { style != .measurement }
 
-    init(_ title: String, showsState: Bool = false, action: @escaping () -> Void) {
-        self.showsState = showsState
+    init(_ title: String, style: Style = .measurement, action: @escaping () -> Void) {
+        self.style = style
         self.action = action
-        // Measurement rows also need space for their trailing detail column.
-        super.init(frame: NSRect(x: 0, y: 0, width: showsState ? 180 : 340, height: 24))
+        let width: CGFloat = switch style {
+        case .capture: 180
+        case .rule: 288
+        case .measurement: 340
+        }
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 24))
         autoresizingMask = [.width]
         label.font = .menuFont(ofSize: 0)
-        detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        detail.font = style == .rule ? label.font : .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         detail.alignment = .right
+        if style == .rule {
+            label.lineBreakMode = .byTruncatingMiddle
+            detail.lineBreakMode = .byTruncatingMiddle
+        }
         addSubview(label)
-        if !showsState { addSubview(detail) }
+        if style != .capture { addSubview(detail) }
         setAccessibilityElement(true)
         setAccessibilityRole(.menuItem)
         update(title)
@@ -182,6 +192,13 @@ final class MenuCommandView: NSView {
 
     override func layout() {
         super.layout()
+        if style == .rule {
+            // Leave room for the text field's horizontal insets before truncating.
+            let width = min(128, ceil(detail.intrinsicContentSize.width) + 6)
+            detail.frame = NSRect(x: bounds.width - width - 14, y: 3, width: width, height: 18)
+            label.frame = NSRect(x: 28, y: 3, width: detail.frame.minX - 42, height: 18)
+            return
+        }
         label.frame = NSRect(x: 28, y: (bounds.height - 18) / 2, width: bounds.width - (showsState ? 40 : 138), height: 18)
         detail.frame = NSRect(x: bounds.width - 110, y: (bounds.height - 16) / 2, width: 96, height: 16)
     }
@@ -194,12 +211,13 @@ final class MenuCommandView: NSView {
         enclosingMenuItem?.isEnabled = enabled
         setAccessibilityEnabled(enabled)
         setAccessibilityLabel(title + (value.isEmpty ? "" : "，" + value))
+        if style == .rule { needsLayout = true }
         needsDisplay = true
     }
 
-    func syncState() {
+    func syncState(_ value: String = "") {
         guard let item = enclosingMenuItem else { return }
-        update(item.title, enabled: item.isEnabled)
+        update(item.title, value, enabled: item.isEnabled)
         setAccessibilityValue(item.state == .on ? 1 : 0)
         needsDisplay = true
     }
@@ -217,7 +235,7 @@ final class MenuCommandView: NSView {
             ])
             mark.draw(at: NSPoint(x: 12, y: floor((bounds.height - mark.size().height) / 2)))
         }
-        detail.textColor = selected ? .selectedMenuItemTextColor : .secondaryLabelColor
+        detail.textColor = selected ? .selectedMenuItemTextColor : enabled ? .secondaryLabelColor : .disabledControlTextColor
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }

@@ -52,23 +52,6 @@
         }
       }
     },
-    "%lld 条已启用" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enabled: %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 条已启用"
-          }
-        }
-      }
-    },
     "* 匹配任意个字符，? 匹配一个字符。路径通配区分大小写，不跨 /。开头加 = 可精确匹配原文。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -745,6 +728,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尝试其他关键词或状态。"
+          }
+        }
+      }
+    },
+    "已启用 %lld/%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabled %lld/%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用 %lld/%lld"
+          }
+        }
+      }
+    },
+    "已暂停 %lld/%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused %lld/%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停 %lld/%lld"
           }
         }
       }

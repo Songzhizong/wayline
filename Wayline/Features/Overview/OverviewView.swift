@@ -85,8 +85,8 @@ struct OverviewView: View {
                     Text("个人规则").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                     HStack {
                         Image(systemName: "arrow.triangle.branch").foregroundStyle(theme.colors.accent)
-                        let empty = model.personal.value.rules.isEmpty && model.personal.failure == nil && !model.personal.paused
-                        Text(empty ? String(localized: "未设置") : model.ruleStatus).lineLimit(1).help(model.ruleStatus)
+                        let status = model.ruleStatus
+                        Text(status).lineLimit(1).help(status)
                         Spacer(minLength: 2)
                         Image(systemName: "chevron.right").font(theme.fonts.caption)
                     }

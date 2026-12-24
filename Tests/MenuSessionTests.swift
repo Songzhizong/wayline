@@ -808,8 +808,43 @@ private struct MenuSessionTests {
         guard model.currentTraffic(at: now) == (0, 0) else { throw Failure("清零后仍显示旧采样") }
     }
 
+    static func ruleExamples() -> (PersonalRule, PersonalRule) {
+        var first = PersonalRule()
+        first.name = "Z"
+        first.ports = "8443"
+        first.exit = .direct
+        var second = PersonalRule()
+        second.name = "A"
+        second.ports = "443"
+        second.exit = .reject
+        second.enabled = false
+        return (first, second)
+    }
+
+    static func ruleMenuChecks() async throws {
+        let session = AppSession(environment: .preview)
+        let model = session.overview, personal = model.personal
+        let bar = WaylineMenu(session: session)
+        try await waitFor("个人规则初始化超时") { !personal.busy && personal.document != nil }
+        try bar.verifyEmptyRules()
+        let (first, second) = ruleExamples()
+        try await personal.saveRules([first, second], revision: personal.value.ruleSet.revision)
+        personal.pauseRules()
+        try bar.verifySelection(capturing: false, tun: false, paused: true)
+        guard model.ruleStatus == "已暂停 1/2", let paused = bar.rulesMenu,
+              let checked = paused.item(withTitle: first.name), checked.state == .on, !checked.isEnabled,
+              let view = checked.view as? MenuCommandView, !view.accessibilityPerformPress(),
+              paused.item(withTitle: second.name)?.isEnabled == false else {
+            throw Failure("暂停时应保留勾选和数量，且不能切换单条规则")
+        }
+        try bar.invoke("启用个人规则", inRules: true)
+        try await bar.verifyRuleCommands()
+        print("通过：菜单逐条启停、暂停、顺序和概览计数")
+    }
+
     static func run() async throws {
         _ = NSApplication.shared
+        try await ruleMenuChecks()
         try trafficChecks()
         try await connectionGroupChecks()
         try connectionExitMenuChecks()
@@ -840,15 +875,7 @@ private struct MenuSessionTests {
         window.contentView?.layoutSubtreeIfNeeded()
         try await waitFor("个人规则初始化超时") { !personal.busy && personal.document != nil }
 
-        var first = PersonalRule()
-        first.name = "Z"
-        first.ports = "8443"
-        first.exit = .direct
-        var second = PersonalRule()
-        second.name = "A"
-        second.ports = "443"
-        second.exit = .reject
-        second.enabled = false
+        let (first, second) = ruleExamples()
         try await checkCorePresentation(session, rule: first)
         let rows = [first, second]
         try await personal.saveRules(rows, revision: personal.value.ruleSet.revision)
@@ -944,6 +971,49 @@ private struct MenuSessionTests {
 }
 
 private extension WaylineMenu {
+    func verifyEmptyRules() throws {
+        menuNeedsUpdate(menu)
+        guard rulesMenu == nil, model.ruleStatus == "未设置" else {
+            throw MenuSessionTests.Failure("无规则时菜单入口或概览状态有误")
+        }
+    }
+
+    func verifyRuleCommands() async throws {
+        menuNeedsUpdate(menu)
+        let personal = model.personal
+        let original = personal.value.rules
+        menuWillOpen(menu)
+        defer { menuDidClose(menu) }
+        guard let rules = rulesMenu, let parent = menu.items.first(where: { $0.submenu === rules }),
+              let first = rules.item(withTitle: "Z"), let second = rules.item(withTitle: "A"),
+              rules.index(of: first) < rules.index(of: second),
+              first.state == .on, second.state == .off,
+              let view = first.view as? MenuCommandView,
+              view.accessibilityLabel()?.contains("直连") == true,
+              second.view?.accessibilityLabel()?.contains("拒绝") == true,
+              parent.attributedTitle?.string.hasSuffix("已启用 1/2") == true else {
+            throw MenuSessionTests.Failure("菜单未按匹配顺序显示规则、勾选、出口和数量")
+        }
+        for (item, count) in [(first, 0), (second, 1), (first, 2), (second, 1)] {
+            let previous = item.state
+            if item === first {
+                guard view.accessibilityPerformPress() else { throw MenuSessionTests.Failure("规则无法切换") }
+            } else {
+                rules.performActionForItem(at: rules.index(of: item))
+            }
+            let status = "已启用 \(count)/2"
+            try await MenuSessionTests.waitFor("规则切换后菜单和概览未同步") {
+                !personal.busy && item.state != previous && item.isEnabled && model.ruleStatus == status &&
+                    parent.attributedTitle?.string.hasSuffix(status) == true
+            }
+            guard tracking, rulesMenu === rules, session.navigation.destination == nil,
+                  personal.value.rules.map(\.id) == original.map(\.id),
+                  personal.value.rules.map(\.enabled) == [first.state == .on, second.state == .on] else {
+                throw MenuSessionTests.Failure("逐条切换改变了规则顺序、窗口或菜单状态")
+            }
+        }
+    }
+
     // The parent uses an attributed title that includes the live rule count.
     var rulesMenu: NSMenu? {
         menu.items.compactMap(\.submenu).first { $0.item(withTitle: "启用个人规则") != nil }
