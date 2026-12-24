@@ -90,7 +90,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
                                                 attributes: [.posixPermissions: 0o700])
         let fd = open(folder.appending(path: ".subscriptions.lock").path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw Subscription.Failure.storage }
-        defer { close(fd) }
+        defer { PrivateFiles.unlockAndClose(fd) }
         return try body()
     }
 

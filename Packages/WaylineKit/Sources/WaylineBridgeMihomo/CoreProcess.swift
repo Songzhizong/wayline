@@ -126,6 +126,13 @@ final class Child {
 
     deinit { try? input.close() }
 
+    private static func release(_ lock: FileHandle?) {
+        guard let lock else { return }
+        // Another process being spawned may still hold a copy of the descriptor.
+        flock(lock.fileDescriptor, LOCK_UN)
+        try? lock.close()
+    }
+
     static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, dns: Bool = false, measureDNS: Bool = false, probeDirectory: String? = nil) throws -> Child {
         let lock: FileHandle?
         if let directory = lockDirectory {
@@ -135,6 +142,8 @@ final class Child {
             lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CoreProcessError.alreadyRunning }
         } else { lock = nil }
+        var launched = false
+        defer { if !launched { release(lock) } }
 
         // Keep the physical path short enough for sockaddr_un.sun_path.
         let root = URL(fileURLWithPath: "/private/tmp/wl-" + UUID().uuidString, isDirectory: true)
@@ -176,11 +185,12 @@ final class Child {
                     _ = unlink(path + "/dial")
                     _ = unlink(path + "/dns-version")
                 }
-                try? lock?.close()
+                release(lock)
                 signal.finish()
             }
             try Task.checkCancellation()
             try process.run()
+            launched = true
             return Child(process: process, input: writer, output: reader, root: root, terminated: terminated)
         } catch {
             try? FileManager.default.removeItem(at: root)

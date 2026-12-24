@@ -57,14 +57,14 @@ extension MaintenanceFiles: AppLogRepository {
             if !create && errno == ENOENT { return try body([], -1) }
             throw CocoaError(.fileReadNoPermission)
         }
-        defer { close(fd) }
-        let deadline = ContinuousClock.now + .milliseconds(250)
-        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK, ContinuousClock.now < deadline else { throw CocoaError(.fileLocking) }
-            usleep(5_000)
+        return try PrivateFiles.withDirectoryLock(fd, wait: .milliseconds(250), busy: CocoaError(.fileLocking)) {
+            try body(segments(in: fd, useCache: create), fd)
         }
-        if create, let cached = logIndex.load(fd) { return try body(cached, fd) }
-        let urls = try fm.contentsOfDirectory(at: logs, includingPropertiesForKeys: nil)
+    }
+
+    private func segments(in fd: Int32, useCache: Bool) throws -> [Segment] {
+        if useCache, let cached = logIndex.load(fd) { return cached }
+        let urls = try FileManager.default.contentsOfDirectory(at: logs, includingPropertiesForKeys: nil)
         let pattern = /wayline-([0-9]{4}-[0-9]{2}-[0-9]{2})(?:-([0-9]{6}))?\.log/
         let segments = try urls.compactMap { url -> Segment? in
             let name = url.lastPathComponent
@@ -75,7 +75,7 @@ extension MaintenanceFiles: AppLogRepository {
             return Segment(name: name, url: url, day: String(match.1), index: match.2.flatMap { Int($0) } ?? 0,
                            bytes: Int(info.st_size), inode: info.st_ino)
         }.sorted { ($0.day, $0.index) < ($1.day, $1.index) }
-        return try body(segments, fd)
+        return segments
     }
 
     public func clearLogs() throws {
@@ -180,65 +180,63 @@ extension MaintenanceFiles: AppLogRepository {
         let count = min(max(1, limit), 10_000)
         let consumed = cursor?.consumed ?? 0
         if cancelled() { throw CancellationError() }
-        return try withLogs(create: false) { files, directory in
-            // Read a fixed byte snapshot without holding up writers during JSON/date decoding.
-            if directory >= 0 { flock(directory, LOCK_UN) }
-            let reader = WireLine.Reader()
-            var records = [AppLogRecord]()
-            var skipped = false
-            let endDay = before.map { String($0.ISO8601Format().prefix(10)) }
-            var next: LogCursor?
-            var boundary = cursor
-            for file in files.reversed() {
+        // Decode the fixed byte snapshot after releasing the directory lock.
+        let files = try withLogs(create: false) { files, _ in files }
+        let reader = WireLine.Reader()
+        var records = [AppLogRecord]()
+        var skipped = false
+        let endDay = before.map { String($0.ISO8601Format().prefix(10)) }
+        var next: LogCursor?
+        var boundary = cursor
+        for file in files.reversed() {
+            if cancelled() { throw CancellationError() }
+            if let endDay, file.day > endDay { continue }
+            if let boundary, (file.day, file.index) > (boundary.day, boundary.segment) { continue }
+            let fd = open(file.url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  info.st_ino == file.inode, info.st_size >= file.bytes else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            var offset = file.bytes
+            if let mark = boundary {
+                guard mark.day == file.day, mark.segment == file.index, mark.inode == info.st_ino,
+                      (0...offset).contains(mark.offset) else { throw CocoaError(.fileReadUnknown) }
+                offset = mark.offset
+                boundary = nil
+            }
+            var carry = Data()
+            while offset > 0 {
                 if cancelled() { throw CancellationError() }
-                if let endDay, file.day > endDay { continue }
-                if let boundary, (file.day, file.index) > (boundary.day, boundary.segment) { continue }
-                let fd = open(file.url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-                guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
-                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                defer { try? handle.close() }
-                var info = stat()
-                guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-                      info.st_ino == file.inode, info.st_size >= file.bytes else {
-                    throw CocoaError(.fileReadNoPermission)
+                let length = min(offset, 64 * 1024)
+                offset -= length
+                try handle.seek(toOffset: UInt64(offset))
+                guard var chunk = try handle.read(upToCount: length), chunk.count == length else {
+                    throw CocoaError(.fileReadCorruptFile)
                 }
-                var offset = file.bytes
-                if let mark = boundary {
-                    guard mark.day == file.day, mark.segment == file.index, mark.inode == info.st_ino,
-                          (0...offset).contains(mark.offset) else { throw CocoaError(.fileReadUnknown) }
-                    offset = mark.offset
-                    boundary = nil
-                }
-                var carry = Data()
-                while offset > 0 {
-                    if cancelled() { throw CancellationError() }
-                    let length = min(offset, 64 * 1024)
-                    offset -= length
-                    try handle.seek(toOffset: UInt64(offset))
-                    guard var chunk = try handle.read(upToCount: length), chunk.count == length else {
-                        throw CocoaError(.fileReadCorruptFile)
+                chunk.append(carry)
+                let start = offset == 0 ? 0 : (chunk.firstIndex(of: 10).map { $0 + 1 } ?? chunk.count)
+                carry = chunk.prefix(min(start, 2048))
+                if start > 2048 { skipped = true }
+                for line in chunk[start...].split(separator: 10).reversed() {
+                    guard let record = reader.decode(line) else { skipped = true; continue }
+                    if let before, record.date > before { continue }
+                    if records.count == count {
+                        return AppLogHistory(newestFirst: records, cursor: next, skipped: skipped, consumed: consumed)
                     }
-                    chunk.append(carry)
-                    let start = offset == 0 ? 0 : (chunk.firstIndex(of: 10).map { $0 + 1 } ?? chunk.count)
-                    carry = chunk.prefix(min(start, 2048))
-                    if start > 2048 { skipped = true }
-                    for line in chunk[start...].split(separator: 10).reversed() {
-                        guard let record = reader.decode(line) else { skipped = true; continue }
-                        if let before, record.date > before { continue }
-                        if records.count == count {
-                            return AppLogHistory(newestFirst: records, cursor: next, skipped: skipped, consumed: consumed)
-                        }
-                        records.append(record)
-                        if records.count == count {
-                            next = LogCursor(day: file.day, segment: file.index, offset: offset + line.startIndex,
-                                             consumed: consumed + count, inode: info.st_ino)
-                        }
+                    records.append(record)
+                    if records.count == count {
+                        next = LogCursor(day: file.day, segment: file.index, offset: offset + line.startIndex,
+                                         consumed: consumed + count, inode: info.st_ino)
                     }
                 }
             }
-            guard boundary == nil else { throw CocoaError(.fileReadUnknown) }
-            return AppLogHistory(newestFirst: records, cursor: nil, skipped: skipped, consumed: consumed)
         }
+        guard boundary == nil else { throw CocoaError(.fileReadUnknown) }
+        return AppLogHistory(newestFirst: records, cursor: nil, skipped: skipped, consumed: consumed)
     }
 }
 

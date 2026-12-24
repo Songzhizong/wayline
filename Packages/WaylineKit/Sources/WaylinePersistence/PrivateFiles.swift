@@ -2,6 +2,28 @@ import Foundation
 import WaylineDomain
 
 enum PrivateFiles {
+    static func unlockAndClose(_ fd: Int32) {
+        // A concurrent spawn can retain the open file until exec, even with O_CLOEXEC.
+        // Release the lock at the end of the transaction, before closing our descriptor.
+        flock(fd, LOCK_UN)
+        close(fd)
+    }
+
+    // Takes ownership of the directory descriptor. Only log operations wait for a writer.
+    static func withDirectoryLock<T>(_ fd: Int32, wait: Duration = .zero, busy: any Error,
+                                     _ body: () throws -> T) throws -> T {
+        let deadline = ContinuousClock.now + wait
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK, ContinuousClock.now < deadline else {
+                close(fd)
+                throw busy
+            }
+            usleep(5_000)
+        }
+        defer { unlockAndClose(fd) }
+        return try body()
+    }
+
     static func directory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])

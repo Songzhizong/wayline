@@ -49,7 +49,7 @@ public enum StorageMigration {
                     let fd = open(data.appending(path: "personal.enc.lock").path,
                                   O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
                     guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
-                    defer { close(fd) }
+                    defer { PrivateFiles.unlockAndClose(fd) }
                     try migrate(root: root, sources: sources, settings: settings, personal: personal,
                                 marker: marker, readLegacy: readLegacy)
                     try? fm.removeItem(at: pending)

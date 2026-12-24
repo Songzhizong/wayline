@@ -143,7 +143,7 @@ public struct SettingsFiles: SettingsRecoveryRepository {
         let fd = open(directory.appending(path: ".settings.lock").path,
                       O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
-        defer { close(fd) }
+        defer { PrivateFiles.unlockAndClose(fd) }
         return try body()
     }
 

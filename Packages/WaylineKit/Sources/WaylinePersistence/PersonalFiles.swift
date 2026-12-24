@@ -169,7 +169,7 @@ public struct PersonalFiles: Sendable {
         try PrivateFiles.directory(directory)
         let fd = open(proxies.path + ".lock", O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw SourceIssue.stale }
-        defer { close(fd) }
+        defer { PrivateFiles.unlockAndClose(fd) }
         try recoverLocked()
         return try body()
     }

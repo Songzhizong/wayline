@@ -66,9 +66,11 @@
 
 ## 运行配置离线校验
 
-在仓库根目录执行 `./Scripts/test-configuration.sh`。需要上述本地签名身份及 [go.mod](../WaylineCore/go.mod) 对应的 Go 工具链。首次准备依赖时需要下载模块，缓存齐全后可加 `GOPROXY=off`。脚本构建独立的 Universal 2 [WaylineCore](../WaylineCore/build.sh)，运行禁网 Go 测试和 Swift 测试，使用虚构输入检查三种模式。普通 `./Scripts/test.sh` 不要求安装 Go，跳过该跨进程用例。
+在仓库根目录执行 `./Scripts/test-configuration.sh`。需要上述本地签名身份及 [go.mod](../WaylineCore/go.mod) 对应的 Go 工具链。首次准备依赖时需要下载模块，缓存齐全后可加 `GOPROXY=off`。脚本构建独立的 Universal 2 [WaylineCore](../WaylineCore/build.sh)，运行禁网 Go 测试和 Swift 测试，使用虚构输入检查三种模式。普通 `./Scripts/test.sh` 不要求安装 Go，跳过依赖已签名内核的用例。
 
 可附加一个参数，即解压后的同版官方 macOS 二进制路径。脚本核对受支持的发布文件摘要，用 `-t -f -` 对照三份生成配置和独立正负样例。不要使用真实订阅。官方程序只在开发回归中使用，应用只嵌入 WaylineCore。
+
+Swift 6.2 及以上使用 Swift Testing 独立进程验证子进程启动期间的文件锁释放，避免阻塞其他并行用例。完成本机构建后，可单独运行 `WAYLINE_CHECK_BUILD="$PWD/.build/Wayline.app/Contents/Helpers" ./Scripts/test.sh --filter DuringSpawn`，覆盖存储、迁移、目录锁和已签名内核退出后立即重启。
 
 - [MihomoCompiler](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 接收组合结果、对应来源文档、个人库、已保存设置、本次目标和按需提供的认证信息（与当前 credentialID 配对）。候选 YAML 含敏感值，仅保留在内存。通过 `rules` 和 `subrules` 反查来源，配置行索引再查 `sourcePositions` 获取覆写区块及原始偏移。映射只适用于同一候选版本。
 - 集合与规则集按[配置兼容性](local-runtime.md#配置兼容性)准备，离线检查禁用下载和文件引用。MRS、未准备的地理库、无法解析的筛选及显式 DNS 劫持仍受限。TUN 自动 DNS 目前显式清空劫持列表。系统代理例外留给系统层。

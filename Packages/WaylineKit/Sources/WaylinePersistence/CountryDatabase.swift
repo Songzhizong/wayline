@@ -158,8 +158,12 @@ public actor CountryDatabase {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw Failure.storage }
-        defer { close(fd) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Failure.busy }
+        try PrivateFiles.withDirectoryLock(fd, busy: Failure.busy) {
+            try publishLocked(bytes, id: id, release: release, directoryFD: fd)
+        }
+    }
+
+    private func publishLocked(_ bytes: Data, id: String, release: Date?, directoryFD fd: Int32) throws {
         let prior = manifest
         let old = prior?.versions ?? []
         if let release, let current = old.first, let latest = prior?.releases?[current],

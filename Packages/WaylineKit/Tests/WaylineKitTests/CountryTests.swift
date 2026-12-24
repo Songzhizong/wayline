@@ -54,6 +54,19 @@ import WaylineRuntimeAPI
     _ = try await a.update(ifDueAfter: 24)
     #expect(a.snapshot() == first)
     #expect(await a.isDue(after: 24) == false)
+    // A real second writer must still fail immediately and leave the cache intact.
+    do {
+        let fd = open(root.appending(path: "Resources/GeoIP").path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        try #require(fd >= 0)
+        defer { close(fd) }
+        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        defer { flock(fd, LOCK_UN) }
+        do {
+            _ = try await db(second).update()
+            Issue.record("Overwrote a locked country cache")
+        } catch CountryDatabase.Failure.busy {}
+        #expect(a.snapshot() == first)
+    }
     _ = try await a.update()
     #expect(a.snapshot() == first)
     let pinned = try MihomoBridge.Candidate(
