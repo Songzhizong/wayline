@@ -3,7 +3,7 @@ import SwiftUI
 enum Destination: String, CaseIterable, Identifiable {
     case overview = "概览", proxies = "代理", connections = "连接", logs = "日志"
     case subscriptions = "配置"
-    case dns = "DNS", rules = "规则", settings = "设置"
+    case dns = "DNS", rules = "个人规则", settings = "设置"
 
     var id: Self { self }
     var localizedTitle: String {

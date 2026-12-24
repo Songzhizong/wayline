@@ -1,47 +1,6 @@
 import SwiftUI
 import WaylineDomain
 
-struct RuleGlyph: View {
-    let rule: PersonalRule
-    let size: CGFloat
-
-    var body: some View {
-        if case .bundle(let path) = rule.applications.first {
-            ApplicationIcon(path: path, size: size)
-        } else {
-            Image(systemName: symbol).resizable().scaledToFit().frame(width: size, height: size)
-                .foregroundStyle(rule.exit == .reject ? theme.colors.error : theme.colors.accent)
-                .accessibilityHidden(true)
-        }
-    }
-
-    @Environment(\.wayline) private var theme
-    private var symbol: String {
-        if rule.exit == .reject { return "minus.circle.fill" }
-        if !rule.applications.isEmpty { return "terminal" }
-        if let address = rule.addresses.first {
-            return address.contains("/") || ServerRegion.isIP(address) ? "network" : "globe"
-        }
-        return "point.3.connected.trianglepath.dotted"
-    }
-}
-
-private struct ApplicationIcon: View {
-    let path: String
-    let size: CGFloat
-    @ViewState private var icon: NSImage?
-
-    var body: some View {
-        Group {
-            if let icon { Image(nsImage: icon).resizable() }
-            else { Image(systemName: "app").foregroundStyle(.secondary) }
-        }.frame(width: size, height: size)
-            .onChange(of: path, initial: true) { _, path in
-                icon = NSWorkspace.shared.icon(forFile: path)
-            }.accessibilityHidden(true)
-    }
-}
-
 struct RuleDetail<Actions: View>: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
@@ -59,52 +18,63 @@ struct RuleDetail<Actions: View>: View {
         WaylineScrollView {
             VStack(alignment: .leading, spacing: theme.metrics.large) {
                 header
-                Divider()
+                theme.listDivider
                 if let warning { WaylineNotice(warning) }
+                Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
+                RuleOutletCard(model: model, rule: rule, choose: choose)
                 HStack {
-                    Text("匹配条件").font(theme.fonts.cardTitle)
+                    Text("匹配条件").font(theme.fonts.cardTitle).fixedSize()
                     Spacer()
-                    Text("以下条件需同时满足", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    Text("以下条件需同时满足", tableName: "Rules").font(theme.fonts.compactBody)
+                        .foregroundStyle(theme.colors.muted).multilineTextAlignment(.trailing)
                 }
-                VStack(spacing: theme.metrics.medium) {
+                .padding(.top, theme.metrics.small)
+                VStack(spacing: 0) {
                     applications
+                    theme.listDivider
                     addresses
+                    theme.listDivider
                     portRow
                 }
-                Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle).padding(.top, theme.metrics.small)
-                RuleOutletCard(model: model, rule: rule, choose: choose)
+                .padding(.horizontal, theme.metrics.large)
+                .waylineCardSurface(.compact)
             }
-            .padding(theme.metrics.large)
+            .padding(theme.metrics.section)
         }
     }
 
     private var header: some View {
-        HStack(spacing: theme.metrics.small) {
+        HStack(spacing: theme.metrics.medium) {
+            RuleGlyph(rule).icon(size: 60)
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    RuleGlyph(rule: rule, size: 26)
-                    Text(verbatim: rule.name).font(theme.fonts.itemTitle)
-                        .lineLimit(2).truncationMode(.middle).help(rule.name)
-                }
+                Text(verbatim: rule.name).font(theme.fonts.sheetTitle)
+                    .lineLimit(2).truncationMode(.middle).help(rule.name)
                 HStack(spacing: theme.metrics.small) {
                     WaylineStatusBadge(rule.enabled ? .init(String(localized: "已启用"), .success) : .init(String(localized: "已停用"), .neutral),
                                        style: .inline, marker: .dot)
                     Divider().frame(height: 14)
                     Text("优先级 \(priority)", tableName: "Rules").monospacedDigit()
-                }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize()
             }
             Spacer(minLength: 0)
-            Button(String(localized: "编辑规则", table: "Rules"), systemImage: "pencil", action: edit)
-                .buttonStyle(.waylineSecondary).controlSize(.regular).fixedSize()
+            Button(action: edit) {
+                ViewThatFits(in: .horizontal) {
+                    Label(String(localized: "编辑规则", table: "Rules"), systemImage: "pencil").fixedSize()
+                    Image(systemName: "pencil")
+                }
+            }
+            .buttonStyle(.waylineSecondary).controlSize(.regular).layoutPriority(-1)
+            .accessibilityLabel(String(localized: "编辑规则", table: "Rules"))
+            .help(String(localized: "编辑规则", table: "Rules"))
             Menu(content: actions) { Image(systemName: "ellipsis") }
-                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon)
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary).controlSize(.regular)
                 .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
         }
     }
 
     private var applications: some View {
         let apps = rule.applications
-        return group(String(localized: "应用程序"), symbol: "app", info: apps.isEmpty ? String(localized: "任意应用", table: "Rules") : String(localized: "匹配任一应用", table: "Rules"),
+        return group(String(localized: "应用程序"), symbol: "square.grid.2x2", info: apps.isEmpty ? String(localized: "任意应用", table: "Rules") : String(localized: "匹配任一应用", table: "Rules"),
                      add: .application(nil)) {
             ForEach(Array(apps.enumerated()), id: \.offset) { index, app in
                 item(appName(app), value: app.value, tag: app.scopeTitle, wildcard: app.isWildcard, condition: .application(index)) {
@@ -130,7 +100,7 @@ struct RuleDetail<Actions: View>: View {
                 let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :
                     (address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
                 item(address, value: address, tag: kind, wildcard: !network && address.hasPrefix("*."), condition: .address(index)) {
-                    Image(systemName: network ? "network" : "globe")
+                    theme.colors.muted.opacity(0.32).frame(width: 2, height: 26)
                 }
             }
         }
@@ -141,13 +111,13 @@ struct RuleDetail<Actions: View>: View {
         let transport = rule.transport == .any ? String(localized: "不限协议", table: "Rules") : rule.transport.rawValue
         return Button(action: ports) {
             HStack {
-                title(String(localized: "端口与协议", table: "Rules"), symbol: "point.3.connected.trianglepath.dotted")
+                title(String(localized: "端口与协议", table: "Rules"), symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 Spacer(minLength: 4)
                 Text(verbatim: port + " · " + transport).multilineTextAlignment(.trailing)
                     .foregroundStyle(theme.colors.muted).fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.right").foregroundStyle(theme.colors.muted)
-            }.padding(.vertical, 6).frame(minHeight: 46).contentShape(Rectangle())
-        }.buttonStyle(.plain).modifier(ConditionPanel())
+                Image(systemName: "chevron.right").foregroundStyle(theme.colors.muted).frame(width: theme.metrics.secondaryHeight)
+            }.padding(.vertical, 6).frame(minHeight: theme.metrics.rowHeight).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private func title(_ name: String, symbol: String) -> some View {
@@ -164,41 +134,34 @@ struct RuleDetail<Actions: View>: View {
             HStack {
                 title(name, symbol: symbol)
                 Spacer(minLength: 0)
-                Text(info).foregroundStyle(theme.colors.muted).font(theme.fonts.body)
-                Button { change(add) } label: { Image(systemName: "plus") }
+                Text(info).foregroundStyle(theme.colors.muted).font(theme.fonts.body).multilineTextAlignment(.trailing)
+                Button { change(add) } label: { Image(systemName: "plus").foregroundStyle(theme.colors.accent).font(theme.fonts.rowIcon) }
                     .buttonStyle(.waylineIcon).controlSize(.regular)
                     .accessibilityLabel(add.title).help(add.title)
-            }.frame(minHeight: 46)
+            }.frame(minHeight: theme.metrics.rowHeight)
             items()
-        }.modifier(ConditionPanel())
+        }
     }
 
     private func item<Icon: View>(_ name: String, value: String, tag: String, wildcard: Bool, condition: RuleCondition,
                                  @ViewBuilder icon: () -> Icon) -> some View {
         return VStack(spacing: 0) {
-            theme.listDivider
+            theme.listDivider.padding(.leading, 24 + theme.metrics.medium)
             HStack(spacing: theme.metrics.medium) {
                 icon().font(theme.fonts.fieldIcon).foregroundStyle(theme.colors.muted).frame(width: 24)
-                Text(verbatim: name).textSelection(.enabled).help(value).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Text(verbatim: name).font(theme.fonts.input.weight(.medium))
+                    .textSelection(.enabled).help(value).fixedSize(horizontal: false, vertical: true)
                 WaylineTag(tag, kind: wildcard ? .highlighted : .neutral).fixedSize()
+                Spacer(minLength: 0)
                 WaylineRowActions(name: name) {
                     Button("编辑…") { change(condition) }
                     Button("复制") { WaylineClipboard.write(value) }
                     Divider()
                     Button("移除…", role: .destructive) { remove(condition, name) }
                 }
-            }.padding(.leading, theme.metrics.large).padding(.vertical, 3)
+            }.padding(.vertical, 3)
                 .waylineListRow(.comfortable, interactive: false)
         }
-    }
-}
-
-private struct ConditionPanel: ViewModifier {
-    @Environment(\.wayline) private var theme
-
-    func body(content: Content) -> some View {
-        content.padding(.horizontal, theme.metrics.large).waylineListContainer()
     }
 }
 

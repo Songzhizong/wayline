@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="sea" cx=".29" cy=".2" r=".83">
+      <stop stop-color="#57edff"/><stop offset=".38" stop-color="#079cff"/>
+      <stop offset=".78" stop-color="#0351ef"/><stop offset="1" stop-color="#0730be"/>
+    </radialGradient>
+    <linearGradient id="land" gradientUnits="userSpaceOnUse" x1="16" y1="2" x2="44" y2="60">
+      <stop stop-color="#7affd1"/><stop offset=".45" stop-color="#23ec9e"/><stop offset="1" stop-color="#00ad99"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="url(#sea)"/>
+  <g fill="url(#land)">
+    <path d="M4 19Q9 7 23 3L20 6 25 5 30 7 27 9 29 11 34 8 38 12 36 14 39 16 35 17 32 16
+      31 19 27 20 24 24 23 28 21 25 17 25Q14 26 17 29L21 30 22 33 26 35 25 37 18 33 14 31
+      10 24 10 19 8 16Z"/>
+    <path d="M25 36Q28 32 35 36L38 40 45 42Q46 44 43 47L41 52 37 53 34 57 31 59 32 61
+      Q27 59 29 51L29 46 25 43 23 39Z"/>
+    <path d="M32 2Q39 1 45 5L41 6 40 9 37 8 36 5Z M51 8Q61 16 62 27L59 25 56 20 53 18 55 15Z
+      M62 32L59 29 57 31 55 36 57 42 59 43Q62 39 62 32Z"/>
+  </g>
+  <path d="M24 29Q28 28 32 32L28 31Z M27 14L23 11 21 16 25 18Z" fill="#079ffb"/>
+  <circle cx="32" cy="32" r="30.5" fill="none" stroke="#fff" stroke-opacity=".14"/>
+</svg>

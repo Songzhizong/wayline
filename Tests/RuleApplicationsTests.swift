@@ -1,10 +1,12 @@
-import Foundation
+import SwiftUI
 import WaylineDomain
 
 // Run with Scripts/test-rule-applications.sh. Only temporary bundles are inspected.
 @main @MainActor
 private struct RuleApplicationsTests {
     static func main() throws {
+        ruleGlyphs()
+        applicationIconSizing()
         try ruleChanges()
         try batchInput()
         let files = FileManager.default
@@ -80,6 +82,58 @@ private struct RuleApplicationsTests {
         _ = try editor.apply(to: &rule, using: lookup)
         precondition(rule.applications.isEmpty && rule.bundleIdentifiers == nil)
         print("通过应用包定位、候选消歧、路径失效和文件添加检查")
+    }
+
+    static func applicationIconSizing() {
+        func icon(inset: CGFloat) -> NSImage {
+            NSImage(size: NSSize(width: 64, height: 64), flipped: false) { bounds in
+                NSColor.black.withAlphaComponent(0.15).setFill()
+                bounds.fill()
+                NSColor.white.setFill()
+                bounds.insetBy(dx: inset, dy: inset).fill()
+                return true
+            }
+        }
+        // Check the rendered result, including the fixed layout slot, at both
+        // connection densities, inspector, overview, rule and About sizes.
+        for inset: CGFloat in [0, 4, 6, 32] {
+            let artwork = ApplicationIconArtwork(icon(inset: inset))
+            for size: CGFloat in [17, 22, 26, 48, 24, 34, 60, 64, 88] {
+                let renderer = ImageRenderer(content: artwork.view(size: size))
+                renderer.scale = 4
+                guard let output = renderer.cgImage else { preconditionFailure("Missing icon") }
+                let side = Int(size * renderer.scale)
+                precondition(output.width == side && output.height == side)
+                let pixels = NSBitmapImageRep(cgImage: output)
+                let visible = (0..<side).count { x in
+                    (pixels.colorAt(x: x, y: side / 2)?.alphaComponent ?? 0) >= 0.5
+                }
+                let expected = inset == 0 ? size : inset == 32 ? 0 : size * 62 / 64
+                precondition(abs(CGFloat(visible) / renderer.scale - expected) <= 0.5, "Unexpected icon width at \(size) pt, inset \(inset): \(visible) pixels")
+            }
+        }
+        print("通过应用图标透明边距、阴影与贴边图标尺寸检查")
+    }
+
+    static func ruleGlyphs() {
+        var rule = PersonalRule()
+        rule.ports = "22"
+        rule.exit = .direct
+        precondition(RuleGlyph(rule) == .port)
+        for address in ["192.0.2.12", "2001:db8::1", "192.0.2.0/24", "2001:db8::/32"] {
+            rule.addresses = [address, "login.example.org"]
+            precondition(RuleGlyph(rule) == .network)
+        }
+        for address in ["*.example.org", "login.example.org"] {
+            rule.addresses = [address, "192.0.2.12"]
+            precondition(RuleGlyph(rule) == .domain)
+        }
+        rule.processes = ["worker"]
+        precondition(RuleGlyph(rule) == .process)
+        rule.bundlePaths = ["/Applications/Editor.app"]
+        precondition(RuleGlyph(rule) == .application("/Applications/Editor.app"))
+        rule.exit = .reject
+        precondition(RuleGlyph(rule) == .reject)
     }
 
     static func batchInput() throws {

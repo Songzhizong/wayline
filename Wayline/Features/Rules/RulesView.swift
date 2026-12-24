@@ -35,7 +35,10 @@ struct RulesView: View {
         if missingBundles.contains(rule.id) { return String(localized: "应用包已移动、不可用或身份发生变化。请编辑规则并重新绑定。", table: "Rules") }
         guard let item = personal.coverage[rule.id],
               let earlier = rows.first(where: { $0.id == item.earlier }) else { return nil }
-        return String(localized: "「\(earlier.name)」排在前面，", table: "Rules") + (item.complete ? String(localized: "已覆盖本条规则的全部条件。", table: "Rules") : String(localized: "会先匹配部分相同流量。", table: "Rules")) + String(localized: "如需优先使用本条规则，请调整顺序。", table: "Rules")
+        if item.complete {
+            return String(localized: "「\(earlier.name)」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。", table: "Rules")
+        }
+        return String(localized: "「\(earlier.name)」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。", table: "Rules")
     }
 
     private func visible(_ rule: PersonalRule) -> Bool {
@@ -73,11 +76,12 @@ struct RulesView: View {
         .font(theme.fonts.body)
         .foregroundStyle(theme.colors.ink)
         .toolbar {
-            WaylinePageHeader(title: String(localized: "规则")) { heading }
+            WaylinePageHeader(title: Destination.rules.localizedTitle) { heading }
             ToolbarItem(placement: .primaryAction) {
                 Button("添加规则", systemImage: "plus") { edit(PersonalRule()) }
                     .buttonStyle(.waylinePrimary).controlSize(.regular)
                     .keyboardShortcut("n").disabled(locked)
+                    .padding(.trailing, 4)
             }
             .waylineIndependentToolbarItem()
         }
@@ -149,11 +153,9 @@ struct RulesView: View {
     }
 
     private var heading: some View {
-        HStack {
-            theme.materials.divider.frame(width: 1, height: 22).padding(.trailing, theme.metrics.small)
-            Text("个人规则").font(theme.fonts.label)
+        HStack(spacing: theme.metrics.small) {
             Toggle("启用个人规则", isOn: Binding(get: { !personal.paused }, set: { _ in personal.toggleRules() }))
-                .waylineSwitch(.compact).labelsHidden().disabled(locked || rows.isEmpty)
+                .waylineToolbarSwitch().disabled(locked || rows.isEmpty)
             if personal.paused { WaylineStatusBadge(.init(String(localized: "已暂停"), .warning), style: .inline, marker: .symbol) }
             Button { showHelp.toggle() } label: {
                 Image(systemName: "questionmark.circle")
@@ -176,7 +178,7 @@ struct RulesView: View {
         return HStack(spacing: 0) {
             if showList {
                 navigator(matches, active: active, compact: compact)
-                    .frame(width: compact ? nil : min(320, max(246, width * 0.28)))
+                    .frame(width: compact ? nil : min(320, max(260, width * 0.28)))
                 if !compact { Divider() }
             }
             if let active, !compact || showDetail {
@@ -253,9 +255,11 @@ struct RulesView: View {
     private func navigator(_ matches: [Entry], active: Entry?, compact: Bool) -> some View {
         let ids = matches.map(\.element.id)
         return VStack(spacing: theme.metrics.small) {
-            HStack {
-                Text("个人规则").font(theme.fonts.cardTitle)
-                Spacer(minLength: 0)
+            HStack(spacing: theme.metrics.small) {
+                WaylineSearchField(title: String(localized: "搜索规则", table: "Rules"), query: $query, focus: $searchFocused)
+                    .onSubmit {
+                        if let active { select(active.element.id, compact: compact) }
+                    }
                 WaylineCountBadge(matches.count, inline: true, suffix: String(localized: " 条", table: "Rules"))
                 Menu {
                     Picker(String(localized: "规则状态", table: "Rules"), selection: $filter) {
@@ -267,10 +271,6 @@ struct RulesView: View {
                 }.menuStyle(.button).buttonStyle(.waylineIcon).menuIndicator(.hidden)
                     .accessibilityLabel(String(localized: "规则状态 · ", table: "Rules") + filter.localizedTitle).help(filter.localizedTitle)
             }.padding(.top, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
-            WaylineSearchField(title: String(localized: "搜索规则", table: "Rules"), query: $query, focus: $searchFocused)
-                .onSubmit {
-                    if let active { select(active.element.id, compact: compact) }
-                }.padding(.horizontal, theme.metrics.large)
             if !matches.isEmpty && (!query.isEmpty || filter != .all) {
                 HStack {
                     Text(filter == .all ? String(localized: "搜索中") : filter.localizedTitle)
@@ -339,15 +339,19 @@ struct RulesView: View {
         let below = drop == row.id && (rows.firstIndex { $0.id == dragging } ?? entry.offset) < entry.offset
         return HStack(spacing: 5) {
             HStack(spacing: 5) {
-                handle(row)
                 Text(String(entry.offset + 1)).monospacedDigit().foregroundStyle(theme.colors.muted)
-                    .font(theme.fonts.compactBody).frame(minWidth: 15, alignment: .trailing)
-                RuleGlyph(rule: row, size: 24).padding(.horizontal, 3)
+                    .font(theme.fonts.body).frame(minWidth: 24)
+                    .opacity(sortable && hovered == row.id ? 0 : 1)
+                    .overlay { handle(row) }
+                RuleGlyph(row).icon(size: 34).padding(.trailing, 4)
+                    .opacity(row.enabled ? 1 : 0.55)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: row.name).font(theme.fonts.label).help(row.name)
                     HStack(spacing: 3) {
-                        Image(systemName: "arrow.up.right").font(theme.fonts.caption)
-                        MemberLabel(outlet.title, region: outlet.visibleRegion, size: 15).font(theme.fonts.compactBody)
+                        if outlet.visibleRegion == nil {
+                            Image(systemName: "arrow.up.right").font(theme.fonts.caption)
+                        }
+                        MemberLabel(outlet.title, region: outlet.visibleRegion, size: 14).font(theme.fonts.caption)
                     }.foregroundStyle(theme.colors.muted).help(outlet.title)
                 }.lineLimit(1).truncationMode(.middle).opacity(row.enabled ? 1 : 0.55)
                 Spacer(minLength: 0)
@@ -365,7 +369,7 @@ struct RulesView: View {
                 replace(next, old: row, selectAfterSave: false)
             })).waylineSwitch(.compact).labelsHidden()
         }
-        .padding(.leading, 3).padding(.trailing, theme.metrics.small)
+        .padding(.horizontal, theme.metrics.small)
         .waylineListRow(.detailed, selected: chosen, separator: separator && !chosen, radius: theme.metrics.groupRadius)
         .contentShape(Rectangle())
         .onHover { inside in
@@ -434,7 +438,14 @@ struct RulesView: View {
             HStack(spacing: 14) {
                 Image(systemName: "point.3.connected.trianglepath.dotted").font(theme.fonts.rowIcon)
                 Text("其他流量").font(theme.fonts.section).fixedSize()
-                Spacer()
+                if !personal.paused && !rows.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        Text("未命中个人规则时使用", tableName: "Rules")
+                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }.layoutPriority(-1)
+                }
+                Spacer(minLength: 0)
                 WaylinePickerLabel(style: .inline) {
                     if model.mode == .global {
                         let route = model.global

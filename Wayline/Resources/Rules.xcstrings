@@ -103,19 +103,36 @@
         }
       }
     },
-    "「%@」排在前面，" : {
+    "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" is in the front,"
+            "value" : "“%@” matches all of this traffic first. Move this rule above it to give it priority."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」排在前面，"
+            "value" : "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。"
+          }
+        }
+      }
+    },
+    "「%@」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” matches some of this traffic first. Move this rule above it to give it priority."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。"
           }
         }
       }
@@ -160,7 +177,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unlimited agreement"
+            "value" : "Any protocol"
           }
         },
         "zh-Hans" : {
@@ -279,7 +296,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The following conditions need to be met at the same time"
+            "value" : "All conditions must match"
           }
         },
         "zh-Hans" : {
@@ -330,7 +347,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Any application"
+            "value" : "Any app"
           }
         },
         "zh-Hans" : {
@@ -388,23 +405,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "优先级 %lld"
-          }
-        }
-      }
-    },
-    "会先匹配部分相同流量。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Some of the same traffic will be matched first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会先匹配部分相同流量。"
           }
         }
       }
@@ -619,7 +619,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Match any application"
+            "value" : "Match any app"
           }
         },
         "zh-Hans" : {
@@ -698,23 +698,6 @@
         }
       }
     },
-    "如需优先使用本条规则，请调整顺序。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If you want to use this rule first, please adjust the order."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如需优先使用本条规则，请调整顺序。"
-          }
-        }
-      }
-    },
     "子条件括号未闭合。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -762,23 +745,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尝试其他关键词或状态。"
-          }
-        }
-      }
-    },
-    "已覆盖本条规则的全部条件。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All the conditions of this rule have been covered."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已覆盖本条规则的全部条件。"
           }
         }
       }
@@ -941,7 +907,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search rules"
+            "value" : "Search"
           }
         },
         "zh-Hans" : {
@@ -975,7 +941,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The whole application"
+            "value" : "Entire app"
           }
         },
         "zh-Hans" : {
@@ -1043,7 +1009,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Replace the outlet"
+            "value" : "Change outlet"
           }
         },
         "zh-Hans" : {
@@ -1101,6 +1067,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有多个候选"
+          }
+        }
+      }
+    },
+    "未命中个人规则时使用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used when no personal rule matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命中个人规则时使用"
           }
         }
       }
@@ -1366,7 +1349,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Flow output"
+            "value" : "Traffic outlet"
           }
         },
         "zh-Hans" : {
@@ -1723,7 +1706,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accurate domain name"
+            "value" : "Exact domain"
           }
         },
         "zh-Hans" : {
@@ -2828,7 +2811,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Matching domain names"
+            "value" : "Wildcard domain"
           }
         },
         "zh-Hans" : {

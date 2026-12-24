@@ -30,10 +30,10 @@ struct RuleApplicationField: View {
                     running = Running(urls: RuleApplications.candidates(lookup.running()))
                 }.buttonStyle(.waylineSecondary).popover(item: $running) { runningPicker($0.urls) }
                     .disabled(!enabled)
-                WaylineFilterMenu(title: String(localized: "选择应用", table: "Rules")) {
+                applicationMenu(String(localized: "选择应用", table: "Rules")) {
                     Button(String(localized: "选择整个应用…", table: "Rules")) { choose(true) }
                     Button("选择可执行文件…") { choose(false) }
-                }.fixedSize().disabled(!enabled)
+                }.disabled(!enabled)
             }.controlSize(.small)
             RuleTextField(title: String(localized: "应用程序"), hint: "Cursor; Google Chrome*; Editor.app", text: $entry.text,
                           focus: focus, invalid: report.issue != nil)
@@ -100,8 +100,19 @@ struct RuleApplicationField: View {
             .buttonStyle(.waylineIcon).controlSize(.small).accessibilityLabel(String(localized: "移除\(name)"))
     }
 
+    private func applicationMenu(_ title: String, @ViewBuilder options: () -> some View) -> some View {
+        Menu(content: options) {
+            HStack(spacing: theme.metrics.small) {
+                Text(verbatim: title)
+                Image(systemName: "chevron.down").font(theme.fonts.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+        }
+        .menuStyle(.button).menuIndicator(.hidden)
+        .buttonStyle(.waylineSecondary).controlSize(.small).fixedSize()
+    }
+
     private func selection(_ title: String, choices: [URL], apply: @escaping (URL) throws -> Void) -> some View {
-        WaylineFilterMenu(title: title) {
+        applicationMenu(title) {
             ForEach(choices, id: \.path) { url in
                 Button(url.path) { attempt { try apply(url) } }
             }
@@ -110,7 +121,7 @@ struct RuleApplicationField: View {
                     if let file = try RuleExecutable.choose(application: true, returnBundle: true) { try apply(file) }
                 }
             }
-        }.fixedSize()
+        }
     }
 
     private func runningPicker(_ urls: [URL]) -> some View {
@@ -123,7 +134,7 @@ struct RuleApplicationField: View {
                         attempt { try entry.insert([url], into: &rule, requireApp: true) }
                     } label: {
                         HStack {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 24, height: 24)
+                            ApplicationIcon(path: url.path, size: 24)
                             VStack(alignment: .leading) {
                                 Text(verbatim: url.lastPathComponent)
                                 Text(verbatim: url.path).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="violet" gradientUnits="userSpaceOnUse" x1="17" y1="9" x2="46" y2="20">
+      <stop stop-color="#5320e5"/><stop offset=".23" stop-color="#945bff"/>
+      <stop offset=".55" stop-color="#5533fc"/><stop offset=".87" stop-color="#6633ff"/><stop offset="1" stop-color="#3614c6"/>
+    </linearGradient>
+    <linearGradient id="aqua" gradientUnits="userSpaceOnUse" x1="18" y1="40" x2="45" y2="50">
+      <stop stop-color="#029be2"/><stop offset=".21" stop-color="#17deff"/>
+      <stop offset=".51" stop-color="#03eadd"/><stop offset=".85" stop-color="#00c9dc"/><stop offset="1" stop-color="#00a0d7"/>
+    </linearGradient>
+    <linearGradient id="shine" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(45 32 32)" fill="none" stroke-width="9">
+    <rect x="22.5" y="-2" width="19" height="38" rx="9.5" stroke="url(#violet)"/>
+    <rect x="22.5" y="28" width="19" height="38" rx="9.5" stroke="url(#aqua)"/>
+    <path d="M22.5 17V26.5A9.5 9.5 0 0 0 32 36" stroke="url(#violet)" stroke-linecap="round"/>
+    <path d="M22.5 37.5A9.5 9.5 0 0 1 41.5 37.5" stroke="#008ffc" opacity=".35"/>
+    <path d="M20.5 20V7.5a11.5 11.5 0 0 1 23 0V20" stroke="url(#shine)" stroke-width="1.6"/>
+    <path d="M20.5 54V37.5a11.5 11.5 0 0 1 23 0V54"
+          stroke="url(#shine)" stroke-width="1.6" opacity=".7"/>
+  </g>
+</svg>

@@ -233,9 +233,10 @@ struct RuleOutletCard: View {
                     }
                 }
         }
-        .padding(.horizontal, theme.metrics.medium).padding(.vertical, compact ? theme.metrics.small : theme.metrics.medium)
-        .frame(minHeight: compact ? 60 : 72)
-        .waylineCardSurface(.compact, tint: color)
+        .padding(.horizontal, compact ? theme.metrics.medium : theme.metrics.cardInset)
+        .padding(.vertical, compact ? theme.metrics.small : theme.metrics.medium)
+        .frame(minHeight: compact ? 60 : 76)
+        .waylineCardSurface(.compact, tint: compact || invalid ? color : nil)
         .contentShape(Rectangle())
         .onTapGesture { open = true }
     }
