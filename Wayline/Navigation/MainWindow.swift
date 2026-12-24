@@ -57,7 +57,7 @@ struct MainWindow: View {
             .navigationTitle(page.localizedTitle)
             .toolbar {
                 if page == .proxies || page == .overview {
-                    WaylinePageHeader(title: page.localizedTitle) {
+                    WaylinePageHeader(title: page.localizedTitle, compact: proxyLayout.compactToolbar) {
                         activeConfiguration
                         if page == .proxies {
                             ProxyToolbar(model: model, compact: proxyLayout.compactToolbar,

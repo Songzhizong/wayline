@@ -172,9 +172,23 @@ struct PanelAnchor: NSViewRepresentable {
 
     final class Anchor: NSView {
         var attach: ((NSWindow) -> Void)?
+        private let margin = NSTitlebarAccessoryViewController()
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            margin.removeFromParent()
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { attach?(window) }
+            guard let window else { return }
+            attach?(window)
+            // Reserve 8 pt beyond the toolbar's own inset without widening the glass around icons.
+            if window.styleMask.contains(.titled) {
+                margin.layoutAttribute = .trailing
+                margin.view = NSView(frame: NSRect(x: 0, y: 0, width: 8, height: 1))
+                window.addTitlebarAccessoryViewController(margin)
+            }
         }
     }
 }

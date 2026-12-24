@@ -186,7 +186,7 @@ struct SettingsPage: View {
                 }
             }
             .toolbar {
-                WaylinePageHeader(title: String(localized: "设置")) {
+                WaylinePageHeader(title: String(localized: "设置"), compact: compact) {
                     WaylineSearchField(title: String(localized: "搜索设置", table: "Settings"), query: $query, size: .compact, navigation: searchNavigation)
                         .frame(width: compact ? 164 : 280)
                     if compact { categoryMenu }

@@ -119,6 +119,7 @@ struct SubscriptionsView: View {
                     }
                     .menuStyle(.button).buttonStyle(.waylinePrimary).controlSize(.regular).menuIndicator(.visible)
                     .disabled(store.importing)
+                    .padding(.trailing, 4)
                 }
                 .waylineIndependentToolbarItem()
             }

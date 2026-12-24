@@ -5,18 +5,37 @@ import SwiftUI
 struct WaylinePageHeader<Controls: View>: ToolbarContent {
     @Environment(\.wayline) private var theme
     let title: String
+    var compact = false
     @ViewBuilder let controls: () -> Controls
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            HStack(spacing: theme.metrics.large) {
-                Text(title).font(theme.fonts.itemTitle).fixedSize().accessibilityAddTraits(.isHeader)
-                controls().controlSize(.regular)
+        // AppKit can retain the previous layout's width and center the new controls in it.
+        ToolbarItem(id: compact ? "pageTitle.compact" : "pageTitle", placement: .navigation) {
+            PageTitleLayout {
+                HStack(spacing: theme.metrics.large) {
+                    Text(title).font(theme.fonts.itemTitle).fixedSize().accessibilityAddTraits(.isHeader)
+                    controls().controlSize(.regular)
+                }
             }
+            // The native navigation item already starts 4 pt inside the detail column.
+            .padding(.leading, theme.metrics.large - 4)
             .foregroundStyle(theme.colors.ink)
         }
         .waylineIndependentToolbarItem()
         ToolbarItem(placement: .automatic) { Spacer() }
+    }
+}
+
+/// AppKit centers the item in a whole-point slot. Keep any rounding space after the controls.
+struct PageTitleLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var size = subviews[0].sizeThatFits(proposal)
+        size.width = size.width.rounded(.up)
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
     }
 }
 

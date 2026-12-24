@@ -76,7 +76,7 @@
 1. **确定影响范围。** 修改共享实现前搜索相关调用点、样式别名和预览。局部需求保留其他场景的默认行为。
 2. **维护单一实现。** 新能力尽量给出保持原行为的默认值。若接口必须变化，同步迁移受影响的调用点。避免长期并存 `V2`、`New` 或页面专用副本。全局规则改变时同步更新[界面规范](wayline-ui.md)。
 3. **核验可用性。** 使用[隔离样例](../Wayline/PreviewContent/MainWindowPreview.swift)或本地状态覆盖关键差异，不读取用户配置。共享实现只有一个调用点时用不同内容或尺寸补验。
-4. **核验公共顶栏。** 改动[页面顶栏](wayline-ui.md#页面顶栏)、窗口工具栏样式或顶栏控件时，在 1180 pt 和 900 pt 窗宽下逐页切换概览、代理、连接、日志、配置、规则和设置。实测窗口顶边到正文分隔线上缘均为 **52 pt**。普通窗口可用 `window.frame.height - window.contentLayoutRect.height` 核对。检查 34 pt 高的控件上下各留约 9 pt，切页和缩放时分隔线不跳动，标题和主要控件不被裁切或挤入溢出菜单。确认顶栏没有启停或接管状态，异常提示在分隔线下方显示，恢复后消失。
+4. **核验公共顶栏。** 改动[页面顶栏](wayline-ui.md#页面顶栏)、窗口工具栏样式或顶栏控件时，在 1180 pt 和 900 pt 窗宽下逐页切换概览、代理、连接、日志、配置、个人规则、DNS 和设置。标题距侧栏分隔线、右侧操作外缘距窗口右边缘均为 16 pt。用 `-MockSubscriptionCount 1 -OpenDNS` 直接打开宽窗口，缩窄再拉宽，确认标题始终对齐正文卡片，点击最右侧「查询记录」可切换分页。实测窗口顶边到正文分隔线上缘均为 **52 pt**。普通窗口可用 `window.frame.height - window.contentLayoutRect.height` 核对。检查 34 pt 高的控件上下各留约 9 pt，切页和缩放时分隔线不跳动，标题和主要控件不被裁切或挤入溢出菜单。确认顶栏没有启停或接管状态，异常提示在分隔线下方显示，恢复后消失。
 5. **核验下拉选择。** 按[下拉选择验收](wayline-ui.md#下拉选择)分别检查收起与展开状态。至少覆盖顶栏配置切换、设置单选和一个可搜索浮层。普通单选只需点开一次，第一层须直接展示候选项。验证当前值勾选、切换回显、取消不写入及窄窗口的可达性。
 6. **核验按钮。** 按[按钮验收](wayline-ui.md#按钮)检查五种样式和三档尺寸。至少覆盖顶栏添加、正文测速、列表图标、设置保存与弹窗确认。对照检查不可重复提交和可取消的操作，确认普通按钮的替换没有影响专用控件、菜单层级及快捷键。
 7. **核验普通输入。** 按[普通输入框验收](wayline-ui.md#普通输入框)检查标准与紧凑两档。覆盖设置端口与步进器、规则名称与端口表达式、可显隐密文、始终遮罩的密码及自适应多行字段。确认输入、校验和提交时机不变，特殊输入保留原操作。
@@ -123,7 +123,7 @@
 | 分页 | [WaylinePagination](../Wayline/DesignSystem/Controls/WaylinePagination.swift) | 已知总数传入 WaylinePageRange 和换页回调。历史模式传入页码与可选新旧方向动作 |
 | 筛选工具区 | [WaylineFilterBar](../Wayline/DesignSystem/Containers/WaylineFilterBar.swift) | 用 .waylineFilterSearch() 标注一个搜索框，其他控件按顺序排列，WaylineClearFilters 只触发页面清除回调 |
 | 专用多行编辑 | [WaylineEditor](../Wayline/DesignSystem/Controls/WaylineEditor.swift)、[WaylineFieldSurface](../Wayline/DesignSystem/Controls/WaylineField.swift) | 带选择和焦点的 TextEditor 放入前者，简单等宽列表可直接用 WaylineCodeEditor。自带文本系统的 AppKit 编辑器仅复用外框 |
-| 开关与复选框 | [WaylineToggle](../Wayline/DesignSystem/Controls/WaylineToggle.swift) | 在原生 Toggle 上调用 `.waylineSwitch()` 或 `.waylineCheckbox()`，紧凑场景传 `.compact`。连续整行开关用 `.waylineSwitch(fillsWidth: true)` 让标签占满剩余宽度。逐项指定，避免页面级样式继承。设置行已隐藏标签，其他外置标题按需用 `.labelsHidden()`。菜单内保持原生。见[使用规范](wayline-ui.md#开关与复选框) |
+| 开关与复选框 | [WaylineToggle](../Wayline/DesignSystem/Controls/WaylineToggle.swift) | 在原生 Toggle 上调用 `.waylineSwitch()` 或 `.waylineCheckbox()`，紧凑场景传 `.compact`。连续整行开关用 `.waylineSwitch(fillsWidth: true)` 让标签占满剩余宽度。顶栏标题旁用 `.waylineToolbarSwitch()`，隐藏标签并按系统小号开关的实际宽度占位，避免首次测量偏宽。逐项指定，避免页面级样式继承。设置行已隐藏标签，其他外置标题按需用 `.labelsHidden()`。菜单内保持原生。见[使用规范](wayline-ui.md#开关与复选框) |
 | 普通单选 | [WaylinePicker](../Wayline/DesignSystem/Controls/WaylinePicker.swift) | 传入选择绑定和有序的值、名称对。默认撑满可用宽度，随内容收缩用 `fillsWidth: false`。顶栏用 `.compact`，表格行可用 `.inline`。见[下拉选择验收](wayline-ui.md#下拉选择) |
 | 组合菜单 | [WaylineFilterMenu](../Wayline/DesignSystem/Controls/WaylineFilterMenu.swift)、[WaylinePickerMenu](../Wayline/DesignSystem/Controls/WaylinePicker.swift) | 前者接收标题与菜单内容，后者可组合图标和状态。单选列表在菜单内使用 `.pickerStyle(.inline).labelsHidden()`。独立条件才分级 |
 | 可搜索选择 | [WaylineSearchPicker](../Wayline/DesignSystem/Controls/WaylineSearchPicker.swift) | 支持分组、过滤、清空、选中标记与遮罩。可用 `itemLabel` 定制可见选项和当前值，遮罩与空项走原有文字。专用浮层复用 `WaylinePickerLabel` 和 `WaylinePickerButtonStyle`，保留各自提交时机 |

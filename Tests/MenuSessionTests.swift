@@ -117,6 +117,14 @@ private struct MenuSessionTests {
             NSHostingController(rootView: view.waylineTheme(.standard))
                 .sizeThatFits(in: .init(width: width, height: 900))
         }
+        // Simulate fractional and integral title groups without depending on the installed font.
+        for width: CGFloat in [265.5, 266] {
+            let title = PageTitleLayout { Color.clear.frame(width: width, height: 26) }
+            let size = measure(title, width: 500)
+            guard size == CGSize(width: 266, height: 26) else {
+                throw Failure("顶栏标题组宽度 \(width) 未对齐系统工具栏占位，实测 \(size)")
+            }
+        }
         let filters = WaylineFilterBar {
             WaylineSearchField(title: "搜索测试", query: .constant("")).waylineFilterSearch()
             Toggle("仅异常", isOn: .constant(true)).waylineCheckbox(.compact)
@@ -187,6 +195,12 @@ private struct MenuSessionTests {
         let regular = intrinsic(enabled.waylineSwitch().labelsHidden())
         let compact = intrinsic(enabled.waylineSwitch(.compact).labelsHidden())
         let small = intrinsic(enabled.toggleStyle(.switch).controlSize(.small).labelsHidden())
+        let toolbar = enabled.waylineToolbarSwitch()
+        let initialWidth = size(toolbar).width
+        let mountedWidth = intrinsic(toolbar).width
+        guard initialWidth == small.width, mountedWidth == small.width else {
+            throw Failure("顶栏开关首次测量宽度 \(initialWidth)，挂载后 \(mountedWidth)，系统小号开关 \(small.width)")
+        }
         let filter = Toggle("仅看异常", isOn: .constant(false)).waylineCheckbox(.compact)
         let consent = Toggle("允许自动测速和通过所选个人代理转发流量", isOn: .constant(true)).waylineCheckbox()
         let narrow = size(consent, width: 160)

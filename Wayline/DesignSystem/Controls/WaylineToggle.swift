@@ -12,10 +12,24 @@ enum WaylineToggleSize { case regular, compact }
         }
     }
 
+    /// An unlabeled compact switch next to the page title.
+    func waylineToolbarSwitch() -> some View {
+        waylineSwitch(.compact).labelsHidden().frame(width: toolbarSwitchWidth)
+    }
+
     func waylineCheckbox(_ size: WaylineToggleSize = .regular) -> some View {
         toggleStyle(.checkbox).modifier(WaylineToggleAppearance(size: size))
     }
 }
+
+// The toolbar keeps its first measurement. Until layout, a small NSSwitch
+// can report the regular width, leaving the whole title group off center.
+@MainActor private let toolbarSwitchWidth: CGFloat = {
+    let control = NSSwitch()
+    control.controlSize = .small
+    control.layoutSubtreeIfNeeded()
+    return control.intrinsicContentSize.width
+}()
 
 private struct WaylineToggleAppearance: ViewModifier {
     @Environment(\.wayline) private var theme

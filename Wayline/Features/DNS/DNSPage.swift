@@ -91,7 +91,7 @@ struct DNSPage: View {
         }
         .font(f.body).foregroundStyle(c.ink)
         .toolbar {
-            WaylinePageHeader(title: "DNS") {
+            WaylinePageHeader(title: "DNS", compact: compact) {
                 WaylineSegments(title: String(localized: "DNS 管理", table: "DNS"), values: ["概览","服务器","分域规则","Hosts","查询记录"],
                                 selection: $tab, label: { NSLocalizedString($0, comment: "") }) { Text(LocalizedStringKey($0)) }
                     .frame(width: compact ? 355 : 440).disabled(model.unreadable)
