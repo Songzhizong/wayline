@@ -101,22 +101,7 @@ enum ProxyProviderYAML {
 
     /// Unknown regexp2 matches stay possible. Only definitely excluded nodes
     /// can be omitted from deletion protection.
-    struct Filter {
-        private let include, exclude: String
-        private let excluded: Set<String>
-        init(_ fields: [String:String]) {
-            include = fields["filter"] ?? ""
-            exclude = fields["exclude-filter"] ?? ""
-            excluded = Set((fields["exclude-type"] ?? "").lowercased().split(separator: "|").map(String.init))
-        }
-        func accepts(_ title: String, type: String) -> Bool? {
-            if excluded.contains(type.lowercased()) { return false }
-            let included = GroupSettings.matches(include, title)
-            let removed = exclude.isEmpty ? false : GroupSettings.matches(exclude, title)
-            if included == false || removed == true { return false }
-            return included == nil || removed == nil ? nil : true
-        }
-    }
+    typealias Filter = GroupSettings.Filter
 
     // The legacy field is applied only when nonempty. The nested option
     // is a pointer, so an explicit empty string clears the original dialer.
@@ -142,7 +127,7 @@ enum ProxyProviderYAML {
         }
         if payload != nil && payload?.sequence == nil { issue = String(localized: "payload 需要节点映射数组。", table: "Subscriptions") }
         let filter = Filter(fields)
-        var names = Set<String>(), dialers = Set<String>(), eligible = 0
+        var names = Set<Data>(), dialers = Set<String>(), eligible = 0
         let common = dialer(fields)
         let expression = fields["dynamicNode"] != nil
         for (i, item) in (payload?.sequence ?? []).enumerated() {
@@ -156,7 +141,7 @@ enum ProxyProviderYAML {
             }
             let included = filter.accepts(title, type: proto)
             guard included != false else { continue }
-            guard names.insert(title).inserted else {
+            guard names.insert(Data(title.utf8)).inserted else {
                 warning = String(localized: "存在同名节点，内核可能跳过重复项。", table: "Subscriptions")
                 continue
             }

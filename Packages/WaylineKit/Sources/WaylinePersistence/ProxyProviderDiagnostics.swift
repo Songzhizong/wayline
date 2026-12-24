@@ -5,14 +5,14 @@ struct ProxyProviderDiagnostics {
     private let paths: ProviderPathDiagnostics
     private let targets: Set<String>
     private let ambiguous: Set<String>
-    private let groups: [String:SourceRow]
+    private let groups: [Data: SourceRow]
     private let nodes: [SourceRow]
 
     private init(_ doc: SourceDocument) {
         paths = ProviderPathDiagnostics(doc)
         nodes = doc[.nodes]
-        groups = Dictionary(doc[.groups].map { ($0.key(.groups), $0) }, uniquingKeysWith: { a, _ in a })
-        targets = Set(nodes.map { $0.key(.nodes) } + SourceReferences.reserved).union(groups.keys)
+        groups = Dictionary(doc[.groups].map { ($0.key(.groups).sourceKey, $0) }, uniquingKeysWith: { a, _ in a })
+        targets = Set(nodes.map { $0.key(.nodes) } + SourceReferences.reserved).union(doc[.groups].map { $0.key(.groups) })
         ambiguous = doc.groupExclusions(index: nil)
     }
 
@@ -34,8 +34,8 @@ struct ProxyProviderDiagnostics {
             if editing { return Finding(error: incompatible) }
             result.warning = incompatible
         }
-        if let group = groups[name] {
-            let staysPaused = old?.conflict == true && old?.key(.proxyProviders) == name
+        if let group = groups[name.sourceKey] {
+            let staysPaused = old?.conflict == true && old?.key(.proxyProviders).utf8.elementsEqual(name.utf8) == true
             if !staysPaused && GroupYAML.createsProvider(group.values, nodes: nodes) == true {
                 return Finding(error: String(localized: "策略组的静态成员会创建同名代理集合。", table: "Subscriptions"))
             }

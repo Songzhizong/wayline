@@ -45,7 +45,7 @@ public struct PersonalCatalog: Sendable {
         var invalid = unavailable
         var resolved = [String:SourceRow]()
         for link in value.links {
-            if let definition = indexed[link.source]?[link.original] {
+            if let definition = indexed[link.source]?[exact: link.original] {
                 resolved[link.name] = SourceRow(id: definition.id, title: link.name, type: definition.type, detail: "",
                     values: ["name": link.name, "type": definition.type], yaml: "")
             } else { invalid.insert(link.id) }
@@ -57,7 +57,7 @@ public struct PersonalCatalog: Sendable {
                 case .personal(let id):
                     if invalid.contains(id) { invalid.insert(chain.id) }
                 case .node(let id, let name):
-                    let row = indexed[id]?[name]
+                    let row = indexed[id]?[exact: name]
                     if row == nil { invalid.insert(chain.id) }
                     direct[hop] = ProxyNode(id: id.uuidString + ":" + name, name: name, region: "",
                         source: row == nil ? "引用失效" : sources[id] ?? "配置", transport: row?.type.uppercased() ?? "引用")
@@ -91,11 +91,11 @@ public struct PersonalCatalog: Sendable {
         var invalidGroups = Set<String>()
         var unverified = Set<String>()
         let nested = Dictionary(uniqueKeysWithValues: zip(document[.groups], value.groups).map {
-            ($0.title, PersonalLibrary.key($1.id))
+            ($0.title, (PersonalLibrary.key($1.id), ProxyGroup.Mode(mihomoType: $0.type)?.adapterType))
         })
         groups = zip(document[.groups], value.groups).map { row, entry in
             let fields = row.values
-            let mode = ProxyGroup.Mode(rawValue: GroupSettings.labels[row.type] ?? "") ?? .select
+            let mode = ProxyGroup.Mode(mihomoType: row.type) ?? .select
             let scope = entry.memberSources ?? []
             let groupKey = PersonalLibrary.key(entry.id)
             if scope.contains(where: { external[$0] == nil }) { invalidGroups.insert(groupKey) }
@@ -106,28 +106,40 @@ public struct PersonalCatalog: Sendable {
                 }
                 return result
             }
-            var seen = Set<String>()
+            var seen = Set<Data>()
             var used = [UUID:Set<String>]()
             var explicit = fields
-            explicit["include-all-proxies"] = "true"
             explicit["filter"] = ""
+            let explicitFilter = GroupSettings.Filter(explicit)
             let names = GroupSettings.list(fields["proxies"])
             var members = names.compactMap { name -> ProxyMember? in
-                guard seen.insert(name).inserted else { return nil }
-                if name == "DIRECT" { return .direct }
-                if name == "REJECT" { return .reject }
-                if let child = nested[name] { return .group(id: child, name: name) }
-                guard let node = nodes[name], let definition = resolved[name] ?? definitions[name] else {
+                guard seen.insert(Data(name.utf8)).inserted else { return nil }
+                let member: ProxyMember
+                let type: String
+                if name == "DIRECT" || name == "REJECT" {
+                    member = name == "DIRECT" ? .direct : .reject
+                    type = name
+                } else if let (child, adapter) = nested[exact: name], let adapter {
+                    member = .group(id: child, name: name)
+                    type = adapter
+                } else if let node = nodes[exact: name], let definition = resolved[name] ?? definitions[name] {
+                    member = .node(node)
+                    type = definition.type
+                } else {
                     invalidGroups.insert(groupKey)
                     return nil
                 }
-                guard included(definition, explicit) else { return nil }
+                guard let accepted = explicitFilter.accepts(name, type: type, group: true) else {
+                    unverified.insert(groupKey)
+                    return nil
+                }
+                guard accepted else { return nil }
                 if let link = aliases[name] { used[link.source, default: []].insert(link.original) }
-                return .node(node)
+                return member
             }
             if scope.isEmpty {
                 for item in document[.nodes] where included(resolved[item.title] ?? item, fields) {
-                    if let node = nodes[item.title], seen.insert(item.title).inserted { members.append(.node(node)) }
+                    if let node = nodes[item.title], seen.insert(Data(item.title.utf8)).inserted { members.append(.node(node)) }
                 }
             } else {
                 var unique = Set<String>()
@@ -142,10 +154,7 @@ public struct PersonalCatalog: Sendable {
                     }
                 }
             }
-            let matches = members.filter { member in
-                let name = member == .direct ? "DIRECT" : member == .reject ? "REJECT" : member.name
-                return name == fields["default-selected"]
-            }
+            let matches = members.filter { $0.configurationName.utf8.elementsEqual(fields["default-selected", default: ""].utf8) }
             // An explicitly configured default may disappear or become ambiguous after refresh.
             let choice = fields["default-selected", default: ""].isEmpty ? members.first :
                 (matches.count == 1 ? matches.first : nil)

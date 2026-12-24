@@ -67,17 +67,5 @@ func vpnDNS(ctx context.Context, q *dns.Msg, ip string) (*dns.Msg, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, network := range []string{"udp", "tcp"} {
-		r, _, err := (&dns.Client{Net: network, Dialer: dialer, Timeout: dnsAttempt}).ExchangeContext(ctx, q, net.JoinHostPort(ip, "53"))
-		if err != nil {
-			return nil, err
-		}
-		if !validReply(q, r) {
-			return nil, unavailable
-		}
-		if !r.Truncated {
-			return r, nil
-		}
-	}
-	return nil, unavailable
+	return exchangePlain(ctx, q, net.JoinHostPort(ip, "53"), dialer, nil)
 }

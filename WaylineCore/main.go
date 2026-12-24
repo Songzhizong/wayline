@@ -18,6 +18,7 @@ import (
 type diagnostic struct {
 	Code    string `json:"code"`
 	Section string `json:"section,omitempty"`
+	Group   *int   `json:"group,omitempty"`
 	Index   *int   `json:"index,omitempty"`
 }
 

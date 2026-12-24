@@ -35,23 +35,38 @@ extension DNSModel {
     func measure(_ ids: Set<String>, server: DNSServer, config: DNSSettings,
                  receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async throws {
         guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
-        try config.validate()
         let state = try snapshot()
-        guard !config.isProtected("example.com", network: state) else {
-            throw DNSIssue(String(localized: "测速域名受内网保护，已跳过查询。", table: "DNS"))
-        }
-        let live = routes
-        let extra = DNSOutlet.independent(ids.subtracting(live.keys), in: overview?.configurations ?? [])
+        let saved = settings
+        let config = try measurementSettings(config, network: state)
+        guard local?.measurementReady != false else { throw DNSIssue(String(localized: "出口不可用")) }
+        let live = routeSnapshot
+        let generation = overview?.generation
+        let network = local?.networkRevision
+        let extra = DNSOutlet.independent(ids.subtracting(live.names.keys), in: overview?.configurations ?? [])
         let loaded = ids.subtracting(extra)
+        let current: @MainActor @Sendable () -> Bool = {
+            !Task.isCancelled && self.settings == saved && self.local?.measurementReady != false && self.routeSnapshot == live &&
+                self.overview?.generation == generation && self.local?.networkRevision == network &&
+                (try? self.snapshot()) == state
+        }
+        let deliver: @MainActor @Sendable (String, DNSRecord?) -> Bool = { id, row in
+            guard current() else { return false }
+            receive(id, row)
+            return true
+        }
         if !loaded.isEmpty {
-            await DNSMeasurement(liveRoutes: live).run(loaded.sorted(), server: server, config: config, network: state, receive: receive)
+            await DNSMeasurement(liveRoutes: live).run(loaded.sorted(), server: server, config: config, network: state, receive: deliver)
         }
         try Task.checkCancellation()
+        guard current() else { return }
         if !extra.isEmpty {
             guard let local else { throw DNSIssue(String(localized: "出口不可用")) }
             let input = try await local.measurementInput(extra)
+            guard current() else { return }
             let session = try await makeDNSMeasurement(input)
-            await session.run(extra.sorted(), server: server, config: config, network: state, receive: receive)
+            if current() {
+                await session.run(extra.sorted(), server: server, config: config, network: state, receive: deliver)
+            }
             await session.close()
         }
     }

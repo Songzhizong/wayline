@@ -35,6 +35,8 @@ public struct MihomoBridge: CoreBridge {
         let listeners: ProxySettings
         let login: ProxyLogin?
         let kernel: KernelSettings
+        let networkRevision: UUID?
+        let dnsNames: [String:String]
         let profile: String
         let labels: [String:String]
         let outletRegions: [String: ServerRegion]
@@ -62,6 +64,12 @@ public struct MihomoBridge: CoreBridge {
             listeners = input.settings.proxy
             login = input.login?.value
             kernel = input.settings.kernel
+            networkRevision = input.networkRevision
+            var routes = result.names.forward.filter {
+                labels[$0.key] != nil && input.configuration.dependencies[$0.key] != nil
+            }
+            if let primary = input.dnsPrimary { routes["main"] = routes[primary] }
+            dnsNames = routes
             self.profile = profile
             self.labels = labels
             self.outletRegions = input.outletRegions
@@ -129,9 +137,12 @@ public struct MihomoBridge: CoreBridge {
         let controller: MihomoController
         public let status: RuntimeStatus
         let generation: Int
+        let dnsVersion: String?
         let rules: [String: [MihomoController.Rule]]
     }
     private let process: CoreProcess
+    private let dnsOwner = UUID()
+    private let publishesDNS: Bool
     private let checker: CoreChecker
     // This bridge is bound to one pinned core binary. Keep only digests of
     // successful offline checks, never credentials, YAML or failed results.
@@ -156,6 +167,7 @@ public struct MihomoBridge: CoreBridge {
 
     public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil,
                 loadCountry: @escaping @Sendable () throws -> Data? = { nil }) {
+        publishesDNS = lockDirectory != nil
         self.loadCountry = loadCountry
         process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory)
         checker = CoreChecker(executable: executable, expectedSHA256: expectedSHA256)
@@ -168,13 +180,18 @@ public struct MihomoBridge: CoreBridge {
                 if let current = active?.candidate.output.country { return current.data }
                 return try loadCountry()
             }
+            // Alias changes must retire the old DNS relay tag even when the YAML is identical.
             if let old = active, old.candidate.output.yaml == next.output.yaml,
+               old.candidate.output.names.forward == next.output.names.forward,
+               old.candidate.dnsNames == next.dnsNames,
                old.candidate.output.country?.digest == next.output.country?.digest {
                 let verified = try await verify(next, old.controller, old.status.session, old.generation, previous: old)
                 try Task.checkCancellation()
                 if old.candidate.kernel == next.kernel, old.candidate.listeners == next.listeners,
+                   old.candidate.networkRevision == next.networkRevision,
                    old.candidate.output.revision.mode == next.output.revision.mode,
                    old.candidate.output.revision.sources == next.output.revision.sources,
+                   old.candidate.output.revision.providers == next.output.revision.providers,
                    old.candidate.output.revision.library == next.output.revision.library,
                    old.candidate.profile == next.profile, old.candidate.labels == next.labels,
                    old.candidate.outletRegions == next.outletRegions {
@@ -185,7 +202,7 @@ public struct MihomoBridge: CoreBridge {
             let key = ValidationCache.Key(content: next.output.revision.contentDigest, country: next.output.country?.digest)
             if !validated.keys.withLock({ $0.contains(key) }) {
                 let check = try await checker.check(next.output)
-                guard check.valid else { throw RuntimeFailure.invalid }
+                guard check.valid else { throw check.failure(for: next.output) }
                 validated.keys.withLock {
                     if !$0.contains(key) {
                         if $0.count == 8 { $0.removeFirst() }
@@ -215,13 +232,13 @@ public struct MihomoBridge: CoreBridge {
                 } catch ControllerError.rejected(409) {
                     // The host cannot replace this graph safely while traffic is active.
                     try Task.checkCancellation()
-                    await stop()
+                    await stopForReplacement()
                     api = try await process.start(yaml: next.output.yaml, country: next.output.country)
                     session = UUID()
                     generation = 1
                 }
             } else {
-                if old != nil { await stop() }
+                if old != nil { await stopForReplacement() }
                 try Task.checkCancellation()
                 api = try await process.start(yaml: next.output.yaml, country: next.output.country)
                 session = UUID()
@@ -240,13 +257,39 @@ public struct MihomoBridge: CoreBridge {
         }
     }
 
+    public func didActivate(_ state: Active) {
+        guard publishesDNS else { return }
+        DNSChannel.publish(state.candidate.dnsNames, version: state.dnsVersion, owner: dnsOwner)
+    }
+
     public func stop() async {
+        await stopForReplacement()
+        DNSChannel.withdraw(owner: dnsOwner)
+    }
+
+    // During a replacement the old tag is invalid on disk. Keep the mapping
+    // until verification so a smart policy cannot treat this gap as standalone.
+    private func stopForReplacement() async {
         await beforeListenerStop?()
         await process.stop()
     }
 
-    public func restore(_ previous: Active) async throws -> Active {
+    public func restore(_ previous: Active, after failed: Candidate,
+                        isCurrent: @Sendable () async -> Bool) async throws -> Active {
+        let old = previous.candidate.output
+        let current = failed.output.revision
+        guard previous.candidate.networkRevision == failed.networkRevision,
+              previous.candidate.kernel.interfaceName == failed.kernel.interfaceName,
+              old.revision.library == current.library,
+              old.revision.sources.allSatisfy({ current.sources[$0.key] == $0.value }),
+              old.revision.providers.allSatisfy({ current.providers[$0.key] == $0.value }) else {
+            throw RuntimeFailure.failed
+        }
         do {
+            // Recheck the exact previous bytes and country snapshot outside the
+            // validation cache. A recovered child gets a fresh DNS version.
+            guard try await checker.check(old).valid, await isCurrent() else { throw RuntimeFailure.failed }
+            try Task.checkCancellation()
             let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country)
             return try await verify(previous.candidate, api, UUID(), 1, previous: nil)
         } catch { throw RuntimeFailure.sanitized(error) }
@@ -259,7 +302,8 @@ public struct MihomoBridge: CoreBridge {
         async let ruleReport = api.rules()
         let config = try await api.configs()
         let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
-        guard config.mode.lowercased() == "rule", !config.allowLan, !config.tun.enable,
+        guard (!publishesDNS || config.dnsVersion?.isEmpty == false),
+              config.mode.lowercased() == "rule", !config.allowLan, !config.tun.enable,
               config.bindAddress == "127.0.0.1", config.generation == generation, config.udp == expectedUDP,
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
@@ -275,9 +319,8 @@ public struct MihomoBridge: CoreBridge {
         let status = RuntimeStatus(session: session, revision: UUID(), mode: candidate.output.revision.mode,
             listeners: listener, udp: config.udp, profile: candidate.profile, since: .now,
             sessionStarted: previous.flatMap { $0.status.session == session ? $0.status.sessionStarted : nil } ?? .now)
-        DNSChannel.names.withLock { $0 = candidate.output.names.forward }
         return Active(candidate: candidate, controller: api, status: status, generation: generation,
-                      rules: Dictionary(grouping: rules, by: \.payload))
+                      dnsVersion: config.dnsVersion, rules: Dictionary(grouping: rules, by: \.payload))
     }
 
     /// Only the explicitly selected, independent source nodes are compiled.
@@ -294,7 +337,9 @@ public struct MihomoBridge: CoreBridge {
                 throw RuntimeFailure.mismatch
             }
             let directory = URL(fileURLWithPath: controller.socketPath).deletingLastPathComponent().path
-            return DNSMeasurement(routes: output.names.forward, directory: directory, close: { [process] in await process.stop() })
+            guard let version = state.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
+            return DNSMeasurement(routes: output.names.forward, directory: directory, version: version,
+                                  close: { [process] in await process.stop() })
         } catch {
             await process.stop()
             throw RuntimeFailure.sanitized(error)
@@ -316,9 +361,7 @@ public struct MihomoBridge: CoreBridge {
                 throw RuntimeFailure.mismatch
             }
             @Sendable func latency(_ name: String, _ target: URL) async throws -> Int? {
-                do { return try await controller.delay(name: name, url: target, timeout: test.timeout * 1000) }
-                catch ControllerError.rejected(504) { return nil }
-                catch { throw RuntimeFailure.sanitized(error) }
+                try await Self.measure(controller, generation: state.generation, name: name, url: target, timeout: test.timeout * 1000)
             }
             return NodeMeasurement(latency: { node in
                 guard let name = names[aliases[node.id] ?? node.id] else { throw RuntimeFailure.unavailable }
@@ -346,8 +389,16 @@ public struct MihomoBridge: CoreBridge {
     public func latencyMilliseconds(for node: ProxyNode, in live: Active) async throws -> Int? {
         guard let name = live.candidate.output.names.forward[node.id],
               let url = URL(string: live.candidate.kernel.speedTest.effectiveURL) else { throw RuntimeFailure.unavailable }
-        do {
-            return try await live.controller.delay(name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
+        return try await Self.measure(live.controller, generation: live.generation, name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
+    }
+
+    private static func measure(_ controller: MihomoController, generation: Int, name: String, url: URL, timeout: Int) async throws -> Int? {
+        do { return try await controller.delay(name: name, url: url, generation: generation, timeout: timeout) }
+        // Only these rejections precede URLTest. A 502 cannot identify the failing hop.
+        catch ControllerError.invalidRequest, ControllerError.rejected(400), ControllerError.rejected(403) {
+            throw RuntimeFailure.invalid
+        } catch ControllerError.rejected(404), ControllerError.rejected(503) {
+            throw RuntimeFailure.unavailable
         } catch ControllerError.rejected(504) { return nil }
         catch { throw RuntimeFailure.sanitized(error) }
     }

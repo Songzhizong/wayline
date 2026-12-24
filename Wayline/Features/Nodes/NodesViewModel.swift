@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import WaylineApplication
 import WaylineDomain
+import WaylineRuntimeAPI
 
 @MainActor @Observable
 final class NodesViewModel {
@@ -35,7 +36,6 @@ final class NodesViewModel {
     @ObservationIgnored var timeout: () -> Int = { 5 }
     @ObservationIgnored var probeServer: ServerProbe.Run = { _, _ in ServerProbe(.unsupported) }
     private(set) var connections = [String:ServerProbe.State]()
-    private(set) var connecting = Set<String>()
     private(set) var skipped = Set<String>()
     private(set) var tested: Set<String> = []
     private(set) var measuring = false
@@ -64,6 +64,7 @@ final class NodesViewModel {
         if active.contains(id) { return String(localized: "测速中", table: "Nodes") }
         if pending.contains(id) { return String(localized: "等待中") }
         if skipped.contains(id) { return connections[id]?.localizedTitle ?? String(localized: "未执行") }
+        if connections[id] == .notRun { return String(localized: "不可用") }
         if failed.contains(id) { return String(localized: "失败") }
         if let ms = delays[id] { return "\(ms) ms" }
         return tested.contains(id) ? String(localized: "超时") : untested
@@ -119,7 +120,7 @@ final class NodesViewModel {
                 failed.remove(id)
                 skipped.remove(id)
                 chainResults[id] = nil
-                if !pending.contains(id) { connections[id] = nil }
+                if connections.removeValue(forKey: id) != nil { personal?.remember(nil, for: id) }
             }
             scheduleExpiration()
         }
@@ -129,6 +130,7 @@ final class NodesViewModel {
         chainResults.removeAll()
         cancelMeasurement()
         connections.removeAll()
+        personal?.clearResolved()
         skipped.removeAll()
         failed = failed.filter { !$0.hasPrefix("personal:") }
         delays = delays.filter { !$0.key.hasPrefix("personal:") }
@@ -137,11 +139,13 @@ final class NodesViewModel {
     }
 
     func clearDelays() {
+        batchOrder = nil
         expiration?.cancel()
         expiration = nil
         chainResults.removeAll()
         cancelMeasurement()
         connections.removeAll()
+        personal?.clearResolved()
         skipped.removeAll()
         failed.removeAll()
         delays.removeAll()
@@ -180,7 +184,6 @@ final class NodesViewModel {
             measuring = false
             pending.removeAll()
             active.removeAll()
-            connecting.removeAll()
             batch = nil
         }
         let task = Task {
@@ -203,6 +206,8 @@ final class NodesViewModel {
                             ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: try await service.latency(for: node))
                         })
                 }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 // A broken target configuration must not suppress independent endpoint probes.
                 guard !Task.isCancelled, nodes.contains(where: { servers[$0.id] != nil }) else { throw error }
@@ -218,7 +223,7 @@ final class NodesViewModel {
     }
 
     private enum Outcome: Sendable {
-        case measured(Int?), chain(String, ChainMeasurement), failed, skipped, cancelled
+        case measured(Int?), chain(String, ChainMeasurement), connection(ServerProbe), unavailable, failed, cancelled
     }
 
     // Refill a slot as soon as it finishes. One unavailable member must not
@@ -233,32 +238,27 @@ final class NodesViewModel {
                 guard !Task.isCancelled, let node = queue.next() else { return }
                 active.insert(node.id)
                 let server = servers[node.id]
-                if server != nil { connecting.insert(node.id) }
-                group.addTask { [weak self] in
+                group.addTask {
                     do {
                         try Task.checkCancellation()
                         if let address = addresses[node.id] {
                             guard let check = probe?.chain else { return (node.id, .failed) }
                             return (node.id, .chain(address, try await check(node, address)))
                         }
-                        if let server {
-                            let result: ServerProbe
-                            if let endpoint = server.endpoint { result = await run(endpoint, seconds) }
-                            else { result = ServerProbe(.unsupported) }
-                            try Task.checkCancellation()
-                            await self?.connected(result, id: node.id)
-                            // A preflight can reach a different DNS address than the full probe.
-                            if server.preferences.mode == .connection {
-                                return (node.id, .skipped)
-                            }
-                            if server.preferences.mode == .custom {
-                                guard let custom = probe?.custom else { return (node.id, .failed) }
-                                return (node.id, .measured(try await custom(node, server.preferences.address)))
-                            }
+                        if let server, server.preferences.mode == .connection {
+                            guard let endpoint = server.endpoint else { return (node.id, .connection(ServerProbe(.unsupported))) }
+                            return (node.id, .connection(await run(endpoint, seconds)))
                         }
-                        guard let probe else { return (node.id, .failed) }
+                        // URLTest owns the entire dial and timeout budget. Its result
+                        // does not identify the entry IP or the failed transport stage.
+                        guard let probe else { return (node.id, .unavailable) }
+                        if let server, server.preferences.mode == .custom {
+                            guard let custom = probe.custom else { return (node.id, .unavailable) }
+                            return (node.id, .measured(try await custom(node, server.preferences.address)))
+                        }
                         return (node.id, .measured(try await probe.latency(node)))
                     } catch is CancellationError { return (node.id, .cancelled) }
+                    catch RuntimeFailure.invalid, RuntimeFailure.unavailable { return (node.id, .unavailable) }
                     catch { return (node.id, .failed) }
                 }
             }
@@ -267,48 +267,43 @@ final class NodesViewModel {
                 guard !Task.isCancelled else { group.cancelAll(); break }
                 pending.remove(id)
                 active.remove(id)
+                // Commit both columns and retry eligibility together. Until this
+                // point a cancelled item retains its last unexpired measurement.
+                var connection: ServerProbe?
+                var latency: Int?
+                var failure = false
+                var connectionOnly = false
                 switch result {
                 case .cancelled: enqueue(); continue
-                case .skipped:
-                    failed.remove(id)
-                    tested.insert(id)
-                    delays[id] = nil
-                    if connections[id]?.positive == true { count += 1 }
+                case .connection(let result):
+                    connectionOnly = true
+                    connection = result
                 case .chain(let address, let result):
                     chainResults[id] = (address, result)
-                    tested.insert(id)
-                    delays[id] = result.responseMS
-                    if result.responseMS == nil && !result.timedOut { failed.insert(id) }
-                    else { failed.remove(id) }
-                    if result.responseMS != nil { count += 1 }
-                case .failed:
+                    latency = result.responseMS
+                    failure = latency == nil && !result.timedOut
+                case .failed, .unavailable:
                     chainResults[id] = nil
-                    tested.insert(id)
-                    failed.insert(id)
-                    delays[id] = nil
-                case .measured(let latency):
-                    failed.remove(id)
-                    tested.insert(id)
-                    delays[id] = latency
-                    if latency != nil {
-                        if servers[id] != nil { connections[id] = .reachable }
-                        count += 1
-                    }
+                    failure = true
+                    if case .unavailable = result { connection = ServerProbe(.notRun) }
+                case .measured(let ms):
+                    latency = ms
                 }
-                if case .skipped = result { skipped.insert(id) } else { skipped.remove(id) }
+                if servers[id] != nil {
+                    connections[id] = connection?.state ?? (latency == nil ? .unconfirmed : .reachable)
+                    personal?.remember(connection?.ip, for: id)
+                }
+                if latency != nil || connection?.state.positive == true { count += 1 }
+                if failure { failed.insert(id) } else { failed.remove(id) }
+                if connectionOnly { skipped.insert(id) } else { skipped.remove(id) }
+                tested.insert(id)
+                delays[id] = latency
                 testedAt[id] = Date()
                 scheduleExpiration()
                 enqueue()
             }
             return count
         }
-    }
-
-    private func connected(_ result: ServerProbe, id: String) {
-        guard !Task.isCancelled else { return }
-        connecting.remove(id)
-        connections[id] = result.state
-        if let ip = result.ip { personal?.remember(ip, for: id) }
     }
 
     func toggle(_ node: ProxyNode) async {

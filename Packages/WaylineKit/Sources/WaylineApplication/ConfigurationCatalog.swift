@@ -2,6 +2,15 @@ import CryptoKit
 import Foundation
 import WaylineDomain
 
+// Persisted maps use String keys for JSON compatibility, but Mihomo
+// references must identify the exact UTF-8 spelling in the source.
+extension Dictionary where Key == String {
+    package subscript(exact key: String) -> Value? {
+        guard let i = index(forKey: key), self[i].key.utf8.elementsEqual(key.utf8) else { return nil }
+        return self[i].value
+    }
+}
+
 /// Presentation only. Never persist names in session state or expose endpoint credentials.
 public struct ConfigurationCatalog: Identifiable, Sendable {
     /// Identifies this immutable in-memory projection, including labels and overrides.
@@ -16,18 +25,18 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
     public let nodes: [ProxyNode]
     private struct NodeIndex: Sendable {
         var ids = [String: Int]()
-        var names = [String: Int]()
+        var names = [Data: Int]()
 
         init(_ nodes: [ProxyNode]) {
             for (i, node) in nodes.enumerated() {
                 if ids[node.id] == nil { ids[node.id] = i }
-                if names[node.name] == nil { names[node.name] = i }
+                if names[Data(node.name.utf8)] == nil { names[Data(node.name.utf8)] = i }
             }
         }
     }
     private let nodeIndex: NodeIndex
     public func node(id: String) -> ProxyNode? { nodeIndex.ids[id].map { nodes[$0] } }
-    public func node(named name: String) -> ProxyNode? { nodeIndex.names[name].map { nodes[$0] } }
+    public func node(named name: String) -> ProxyNode? { nodeIndex.names[Data(name.utf8)].map { nodes[$0] } }
 
     // Only the owner can use nodes with a dialer. Keep the UI's cross-source list independent.
     let ownedNodes: [ProxyNode]
@@ -53,7 +62,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
 
     public static func identity(_ doc: SourceDocument, _ row: SourceRow, _ kind: ResourceKind) -> String {
         let key = kind.rawValue + ":" + row.key(kind)
-        let token = doc.links.identities[key]?.uuidString ?? Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
+        let token = doc.links.identities[exact: key]?.uuidString ?? Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
         return doc.id.uuidString + ":" + token
     }
 
@@ -96,7 +105,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             guard row.title == row.key(.proxyProviders), !SourcePrivacy.sensitive(row.title) else { return nil }
             return (Self.identity(doc, row, .proxyProviders), row.title)
         }, uniquingKeysWith: { first, _ in first })
-        let allowed = Set(["name","proxies","use","filter","exclude-filter","exclude-type","include-all","include-all-proxies","include-all-providers","default-selected","empty-fallback"])
+        let allowed = Set(["name","proxies","use","filter","exclude-filter","exclude-type","include-all","include-all-proxies","include-all-providers","default-selected","empty-fallback","interval"])
         definitions = doc[.groups].compactMap { row in
             guard row.title == row.key(.groups), !SourcePrivacy.sensitive(row.title), GroupSettings.types.contains(row.type) else { return nil }
             var fields = row.values.filter { allowed.contains($0.key) }
@@ -112,14 +121,17 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             return SourceRow(id: row.id, title: row.title, type: row.type, detail: "", values: fields, yaml: "")
         }
         let tail = doc[.rules].first { ["MATCH","FINAL"].contains($0.type) }?.ruleSummary?.target
-        primary = definitions.first { $0.title == tail }?.values["id"]
+        if let tail { primary = definitions.first { $0.title.utf8.elementsEqual(tail.utf8) }?.values["id"] }
+        else { primary = nil }
         if let primary {
             defaultOutlet = "group:" + primary
         } else if let tail {
-            defaultOutlet = nodes.first { $0.name == tail }?.id ?? links.ruleTargets[tail]
+            defaultOutlet = nodes.first { $0.name.utf8.elementsEqual(tail.utf8) }?.id ?? links.ruleTargets[exact: tail]
         } else { defaultOutlet = nil }
         eligible = !blocked && (!ownedNodes.isEmpty || !definitions.isEmpty || !providers.isEmpty || tail != nil)
     }
+
+    package typealias CompatibleMember = (id: String, count: Int, hidden: Bool)
 
     public struct Preview: Sendable {
         let source: UUID
@@ -129,21 +141,27 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
         public let groups: [ProxyGroup]
         public let issues: [String]
         let pools: [String: [String]]
+        let excludedNames: [String: Set<Data>]
+        let compatible: [String: [CompatibleMember]]
         let unverified: Set<String>
         let invalid: Set<String>
     }
 
     public func preview(in catalog: [ConfigurationCatalog], personal: PersonalCatalog?) -> Preview {
         var pools = [String: [String]]()
+        var excludedNames = [String: Set<Data>]()
+        var compatible = [String: [CompatibleMember]]()
         var unverified = Set<String>()
         var invalid = Set<String>()
-        guard !blocked else { return Preview(source: id, version: version, revision: revision, digest: overrideDigest, groups: [], issues: [String(localized: "配置存在错误，请先修复。", table: "Subscriptions")], pools: [:], unverified: [], invalid: []) }
+        guard !blocked else { return Preview(source: id, version: version, revision: revision, digest: overrideDigest, groups: [], issues: [String(localized: "配置存在错误，请先修复。", table: "Subscriptions")], pools: [:], excludedNames: [:], compatible: [:], unverified: [], invalid: []) }
         var issues = [String]()
         var output = [ProxyGroup]()
         let available = catalog.filter { !$0.blocked }
+        var groupTypes = [String:String]()
         var choices = available.flatMap(\.nodes).map(ProxyMember.node)
         if let personal {
             choices += (personal.servers + personal.chains).filter { !personal.unresolved.contains($0.id) }.map(ProxyMember.node)
+            for group in personal.groups { groupTypes["group:" + group.id] = group.mode.adapterType }
             choices += personal.groups.map { .group(id: $0.id, name: $0.name) }
         }
         let members = Dictionary(choices.map { ($0.id, $0) }, uniquingKeysWith: { a,_ in a })
@@ -153,17 +171,21 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
         for (name, token) in links.ruleSets where !available.contains(where: { $0.ruleSets[token] != nil }) {
             issues.append(String(localized: "规则集「\(name)」已失效。", table: "Subscriptions"))
         }
-        var own = Dictionary(ownedNodes.map { ($0.name, ProxyMember.node($0)) }, uniquingKeysWith: { a,_ in a })
-        own["DIRECT"] = .direct
-        own["REJECT"] = .reject
-        for row in definitions { own[row.title] = .group(id: row.values["id"]!, name: row.title) }
+        var own = Dictionary(ownedNodes.map { (Data($0.name.utf8), ProxyMember.node($0)) }, uniquingKeysWith: { a,_ in a })
+        own[Data("DIRECT".utf8)] = .direct
+        own[Data("REJECT".utf8)] = .reject
+        for row in definitions {
+            let child = ProxyMember.group(id: row.values["id"]!, name: row.title)
+            own[Data(row.title.utf8)] = child
+            groupTypes[child.id] = ProxyGroup.Mode(mihomoType: row.type)?.adapterType
+        }
         func append(_ name: String, _ id: String, _ mode: ProxyGroup.Mode, _ list: [ProxyMember], _ preferred: String?,
                     pending: Bool = false, invalid: Bool = false, additions: [String] = []) {
             var seen = Set<String>()
             let unique = list.filter { seen.insert($0.id).inserted }
             let selected: String?
             if let preferred, !preferred.isEmpty {
-                let hits = unique.filter { $0.name == preferred || $0.id == "builtin:" + preferred }
+                let hits = unique.filter { $0.configurationName.utf8.elementsEqual(preferred.utf8) }
                 selected = hits.isEmpty && !pending ? unique.first?.id : (hits.count == 1 ? hits.first?.id : nil)
             } else { selected = unique.first?.id }
             output.append(.init(id: id, name: name, mode: mode, members: unique,
@@ -177,18 +199,19 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
         }
         for row in definitions {
             let name = row.title
-            var fields = row.values
-            let options = links.groups[name] ?? MemberSettings(type: row.type)
+            let fields = row.values
+            let options = links.groups[exact: name] ?? MemberSettings(type: row.type)
             guard options.type == row.type else { issues.append(name + String(localized: " 类型已变更，请重设成员。", table: "Subscriptions")); continue }
             var list = [ProxyMember]()
-            var invalidPin = false
+            var invalidPin = links.groups[name] != nil && links.groups[exact: name] == nil
+            let removed = Set(options.removed.map { Data($0.utf8) })
             if options.keepOriginal {
-                for item in GroupSettings.list(fields["proxies"]) where !options.removed.contains(item) {
-                    if let member = own[item] { list.append(member) }
+                for item in GroupSettings.list(fields["proxies"]) where !removed.contains(Data(item.utf8)) {
+                    if let member = own[Data(item.utf8)] { list.append(member) }
                     else { invalidPin = true; issues.append(name + String(localized: " 有不可预览的成员。", table: "Subscriptions")) }
                 }
             }
-            let excludedIDs = Set(options.removed.compactMap { own[$0]?.id })
+            let excludedIDs = Set(options.removed.compactMap { own[Data($0.utf8)]?.id })
             var unsupportedFilter = false
             for id in options.additions {
                 if id == ProxyMember.direct.id { list.append(.direct) }
@@ -211,40 +234,50 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             }
             let sources = scope?.nodes ?? (options.keepOriginal && GroupSettings.includes("include-all-proxies", fields) ? [id] : [])
             if invalidPin { invalid.insert(fields["id"]!) }
-            fields["include-all-proxies"] = "true"
+            let filter = GroupSettings.Filter(fields)
+            let groupID = fields["id"]!
+            // Mihomo installs the compatible provider and its health tasks
+            // before exclusions. Keep its dependencies out of UI membership.
+            let checks = row.type != "select" || (Int(fields["interval"] ?? "") ?? 0) > 0
+            var runs = list.map { ($0.id, 1) }
             list = list.filter { member in
-                let title = member.id.hasPrefix("builtin:") ? String(member.id.dropFirst(8)) : member.name
-                let candidate = SourceRow(id: 0, title: title, type: member.node?.transport ?? member.kind, detail: "", values: ["name":title], yaml: "")
-                var explicit = fields
-                explicit["filter"] = ""
-                guard let included = GroupSettings.inclusion(of: candidate, in: explicit) else {
+                let title = member.configurationName
+                guard let included = filter.eligible(title, type: groupTypes[member.id] ?? member.kind, group: true) else {
                     unsupportedFilter = true
                     invalidPin = true
                     return false
                 }
+                if !included { excludedNames[groupID, default: []].insert(Data(title.utf8)) }
                 if !included && options.additions.contains(member.id) {
                     invalid.insert(fields["id"]!)
                     issues.append(name + String(localized: " 的指定成员被排除条件过滤。", table: "Subscriptions"))
                 }
                 return included
             }
-            let groupID = fields["id"]!
             if unsupportedFilter {
                 unverified.insert(groupID)
                 issues.append(name + String(localized: " 的排除条件需要内核核验。", table: "Subscriptions"))
             }
+            let explicitCount = list.count
+            var automatic = [(String, Int)]()
             for source in available where sources.contains(source.id) {
                 let candidates = source.id == id && scope == nil ? ownedNodes : source.nodes
                 for node in candidates.sorted(by: { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }) {
                     if excludedIDs.contains(node.id) { continue }
-                    let candidate = SourceRow(id: 0, title: node.name, type: node.transport, detail: "", values: ["name":node.name], yaml: "")
-                    guard let match = GroupSettings.inclusion(of: candidate, in: fields) else {
+                    guard let count = filter.multiplicity(node.name),
+                          let eligible = filter.eligible(node.name, type: node.transport, group: true) else {
                         invalidPin = true
                         unverified.insert(groupID)
                         issues.append(name + String(localized: " 的复杂筛选需要内核核验。", table: "Subscriptions"))
                         break
                     }
-                    if match { list.append(.node(node)) }
+                    if count > 0 {
+                        if checks && scope == nil { runs.append((node.id, count)) }
+                        if eligible {
+                            list.append(.node(node))
+                            automatic.append((node.id, count))
+                        } else { excludedNames[groupID, default: []].insert(Data(node.name.utf8)) }
+                    }
                 }
             }
             if let scope {
@@ -253,29 +286,53 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
                 }
             } else if options.keepOriginal {
                 if GroupSettings.includes("include-all-providers", fields) {
-                    pools[groupID] = providerOrder
+                    // Mihomo sorts include-all-providers by the original UTF-8
+                    // names. An explicit use list retains its declared order.
+                    if providers.count != providerOrder.count { invalid.insert(groupID) }
+                    pools[groupID] = providers.sorted { $0.value.utf8.lexicographicallyPrecedes($1.value.utf8) }.map(\.key)
                 } else {
                     let names = GroupSettings.list(fields["use"])
-                    let mapped = names.compactMap { name in providers.first { $0.value == name }?.key }
+                    let mapped = names.compactMap { name in providers.first { $0.value.utf8.elementsEqual(name.utf8) }?.key }
                     if mapped.count != names.count { invalid.insert(groupID) }
                     pools[groupID] = mapped
                 }
             }
-            if let ordered = GroupSettings.ordered(list, by: fields["filter"] ?? "", name: { $0.name }) {
-                list = ordered
-            } else { unverified.insert(groupID) }
             let pending = pools[groupID]?.isEmpty == false
+            // include-all-proxies appends matches in sorted source order to
+            // one compatible provider. Custom scopes retain segment priority.
+            let start = pending ? 0 : (scope == nil ? list.count : explicitCount)
+            if let ordered = GroupSettings.ordered(Array(list.dropFirst(start)), by: fields["filter"] ?? "", name: \.configurationName) {
+                list.replaceSubrange(start..., with: ordered)
+            } else { unverified.insert(groupID) }
+            let global = pending && fields["filter"]?.contains("\u{60}") == true
+            let repeats = !automatic.isEmpty && (automatic.contains { $0.1 > 1 } || Set(list.map(\.id)).count != list.count)
+            if checks && scope == nil && (excludedNames[groupID] != nil || (global && repeats)) {
+                if global {
+                    // The compatible provider bypasses per-provider filters.
+                    // Keep visible slots in global segment order after exclusions.
+                    let order = Dictionary(list.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+                    runs.sort { (order[$0.0] ?? list.count) < (order[$1.0] ?? list.count) }
+                }
+                // Capture exclusions before adding any empty-group fallback.
+                let visible = Set(list.map(\.id))
+                compatible[groupID] = runs.map { ($0.0, $0.1, !visible.contains($0.0)) }
+            } else if !global && scope == nil && repeats {
+                // Preserve repetitions for native health checks and balancing,
+                // while the UI and selection graph still use unique identities.
+                compatible[groupID] = list.prefix(explicitCount).map { ($0.id, 1, false) } + automatic.map { ($0.0, $0.1, false) }
+            }
             if !pending && list.isEmpty && !invalidPin && scope == nil && options.keepOriginal,
                GroupSettings.includes("include-all-proxies", row.values) {
                 let fallback = fields["empty-fallback"] ?? "REJECT"
-                if let member = own[fallback] { list.append(member) }
+                if let member = own[Data(fallback.utf8)] { list.append(member) }
             }
             if !pending && list.isEmpty { issues.append(name + String(localized: " 暂无可用成员。", table: "Subscriptions")) }
-            append(name, fields["id"]!, ProxyGroup.Mode(rawValue: GroupSettings.labels[row.type]!)!, list,
+            guard let mode = ProxyGroup.Mode(mihomoType: row.type) else { continue }
+            append(name, groupID, mode, list,
                    options.keepOriginal ? fields["default-selected"] : nil, pending: pending, invalid: invalidPin, additions: options.additions)
         }
-        if !Set(links.groups.keys).isSubset(of: Set(definitions.map(\.title))) { issues.append(String(localized: "存在已失效的策略组调整。", table: "Subscriptions")) }
-        return Preview(source: id, version: version, revision: revision, digest: overrideDigest, groups: output, issues: issues, pools: pools, unverified: unverified, invalid: invalid)
+        if !Set(links.groups.keys.map { Data($0.utf8) }).isSubset(of: Set(definitions.map { Data($0.title.utf8) })) { issues.append(String(localized: "存在已失效的策略组调整。", table: "Subscriptions")) }
+        return Preview(source: id, version: version, revision: revision, digest: overrideDigest, groups: output, issues: issues, pools: pools, excludedNames: excludedNames, compatible: compatible, unverified: unverified, invalid: invalid)
     }
 }
 

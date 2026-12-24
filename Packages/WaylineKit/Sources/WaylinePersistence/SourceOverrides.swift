@@ -2,6 +2,12 @@ import Foundation
 import WaylineDomain
 import Yams
 
+// Source identifiers include whole rule strings. Swift String equality
+// coalesces canonical spellings that are distinct keys in Mihomo.
+extension String {
+    var sourceKey: Data { Data(utf8) }
+}
+
 /// Only user-authored fragments and exact exclusions are persisted.
 struct SourceOverrides: Codable {
     struct Section: Codable {
@@ -9,7 +15,9 @@ struct SourceOverrides: Codable {
         var remove: [String] = []
         // Anchors may disappear on refresh. Retain masking only for the
         // lifetime of the saved exclusion, including older archives.
-        var masked: Set<String>?
+        var masked: [String]?
+
+        var exclusions: Set<Data> { Set(remove.map(\.sourceKey)) }
     }
 
     var version = 1
@@ -30,9 +38,8 @@ struct SourceOverrides: Codable {
 
     private static func scalar(_ value: String) -> Node { Node(value, .implicit, .doubleQuoted) }
 
-    private static func fallback(_ rule: String) -> Bool {
-        let type = rule.prefix { $0 != "," }.trimmingCharacters(in: .whitespaces).uppercased()
-        return type == "MATCH" || type == "FINAL"
+    private static func fallback(_ row: SourceRow) -> Bool {
+        row.type == "MATCH" || row.type == "FINAL"
     }
 
     func merge(_ raw: SourceDocument, parsed: Node? = nil, previewOnly: Bool = false) throws -> SourceDocument {
@@ -43,7 +50,7 @@ struct SourceOverrides: Codable {
             result.enabled = enabled
             result.mergedText = raw.text
             result.mergedPreview = raw.preview
-            for row in raw[.rules] where Self.fallback(row.yaml) {
+            for row in raw[.rules] where Self.fallback(row) {
                 result.resources[.rules]?[row.id].origin = .fallback
             }
             try diagnose(&result)
@@ -55,44 +62,45 @@ struct SourceOverrides: Codable {
         var conflicts = [ResourceKind: [SourceRow]]()
         var removed = [ResourceKind: [SourceRow]]()
         var addedCount = append.count
-        var names = Set<String>()
-        var providers = [ResourceKind:Set<String>]()
+        var names = Set<Data>()
+        var providers = [ResourceKind: Set<Data>]()
         for kind in [ResourceKind.nodes, .groups, .ruleProviders, .proxyProviders] {
             for row in raw[kind] {
-                if kind.isProvider { providers[kind, default: []].insert(row.key(kind)) }
-                else { names.insert(row.key(kind)) }
+                if kind.isProvider { providers[kind, default: []].insert(row.key(kind).sourceKey) }
+                else { names.insert(row.key(kind).sourceKey) }
             }
         }
-        let removedGroups = Set(self[.groups].remove)
-        let removedPools = Set(self[.proxyProviders].remove)
-        let removedNodes = Set(self[.nodes].remove)
+        let removedGroups = self[.groups].exclusions
+        let removedPools = self[.proxyProviders].exclusions
+        let removedNodes = self[.nodes].exclusions
         let activePools = (providers[.proxyProviders] ?? []).subtracting(removedPools)
-        var activeNodes = removedNodes.isEmpty ? raw[.nodes] : raw[.nodes].filter { !removedNodes.contains($0.key(.nodes)) }
-        let originalGroups = Dictionary(raw[.groups].map { ($0.key(.groups), $0) }, uniquingKeysWith: { first, _ in first })
+        var activeNodes = removedNodes.isEmpty ? raw[.nodes] : raw[.nodes].filter { !removedNodes.contains($0.key(.nodes).sourceKey) }
+        let originalGroups = Dictionary(raw[.groups].map { ($0.key(.groups).sourceKey, $0) }, uniquingKeysWith: { first, _ in first })
         for kind in ResourceKind.allCases {
             let section = self[kind]
             let key = kind.rawValue
             let rules = kind == .rules
             let provider = kind.isProvider
-            let excluded = Set(section.remove)
+            let excluded = section.exclusions
             let source = root[key]
             let entries = provider ? source?.mapping?.map { Node([($0.key, $0.value)]) } ?? []
                                    : source?.sequence?.map { $0 } ?? []
             var original = [Node]()
             var positions = [(ResourceOrigin, Int)]()
-            var hidden = [String: SourceRow]()
+            let masked = Set((section.masked ?? []).map(\.sourceKey))
+            var hidden = [Data: SourceRow]()
             for row in raw[kind] {
-                let name = row.key(kind)
+                let name = row.key(kind).sourceKey
                 if excluded.contains(name) {
                     hidden[name] = row
                     if active { continue }
                 }
                 original.append(entries[row.id])
-                positions.append((rules && Self.fallback(name) ? .fallback : .original, row.id))
+                positions.append((rules && Self.fallback(row) ? .fallback : .original, row.id))
             }
             for (i, name) in section.remove.enumerated() {
-                let old = hidden[name]
-                var sensitive = section.masked?.contains(name) == true || (rules ? ParsedRule.isSensitive(name) : raw.hidesName(name))
+                let old = hidden[name.sourceKey]
+                var sensitive = masked.contains(name.sourceKey) || (rules ? ParsedRule.isSensitive(name) : raw.hidesName(name))
                 if rules && !raw.hiddenNames.isEmpty {
                     // The cached raw snapshot can omit reference indexing.
                     let rule = ParsedRule(name)
@@ -122,12 +130,13 @@ struct SourceOverrides: Codable {
                 for (i, node) in additions.enumerated() {
                     let name = provider ? node.mapping?.first?.key.string : node["name"]?.string
                     guard let name else { throw Subscription.Failure.invalid }
-                    let unique = provider ? providers[kind, default: []].insert(name).inserted : names.insert(name).inserted
+                    let identity = name.sourceKey
+                    let unique = provider ? providers[kind, default: []].insert(identity).inserted : names.insert(identity).inserted
                     var implicitCollision = false
                     if kind == .proxyProviders,
-                       let group = originalGroups[name], !removedGroups.contains(name) {
+                       let group = originalGroups[identity], !removedGroups.contains(identity) {
                         implicitCollision = GroupYAML.createsProvider(group.values, nodes: activeNodes) == true
-                    } else if kind == .groups, activePools.contains(name) {
+                    } else if kind == .groups, activePools.contains(identity) {
                         let group = try SourceYAML.row(.groups, i, node)
                         implicitCollision = GroupYAML.createsProvider(group.values, nodes: activeNodes) == true
                     }
@@ -162,14 +171,14 @@ struct SourceOverrides: Codable {
             guard checked == root else {
                 throw SourceIssue.invalid(String(localized: "合并后配置结构发生变化，请检查 YAML 锚点或别名。", table: "Subscriptions"))
             }
-            let targets = Set(self[.nodes].remove + self[.groups].remove)
-            let ruleSets = Set(self[.ruleProviders].remove)
+            let targets = removedNodes.union(removedGroups)
+            let ruleSets = self[.ruleProviders].exclusions
             // An excluded original can still reserve a suspended addition's name.
             // Its custom uses have no active definition for the normal index to find.
             var suspendedUses = [(ResourceKind, Int, SourceUse)]()
-            var paused = [ResourceKind: [String:Int]]()
+            var paused = [ResourceKind: [Data: Int]]()
             for (kind, rows) in conflicts {
-                for row in rows { paused[kind, default: [:]][row.key(kind)] = row.id }
+                for row in rows { paused[kind, default: [:]][row.key(kind).sourceKey] = row.id }
             }
             let positions = origins[.rules] ?? []
             result = try SourceYAML.document(merged, id: raw.id, version: raw.version, parsed: checked, hiddenNames: raw.hiddenNames,
@@ -190,12 +199,12 @@ struct SourceOverrides: Codable {
             }, onMissing: { use, name, provider in
                 if !conflicts.isEmpty, let owner = use.owner, let i = use.index, origins[owner]?[i].0.custom == true {
                     for kind in provider.kinds {
-                        if let id = paused[kind]?[name] {
+                        if let id = paused[kind]?[name.sourceKey] {
                             suspendedUses.append((kind, id, use))
                         }
                     }
                 }
-                let excluded = (provider == .ruleProvider ? ruleSets : provider == .proxyProvider ? removedPools : targets).contains(name)
+                let excluded = (provider == .ruleProvider ? ruleSets : provider == .proxyProvider ? removedPools : targets).contains(name.sourceKey)
                 if use.owner == .rules {
                     guard excluded, !reportedExcludedRule else { return }
                     reportedExcludedRule = true
@@ -238,8 +247,8 @@ struct SourceOverrides: Codable {
         try ProxyProviderDiagnostics.inspect(&result)
         let targets = GroupYAML.Targets(result)
         var duplicates = targets.duplicates
-        var names = Set<String>()
-        for row in result[.ruleProviders] where !names.insert(row.key(.ruleProviders)).inserted {
+        var names = Set<Data>()
+        for row in result[.ruleProviders] where !names.insert(row.key(.ruleProviders).sourceKey).inserted {
             duplicates.insert(row.key(.ruleProviders))
         }
         if !duplicates.isEmpty {
@@ -252,7 +261,7 @@ struct SourceOverrides: Codable {
         if ResourceKind.allCases.allSatisfy({ result[$0].isEmpty }) {
             result.notices.append(String(localized: "当前没有可用资源，请检查移除记录或原始配置。", table: "Subscriptions"))
         }
-        let nodes = Dictionary(result[.nodes].map { ($0.key(.nodes), $0) }, uniquingKeysWith: { first, _ in first })
+        let nodes = Dictionary(result[.nodes].map { ($0.key(.nodes).sourceKey, $0) }, uniquingKeysWith: { first, _ in first })
         for row in result[.groups] {
             let title = row.title == "••••" ? "#\(row.id + 1)" : "「\(row.title.prefix(40))」"
             let prefix = String(localized: "策略组\(title)：", table: "Subscriptions")
@@ -266,13 +275,13 @@ struct SourceOverrides: Codable {
                 if let warning = GroupYAML.filterIssue(fields) { result.notices.append(prefix + warning.message) }
                 let members = GroupSettings.list(fields["proxies"])
                 if row.type == "select", let name = fields["default-selected"], !name.isEmpty,
-                   !members.contains(name), !GroupSettings.includes("include-all-providers", fields),
+                   !members.contains(where: { $0.utf8.elementsEqual(name.utf8) }), !GroupSettings.includes("include-all-providers", fields),
                    (fields["use"] ?? "").isEmpty,
-                   (nodes[name].map { GroupSettings.inclusion(of: $0, in: fields) } ?? false) == false {
+                   (nodes[name.sourceKey].map { GroupSettings.inclusion(of: $0, in: fields) } ?? false) == false {
                     result.notices.append(prefix + String(localized: "默认成员已失效，将使用首个成员。", table: "Subscriptions"))
                 }
                 if GroupSettings.includes("include-all-proxies", fields), !members.isEmpty {
-                    if members.compactMap({ nodes[$0] }).contains(where: { GroupSettings.inclusion(of: $0, in: fields) == true }) {
+                    if members.compactMap({ nodes[$0.sourceKey] }).contains(where: { GroupSettings.inclusion(of: $0, in: fields) == true }) {
                         result.notices.append(prefix + String(localized: "指定节点与自动引入的节点重复，请检查顺序与分配。", table: "Subscriptions"))
                     }
                 }
@@ -294,14 +303,14 @@ struct SourceOverrides: Codable {
         }
         result.notices.append(contentsOf: result.ruleErrors)
         let rules = result[.rules]
-        let additions = Set(self[.rules].add + append)
+        let additions = Set((self[.rules].add + append).map(\.sourceKey))
         if result.enabled && !additions.isEmpty {
-            var seen = Set<String>()
-            if rules.contains(where: { additions.contains($0.yaml) && !seen.insert($0.yaml).inserted }) {
+            var seen = Set<Data>()
+            if rules.contains(where: { additions.contains($0.yaml.sourceKey) && !seen.insert($0.yaml.sourceKey).inserted }) {
                 result.notices.append(String(localized: "附加规则与其他规则内容完全相同，请检查是否需要保留。", table: "Subscriptions"))
             }
         }
-        if let first = rules.firstIndex(where: { Self.fallback($0.yaml) }), first != rules.count - 1 {
+        if let first = rules.firstIndex(where: Self.fallback), first != rules.count - 1 {
             result.notices.append(String(localized: "兜底规则之后仍有规则，请检查匹配顺序。", table: "Subscriptions"))
         }
     }
@@ -331,7 +340,8 @@ struct SourceOverrides: Codable {
             let previous = self[kind].remove
             guard ids.allSatisfy(previous.indices.contains) else { throw SourceIssue.stale }
             self[kind].remove = previous.enumerated().compactMap { ids.contains($0.offset) ? nil : $0.element }
-            self[kind].masked?.subtract(ids.map { previous[$0] })
+            let restored = Set(ids.map { previous[$0].sourceKey })
+            self[kind].masked?.removeAll { restored.contains($0.sourceKey) }
         case .delete(let kind, let ids):
             if let first = doc.usages(of: kind, indices: ids, deleting: true).first {
                 throw SourceIssue.invalid(String(localized: "仍有引用，位于\(first)。", table: "Subscriptions"))
@@ -348,7 +358,7 @@ struct SourceOverrides: Codable {
                 throw SourceIssue.invalid(String(localized: "移除最后一个集合会使动态策略组失去所有成员，请先调整策略组。", table: "Subscriptions"))
             }
             var section = self[kind]
-            var excluded = Set(section.remove)
+            var excluded = section.exclusions
             var leading = Set<Int>(), trailing = Set<Int>()
             for item in chosen {
                 if kind == .groups && item.origin.custom { links?.groups[item.key(kind)] = nil }
@@ -357,10 +367,11 @@ struct SourceOverrides: Codable {
                 case .added, .prepend: leading.insert(item.offset)
                 default:
                     let name = item.key(kind)
-                    if excluded.insert(name).inserted { section.remove.append(name) }
+                    guard excluded.insert(name.sourceKey).inserted else { continue }
+                    section.remove.append(name)
                     if item.title == "••••" {
                         if section.masked == nil { section.masked = [] }
-                        section.masked?.insert(name)
+                        section.masked?.append(name)
                     }
                 }
             }
@@ -434,9 +445,9 @@ struct SourceOverrides: Codable {
             }
             if kind == .proxyProviders { try ProxyProviderDiagnostics.validate(draft, replacing: old, in: doc) }
             if kind == .groups {
-                let ambiguous = Set((doc.conflicts[.proxyProviders] ?? []).map { $0.key(.proxyProviders) })
-                func activeUses(_ fields: [String:String]) -> Set<String> {
-                    GroupSettings.includes("include-all-providers", fields) ? [] : Set(GroupSettings.list(fields["use"]))
+                let ambiguous = Set((doc.conflicts[.proxyProviders] ?? []).map { $0.key(.proxyProviders).sourceKey })
+                func activeUses(_ fields: [String:String]) -> Set<Data> {
+                    GroupSettings.includes("include-all-providers", fields) ? [] : Set(GroupSettings.list(fields["use"]).map(\.sourceKey))
                 }
                 let added = activeUses(draft.values).subtracting(activeUses(old?.values ?? [:]))
                 if !ambiguous.isDisjoint(with: added) { throw SourceIssue.invalid(String(localized: "代理集合名称冲突，请先解决冲突。", table: "Subscriptions")) }
@@ -448,22 +459,22 @@ struct SourceOverrides: Codable {
             try SourceReferences.checkDependencies(kind, draft: draft, old: old, doc: doc)
             // Updating a paused addition in place must keep it suspended and
             // editable. Only a rename needs to acquire a new name.
-            if let old, old.conflict, old.key(kind) == name {
+            if let old, old.conflict, old.key(kind).utf8.elementsEqual(name.utf8) {
                 self[kind].add[old.offset] = draft.yaml
                 return
             }
             let namespace: [ResourceKind] = kind.namespace
             for other in namespace {
-                if doc.removed[other]?.contains(where: { !$0.yaml.isEmpty && $0.key(other) == name }) == true {
+                if doc.removed[other]?.contains(where: { !$0.yaml.isEmpty && $0.key(other).utf8.elementsEqual(name.utf8) }) == true {
                     throw SourceIssue.invalid(String(localized: "原始资源已占用此名称，即使已移除也不能复用。", table: "Subscriptions"))
                 }
                 let candidates = doc[other] + (doc.conflicts[other] ?? [])
-                if candidates.contains(where: { ($0.id != index || other != kind) && $0.key(other) == name }) {
+                if candidates.contains(where: { ($0.id != index || other != kind) && $0.key(other).utf8.elementsEqual(name.utf8) }) {
                     throw SourceIssue.invalid(String(localized: "名称已被占用，请使用其他名称。", table: "Subscriptions"))
                 }
             }
             if let old {
-                if name != old.key(kind) {
+                if !name.utf8.elementsEqual(old.key(kind).utf8) {
                     try rename(kind, old: old, draft: draft, doc: doc)
                     if kind == .groups, let settings = links?.groups[old.key(kind)] {
                         links?.groups[old.key(kind)] = nil
@@ -491,7 +502,7 @@ struct SourceOverrides: Codable {
         for section in ResourceKind.allCases {
             for item in local[section] {
                 let yaml = updated[section][item.id].yaml
-                guard yaml != item.yaml else { continue }
+                guard !yaml.utf8.elementsEqual(item.yaml.utf8) else { continue }
                 if item.origin == .append { append[item.offset] = yaml }
                 else { self[section].add[item.offset] = yaml }
             }

@@ -18,6 +18,15 @@ struct SourceReferences {
     private struct Key: Hashable {
         let provider: Namespace
         let name: String
+
+        static func == (lhs: Key, rhs: Key) -> Bool {
+            lhs.provider == rhs.provider && lhs.name.utf8.elementsEqual(rhs.name.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(provider)
+            hasher.combine(name.sourceKey)
+        }
     }
 
     private struct Definition {
@@ -37,6 +46,7 @@ struct SourceReferences {
         let tokens: [Token]
         let use: SourceUse
         let format: Format
+        let allowFinal: Bool
     }
 
     private let root: Node
@@ -228,7 +238,7 @@ struct SourceReferences {
             if changed, reference.format == .rule {
                 // A provider name containing parentheses can change logical nesting.
                 // Recheck both syntax and the ordered sequence of referenced fields.
-                let after = ParsedRule(value)
+                let after = ParsedRule(value, scope: reference.allowFinal ? .source : .routing)
                 let expected = reference.tokens.map { renames[$0.key] ?? $0.key.name }
                 let actual = after.providers + (after.type == "SUB-RULE" ? [] : [after.target])
                 guard after.issue == nil, actual == expected else {
@@ -267,13 +277,22 @@ struct SourceReferences {
                       cached: (Int) -> ParsedRule? = { _ in nil },
                       inspect: (ParsedRule, Int?, String?) -> Void = { _, _, _ in },
                       _ visit: (Reference) -> Void) {
+        var seenFallback = false
         var nodeNames = knownNodes
         for definition in definitions where definition.kind == .nodes { nodeNames.insert(definition.key.name) }
         func add(_ node: Node?, _ format: Format, _ label: String, _ kind: ResourceKind? = nil, _ i: Int? = nil, sub: String? = nil, requires: SourceUse.Requirement? = nil, inactive: Bool = false) {
             guard let node else { return }
             let tokens: [Token]
+            let allowFinal = kind == .rules && !seenFallback
             if format == .rule {
-                let rule = i.flatMap(cached) ?? ParsedRule(node.string ?? "")
+                // The first terminal can change when the source is merged.
+                let rule: ParsedRule
+                if let previous = i.flatMap(cached), previous.type != "FINAL" {
+                    rule = previous
+                } else {
+                    rule = ParsedRule(node.string ?? "", scope: allowFinal ? .source : .routing)
+                }
+                if kind == .rules && (rule.type == "MATCH" || rule.type == "FINAL") { seenFallback = true }
                 inspect(rule, i, sub)
                 var ranges = rule.providerRanges.map { Token(key: Key(provider: .ruleProvider, name: String(rule.raw[$0])), range: $0) }
                 if rule.type != "SUB-RULE", let range = rule.targetRange, !rule.target.isEmpty {
@@ -290,7 +309,7 @@ struct SourceReferences {
             use.inactive = inactive
             use.requirement = requires
             use.ruleReference = format == .rule
-            visit(Reference(node: node, tokens: tokens, use: use, format: format))
+            visit(Reference(node: node, tokens: tokens, use: use, format: format, allowFinal: allowFinal))
         }
         for d in definitions {
             let i = d.index

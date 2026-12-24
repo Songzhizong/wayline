@@ -312,7 +312,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "QUIC can reach"
+            "value" : "QUIC OK"
           }
         },
         "zh-Hans" : {
@@ -855,7 +855,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agency agreement"
+            "value" : "Proxy protocol"
           }
         },
         "zh-Hans" : {
@@ -1382,7 +1382,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All agreements"
+            "value" : "All Protocols"
           }
         },
         "zh-Hans" : {
@@ -1416,7 +1416,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All tests"
+            "value" : "Test All"
           }
         },
         "zh-Hans" : {
@@ -2299,7 +2299,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The negotiation failed"
+            "value" : "Setup Failed"
           }
         },
         "zh-Hans" : {
@@ -2316,7 +2316,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Negotiate"
+            "value" : "Protocol"
           }
         },
         "zh-Hans" : {
@@ -4271,7 +4271,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invalidation of reference"
+            "value" : "Missing Link"
           }
         },
         "zh-Hans" : {
@@ -4883,7 +4883,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Can't be tested alone"
+            "value" : "Unsupported"
           }
         },
         "zh-Hans" : {
@@ -7279,7 +7279,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The port can reach"
+            "value" : "Port Open"
           }
         },
         "zh-Hans" : {
@@ -8112,7 +8112,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to analyze"
+            "value" : "DNS Failed"
           }
         },
         "zh-Hans" : {
@@ -8435,7 +8435,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Overrun"
+            "value" : "Timeout"
           }
         },
         "zh-Hans" : {
@@ -8826,7 +8826,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connection failed"
+            "value" : "Failed"
           }
         },
         "zh-Hans" : {
@@ -8843,7 +8843,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connection rejection"
+            "value" : "Refused"
           }
         },
         "zh-Hans" : {
@@ -8860,7 +8860,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connection timeout"
+            "value" : "Timed Out"
           }
         },
         "zh-Hans" : {
@@ -9217,7 +9217,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retest the failed node"
+            "value" : "Retry Failed"
           }
         },
         "zh-Hans" : {

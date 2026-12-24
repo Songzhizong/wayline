@@ -50,7 +50,7 @@ def command(proc, data):
 def probe(route):
     address = "127.0.0.1:%d" % upstream.server_address[1]
     server = dict(id="local", transport="TCP", address=address, route="main", enabled=True)
-    req = dict(op="probe", kind="A", domain="www.example.org", routes={"main":route}, tests=[server])
+    req = dict(op="probe", kind="A", domain="www.example.org", routes={"main":route}, version=version, tests=[server])
     with child("dns") as dns:
         return command(dns, json.dumps(req).encode() + b"\n")["Records"][0]["Address"]
 
@@ -72,6 +72,7 @@ rules: ["MATCH,REJECT"]
 """.encode()
     with child("run") as runtime:
         assert command(runtime, struct.pack("!I", len(yaml)) + yaml)["event"] == "ready"
+        version = os.readlink(Path(root) / "dns-version")
         assert probe("wl_group") == "192.0.2.8"
         assert not probe("REJECT")
         assert not probe("missing")

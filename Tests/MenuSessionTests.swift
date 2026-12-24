@@ -18,9 +18,20 @@ private struct MenuSessionTests {
                 try await configurationBurst(port: port, web: web)
                 return
             }
+            if CommandLine.arguments.contains("--rule-diagnostic") {
+                _ = NSApplication.shared
+                try await ruleDiagnostic()
+                return
+            }
             if CommandLine.arguments.contains("--local-runtime") {
                 _ = NSApplication.shared
                 try await localApp()
+                return
+            }
+            if CommandLine.arguments.contains("--server-checks") {
+                _ = NSApplication.shared
+                try await serverChecks()
+                print("通过：个人服务器测速与列表")
                 return
             }
             if CommandLine.arguments.contains("--software-update") {
@@ -160,12 +171,26 @@ private struct MenuSessionTests {
                 .sizeThatFits(in: CGSize(width: width, height: 500))
         }
         let enabled = Toggle("启用测试规则", isOn: .constant(true))
-        let regular = size(enabled.waylineSwitch().labelsHidden())
-        let compact = size(enabled.waylineSwitch(.compact).labelsHidden())
+        // On macOS 27 sizeThatFits reports the regular switch for every
+        // control size. Compare intrinsic sizes with a native small switch.
+        func intrinsic(_ view: some View) -> CGSize {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 80),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingController(rootView: view.waylineTheme(.standard))
+            window.contentViewController = host
+            window.orderBack(nil)
+            host.view.layoutSubtreeIfNeeded()
+            return host.view.fittingSize
+        }
+        let regular = intrinsic(enabled.waylineSwitch().labelsHidden())
+        let compact = intrinsic(enabled.waylineSwitch(.compact).labelsHidden())
+        let small = intrinsic(enabled.toggleStyle(.switch).controlSize(.small).labelsHidden())
         let filter = Toggle("仅看异常", isOn: .constant(false)).waylineCheckbox(.compact)
         let consent = Toggle("允许自动测速和通过所选个人代理转发流量", isOn: .constant(true)).waylineCheckbox()
         let narrow = size(consent, width: 160)
-        guard compact.width > 0, compact.width < regular.width, compact.width <= 36,
+        guard compact.width > 0, compact.width < regular.width, compact == small,
               size(filter).height <= 26, narrow.width <= 161, narrow.height > size(consent, width: 450).height
         else { throw Failure("开关尺寸或复选框换行异常 \(regular) \(compact) \(narrow)") }
 

@@ -111,7 +111,7 @@ struct DNSPage: View {
             selected = ""; filter = ""; query = ""; extra = false; paused = nil
             if value == "Hosts" { model.reloadHosts() }
         }
-        .onChange(of: settings.servers) { _, _ in
+        .onChange(of: model.probeContext) { _, _ in
             measurement?.cancel()
             measurement = nil
             samples = [:]
@@ -270,12 +270,14 @@ struct DNSPage: View {
 
     func test(_ servers: [DNSServer]) {
         guard !testing, !servers.isEmpty else { return }
+        let context = model.probeContext
         measurement = Task {
             defer { if !Task.isCancelled { measurement = nil } }
             do {
                 for start in stride(from: 0, to: servers.count, by: 8) {
+                    guard !Task.isCancelled, context == model.probeContext else { return }
                     let batch = Array(servers.dropFirst(start).prefix(8))
-                    let rows = try await model.probe("example.com", servers: batch)
+                    let rows = try await model.probe("example.com", servers: batch, testingServers: true)
                     try Task.checkCancellation()
                     for (server,row) in zip(batch,rows) {
                         let sample = row.status == "NOERROR" && !row.address.isEmpty ? row.ms : -1

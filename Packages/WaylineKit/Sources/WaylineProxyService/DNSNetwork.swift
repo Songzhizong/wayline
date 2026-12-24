@@ -37,13 +37,17 @@ public enum MacDNS {
             let match = dns["SupplementalMatchDomains"] as? [String] ?? []
             let searches = dns["SearchDomains"] as? [String] ?? []
             let domain = (dns["DomainName"] as? String).map { [$0] } ?? []
+            let suffixes = Set((match + searches + domain).map(DNSName.clean).filter(DNSName.domain))
+            if !ips.isEmpty || !suffixes.isEmpty {
+                state.resolverBindings[key] = [device] + suffixes.sorted()
+            }
             let special = tunnel(device) || !match.isEmpty || (v4 == nil && v6 == nil)
             if special && (!ips.isEmpty || !match.isEmpty) {
                 if match.contains("") || (match.isEmpty && (searches + domain).isEmpty) ||
                     (tunnel(device) && match.isEmpty) { state.conflict = true }
             }
             if path == prefix + primary && !special && !ips.isEmpty && state.lan.isEmpty { state.lan = ips }
-            for label in (match + searches + domain).map(DNSName.clean) where DNSName.domain(label) {
+            for label in suffixes {
                 let unsupported = (dns["ServerPort"] as? Int ?? 53) != 53
                 let targets = unsupported ? [] : ips
                 if let old = state.zones[label], old != targets { state.zones[label] = [] }

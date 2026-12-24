@@ -45,9 +45,17 @@ final class PersonalModel {
         return region(exit)
     }
 
-    func remember(_ ip: String, for id: String) {
-        guard servers[id] != nil, resolved[id] != ip else { return }
+    // Only an independent connection check can report the actual remote IP.
+    func remember(_ ip: String?, for id: String) {
+        guard resolved[id] != ip, let server = servers[id], let host = server.endpoint?.host,
+              !ServerRegion.isIP(host), server.preferences.country.isEmpty else { return }
         resolved[id] = ip
+        updateCountries()
+    }
+
+    func clearResolved() {
+        guard !resolved.isEmpty else { return }
+        resolved.removeAll()
         updateCountries()
     }
 
@@ -260,7 +268,7 @@ final class PersonalModel {
                 warning = String(localized: "个人代理引用失效，请检查配置来源、服务器引用和代理链。", table: "Proxies")
             }
             invalidateDelays?()
-            resolved = resolved.filter { servers[$0.key] == details[$0.key] }
+            resolved.removeAll()
             servers = details
             updateCountries()
             catalog = result

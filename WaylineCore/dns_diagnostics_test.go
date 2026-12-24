@@ -103,13 +103,8 @@ func TestDNSProbeFailureClassification(t *testing.T) {
 	if a.Stage != "tls" || a.Failure != "certificate" {
 		t.Fatal(a)
 	}
-	pool := &dohPool{}
-	defer pool.close()
-	key := dohKey{"127.0.0.1", strings.TrimPrefix(srv.URL, "https://"), "direct"}
-	tr := pool.transport(key, (&net.Dialer{}).DialContext)
-	tr.TLSClientConfig.RootCAs = x509.NewCertPool()
-	tr.TLSClientConfig.RootCAs.AddCert(srv.Certificate())
-	cmd.Config.pool = pool
+	cmd.Tests[0].roots = x509.NewCertPool()
+	cmd.Tests[0].roots.AddCert(srv.Certificate())
 	a = cmd.probe()[0].Probe.Attempts[0]
 	if a.Failure != "http" || a.Code != 503 {
 		t.Fatal(a)

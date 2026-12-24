@@ -79,5 +79,8 @@ with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as targ
         if app.poll() is None:
             app.terminate()
             app.wait(timeout=10)
+    for language in ('en', 'zh-Hans'):
+        subprocess.run([sys.argv[1], '--rule-diagnostic', str(address[1]), language,
+                        '-AppleLanguages', f'({language})'], timeout=60, check=True)
     subprocess.run([sys.argv[1], '--configuration-burst', str(address[1]), str(website.server_port)],
                    timeout=120, check=True)

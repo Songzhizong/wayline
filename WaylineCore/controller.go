@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/hub/route"
@@ -172,21 +173,46 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 		w.WriteHeader(503)
 		return
 	}
-	rt.gate.RLock()
-	proxy := tunnel.Proxies()[name]
-	rt.gate.RUnlock()
-	if proxy == nil {
-		w.WriteHeader(404)
+	generation, err := strconv.ParseUint(q.Get("generation"), 10, 64)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	limit := time.Duration(ms) * time.Millisecond
-	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(ms)*time.Millisecond)
 	defer cancel()
-	// Use the loaded proxy's own URLTest, including health history, status
-	// semantics, unified delay and any protocol-specific connection reuse.
-	delay, err := proxy.URLTest(ctx, target, nil)
+	rt.gate.Lock()
+	if generation != rt.generation || !rt.ready.Load() || ctx.Err() != nil {
+		rt.gate.Unlock()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			w.WriteHeader(http.StatusGatewayTimeout)
+		} else {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		return
+	}
+	proxy := tunnel.Proxies()[name]
+	if proxy == nil {
+		rt.gate.Unlock()
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if rt.measurements == nil {
+		rt.measurements = make(map[context.Context]context.CancelFunc)
+	}
+	rt.measurements[ctx] = cancel
+	rt.gate.Unlock()
+	// URLTest writes both overall and per-URL health, even on cancellation.
+	// Give this sample its own history. The loaded adapter (including any
+	// connection pool or group) is borrowed and must not be closed here.
+	delay, err := adapter.NewProxy(proxy.Adapter()).URLTest(ctx, target, nil)
+	rt.gate.Lock()
+	delete(rt.measurements, ctx)
+	current := rt.generation == generation
+	rt.gate.Unlock()
 	var timeout net.Error
 	switch {
+	case !current || !rt.ready.Load() || errors.Is(ctx.Err(), context.Canceled):
+		w.WriteHeader(http.StatusServiceUnavailable)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) ||
 		(errors.As(err, &timeout) && timeout.Timeout()):
 		w.WriteHeader(http.StatusGatewayTimeout)
@@ -305,8 +331,9 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"mode": g.Mode, "allow-lan": false, "bind-address": loopback, "tun": map[string]bool{"enable": g.Tun.Enable},
 			"port": rt.ports.HTTP, "socks-port": rt.ports.SOCKS, "mixed-port": rt.ports.Mixed,
-			"wayline-generation": rt.generation,
-			"wayline-udp":        len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
+			"wayline-generation":  rt.generation,
+			"wayline-dns-version": rt.dnsLinks.version,
+			"wayline-udp":         len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
 		})
 		return
 	case "PUT /configs":

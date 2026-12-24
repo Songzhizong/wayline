@@ -97,10 +97,14 @@ private func syntheticInput() throws -> RuntimeConfiguration {
     #expect(first.subrules.count == 1)
     #expect(first.warnings.contains { $0.code == "truncated_rules" })
     let yaml = String(decoding: first.yaml, as: UTF8.self)
-    for marker in ["unused.invalid", "external-controller", "marker-not-for-runtime", "54321"] {
+    for marker in ["unused.invalid", "external-controller", "marker-not-for-runtime"] {
         #expect(!yaml.contains(marker))
     }
     let node = try YAML.parse(yaml)
+    // A random runtime identity can contain the digits of the source port.
+    // Assert the actual listener value, not substrings of opaque identifiers.
+    let mixed = input.settings.proxy.mixedPort
+    #expect(node["mixed-port"]?.int == (mixed.enabled ? mixed.port : 0))
     #expect(node["dns"] == nil)
     #expect(node["mode"]?.string == "rule")
     let proxies = try #require(node["proxies"]?.sequence)

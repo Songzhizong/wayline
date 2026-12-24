@@ -1363,3 +1363,61 @@ dns: {enable: true}
     #expect(saved.host == second.host && saved.failed && saved.cacheID == version)
     #expect(!reopened.changeAddress(first.absoluteString, previous: first, id: item.id))
 }
+
+@Test func overrideRemovalTracksExactSourceBytesAcrossRefresh() throws {
+    let id = UUID()
+    func raw(_ name: String) throws -> SourceDocument {
+        try SourceYAML.document("""
+        proxies: [{name: 'N\(name)', type: direct}]
+        proxy-groups: [{name: 'G\(name)', type: select, proxies: [DIRECT]}]
+        proxy-providers: {'P\(name)': {type: inline, payload: [{name: A, type: direct}]}}
+        rule-providers: {'R\(name)': {type: inline, behavior: domain, payload: [example.org]}}
+        rules: ['DOMAIN,example.org,T\(name)']
+        """, id: id, version: UUID())
+    }
+    let left = try raw("\u{e9}"), right = try raw("e\u{301}")
+    for kind in ResourceKind.allCases {
+        var edits = SourceOverrides()
+        func reopen() throws {
+            edits = try JSONDecoder().decode(SourceOverrides.self, from: JSONEncoder().encode(edits))
+        }
+        try edits.apply(.delete(kind, [0]), to: left)
+        try reopen()
+        #expect(try edits.merge(left)[kind].isEmpty)
+        let updated = try edits.merge(right)
+        #expect(updated.removed[kind]?.first?.yaml.isEmpty == true)
+        try #require(updated[kind].count == 1)
+        #expect(updated[kind][0].key(kind).utf8.elementsEqual(right[kind][0].key(kind).utf8))
+        try edits.apply(.delete(kind, [0]), to: updated)
+        try reopen()
+        let both = try edits.merge(right)
+        #expect(both[kind].isEmpty)
+        #expect(both.removed[kind]?.count == 2)
+        #expect(both.removed[kind]?.last?.yaml.isEmpty == false)
+        try edits.apply(.restore(kind, [0]), to: both)
+        try reopen()
+        #expect(try edits.merge(left)[kind].count == 1)
+        #expect(try edits.merge(right)[kind].isEmpty)
+    }
+}
+
+@Test func legacyRemovalReservesOnlyTheOriginalSpelling() throws {
+    let old = "\u{e9}", other = "e\u{301}"
+    let json = """
+    {"version":1,"enabled":true,"sections":{"proxy-providers":{"remove":["\(old)"],"add":[],"masked":["\(old)"]}},"append":[]}
+    """
+    var edits = try JSONDecoder().decode(SourceOverrides.self, from: Data(json.utf8))
+    let body = "{type: inline, payload: [{name: A, type: direct}]}"
+    let raw = try SourceYAML.document("proxy-providers: {'\(old)': \(body)}", id: UUID(), version: UUID())
+    let hidden = try edits.merge(raw)
+    #expect(hidden.removed[.proxyProviders]?.first?.title == "••••")
+    #expect(throws: SourceIssue.self) {
+        try edits.apply(.fragment(.proxyProviders, nil, "'\(old)': \(body)"), to: hidden)
+    }
+    try edits.apply(.fragment(.proxyProviders, nil, "'\(other)': \(body)"), to: hidden)
+    let active = try edits.merge(raw)
+    #expect(active.conflicts.isEmpty)
+    #expect(active[.proxyProviders].first?.key(.proxyProviders).utf8.elementsEqual(other.utf8) == true)
+    let collision = try SourceYAML.document("proxy-providers: {'\(other)': \(body)}", id: raw.id, version: UUID())
+    #expect(try edits.merge(collision).conflicts[.proxyProviders]?.count == 1)
+}

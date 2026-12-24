@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/miekg/dns"
-	"golang.org/x/sync/singleflight"
 	"net"
 	"path"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
 type dnsRule struct {
@@ -26,7 +26,10 @@ type dnsNetwork struct {
 	Conflict       bool
 }
 type dnsConfig struct {
+	// Not settable over IPC. Tests isolate standard-port bootstrap traffic.
+	bootstrapQuery                                                                 func(context.Context, *dns.Msg, string) (*dns.Msg, error)
 	pool                                                                           *dohPool
+	Version                                                                        string
 	Servers                                                                        []dnsServer
 	Rules                                                                          []dnsRule
 	Hosts                                                                          []dnsHost
@@ -39,6 +42,7 @@ type dnsConfig struct {
 	Canary                                                                         string
 }
 type dnsEntry struct {
+	standalone                                                  bool       // smart foreign policy selected while disconnected
 	Probe                                                       *dnsReport `json:",omitempty"`
 	BuiltinRule                                                 bool       `json:",omitempty"`
 	Name, Kind, Rule, Source, Route, Transport, Status, Address string
@@ -52,7 +56,7 @@ type dnsCached struct {
 	entry  dnsEntry
 }
 type dnsEngine struct {
-	pending       *singleflight.Group
+	pending       *dnsBatch
 	canary        string
 	mu            sync.Mutex
 	cfg           *dnsConfig
@@ -138,6 +142,7 @@ func (r dnsRule) matches(name string) bool {
 }
 
 type dnsPlan struct {
+	standalone          bool
 	customRule          bool
 	rule, route, backup string
 	ids                 []string
@@ -169,6 +174,10 @@ func (c *dnsConfig) plan(name, role string) dnsPlan {
 		if c.Foreign != "" && (!c.ForeignWhenConnected || c.Routes["main"] != "") {
 			p.rule = "其他域名"
 			p.ids = []string{c.Foreign}
+		} else if c.Foreign != "" && c.Version == "" {
+			// Follow the policy, not the caller. DIRECT without its own
+			// resolver uses this same disconnected choice until admission.
+			p.standalone = true
 		}
 	}
 	return p
@@ -201,42 +210,63 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report 
 	type result struct {
 		msg   *dns.Msg
 		s     dnsServer
-		probe *dnsReport
+		index int
 	}
-	run := func(id string) result {
-		// Parallel resolvers must not share a mutable trace.
-		var probe *dnsReport
-		if report != nil {
-			probe = &dnsReport{}
-		}
+	// A graph may appear while a bootstrap or failed attempt is in flight.
+	// Recheck before each retry, including another address of the same server.
+	current := func() bool {
+		return currentDNSVersion(c.Version) && (!p.standalone || dnsStandalone())
+	}
+	run := func(q *dns.Msg, id string, probe *dnsReport) result {
 		s, ok := c.pick(id, p.route)
-		if !ok || p.rule == "代理节点" && s.Route != "direct" {
+		if !ok {
 			probe.finish(probe.begin(s, "proxy"), dnsFailure{kind: "route"})
-			return result{s: s, probe: probe}
+			return result{s: s}
 		}
-		r, _ := c.exchange(ctx, q, s, probe)
-		return result{r, s, probe}
-	}
-	collect := func(v result) {
-		if report != nil {
-			report.Attempts = append(report.Attempts, v.probe.Attempts...)
-		}
+		r, _ := c.exchangeIfCurrent(ctx, q, s, probe, current)
+		return result{msg: r, s: s}
 	}
 	var last dnsServer
 	if c.Parallel && len(p.ids) > 1 && len(p.ids) <= 8 {
 		results := make(chan result, len(p.ids))
-		for _, id := range p.ids {
-			go func() { results <- run(id) }()
+		var probes [8]*dnsReport
+		for i, id := range p.ids {
+			var child *dnsReport
+			if report != nil {
+				child = &dnsReport{}
+				probes[i] = child
+			}
+			// Pack writes EDNS extended RCODE bits into the OPT header.
+			// A cancelled loser may still be packing after we return.
+			request := q.Copy()
+			go func() { v := run(request, id, child); v.index = i; results <- v }()
+		}
+		interrupt := func(err error) {
+			cancel()
+			for i, child := range probes {
+				if child != nil {
+					s, _ := c.pick(p.ids[i], p.route)
+					report.Attempts = append(report.Attempts, child.interrupted(s, err)...)
+				}
+			}
 		}
 		for range p.ids {
 			select {
 			case v := <-results:
-				collect(v)
+				child := probes[v.index]
+				probes[v.index] = nil
+				if v.msg != nil {
+					interrupt(context.Canceled)
+				}
+				if report != nil {
+					report.Attempts = append(report.Attempts, child.Attempts...)
+				}
 				if v.msg != nil {
 					return v.msg, v.s
 				}
 				last = v.s
 			case <-ctx.Done():
+				interrupt(ctx.Err())
 				return nil, last
 			}
 		}
@@ -245,17 +275,15 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report 
 			if ctx.Err() != nil {
 				break
 			}
-			v := run(id)
-			collect(v)
+			v := run(q, id, report)
 			if v.msg != nil {
 				return v.msg, v.s
 			}
 			last = v.s
 		}
 	}
-	if p.backup != "" && ctx.Err() == nil {
-		v := run(p.backup)
-		collect(v)
+	if p.backup != "" && ctx.Err() == nil && !dnsBudgetExpired(ctx) && current() {
+		v := run(q, p.backup, report)
 		return v.msg, v.s
 	}
 	return nil, last
@@ -329,6 +357,12 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 		}
 	}
 	plan := c.plan(name, role)
+	e.standalone = plan.standalone
+	if e.standalone && !dnsStandalone() {
+		e.Status = "出口或服务器不可用"
+		e.Probe.finish(e.Probe.begin(dnsServer{}, "proxy"), dnsFailure{kind: "route"})
+		return nil
+	}
 	r, s := c.upstream(ctx, q, plan, e.Probe)
 	e.BuiltinRule = !plan.customRule
 	e.Rule = plan.rule
@@ -355,6 +389,9 @@ func ttlOf(r *dns.Msg) uint32 {
 	return ttl
 }
 func (e *dnsEngine) answer(q *dns.Msg, role string) *dns.Msg {
+	return e.answerContext(context.Background(), q, role)
+}
+func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role string) *dns.Msg {
 	fail := new(dns.Msg).SetRcode(q, dns.RcodeServerFailure)
 	if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 || q.Question[0].Qclass != dns.ClassINET || q.IsTsig() != nil {
 		return fail
@@ -382,6 +419,10 @@ func (e *dnsEngine) answer(q *dns.Msg, role string) *dns.Msg {
 		e.mu.Unlock()
 		return fixedDNS(q, []string{"192.0.2.117"}, 0)
 	}
+	if caller.Err() != nil {
+		e.mu.Unlock()
+		return fail
+	}
 	entry := dnsEntry{Name: name, Kind: dns.TypeToString[question.Qtype], Time: start.UnixMilli()}
 	key := role + "|" + name + "|" + entry.Kind
 	cacheable := c.Cache && (question.Qtype == dns.TypeA || question.Qtype == dns.TypeAAAA) && !q.CheckingDisabled && (q.IsEdns0() == nil || !q.IsEdns0().Do())
@@ -397,38 +438,15 @@ func (e *dnsEngine) answer(q *dns.Msg, role string) *dns.Msg {
 			rr.Header().Ttl = min(entry.TTL, rr.Header().Ttl) - elapsed
 		}
 	}
-	e.mu.Unlock()
 	if r == nil {
-		type result struct {
-			reply *dns.Msg
-			entry dnsEntry
-		}
-		resolve := func() (any, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
-			defer cancel()
-			// Strip untrusted client-supplied extra records, including EDNS client subnet.
-			m := new(dns.Msg).SetQuestion(question.Name, question.Qtype)
-			m.CheckingDisabled = q.CheckingDisabled
-			m.SetEdns0(1232, q.IsEdns0() != nil && q.IsEdns0().Do())
-			meta := entry
-			reply := c.resolve(ctx, m, name, role, &meta)
-			return result{reply, meta}, nil
-		}
-		// Only join equivalent address lookups. A shared reply is immutable:
-		// each requester gets its own transaction ID, question, TTL and truncation.
-		var value any
+		join := ""
 		if cacheable {
-			value, _, _ = pending.Do(key, resolve)
-		} else {
-			value, _ = resolve()
+			join = key
 		}
-		v := value.(result)
-		entry = v.entry
+		r, entry = e.lookupLocked(caller, join, q, role, entry)
 		entry.Time = start.UnixMilli()
-		if v.reply != nil {
-			r = v.reply.Copy()
-			r.Question[0] = question
-		}
+	} else {
+		e.mu.Unlock()
 	}
 	if r == nil {
 		r = fail
@@ -442,20 +460,23 @@ func (e *dnsEngine) answer(q *dns.Msg, role string) *dns.Msg {
 	entry.TTL = ttlOf(r)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.cfg != c {
+	if e.cfg != c || e.pending != pending || caller.Err() != nil ||
+		(entry.standalone && !dnsStandalone()) ||
+		(entry.Route != "" && entry.Route != "系统网络" && !currentDNSVersion(c.Version)) {
 		return fail
 	}
 	e.queries++
 	if entry.Hit {
 		e.hits++
-	} else if cacheable && entry.TTL > 0 && entry.Rule != "Hosts" && entry.Rule != "内网保护" && r.Rcode == dns.RcodeSuccess && len(r.Ns) == 0 {
+	} else if cacheable && entry.TTL > 0 && r.Rcode == dns.RcodeSuccess && len(r.Ns) == 0 &&
+		!(entry.BuiltinRule && (entry.Rule == "Hosts" || entry.Rule == "内网保护")) {
 		if c.TTL > 0 {
 			entry.TTL = min(entry.TTL, uint32(c.TTL))
 			for _, rr := range r.Answer {
 				rr.Header().Ttl = min(entry.TTL, rr.Header().Ttl)
 			}
 		}
-		if len(e.cache) >= c.Capacity {
+		if _, present := e.cache[key]; !present && len(e.cache) >= c.Capacity {
 			for k := range e.cache {
 				delete(e.cache, k)
 				break

@@ -60,6 +60,17 @@ public struct KernelSettings: Codable, Equatable, Sendable {
         }
     }
 
+    /// Display thresholds, scheduling and concurrency do not change an
+    /// individual sample. Keep the cache across those preference changes.
+    public func hasSameMeasurementSettings(as other: Self) -> Bool {
+        speedTest.effectiveURL == other.speedTest.effectiveURL &&
+        speedTest.timeout == other.speedTest.timeout &&
+        unifiedDelay == other.unifiedDelay && ipv6 == other.ipv6 &&
+        tcpConcurrent == other.tcpConcurrent && interfaceName == other.interfaceName &&
+        keepAlive == other.keepAlive && keepAliveIdle == other.keepAliveIdle &&
+        keepAliveInterval == other.keepAliveInterval && fingerprint == other.fingerprint
+    }
+
     public struct Geography: Codable, Equatable, Sendable {
         public var autoUpdate = true
         public var intervalHours = 168

@@ -85,11 +85,12 @@ struct ProcessTests {
         let after = try await api.proxies()
         precondition(after["wl_group"]?.now == "DIRECT")
         let url = URL(string: "http://127.0.0.1:\(target)/delay")!
-        let ms = try await api.delay(name: "DIRECT", url: url)
+        let generation = try await api.configs().generation
+        let ms = try await api.delay(name: "DIRECT", url: url, generation: generation)
         precondition(ms > 0)
 
         let slow = URL(string: "http://127.0.0.1:\(target)/slow")!
-        let batch = (0..<12).map { _ in Task { try await api.delay(name: "DIRECT", url: slow) } }
+        let batch = (0..<12).map { _ in Task { try await api.delay(name: "DIRECT", url: slow, generation: generation) } }
         try await Task.sleep(for: .milliseconds(250))
         let started = ContinuousClock.now
         _ = try await api.connections()

@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 
 from loopback import Lab, HOST, DOMAIN, bind, port, read, destination, address, connect
 
@@ -95,11 +96,13 @@ def config(*rules, auth=False):
 
 
 @contextmanager
-def core(payload, failure=False, program=None, command="run"):
+def core(payload, failure=False, program=None, command="run", links=None):
     global uds
     with tempfile.TemporaryDirectory(dir='/tmp') as work:
         uds = Path(work) / 'core.sock'
         env = {'HOME': work, 'TMPDIR': work, 'PATH': '/usr/bin:/bin'}
+        if links:
+            env['WAYLINE_DNS_DIR'] = links
         if race_check:
             env['GORACE'] = 'log_path=./race-report atexit_sleep_ms=50'
         data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
@@ -143,6 +146,307 @@ def routed(*rules, selected='A'):
     cfg['proxy-groups'] = [{'name': 'Pick', 'type': 'select', 'proxies': ['A', 'B'],
                             'empty-fallback': 'REJECT', 'default-selected': selected}]
     return cfg
+
+
+def check_rule_order(*targets):
+    rules = api('/rules')['rules']
+    assert [(rule['index'], rule['proxy']) for rule in rules] == list(enumerate((*targets, 'DIRECT')))
+
+
+def smart_direct(worker, links):
+    # The direct resolver is also a sibling-only UDS. Prime that exact cache
+    # before any proxy exists. The system resolver has a different cache key.
+    def standalone(label, delivered):
+        question = bytes([len(label)]) + label + b'\x07example\x03org\0\0\1\0\1'
+        data = struct.pack('!6H', 1, 256, 1, 0, 0, 0) + question
+        with subprocess.Popen(['/usr/bin/nc', '-U', str(Path(links) / 'direct')],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+            client.stdin.write(struct.pack('!H', len(data)) + data)
+            client.stdin.flush()
+            assert select.select([client.stdout], [], [], 8)[0]
+            reply = client.stdout.read(int.from_bytes(client.stdout.read(2), 'big'))
+            if delivered:
+                assert reply[3] & 15 == 0 and reply[-4:] == socket.inet_aton(HOST)
+            else:
+                assert reply[3] & 15 == 2 and reply[6:8] == bytes(2)
+
+    def install(version='', direct=''):
+        def server(key, route):
+            return dict(ID=key, Enabled=True, Transport='TCP', Address=f'{HOST}:{lab.smart}', Route=route)
+        settings = dict(Strategy='smart', ForeignWhenConnected=True, Direct=direct, Foreign='remote',
+                        Primary=['local'], Domestic=['local'], Cache=True, Capacity=16, Plaintext=True,
+                        Servers=[server('local', 'direct'), server('remote', 'main')])
+        request = dict(Op='update', Config=settings, Canary='canary.example.org',
+                       Version=version, Routes={'main': 'Pick'} if version else {})
+        worker.stdin.write(json.dumps(request).encode() + b'\n')
+        worker.stdin.flush()
+        assert select.select([worker.stdout], [], [], 5)[0] and json.loads(worker.stdout.readline())['OK']
+
+    def denied(host):
+        token = secrets.token_bytes(16)
+        with connect(mixed) as client:
+            assert handshake(client, target, host)
+            try:
+                client.sendall(token)
+                assert not client.recv(16), 'DIRECT used the disconnected DNS policy'
+            except (ConnectionResetError, BrokenPipeError):
+                pass
+        assert token not in lab.receipts
+
+    start, attempts = len(lab.dns_paths), len(lab.attempts)
+    install()
+    standalone(b'warm', True)
+    standalone(b'warm', True)
+    assert lab.dns_paths[start:] == ['']
+    lab.dns_held.clear()
+    lab.dns_release.clear()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(standalone, b'pending', False)
+        try:
+            assert lab.dns_held.wait(4)
+            with core(routed('DOMAIN-SUFFIX,example.org,DIRECT', 'DOMAIN-SUFFIX,example.cn,DIRECT',
+                             'NETWORK,TCP,REJECT'), links=links):
+                version = api('/configs')['wayline-dns-version']
+                lab.dns_release.set()
+                pending.result()
+                denied('cold.example.org')
+                denied('warm.example.org')
+                assert lab.dns_paths[start:] == ['', ''] and len(lab.attempts) == attempts
+                probe('', 'local.example.cn')
+                assert lab.dns_paths[start:] == ['', '', '']
+                install(direct='local')
+                probe('', 'cold.example.org')
+                assert lab.dns_paths[start:] == [''] * 4 and len(lab.attempts) == attempts
+                install(version)
+                for host in ('cold.example.org', 'cold.example.org', 'warm.example.org', 'pending.example.org'):
+                    probe('', host)
+                assert lab.dns_paths[start:] == [''] * 4 + ['A'] * 3
+                assert lab.attempts[attempts:] == [('A', 1, HOST, lab.smart)] * 3
+        finally:
+            lab.dns_release.set()
+    print('PASS smart DIRECT: standalone, pending, cold/warm, domestic, explicit and main DNS', flush=True)
+
+
+def dns_routes():
+    # Real sibling processes, a versioned UDS and a synthetic TCP DNS server.
+    # Compare DNS traffic with URLTest through the same loaded proxy identity.
+    with tempfile.TemporaryDirectory(dir='/private/tmp') as links:
+        env = {'HOME': links, 'TMPDIR': links, 'PATH': '/usr/bin:/bin', 'WAYLINE_DNS_DIR': links}
+        if race_check:
+            env['GORACE'] = 'log_path=./race-report atexit_sleep_ms=50'
+        with subprocess.Popen(['/usr/bin/sandbox-exec', '-p', SANDBOX, binary, 'dns'],
+                              cwd=links, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as worker:
+            def query(version, route, expected):
+                before = len(lab.dns_paths)
+                server = dict(Transport='TCP', Route='sample', Address=f'{HOST}:{lab.dns}')
+                request = dict(Op='measure', Config={}, Domain='example.com', Kind='A', Tests=[server],
+                               Routes={'sample': route}, Version=version)
+                worker.stdin.write(json.dumps(request).encode() + b'\n')
+                worker.stdin.flush()
+                assert select.select([worker.stdout], [], [], 7)[0], 'DNS worker timeout'
+                row, = json.loads(worker.stdout.readline())['Records']
+                assert row['Route'] == 'sample'
+                attempt, = row['Probe']['Attempts']
+                if expected:
+                    assert row['Address'] == {'A': '192.0.2.11', 'B': '192.0.2.12'}[expected]
+                    assert attempt['Connected'] and attempt['Chain'][0] == expected
+                    assert lab.dns_paths[before:] == [expected]
+                else:
+                    assert not row['Address'] and not attempt['Connected']
+                    assert len(lab.dns_paths) == before
+
+            try:
+                with core(routed(), links=links):
+                    first = api('/configs')['wayline-dns-version']
+                    query(first, 'Pick', 'A')
+                    api('/proxies/Pick', 'PUT', {'name': 'B'}, 204)
+                    second = api('/configs')['wayline-dns-version']
+                    assert first != second
+                    query(first, 'Pick', None)
+                    query(second, 'Pick', 'B')
+                    query(second, 'missing', None)
+                    before = len(lab.attempts)
+                    delay = f'/proxies/B/delay?timeout=2000&url=http://{HOST}:{lab.target}/check'
+                    api(delay, status=400)
+                    api(delay + '&generation=1', status=503)
+                    assert len(lab.attempts) == before
+                    api(delay + '&generation=2')
+                    assert lab.attempts[before:] == [('B', 1, HOST, lab.target)]
+                    query(second, 'B', 'B')
+                with core(routed(), command='measure', links=links):
+                    third = api('/configs')['wayline-dns-version']
+                    assert third and third not in (first, second)
+                    query(second, 'B', None)
+                    query(third, 'A', 'A')
+                # A real resolver sibling serves only the synthetic core and loopback clients.
+                # Do not publish to the system. Exercise cache hits and pending work separately.
+                with core(routed('NETWORK,TCP,A'), links=links):
+                    version = api('/configs')['wayline-dns-version']
+                    server = dict(ID='fixture', Enabled=True, Transport='TCP', Route='sample',
+                                  Address=f'{HOST}:{lab.dns}')
+                    settings = dict(Primary=['fixture'], Servers=[server], Plaintext=True, Cache=True, Capacity=16)
+
+                    def configure(op, protected=False):
+                        request = dict(Op=op, Canary='canary.example.org', Config=settings,
+                                       Routes={'sample': 'Pick'} if version else {}, Version=version,
+                                       Network=dict(Protected=['example.org'] if protected else []))
+                        worker.stdin.write(json.dumps(request).encode() + b'\n')
+                        worker.stdin.flush()
+                        assert select.select([worker.stdout], [], [], 5)[0]
+                        result = json.loads(worker.stdout.readline())
+                        assert result['OK']
+                        return result['Port']
+
+                    resolver = configure('start')
+
+                    def lookup(label, expected):
+                        question = bytes([len(label)]) + label + b'\x07example\x03org\0\0\1\0\1'
+                        data = struct.pack('!6H', 1, 256, 1, 0, 0, 0) + question
+                        with connect(resolver) as client:
+                            client.sendall(struct.pack('!H', len(data)) + data)
+                            reply = read(client, int.from_bytes(read(client, 2), 'big'))
+                            if expected:
+                                assert reply[3] & 15 == 0 and reply[-4:] == socket.inet_aton(expected)
+                            else:
+                                assert reply[3] & 15 == 2 and reply[6:8] == bytes(2)
+
+                    before = len(lab.dns_paths)
+                    lookup(b'warm', '192.0.2.11')
+                    lookup(b'warm', '192.0.2.11')
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        late = pool.submit(lookup, b'pending', None)
+                        try:
+                            assert lab.dns_held.wait(3)
+                            reload(routed('NETWORK,TCP,B', selected='B'))
+                            previous, version = version, api('/configs')['wayline-dns-version']
+                            assert version != previous
+                            lookup(b'warm', None)  # Retired tag cannot serve even a cache hit.
+                            configure('update', protected=True)
+                            lookup(b'warm', None)
+                        finally:
+                            lab.dns_release.set()
+                        late.result()
+                    assert lab.dns_paths[before:] == ['A', 'A']
+                    configure('update')
+                    lookup(b'warm', '192.0.2.12')
+                    lookup(b'pending', '192.0.2.12')
+                    assert lab.dns_paths[before:] == ['A', 'A', 'B', 'B']
+                    probe('B')
+
+                    # Ask the linked rule resolver only when the predicate permits it.
+                    # The SOCKS endpoint handles the domain without a local target lookup.
+                    for flag, count, path in [(',no-resolve', 0, 'A'), ('', 1, 'B')]:
+                        reload(routed('IP-CIDR,192.0.2.0/24,B' + flag, 'NETWORK,TCP,A', selected='B'))
+                        version = api('/configs')['wayline-dns-version']
+                        configure('update')
+                        check_rule_order('B', 'A')
+                        start = len(lab.dns_paths)
+                        probe(path, 'route.example.org')
+                        assert lab.dns_paths[start:] == ['B'] * count
+                    reload(routed('DOMAIN-REGEX,[,A'), status=400)
+                    assert api('/configs')['wayline-dns-version'] == version
+                    probe('B', 'route.example.org')
+                    assert len(lab.dns_paths) == start + 1
+                # The resolver survives a controlled restart. Exercise real TCP
+                # flows before the host has acknowledged each newly installed graph.
+                def graph(flag='', selected='A'):
+                    return routed('IP-CIDR,192.0.2.0/24,B' + flag, 'NETWORK,TCP,A', selected=selected)
+
+                def gated():
+                    before = len(lab.attempts)
+                    queries = len(lab.dns_paths)
+                    for host in ['route.example.org', 'cold.example.org']:
+                        probe(None, host)
+                    assert not any(n == target for _, _, _, n in lab.attempts[before:]), 'IP rule bypass'
+                    assert len(lab.dns_paths) == queries, 'stale DNS queried'
+                    probe('A')  # Numeric destinations need no DNS.
+
+                def admit(path):
+                    version_before = len(lab.dns_paths)
+                    configure('update')
+                    for _ in range(2):
+                        probe('B', 'route.example.org')
+                    assert lab.dns_paths[version_before:] == [path], 'expected one cold and one cached lookup'
+
+                def traffic_during_reload():
+                    nonlocal version
+                    ready, denied, stop = Event(), Event(), Event()
+                    before = len(lab.attempts)
+
+                    def stream():
+                        while not stop.is_set():
+                            token = secrets.token_bytes(16)
+                            with connect(mixed) as client:
+                                assert handshake(client, target, 'route.example.org')
+                                try:
+                                    client.sendall(token)
+                                    assert read(client, 16) == token
+                                except (ConnectionResetError, BrokenPipeError, EOFError):
+                                    assert token not in lab.receipts
+                                    denied.set()
+                                    continue
+                                assert lab.receipts[token] == 'B', 'wrong exit during reload'
+                                ready.set()
+
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        active = pool.submit(stream)
+                        try:
+                            assert ready.wait(4)
+                            reload(graph(selected='B'))
+                            version = api('/configs')['wayline-dns-version']
+                            assert denied.wait(4)
+                            ready.clear()
+                            configure('update')
+                            assert ready.wait(4)
+                        finally:
+                            stop.set()
+                            active.result()
+                    assert all(name == 'B' for name, _, _, n in lab.attempts[before:] if n == target)
+
+                for standalone in (True, False):
+                    if standalone:
+                        version = ''
+                        configure('update')
+                    with core(graph(), links=links):
+                        version = api('/configs')['wayline-dns-version']
+                        gated()
+                        admit('A')
+                        lab.dns_held.clear()
+                        lab.dns_release.clear()
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            before = len(lab.attempts)
+                            pending = pool.submit(probe, None, 'pending.example.org')
+                            try:
+                                assert lab.dns_held.wait(3)
+                                api('/proxies/Pick', 'PUT', {'name': 'B'}, 204)
+                            finally:
+                                lab.dns_release.set()
+                            pending.result()
+                            assert not any(n == target for _, _, _, n in lab.attempts[before:])
+                        version = api('/configs')['wayline-dns-version']
+                        gated()
+                        admit('B')
+                        reload(graph(selected='A'))
+                        version = api('/configs')['wayline-dns-version']
+                        gated()
+                        admit('A')
+                        traffic_during_reload()
+                        reload(graph(',no-resolve'))
+                        version = api('/configs')['wayline-dns-version']
+                        start = len(lab.dns_paths)
+                        probe('A', 'route.example.org')
+                        configure('update')
+                        probe('A', 'route.example.org')
+                        assert len(lab.dns_paths) == start
+                smart_direct(worker, links)
+                print('PASS DNS admission: standalone, restart, PUT, reload, in-flight, cold/warm, no-resolve', flush=True)
+                print('PASS concurrent DNS, reload, protected network, cache retirement and no-resolve 0/1', flush=True)
+            finally:
+                worker.stdin.close()
+                worker.wait(timeout=5)
+            assert worker.returncode == 0 and not list(Path(links).glob('race-report.*'))
+    print('PASS live and temporary DNS identity, selector change and stale route rejection', flush=True)
 
 
 def reload(payload, status=204):
@@ -307,7 +611,7 @@ def tcp_cases():
             dict(graph, **{'port': port(h), 'socks-port': port(s), 'mixed-port': port(m)}), command='measure'):
         info = api('/configs')
         assert not any(info[k] for k in ('mixed-port', 'port', 'socks-port'))
-        path = f'/proxies/A/delay?url=http://{HOST}:{target}/204&timeout=60000'
+        path = f'/proxies/A/delay?generation=1&url=http://{HOST}:{target}/204&timeout=60000'
         with ThreadPoolExecutor(max_workers=20) as workers:
             assert all(result['delay'] > 0 for result in workers.map(api, [path] * 20))
         api('/connections', status=403)
@@ -346,7 +650,7 @@ with socket.socket(socket.AF_UNIX) as s:
         pass
 """, str(uds)], timeout=5, check=True, cwd=uds.parent, env={'HOME': str(uds.parent)})
         assert api('/proxies/Pick')['now'] == 'A'
-        assert api(f'/proxies/A/delay?url=http://{HOST}:{target}/204&timeout=3000')['delay'] > 0
+        assert api(f'/proxies/A/delay?generation=1&url=http://{HOST}:{target}/204&timeout=3000')['delay'] > 0
         check = dict(address=f'http://{HOST}:{target}/204', method='GET', timeout=2, generation=1)
         report = api('/wayline/check', 'POST', check)
         assert report['Code'] == 204 and report['Exit'] == 'A' and report['Rule']
@@ -427,6 +731,36 @@ def lifecycle():
         probe('')
     assert child.returncode == 0
     print('PASS partial startup, listener/auth reload rejected, EOF, TERM, KILL and restart', flush=True)
+
+
+def provider_routes():
+    def graph(pool, group, rule_set, server):
+        cfg = config('RULE-SET,' + rule_set + ',' + group, 'NETWORK,TCP,REJECT')
+        member = dict(name='Member', type='socks5', server=HOST, port=server)
+        cfg['proxy-providers'] = {pool: dict(type='inline', payload=[member])}
+        cfg['proxy-groups'] = [{'name': group, 'type': 'select', 'use': [pool],
+                                'empty-fallback': 'REJECT', 'default-selected': 'Member'}]
+        cfg['rule-providers'] = {rule_set: dict(type='inline', behavior='classical',
+                                                payload=['DOMAIN,' + DOMAIN])}
+        return cfg
+
+    first = graph('Pool', 'Pick', 'Rules', lab.a)
+    renamed = graph('Pool2', 'Pick2', 'Rules2', lab.b)
+    with core(first):
+        check_rule_order('Pick', 'REJECT')
+        probe('A', DOMAIN)
+        reload(renamed, status=409)
+        probe('A', DOMAIN)
+    with core(renamed):
+        check_rule_order('Pick2', 'REJECT')
+        probe('B', DOMAIN)
+        probe(None)
+        reload(routed('NETWORK,TCP,A'), status=409)
+        probe('B', DOMAIN)
+    with core(routed('NETWORK,TCP,A')):
+        probe('A', DOMAIN)
+        assert all('Pick2' not in item for item in api('/proxies')['proxies'])
+    print('PASS renamed inline pool and classical rules, rejected hot swap, restart and removal A/B/A', flush=True)
 
 
 def concurrent_reload():
@@ -565,6 +899,8 @@ def main():
             return
         if not race_check:
             lifecycle()
+        dns_routes()
+        provider_routes()
         udp_cases()
         tcp_cases()
         concurrent_reload()

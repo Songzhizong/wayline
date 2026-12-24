@@ -20,6 +20,11 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
 
     public init(bridge: Bridge) { self.bridge = bridge }
 
+    private func activate(_ state: Bridge.State) {
+        active = state
+        bridge.didActivate(state)
+    }
+
     public func apply(_ input: RuntimeConfiguration, profile: String = "", labels: [String:String] = [:],
                       restart: Bool = false, isCurrent: @escaping @Sendable () async -> Bool = { true }) async throws -> RuntimeStatus {
         try Task.checkCancellation()
@@ -46,10 +51,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             try Task.checkCancellation()
             switch result {
             case .verified(let state):
-                active = state
+                activate(state)
                 return state.status
             case .ready(let candidate):
-                return try await install(candidate, restart: restart, token: token)
+                return try await install(candidate, restart: restart, token: token, isCurrent: isCurrent)
             }
         }
         pending = task
@@ -59,7 +64,8 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         } catch { throw RuntimeFailure.sanitized(error) }
     }
 
-    private func install(_ next: Bridge.Candidate, restart: Bool, token: UUID) async throws -> RuntimeStatus {
+    private func install(_ next: Bridge.Candidate, restart: Bool, token: UUID,
+                         isCurrent: @Sendable () async -> Bool) async throws -> RuntimeStatus {
         installing = true
         defer { installing = false }
         let old = active
@@ -68,7 +74,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             try Task.checkCancellation()
             guard operation == token else { throw CancellationError() }
             if verified.status.session != old?.status.session { connections.removeAll() }
-            active = verified
+            activate(verified)
             return verified.status
         } catch let rejection as CoreRejection {
             throw rejection.reason
@@ -79,12 +85,17 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             connections.removeAll()
             await bridge.stop()
             if old == nil, let failure = error as? RuntimeFailure, failure.isStartupFailure { throw failure }
-            guard let old, draining == nil else { throw RuntimeFailure.failed }
-            let recovery = Task { try await bridge.restore(old) }
+            // A superseding apply or revocation can arrive while the write or
+            // shutdown is in flight. Never restart a listener on a stale grant.
+            guard let old, await isCurrent(), !Task.isCancelled, operation == token, draining == nil else {
+                throw RuntimeFailure.failed
+            }
             do {
-                let restored = try await recovery.value
-                guard draining == nil else { throw CancellationError() }
-                active = restored
+                let restored = try await bridge.restore(old, after: next, isCurrent: isCurrent)
+                guard await isCurrent(), !Task.isCancelled, operation == token, draining == nil else {
+                    throw CancellationError()
+                }
+                activate(restored)
             }
             catch { await bridge.stop(); throw RuntimeFailure.failed }
             throw RuntimeFailure.restored
@@ -115,11 +126,17 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
 
     public func latencyMilliseconds(for node: ProxyNode) async throws -> Int? {
         guard let live = active, !changing else { throw RuntimeFailure.unavailable }
-        let ms: Int?
-        do { ms = try await bridge.latencyMilliseconds(for: node, in: live) }
-        catch { throw RuntimeFailure.sanitized(error) }
-        guard !changing, active?.status.revision == live.status.revision else { throw CancellationError() }
-        return ms
+        let stamp = operation
+        try Task.checkCancellation()
+        let result: Result<Int?, Error>
+        do { result = .success(try await bridge.latencyMilliseconds(for: node, in: live)) }
+        catch { result = .failure(RuntimeFailure.sanitized(error)) }
+        // A late rejection or timeout is no more current than a late success.
+        try Task.checkCancellation()
+        guard !changing, operation == stamp, active?.status.revision == live.status.revision else {
+            throw CancellationError()
+        }
+        return try result.get()
     }
 
     public func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply {

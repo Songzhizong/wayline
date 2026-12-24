@@ -35,7 +35,7 @@ struct DNSOutletPicker: View {
             .onChange(of: open) { if !open { focused = true } }
         }
         .onChange(of: [server.address, server.transport, server.bootstrap]) { tests.stop(reset: true) }
-        .onChange(of: model.local?.status?.revision) { reload() }
+        .onChange(of: model.probeContext) { reload() }
         .onChange(of: model.overview?.generation) { reload() }
         .onChange(of: model.overview?.configurations.map(\.snapshotID)) { reload() }
         .onDisappear { tests.stop() }

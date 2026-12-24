@@ -307,9 +307,11 @@ final class OverviewModel {
         if let old = lastInput,
            !old.items.elementsEqual(input.items, by: { $0.id == $1.id && $0.cacheID == $1.cacheID }) ||
            old.revisions != input.revisions ||
-           old.failed != input.failed || old.kernel.speedTest.effectiveURL != input.kernel.speedTest.effectiveURL ||
-           old.kernel.speedTest.timeout != input.kernel.speedTest.timeout {
+           old.failed != input.failed || !old.kernel.hasSameMeasurementSettings(as: input.kernel) {
             nodes.clearDelays()
+        } else if let old = lastInput, old.profile != input.profile {
+            // A late response cannot describe the newly selected profile.
+            nodes.cancelMeasurement()
         }
         lastInput = input
         generation = UUID()

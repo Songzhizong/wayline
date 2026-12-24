@@ -4,22 +4,22 @@ import WaylineDomain
 /// Each worker owns one sequential DNS child. A separate measurement core may
 /// provide its own private dial socket without publishing any live route names.
 public struct DNSMeasurement: Sendable {
-    let routes: [String:String]
+    let routes: DNSRoutes
     let directory: String?
     public let close: @Sendable () async -> Void
 
-    init(routes: [String:String], directory: String?, close: @escaping @Sendable () async -> Void) {
-        self.routes = routes
+    init(routes: [String:String], directory: String?, version: String?, close: @escaping @Sendable () async -> Void) {
+        self.routes = DNSRoutes(names: routes, version: version)
         self.directory = directory
         self.close = close
     }
 
-    public init(liveRoutes: [String:String]) {
-        self.init(routes: liveRoutes, directory: nil, close: {})
+    public init(liveRoutes: DNSRoutes) {
+        self.init(routes: liveRoutes.names, directory: nil, version: liveRoutes.version, close: {})
     }
 
     public func run(_ ids: [String], server: DNSServer, config: DNSSettings, network: DNSNetwork,
-                    receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async {
+                    receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Bool) async {
         let workers = (0..<min(5, ids.count)).map { _ in DNSProcess(probeDirectory: directory) }
         await withTaskGroup(of: (Int, String, DNSRecord?).self) { group in
             var queue = ids.makeIterator()
@@ -30,7 +30,7 @@ public struct DNSMeasurement: Sendable {
                     var target = server
                     target.route = id
                     var request = DNSRequest("measure", config: config, network: network,
-                                             routes: routes[id].map { [id: $0] } ?? [:])
+                                             routes: DNSRoutes(names: routes.names[id].map { [id: $0] } ?? [:], version: routes.version))
                     request.domain = "example.com"
                     request.tests = [target]
                     do {
@@ -46,7 +46,12 @@ public struct DNSMeasurement: Sendable {
             for slot in workers.indices { schedule(slot) }
             while let (slot, id, row) = await group.next() {
                 guard !Task.isCancelled else { continue }
-                await receive(id, row)
+                // The owner checks both the live graph and network snapshot
+                // before publishing a result or starting another query.
+                guard await receive(id, row) else {
+                    group.cancelAll()
+                    break
+                }
                 schedule(slot)
             }
         }

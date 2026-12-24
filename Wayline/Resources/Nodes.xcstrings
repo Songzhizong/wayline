@@ -58,7 +58,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld is normal"
+            "value" : "%lld OK"
           }
         },
         "zh-Hans" : {
@@ -75,7 +75,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld timeout"
+            "value" : "%lld timed out"
           }
         },
         "zh-Hans" : {
@@ -92,7 +92,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld high delay"
+            "value" : "%lld slow"
           }
         },
         "zh-Hans" : {
@@ -126,7 +126,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Just measured the speed"
+            "value" : "Just tested"
           }
         },
         "zh-Hans" : {
@@ -364,7 +364,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recent speed measurement "
+            "value" : "Tested "
           }
         },
         "zh-Hans" : {

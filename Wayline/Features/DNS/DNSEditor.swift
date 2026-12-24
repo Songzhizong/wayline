@@ -20,7 +20,8 @@ struct DNSEditor: View {
     @ViewState var until = Date.now.addingTimeInterval(3600)
     @ViewState var error: String?
     @ViewState var result = ""
-    @ViewState var testing = false
+    @ViewState private var testTask: Task<Void, Never>?
+    private var testing: Bool { testTask != nil }
     @ViewState var example = ""
     var colors: WaylineTheme.Palette { theme.colors }
     var labels: [String:String] { Dictionary(uniqueKeysWithValues: draft.servers.map { ($0.id,$0.name + ($0.enabled ? "" : String(localized: "（已停用）", table: "DNS"))) }) }
@@ -70,6 +71,8 @@ struct DNSEditor: View {
             }
         }
         .onAppear { model.refresh(); model.reloadHosts() }
+        .onChange(of: model.probeContext) { cancelTest() }
+        .onDisappear { cancelTest() }
     }
 
     private var editor: some View {
@@ -182,10 +185,10 @@ struct DNSEditor: View {
                 if let ms = sample?.ms { return "NOERROR · \(ms) ms" }
                 return sample?.detail ?? String(localized: "失败")
             }
-            let rows = try await model.probe("example.com",servers:[server],draft:data)
-            return rows.first.map { "\($0.status) · \($0.ms) ms" } ?? String(localized: "测试失败", table: "DNS")
+            let rows = try await model.probe("example.com", servers: [server], draft: data, testingServers: true)
+            return rows.first.map { "\(DNSRecord.statusTitle($0.status)) · \($0.ms) ms" } ?? String(localized: "测试失败", table: "DNS")
         }
-        .onChange(of: server) { result = "" }
+        .onChange(of: server) { cancelTest() }
     }
     @ViewBuilder private var ruleForm: some View {
         HStack {
@@ -223,21 +226,34 @@ struct DNSEditor: View {
             guard host.enabled else { throw DNSIssue(String(localized: "请先启用映射。", table: "DNS")) }
             let kind = host.addresses.dnsWords.allSatisfy { $0.contains(":") } ? "AAAA" : "A"
             let rows = try await model.probe(host.name,kind:kind,servers:[DNSServer("policy")],https:true,draft:data)
-            return rows.first?.status ?? String(localized: "测试失败", table: "DNS")
+            return rows.first.map { DNSRecord.statusTitle($0.status) } ?? String(localized: "测试失败", table: "DNS")
         }
-        .onChange(of: host) { result = "" }
+        .onChange(of: host) { cancelTest() }
     }
+    private func cancelTest() {
+        testTask?.cancel()
+        testTask = nil
+        result = ""
+    }
+
     private func testBar(_ title:String, run: @escaping @MainActor () async throws -> String) -> some View {
         HStack {
             Text(result).foregroundStyle(colors.muted)
             Spacer()
             Button(title,systemImage:"arrow.clockwise") {
-                testing = true; error = nil
-                Task {
-                    defer { testing = false }
-                    do { result = try await run() } catch { self.error = error.localizedDescription }
+                guard !testing else { return }
+                error = nil
+                result = ""
+                testTask = Task {
+                    defer { if !Task.isCancelled { testTask = nil } }
+                    do {
+                        let value = try await run()
+                        if !Task.isCancelled { result = value }
+                    } catch {
+                        if !Task.isCancelled { self.error = error.localizedDescription }
+                    }
                 }
-            }.buttonStyle(.waylineSecondary)
+            }.buttonStyle(.waylineSecondary).disabled(testing)
         }
     }
 }

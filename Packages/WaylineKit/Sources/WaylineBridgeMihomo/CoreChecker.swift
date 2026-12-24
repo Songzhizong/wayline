@@ -19,6 +19,7 @@ struct CoreChecker: Sendable {
         struct Issue: Decodable, Sendable {
             let code: String
             let section: String?
+            let group: Int?
             let index: Int?
         }
         let schemaVersion: Int

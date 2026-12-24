@@ -1,6 +1,79 @@
 
 // Optional real-engine session in a disposable, locally signed app bundle.
 private extension MenuSessionTests {
+    static func ruleDiagnostic() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        var environment = AppEnvironment.localTest
+        environment.runtime = AppEnvironment.bundledRuntime(root: root)
+        environment.repository = SubscriptionFiles(data: root, subscriptions: root.appending(path: "sources"))
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let url = root.appending(path: "sample.yaml")
+        try Data("rules: ['NETWORK,UDP,REJECT', 'DOMAIN-REGEX,[marker,REJECT', 'MATCH,DIRECT']".utf8).write(to: url)
+        await session.subscriptions.importFiles([url])
+        try await waitFor("未读取示例配置") { model.configurations.count == 1 }
+        model.profile = model.configurations[0].key
+        model.mode = .rule
+        guard let port = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试端口") }
+        model.settings.update { $0.proxy.mixedPort.port = port }
+        try await waitFor("规则未排入候选") {
+            model.effective?.rules?.rows.count == 2 && model.isCurrent(model.generation, store: session.subscriptions)
+        }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: MainWindow(session: session))
+        window.contentView = host
+        window.orderBack(nil)
+        model.settings.startLocal()
+        try await waitFor("未收到内核诊断") { model.local?.message != nil || model.local?.status != nil }
+        let english = CommandLine.arguments[3] == "en"
+        let expected = english ? "Original rule 2 failed core validation." : "原始规则第 2 条未通过内核校验。"
+        guard model.local?.status == nil, model.local?.message == expected else {
+            await model.local?.stop()
+            throw Failure("规则来源、区段序号或本地化错误")
+        }
+        for (appearance, width) in [(NSAppearance.Name.aqua, 1100.0), (.darkAqua, 900.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 620))
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            guard host.bounds.width <= width + 1 else { throw Failure("规则错误提示超出窗口") }
+        }
+        window.selectNextKeyView(nil)
+        guard window.firstResponder !== window else { throw Failure("键盘焦点未进入窗口") }
+        print("PASS localized rule diagnostic, no listener, light and dark window")
+        let invalid = model.profile
+        let valid = root.appending(path: "valid.yaml")
+        try Data("""
+        proxy-groups: [{name: Sample, type: select, proxies: [REJECT, DIRECT]}]
+        rules: ['MATCH,Sample']
+        """.utf8).write(to: valid)
+        await session.subscriptions.importFiles([valid])
+        try await waitFor("未读取第二份配置") { model.configurations.count == 2 }
+        guard let good = model.configurations.first(where: { $0.key != invalid }) else { throw Failure("配置缺失") }
+        model.profile = good.key
+        try await waitFor("未准备可用配置") {
+            model.current?.defaultOutlet != nil && model.isCurrent(model.generation, store: session.subscriptions)
+        }
+        model.settings.startLocal()
+        try await waitFor("未启动可用配置") { model.power.phase == .localOnly && session.dns.routes["main"] != nil }
+        let previous = session.dns.routeSnapshot
+        let revision = model.local?.status?.revision
+        model.profile = invalid
+        try await waitFor("未拒绝错误候选") {
+            model.local?.applying == false && model.local?.message != nil && model.current?.key == invalid
+        }
+        let retained = session.dns.routeSnapshot == previous && model.local?.status?.revision == revision
+        await model.local?.stop()
+        guard retained, session.dns.routes.isEmpty else { throw Failure("拒绝候选或停止后主要出口映射错误") }
+        print("PASS rejected profile retains verified DNS primary, stop withdraws it")
+    }
+
     static func localApp() async throws {
         guard let relayPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试中转端口") }
         try await localChain(relayPort)

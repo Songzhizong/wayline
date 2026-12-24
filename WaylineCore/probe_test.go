@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -59,7 +60,7 @@ func TestDelayCustomHTTPS(t *testing.T) {
 	defer tunnel.UpdateProxies(prev, providers)
 	rt := &localRuntime{active: cfg, delays: make(chan struct{}, 1)}
 	rt.ready.Store(true)
-	path := "/proxies/DIRECT/delay?timeout=3000&url=" + url.QueryEscape(target.URL+"/probe")
+	path := "/proxies/DIRECT/delay?generation=0&timeout=3000&url=" + url.QueryEscape(target.URL+"/probe")
 	for _, delayOnly := range []bool{false, true} {
 		rt.delayOnly = delayOnly
 		w := httptest.NewRecorder()
@@ -136,12 +137,20 @@ func TestDelayUsesNativeHistory(t *testing.T) {
 	rt := serviceTestRuntime(t, cfg)
 	target := server.URL + "/check"
 	proxy := cfg.Proxies["DIRECT"]
-	before := len(proxy.DelayHistory())
+	// Keep a native control sample and verify that the controller performs
+	// two new HEADs without replacing that sample or following the redirect.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	native, err := proxy.URLTest(ctx, target, nil)
+	before := proxy.DelayHistory()
+	if err != nil || native == 0 || calls.Load() != 2 || len(before) != 1 || before[0].Delay != native || proxy.LastDelayForTestUrl(target) != native {
+		t.Fatal("missing native control sample")
+	}
 	w := httptest.NewRecorder()
-	rt.delay(w, httptest.NewRequest("GET", "/proxies/DIRECT/delay?timeout=60000&url="+url.QueryEscape(target), nil), "DIRECT")
+	rt.delay(w, httptest.NewRequest("GET", "/proxies/DIRECT/delay?generation=0&timeout=60000&url="+url.QueryEscape(target), nil), "DIRECT")
 	var result struct{ Delay uint16 }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Delay == 0 || calls.Load() != 2 ||
-		len(proxy.DelayHistory()) != before+1 || proxy.LastDelayForTestUrl(target) != result.Delay {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Delay == 0 || calls.Load() != 4 ||
+		!slices.Equal(proxy.DelayHistory(), before) || !slices.Equal(proxy.ExtraDelayHistories()[target].History, before) {
 		t.Fatalf("native URLTest not reflected: status=%d calls=%d", w.Code, calls.Load())
 	}
 }
@@ -165,7 +174,7 @@ func TestDelayRespectsNativeTimeout(t *testing.T) {
 	}
 	rt := serviceTestRuntime(t, cfg)
 	w := httptest.NewRecorder()
-	rt.delay(w, httptest.NewRequest("GET", "/proxies/DIRECT/delay?timeout=400&url="+url.QueryEscape(server.URL), nil), "DIRECT")
+	rt.delay(w, httptest.NewRequest("GET", "/proxies/DIRECT/delay?generation=0&timeout=400&url="+url.QueryEscape(server.URL), nil), "DIRECT")
 	if w.Code != 504 || count.Load() != 2 {
 		t.Fatalf("unexpected timeout status=%d calls=%d", w.Code, count.Load())
 	}

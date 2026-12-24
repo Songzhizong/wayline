@@ -14,18 +14,24 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
     public let library: PersonalLibrary
     public let settings: AppSettings
     public let target: CompilationTarget
+    /// Binds recovery to the network observed by the host, never emitted in YAML.
+    package let networkRevision: UUID?
+    /// Stable identity, resolved against this candidate's authorized outlets.
+    package let dnsPrimary: String?
     /// Display metadata only. Never emitted into the core configuration.
     public let outletRegions: [String: ServerRegion]
     package let login: (id: UUID, value: ProxyLogin)?
 
     public init(configuration: EffectiveConfiguration, documents: [UUID: SourceDocument],
                 library: PersonalLibrary, settings: AppSettings, target: CompilationTarget, login: (id: UUID, value: ProxyLogin)? = nil,
-                outletRegions: [String: ServerRegion] = [:]) {
+                outletRegions: [String: ServerRegion] = [:], networkRevision: UUID? = nil, dnsPrimary: String? = nil) {
         self.configuration = configuration
         self.documents = documents
         self.library = library
         self.settings = settings
         self.target = target
+        self.networkRevision = networkRevision
+        self.dnsPrimary = dnsPrimary
         self.outletRegions = outletRegions
         self.login = login
     }
@@ -40,18 +46,49 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
     }
 }
 
+/// Zero-based positions within an immutable candidate. Group ordinals refer
+/// to definitions in the merged source, never the kernel's enumeration order.
+public struct RuleLocation: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case rules, original, prepend, append, fallback, subRule, ruleProvider
+        case personal(UUID), preference(SettingID)
+    }
+
+    public let kind: Kind
+    public let source: UUID?
+    public let version: UUID?
+    public let revision: Int?
+    public let group: Int?
+    public let index: Int?
+    public let protection: Bool
+
+    package init(_ kind: Kind, source: UUID? = nil, version: UUID? = nil, revision: Int? = nil,
+                 group: Int? = nil, index: Int? = nil, protection: Bool = false) {
+        self.kind = kind
+        self.source = source
+        self.version = version
+        self.revision = revision
+        self.group = group
+        self.index = index
+        self.protection = protection
+    }
+}
+
 /// Only fixed, safe messages are suitable for presentation. Locations stay separate.
 public struct CompilationDiagnostic: LocalizedError, Equatable {
     public let code: String
     public let message: String
     public let resource: String?
     public let index: Int?
+    public let location: RuleLocation?
     public var errorDescription: String? { message }
 
-    package init(_ code: String, _ message: String, resource: String? = nil, index: Int? = nil) {
+    package init(_ code: String, _ message: String, resource: String? = nil, index: Int? = nil,
+                 location: RuleLocation? = nil) {
         self.code = code
         self.message = message
         self.resource = resource
+        self.location = location
         self.index = index
     }
 }

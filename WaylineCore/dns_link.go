@@ -76,8 +76,9 @@ func openLink(ctx context.Context, name string) (net.Conn, error) {
 }
 
 type dnsDial struct {
-	Address, Route string
-	Pooled         bool
+	Address, Route, Version string
+	Deadline                int64
+	Pooled                  bool
 }
 
 // Frame the reply so the reader cannot consume any tunneled bytes.
@@ -109,12 +110,15 @@ func readDNSDialReply(r io.Reader) (dnsDialReply, error) {
 	return reply, err
 }
 
-func dialViaCore(ctx context.Context, addr, route string, pooled bool, trace *dnsTrace) (net.Conn, error) {
+func dialViaCore(ctx context.Context, addr, route, version string, pooled bool, trace *dnsTrace) (net.Conn, error) {
 	c, err := openLink(ctx, "dial")
 	if err != nil {
 		return nil, dnsFailure{kind: "core"}
 	}
-	if json.NewEncoder(c).Encode(dnsDial{addr, route, pooled}) != nil {
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	if json.NewEncoder(c).Encode(dnsDial{Address: addr, Route: route, Version: version, Pooled: pooled, Deadline: deadline.UnixMilli()}) != nil {
 		c.Close()
 		return nil, dnsFailure{kind: "core"}
 	}
@@ -126,6 +130,10 @@ func dialViaCore(ctx context.Context, addr, route string, pooled bool, trace *dn
 	if reply.Failure != "" {
 		c.Close()
 		return nil, dnsFailure{kind: reply.Failure}
+	}
+	if !stop() || ctx.Err() != nil {
+		c.Close()
+		return nil, ctx.Err()
 	}
 	trace.connected(reply.Chain)
 	// The per-request dial deadline must not kill subsequent DoH streams.
@@ -146,22 +154,46 @@ func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 	if err != nil || addr.Port() == 0 {
 		return
 	}
-	rt.gate.RLock()
-	proxy := rt.active.Proxies[req.Route]
-	rt.gate.RUnlock()
-	if proxy == nil || !rt.ready.Load() {
+	// Native match holds the tunnel read lock while resolving. Never
+	// acquire rt.gate here: a PUT holds it while updating tunnel rules.
+	d := &rt.dnsLinks
+	d.mu.Lock()
+	proxy := d.proxies[req.Route]
+	if proxy == nil || !rt.ready.Load() || req.Version == "" || req.Version != d.version {
+		d.mu.Unlock()
 		_ = (dnsDialReply{Failure: "route"}).write(conn)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), dnsAttempt)
-	defer cancel()
+	deadline := time.UnixMilli(req.Deadline)
+	if max := time.Now().Add(dnsAttempt); deadline.After(max) {
+		deadline = max
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer d.trackLocked(conn, cancel)()
+	d.mu.Unlock()
+	// The client cannot send tunnel bytes before the reply. Detect EOF while
+	// Mihomo dials so a cancelled probe also cancels the underlying request.
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		var b [1]byte
+		if _, err := conn.Read(b[:]); !os.IsTimeout(err) {
+			cancel()
+		}
+	}()
 	m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "WaylineDNS", DstIP: addr.Addr(), DstPort: addr.Port()}
 	out, err := proxy.DialContext(ctx, m)
+	conn.SetReadDeadline(time.Now())
+	<-watched
+	conn.SetReadDeadline(time.Now().Add(dnsQueryBudget))
 	if err != nil {
 		_ = (dnsDialReply{Failure: classifyDNSFailure(err).kind}).write(conn)
 		return
 	}
 	defer out.Close()
+	if ctx.Err() != nil {
+		return
+	}
 	lifetime := 7 * time.Second
 	if req.Pooled {
 		// Bound the lifetime even for a permanently busy HTTP/2 relay.
@@ -191,6 +223,8 @@ func (l linkedResolver) ExchangeContext(ctx context.Context, m *dns.Msg) (*dns.M
 		return nil, err
 	}
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	r, _, err := (&dns.Client{Net: "tcp", Timeout: dnsQueryBudget + time.Second}).ExchangeWithConnContext(ctx, m, &dns.Conn{Conn: conn})
 	if err != nil || !validReply(m, r) {
 		return nil, unavailable
@@ -230,7 +264,7 @@ func (l linkedResolver) LookupIPv6(ctx context.Context, name string) ([]netip.Ad
 }
 func (l linkedResolver) LookupIP(ctx context.Context, name string) ([]netip.Addr, error) {
 	ips, err := l.LookupIPv4(ctx, name)
-	if !resolver.DisableIPv6 {
+	if !resolver.DisableIPv6 && ctx.Err() == nil {
 		other, e := l.LookupIPv6(ctx, name)
 		if err != nil {
 			return other, e
@@ -259,7 +293,13 @@ func (e *dnsEngine) handleCore(role string) func(*net.UnixConn) {
 	return func(c *net.UnixConn) {
 		conn := &dns.Conn{Conn: c}
 		if q, err := conn.ReadMsg(); err == nil {
-			_ = conn.WriteMsg(e.answer(q, role))
+			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
+			defer cancel()
+			go func() { var b [1]byte; c.Read(b[:]); cancel() }()
+			if role == "node" && !e.waitForGraph(ctx) {
+				return
+			}
+			_ = conn.WriteMsg(e.answerContext(ctx, q, role))
 		}
 	}
 }

@@ -63,6 +63,7 @@ struct DNSDiagnostics: View {
                 }
             }
         }
+        .onChange(of: model.probeContext) { reset() }
         .onChange(of: domain) { reset() }
         .onChange(of: kind) { reset() }
         .onChange(of: compare) { reset() }
@@ -99,10 +100,14 @@ struct DNSDiagnostics: View {
                             Text("第 \(index + 1) 次", tableName: "DNS").foregroundStyle(theme.colors.muted)
                         }
                         if !attempt.server.isEmpty && attempt.server != row.source { Text(attempt.server) }
+                        let incomplete = ["cancelled", "unobserved"].contains(attempt.failure)
                         Text(attempt.failure.isEmpty ? String(localized: "成功") : attempt.failureTitle)
-                            .foregroundStyle(attempt.failure.isEmpty ? theme.colors.success : theme.colors.error)
+                            .foregroundStyle(incomplete ? theme.colors.muted :
+                                (attempt.failure.isEmpty ? theme.colors.success : theme.colors.error))
                         Spacer(minLength: 0)
-                        Text("\(attempt.ms) ms").monospacedDigit().fixedSize()
+                        if attempt.failure != "unobserved" {
+                            Text("\(attempt.ms) ms").monospacedDigit().fixedSize()
+                        }
                     }
                 }
             }
@@ -127,7 +132,7 @@ struct DNSDiagnostics: View {
     }
 
     @ViewBuilder private var verdict: some View {
-        let baseline = rows.first { $0.source == String(localized: "本地 DNS", table: "DNS") }
+        let baseline = compare ? rows.first { $0.transport == "UDP/TCP" && $0.builtinRule != true } : nil
         let secure = rows.filter { ["DoH","DoT","DoQ"].contains($0.transport) && $0.status.contains("TLS ✓") }
         if let baseline, baseline.status.contains("HTTPS 失败"), !secure.isEmpty,
            secure.allSatisfy({ Set($0.address.dnsWords).isDisjoint(with:baseline.address.dnsWords) }) {

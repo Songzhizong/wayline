@@ -8,6 +8,7 @@ source Scripts/modules.sh
 work=$(mktemp -d /private/tmp/wayline-test.XXXXXXXX)
 trap 'rm -r "$work"' EXIT
 if [[ "${1:-}" == --race ]]; then
+    (cd WaylineCore && go test -mod=readonly -race -tags wayline_loopback -run '^TestDNSColdHealth$' -count=3)
     (cd WaylineCore && go build -race -mod=readonly -o "$work/race" .)
     python3 -B Tests/Runtime/run.py "$work/race" --race
     exit 0
@@ -16,11 +17,16 @@ fi
 cp WaylineCore/.build/WaylineCore "$work/WaylineCore"
 build_modules "$(uname -m)" "$work"
 xcrun swiftc "${flags[@]}" Tests/RuntimeSessionTests.swift "${objects[@]}" -o "$work/session"
+if [[ "${1:-}" == --benchmark-providers ]]; then
+    python3 -IB Tests/Runtime/provider_benchmark.py "$work/session" "$work/WaylineCore"
+    exit 0
+fi
 if [[ "${1:-}" == --benchmark ]]; then
     "$work/session" "$work/WaylineCore" --benchmark
     exit 0
 fi
 xcrun swiftc "${flags[@]}" Tests/RuntimeFixture.swift "${objects[@]}" -o "$work/fixture"
+(cd WaylineCore && WAYLINE_PROVIDER_FIXTURE="$work/fixture" go test -mod=readonly -race -tags wayline_compare -run '^TestProviderCompare' -count=1 -v)
 (cd WaylineCore && go build -mod=readonly -tags wayline_loopback -o "$work/loopback" .)
 python3 -B Tests/Runtime/run.py "$work/WaylineCore" "$work/fixture" --groups "$work/loopback" "$@"
 Tests/Process/test.sh "$work/WaylineCore"

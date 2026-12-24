@@ -35,7 +35,8 @@ struct PersonalList: View {
                         page.icon(size: 20)
                         Text(page.localizedTitle)
                     }.font(theme.fonts.itemTitle)
-                    Text("\(all.count) " + (paths ? String(localized: "条代理链", table: "Proxies") : String(localized: "台服务器", table: "Proxies")) + String(localized: " · 跨配置使用", table: "Proxies"))
+                    Text(paths ? String(localized: "\(all.count) 条代理链 · 跨配置使用", table: "Proxies")
+                               : String(localized: "\(all.count) 台服务器 · 跨配置使用", table: "Proxies"))
                         .foregroundStyle(theme.colors.muted)
                 }
                 Spacer()
@@ -87,7 +88,13 @@ struct PersonalList: View {
                     }.waylineListContainer()
                 }
             } else {
-                serverTable(rows)
+                VStack(spacing: 0) {
+                    if !model.nodes.measuring {
+                        MemberMeasurements(nodes: model.nodes, members: rows.map(ProxyMember.node),
+                                           speed: model.settings.settings.kernel.speedTest, measure: measure)
+                    }
+                    serverTable(rows)
+                }
             }
         }.padding(theme.metrics.large)
         .onChange(of: personal.value.revision) {
@@ -158,7 +165,7 @@ struct PersonalList: View {
             }.waylineColumn(.init(compactServers ? 84 : 108))
             Group {
                 if let node { connection(node) } else { Text("代理连接", tableName: "Proxies") }
-            }.waylineColumn(.init(compactServers ? 92 : 118))
+            }.waylineColumn(.init(compactServers ? 98 : 118))
             Group {
                 if let node { target(node) } else { Text("目标测速", tableName: "Proxies") }
             }.waylineNumberColumn(compactServers ? 76 : 88)
@@ -173,34 +180,45 @@ struct PersonalList: View {
 
     @ViewBuilder private func connection(_ node: ProxyNode) -> some View {
         let nodes = model.nodes
-        if personal.catalog?.unresolved.contains(node.id) == true {
-            WaylineStatusBadge(.init(String(localized: "引用失效"), .warning), style: .text)
-        } else if nodes.connecting.contains(node.id) {
-            Text("检测中").foregroundStyle(theme.colors.muted)
-        } else if nodes.pending.contains(node.id) && !nodes.active.contains(node.id) {
+        if personal.unresolved(node) {
+            WaylineStatusBadge(.init(String(localized: "未执行"), .neutral), style: .text)
+        } else if nodes.active.contains(node.id) {
+            WaylineStatusBadge(.init(String(localized: "检测中"), .progress), style: .text)
+        } else if nodes.pending.contains(node.id) {
             WaylineStatusBadge(.init(String(localized: "等待中"), .neutral), style: .text)
         } else if let state = nodes.connections[node.id] {
             if state.positive {
-                WaylineStatusBadge(.init(state.localizedTitle, .success), style: .inline, marker: .symbol)
-                    .help(state == .port ? String(localized: "已连接 TCP 端口，尚未验证代理协议及认证", table: "Proxies") : String(localized: "代理协议已响应，不保证所有目标均可访问", table: "Proxies"))
+                let negotiated = state == .reachable && nodes.skipped.contains(node.id)
+                let title = negotiated ? String(localized: "已协商", table: "Proxies") : state.localizedTitle
+                WaylineStatusBadge(.init(title, .success), style: .inline, marker: .symbol)
+                    .help(connectionHelp(state, negotiated: negotiated))
             } else if state == .unsupported {
                 WaylineStatusBadge(.init(state.localizedTitle, .neutral), style: .text).help(String(localized: "此传输无法独立验证连接，可通过目标测速验证", table: "Proxies"))
+            } else if state == .unconfirmed {
+                WaylineStatusBadge(.init(state.localizedTitle, .neutral), style: .text)
+                    .help(String(localized: "本次测速无法确认是否已连接代理。", table: "Proxies"))
             } else {
-                WaylineStatusBadge(.init(state.localizedTitle, .error), style: .text)
+                WaylineStatusBadge(.init(state.localizedTitle, state == .notRun ? .neutral : .error), style: .text)
             }
         } else { WaylineStatusBadge(.init(String(localized: "未检测"), .neutral), style: .text) }
     }
 
+    private func connectionHelp(_ state: ServerProbe.State, negotiated: Bool) -> String {
+        if negotiated { return String(localized: "已协商 SOCKS5 认证方式，未验证账号。", table: "Proxies") }
+        if state == .port { return String(localized: "已连接 TCP 端口，尚未验证代理协议及认证", table: "Proxies") }
+        if state == .quic { return String(localized: "已完成 QUIC 握手，未验证账号。", table: "Proxies") }
+        return String(localized: "已通过代理收到 HTTP 响应，服务是否可用需另行检测。", table: "Proxies")
+    }
+
     @ViewBuilder private func target(_ node: ProxyNode) -> some View {
         let nodes = model.nodes
-        if personal.catalog?.unresolved.contains(node.id) == true {
-            WaylineStatusBadge(.init(String(localized: "未执行"), .neutral), style: .text)
+        if personal.unresolved(node) {
+            WaylineStatusBadge(.init(String(localized: "引用失效"), .warning), style: .text)
         } else if personal.servers[node.id]?.preferences.mode == .connection {
             WaylineStatusBadge(.init(String(localized: "已关闭"), .neutral), style: .text)
-        } else if nodes.connecting.contains(node.id) {
-            WaylineStatusBadge(.init(String(localized: "等待中"), .neutral), style: .text)
-        } else if nodes.skipped.contains(node.id) && !nodes.pending.contains(node.id) {
-            WaylineStatusBadge(.init(String(localized: "未执行"), .neutral), style: .text)
+        } else if !nodes.pending.contains(node.id), nodes.connections[node.id] == .notRun {
+            WaylineStatusBadge(.init(String(localized: "不可用"), .warning), style: .text)
+                .help(String(localized: "测速配置或出口不可用，未发起请求。", table: "Proxies"))
         } else {
             MemberDelay(node: node, nodes: nodes, speed: model.settings.settings.kernel.speedTest,
                         untested: String(localized: "未测速"), compact: compactServers)

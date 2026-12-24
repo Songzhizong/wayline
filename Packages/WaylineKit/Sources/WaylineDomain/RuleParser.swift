@@ -25,10 +25,17 @@ public struct ParsedRule: Sendable {
     }
 
     public enum Context: Sendable { case routing, classical }
-    private let context: Context
+    package enum Scope: Sendable { case routing, source, classical, compiledClassical }
+    private let scope: Scope
 
     public init(_ raw: String, context: Context = .routing) {
-        self.context = context
+        self.init(raw, scope: context == .routing ? .routing : .classical)
+    }
+
+    /// Only the first terminal rule of a source may use this alias. The
+    /// composer emits MATCH and never sends the source spelling upstream.
+    package init(_ raw: String, scope: Scope) {
+        self.scope = scope
         self.raw = raw
         issue = parse(raw[...], depth: 0)
         if raw.contains(where: \.isNewline) || raw.contains("\0") { issue = String(localized: "每次只能填写一条单行规则。", table: "Rules") }
@@ -36,10 +43,12 @@ public struct ParsedRule: Sendable {
 
     private mutating func parse(_ input: Substring, depth: Int) -> String? {
         guard depth <= 48 else { return String(localized: "逻辑条件嵌套过深，无法安全分析。", table: "Rules") }
-        let outer = depth == 0 && context == .routing
+        let classical = scope == .classical || scope == .compiledClassical
+        let outer = depth == 0 && !classical
         let first = input.firstIndex(of: ",") ?? input.endIndex
         let kind = input[..<first].trimmedField.uppercased()
-        switch RuleSettings.base(kind) {
+        let base = RuleSettings.base(kind)
+        switch base {
         case "GEOIP": requiresGeodata = true
         case "GEOSITE", "IP-ASN": requiresGeodata = true; requiresOtherDatabase = true
         case "REMATCH-NAME": requiresRematch = true
@@ -51,10 +60,10 @@ public struct ParsedRule: Sendable {
         let logic = RuleSettings.logic.contains(kind)
         let regex = kind.hasSuffix("-REGEX")
         let match = kind == "MATCH" || kind == "FINAL"
-        guard RuleSettings.labels[RuleSettings.base(kind)] != nil || match || kind == "UID" else {
+        guard RuleSettings.labels[base] != nil || match || kind == "UID" else {
             return String(localized: "当前 Mihomo 不支持此规则类型。")
         }
-        if context == .classical, match || kind == "RULE-SET" || kind == "SUB-RULE" {
+        if classical, match || kind == "RULE-SET" || kind == "SUB-RULE" {
             return String(localized: "经典规则集不支持兜底、规则集引用或子规则调用。", table: "Rules")
         }
         if !outer && (match || kind == "SUB-RULE") { return String(localized: "逻辑条件中不能使用兜底或子规则调用。", table: "Rules") }
@@ -92,9 +101,15 @@ public struct ParsedRule: Sendable {
         if !options.isEmpty {
             guard RuleSettings.ip.contains(kind) || kind == "IP-CIDR6" || kind == "RULE-SET",
                   options.allSatisfy({ $0 == "src" || $0 == "no-resolve" }),
-                  Set(options).count == options.count else { return context == .classical ? String(localized: "经典规则不填写出口，请检查附加参数。", table: "Rules") : String(localized: "附加参数重复或不适用，请检查逗号和参数。", table: "Rules") }
+                  Set(options).count == options.count else { return classical ? String(localized: "经典规则不填写出口，请检查附加参数。", table: "Rules") : String(localized: "附加参数重复或不适用，请检查逗号和参数。", table: "Rules") }
         }
         if logic { return predicates(body, kind: kind, depth: depth) }
+        if scope == .source && outer && kind == "FINAL" { return nil }
+        // Keep editor feedback. In an immutable inline snapshot the core
+        // rejects bad networks and prefixes and reports each skipped entry.
+        if scope == .compiledClassical && (base == "NETWORK" || base == "IP-CIDR" || base == "IP-SUFFIX") {
+            return nil
+        }
         return RuleSettings.issue(kind, value)
     }
 

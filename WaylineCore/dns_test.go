@@ -213,17 +213,10 @@ func TestDNSDoHReuseAndConcurrentIDs(t *testing.T) {
 	p := &dohPool{}
 	defer p.close()
 	key := dohKey{"127.0.0.1", strings.TrimPrefix(srv.URL, "https://"), "direct"}
-	tr := p.transport(key, (&net.Dialer{}).DialContext)
-	tr.TLSClientConfig.RootCAs = x509.NewCertPool()
-	tr.TLSClientConfig.RootCAs.AddCert(srv.Certificate())
-	if p.transport(dohKey{key.host, key.address, "second"}, nil) == tr {
-		t.Fatal("route boundary")
-	}
-	if p.transport(dohKey{key.host, "127.0.0.1:1", key.route}, nil) == tr {
-		t.Fatal("pin boundary")
-	}
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
 	e := newDNS()
-	e.cfg = &dnsConfig{pool: p, Cache: true, Capacity: 20, Primary: []string{"a"}, Servers: []dnsServer{{ID: "a", Address: srv.URL + "/dns-query", Route: "direct", Enabled: true, Transport: "DoH"}}}
+	e.cfg = &dnsConfig{pool: p, Cache: true, Capacity: 20, Primary: []string{"a"}, Servers: []dnsServer{{roots: roots, ID: "a", Address: srv.URL + "/dns-query", Route: "direct", Enabled: true, Transport: "DoH"}}}
 	const count = 12
 	done := make(chan bool, count)
 	for i := range count {
@@ -243,6 +236,13 @@ func TestDNSDoHReuseAndConcurrentIDs(t *testing.T) {
 		if !<-done {
 			t.Fatal("shared response corrupted")
 		}
+	}
+	tr := p.transport(key, roots, nil)
+	if p.transport(dohKey{key.host, key.address, "second"}, nil, nil) == tr {
+		t.Fatal("route boundary")
+	}
+	if p.transport(dohKey{key.host, "127.0.0.1:1", key.route}, nil, nil) == tr {
+		t.Fatal("pin boundary")
 	}
 	if requests.Load() != 1 {
 		t.Fatal("duplicate upstream queries", requests.Load())

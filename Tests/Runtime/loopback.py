@@ -70,6 +70,11 @@ class Lab(ExitStack):
     def __enter__(self):
         super().__enter__()
         try:
+            self.dns = self.listener('dns')
+            self.smart = self.listener('smart')
+            self.dns_paths = []
+            self.dns_held = threading.Event()
+            self.dns_release = threading.Event()
             self.target = self.listener('target')
             self.b = self.listener('B')
             self.a = self.listener('A')
@@ -118,6 +123,22 @@ class Lab(ExitStack):
                 client.settimeout(12)
                 with self.registry:
                     path = self.paths.get(('tcp', peer[1]), '')
+                if name in ('dns', 'smart'):
+                    query = read(client, int.from_bytes(read(client, 2), 'big'))
+                    # Echo just the single uncompressed question, stripping OPT.
+                    end = query.index(0, 12) + 5
+                    self.dns_paths.append(path)
+                    if query[12:].startswith(b'\x07pending') and (name, path) in (('dns', 'A'), ('smart', '')):
+                        self.dns_held.set()
+                        if not self.dns_release.wait(5):
+                            return
+                    answer = bytes([192, 0, 2, {'': 10, 'A': 11, 'B': 12}[path]])
+                    if name == 'smart':
+                        answer = socket.inet_aton(HOST)
+                    data = query[:2] + struct.pack('!5H', 0x8180, 1, 1, 0, 0) + query[12:end]
+                    data += struct.pack('!3HIH', 0xc00c, 1, 1, 30, 4) + answer
+                    client.sendall(struct.pack('!H', len(data)) + data)
+                    return
                 if name in ('target', 'other'):
                     while True:
                         data = read(client, 16)
@@ -140,9 +161,9 @@ class Lab(ExitStack):
                     self.relay_udp(client, name)
                     return
                 # Only A may reach B. Never resolve or dial a client-supplied host.
-                if command != 1 or host not in (HOST, DOMAIN):
+                if command != 1 or host not in (HOST, DOMAIN, 'route.example.org', 'cold.example.org', 'pending.example.org'):
                     return
-                if number not in (self.target, self.other) and not (name == 'A' and number in (self.b, self.dead)):
+                if number not in (self.target, self.other, self.dns, self.smart) and not (name == 'A' and number in (self.b, self.dead)):
                     return
                 with bind() as upstream:
                     key = ('tcp', port(upstream))
@@ -181,7 +202,7 @@ class Lab(ExitStack):
                     # Derive the route from datagram senders, never from ASSOCIATE.
                     self.paths[key] = self.paths.get(('udp', peer[1]), '') + path
                     via_b = path == 'A' and self.relays.get(number) == 'B'
-                    if number not in (self.target, self.other) and not via_b:
+                    if number not in (self.target, self.other, self.dns) and not via_b:
                         return
                     upstream.sendto(data[10:], (HOST, number))
                     inbound.sendto(data[:10] + upstream.recv(4096), peer)

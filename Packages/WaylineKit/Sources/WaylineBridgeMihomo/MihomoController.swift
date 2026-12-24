@@ -18,10 +18,12 @@ struct MihomoController: Sendable {
         let allowLan, udp: Bool
         let mode, bindAddress: String
         let tun: Tun
+        let dnsVersion: String?
         enum CodingKeys: String, CodingKey {
             case port, mixedPort = "mixed-port", socksPort = "socks-port", mode, tun
             case allowLan = "allow-lan", bindAddress = "bind-address"
             case generation = "wayline-generation", udp = "wayline-udp"
+            case dnsVersion = "wayline-dns-version"
         }
     }
 
@@ -83,13 +85,13 @@ struct MihomoController: Sendable {
                               body: JSONEncoder().encode(["name": member]))
     }
 
-    func delay(name: String, url: URL, timeout: Int = 5000) async throws -> Int {
+    func delay(name: String, url: URL, generation: Int, timeout: Int = 5000) async throws -> Int {
         struct Delay: Decodable { let delay: Int }
         guard (1...60000).contains(timeout), ["http", "https"].contains(url.scheme?.lowercased()),
               url.host != nil, url.user == nil, url.password == nil,
               let target = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { throw ControllerError.invalidRequest }
-        let path = try "/proxies/" + resource(name) + "/delay?timeout=\(timeout)&url=" + target
+        let path = try "/proxies/" + resource(name) + "/delay?generation=\(generation)&timeout=\(timeout)&url=" + target
         return try await get(path, Delay.self, timeout: timeout + 1000).delay
     }
 

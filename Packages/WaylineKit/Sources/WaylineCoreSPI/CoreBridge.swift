@@ -55,7 +55,12 @@ public protocol CoreBridge: CoreDefinition {
     func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
                  reusing: State?) async throws -> Preparation<Candidate, State>
     func install(_ candidate: Candidate, replacing: State?, restart: Bool) async throws -> State
-    func restore(_ previous: State) async throws -> State
+    /// Only restore resources still authorized by the failed candidate.
+    /// Recheck the host grant immediately before starting the listener.
+    func restore(_ previous: State, after failed: Candidate,
+                 isCurrent: @Sendable () async -> Bool) async throws -> State
+    /// Publish side effects only after the session has accepted the verified state.
+    func didActivate(_ state: State)
     func stop() async
     func latencyMilliseconds(for node: ProxyNode, in state: State) async throws -> Int?
     func close(_ id: UUID, in state: State) async throws
@@ -65,5 +70,6 @@ public protocol CoreBridge: CoreDefinition {
 }
 
 public extension CoreBridge {
+    func didActivate(_ state: State) {}
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

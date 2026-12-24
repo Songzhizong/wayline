@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import WaylineApplication
+@testable import WaylineApplication
 @testable import WaylineBridgeMihomo
 import WaylineRuntimeAPI
 import WaylineDomain
@@ -8,8 +8,77 @@ import WaylineDomain
 
 // Only synthetic loopback inputs. The checked bytes go to the harness via a pipe.
 @main enum RuntimeFixture {
+    // A second document exercises a persisted removal on subscription refresh.
+    // Use real files and publication checks, with an in-memory download only.
+    static func refreshed(_ old: Data, _ current: Data) async throws -> (SourceDocument, ConfigurationCatalog) {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func files() -> SubscriptionFiles {
+            SubscriptionFiles(data: root, subscriptions: root, secrets: SourceFiles(directory: root)) { _ in
+                SubscriptionPayload(data: current)
+            }
+        }
+        let first = files()
+        var item = Subscription(name: "Example", host: "example.org", automatic: false)
+        try first.register(item.id, url: URL(string: "https://example.org/source")!)
+        let initial = UUID()
+        item.cacheID = initial
+        try first.writeCache(old, for: item.id, version: initial)
+        try first.save([item])
+        let before = try await first.document(item)
+        try await first.saveOverrides(.delete(.proxyProviders, [0]), document: before)
+        let update = files()
+        let response = await update.fetch(item)
+        guard let bytes = response.content else { throw SourceIssue.stale }
+        let version = UUID()
+        var next = item
+        next.cacheID = version
+        try update.writeCache(bytes, for: item.id, version: version)
+        try update.save([next], replacing: [item], checking: response.baseRevision)
+        let reopened = files()
+        let doc = try await reopened.document(next)
+        guard !doc.mergeBlocked, doc.removed[.proxyProviders]?.count == 1 else { throw SourceIssue.stale }
+        return (doc, try await reopened.catalog(next, label: "Example", revision: doc.revision))
+    }
+
+    // Compare the exact compiler bytes to the original inline fixture in
+    // the same pinned Go parser. No external resource loading.
+    static func provider() async throws {
+        let bytes = FileHandle.standardInput.readDataToEndOfFile()
+        let doc: SourceDocument, source: ConfigurationCatalog
+        if let split = bytes.firstIndex(of: 0) {
+            (doc, source) = try await refreshed(bytes.prefix(upTo: split), Data(bytes.dropFirst(split + 1)))
+        } else {
+            let yaml = String(decoding: bytes, as: UTF8.self)
+            doc = try SourceOverrides().merge(SourceYAML.document(yaml, id: UUID(), version: UUID()))
+            source = ConfigurationCatalog(doc, label: "Example")
+        }
+        let preview = source.preview(in: [source], personal: nil)
+        let selection = ProxySelection(profile: source.key, groups: preview.groups, state: .init())
+        let route = GlobalRoute(selection: selection, sources: [source], library: nil,
+                                primary: source.defaultOutlet, pin: nil)
+        let library = PersonalLibrary()
+        let plan = try ConfigurationComposer.compose(route: route, preview: preview,
+            rules: ConfigurationRules(doc), library: library, personal: nil, paused: false, mode: .rule)
+        let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: doc],
+            library: library, settings: .init(), target: .localOnly, dnsPrimary: plan.fallback)
+        let candidate = try MihomoBridge.Candidate(input, profile: source.key,
+            labels: [plan.fallback: "Pick"])
+        // The native comparisons use one labeled group. Changing its member
+        // must never change the authorized identity into a node or DIRECT.
+        guard let main = candidate.dnsNames["main"], main.hasPrefix("wl_g_"),
+              candidate.dnsNames == ["main": main, plan.fallback: main],
+              candidate.output.names.reverse[main] == [plan.fallback] else { throw SourceIssue.stale }
+        try FileHandle.standardOutput.write(contentsOf: candidate.output.yaml)
+    }
+
     static func main() async throws {
         let args = CommandLine.arguments
+        if args.dropFirst() == ["--provider"] {
+            do { try await provider() }
+            catch let failure as CompilationDiagnostic { try FileHandle.standardOutput.write(contentsOf: Data(failure.code.utf8)) }
+            return
+        }
         guard (9...10).contains(args.count) else { throw SourceIssue.stale }
         let ports = args[2...8].compactMap { Int($0) }.filter { (1...65535).contains($0) }
         guard ports.count == 7 else { throw SourceIssue.stale }

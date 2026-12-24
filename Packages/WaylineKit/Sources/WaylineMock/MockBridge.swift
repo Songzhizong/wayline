@@ -38,7 +38,9 @@ public struct MockBridge: CoreBridge {
             sessionStarted: old?.sessionStarted ?? .now))
     }
 
-    public func restore(_ previous: State) async throws -> State {
+    public func restore(_ previous: State, after failed: Candidate,
+                        isCurrent: @Sendable () async -> Bool) async throws -> State {
+        guard await isCurrent() else { throw RuntimeFailure.failed }
         let old = previous.status
         return try await install(Candidate(mode: old.mode, listeners: old.listeners, profile: old.profile),
                                  replacing: nil, restart: true)

@@ -9,6 +9,35 @@ struct RuntimeNames: Sendable {
     private(set) var forward = [String: String]()
     private(set) var reverse = [String: [String]]()
 
+    // Join source to CompilationRevision.sources, never to the currently
+    // selected document. Do not retain provider display names or credentials.
+    struct PoolOrigin: Sendable, Equatable {
+        let source: UUID
+        let pool, group, originalDigest: String
+        // Digest of a later segment's input name. Keep the first occurrence
+        // independent of prefix/suffix edits, segment order and list position.
+        let variant: String?
+    }
+    private(set) var poolMembers = [String: PoolOrigin]()
+
+    mutating func registerMember(_ origin: PoolOrigin) throws -> String {
+        let suffix = origin.variant.map { ":repeat:" + $0 } ?? ""
+        let id = origin.pool + ":member:" + origin.originalDigest + suffix + ":group:" + origin.group
+        let name = try register(id, prefix: "n")
+        poolMembers[name] = origin
+        return name
+    }
+
+    // Keep reverse attribution, but never grant a new DNS or measurement
+    // target solely because native health checks require it.
+    mutating func hideHealthDependencies(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        for id in ids { forward[id] = nil }
+        for (name, origin) in poolMembers where ids.contains(origin.group) {
+            for id in reverse[name] ?? [] { forward[id] = nil }
+        }
+    }
+
     func resolve(_ id: String) throws -> String {
         guard let name = forward[id] else {
             throw CompilationDiagnostic("missing_reference", String(localized: "引用的运行资源不存在。", table: "Runtime"), resource: id)
@@ -53,7 +82,7 @@ struct RuntimeNames: Sendable {
             else {
                 switch kinds[id] {
                 case .nodes: prefix = "n"
-                case .proxyProviders: prefix = "pp"
+                case .proxyProviders: continue // Registered per group and provider.
                 case .ruleProviders: prefix = "rp"
                 default: throw CompilationDiagnostic("missing_definition", String(localized: "缺少有效资源定义。", table: "Runtime"), resource: id)
                 }

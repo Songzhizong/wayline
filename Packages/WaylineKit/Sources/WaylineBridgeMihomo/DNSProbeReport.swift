@@ -28,15 +28,17 @@ public struct DNSProbeAttempt: Decodable, Sendable {
     public let code, ms: Int
     private let route: String
     private let chain: [String]?
+    private let connected: Bool?
 
     enum CodingKeys: String, CodingKey {
         case server = "Server", route = "Route", chain = "Chain", stage = "Stage"
-        case failure = "Failure", code = "Code", ms = "MS"
+        case failure = "Failure", code = "Code", ms = "MS", connected = "Connected"
     }
 
     public var confirmed: Bool {
         if failure == "bootstrap" || failure == "route" || failure == "private" { return false }
-        if route == "direct" || route == "system" { return failure.isEmpty || stage != "tcp" }
+        if failure == "unobserved" || connected == false { return false }
+        if route == "direct" || route == "system" { return connected ?? failure.isEmpty }
         return chain?.isEmpty == false
     }
 
@@ -68,6 +70,8 @@ public struct DNSProbeAttempt: Decodable, Sendable {
         case "route": return String(localized: "出口或服务器不可用", table: "DNS")
         case "bootstrap": return String(localized: "无法解析 DNS 服务器地址", table: "DNS")
         case "private": return String(localized: "没有可用的本地或专用 DNS", table: "DNS")
+        case "cancelled": return String(localized: "本次查询已取消", table: "DNS")
+        case "unobserved": return String(localized: "返回时尚无结果", table: "DNS")
         case "budget": return String(localized: "本轮 DNS 查询超时", table: "DNS")
         case "http": return "HTTP \(code)"
         case "content": return String(localized: "服务器未返回 DNS 格式的响应", table: "DNS")

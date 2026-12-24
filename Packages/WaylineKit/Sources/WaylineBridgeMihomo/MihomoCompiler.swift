@@ -46,6 +46,8 @@ enum YAML {
 struct CompilationRevision: Sendable {
     static let format = 1
     let sources: [UUID: EffectiveConfiguration.SourceVersion]
+    /// Selected, already staged provider snapshots. For in-memory recovery checks only.
+    let providers: [String: Data]
     let library: UUID
     let mode: RoutingMode
     let target: CompilationTarget
@@ -72,6 +74,13 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
     }
     /// Indexed by the merged source index in RuleOrigin.configuration and its guards.
     let sourcePositions: [SourcePosition]
+    struct RuleGroup: Sendable {
+        let source: UUID
+        let index: Int
+        let count: Int
+    }
+    let providerPositions: [RuleGroup]
+    let subrulePositions: [RuleGroup]
     let revision: CompilationRevision
     let warnings: [CompilationDiagnostic]
     var description: String { "MihomoCompilation(已隐藏)" }
@@ -102,6 +111,8 @@ enum MihomoCompiler {
         }
         var resources = [String: SourceRow]()
         var kinds = [String: ResourceKind]()
+        var providerOwners = [String: UUID]()
+        var providerDigests = [String: Data]()
         for owner in plan.versions.keys.sorted() {
             guard let doc = input.documents[owner], doc.id == owner,
                   let selected = try? plan.resources(in: doc) else { throw stale }
@@ -112,6 +123,8 @@ enum MihomoCompiler {
                         throw CompilationDiagnostic("duplicate_identity", String(localized: "同一来源内资源身份重复。", table: "Runtime"), resource: id)
                     }
                     kinds[id] = kind
+                    if kind == .ruleProviders { providerOwners[id] = owner }
+                    if kind.isProvider { providerDigests[id] = Data(SHA256.hash(data: Data(row.yaml.utf8))) }
                 }
             }
         }
@@ -128,17 +141,40 @@ enum MihomoCompiler {
         try audit(root, count: routes.rules.count)
         try Task.checkCancellation()
         let yaml = Data(text.utf8)
-        let revision = CompilationRevision(sources: plan.versions, library: plan.libraryRevision,
+        let revision = CompilationRevision(sources: plan.versions, providers: providerDigests, library: plan.libraryRevision,
                                            mode: plan.mode, target: input.target,
                                            contentDigest: Data(SHA256.hash(data: yaml + (country?.digest ?? Data()))))
         var warnings = [CompilationDiagnostic]()
         if plan.rules?.truncated == true {
             warnings.append(.init("truncated_rules", String(localized: "已忽略无条件兜底之后的规则。", table: "Runtime")))
         }
-        let positions = plan.rules.flatMap { bound in
-            input.documents[bound.source]?[.rules].prefix(bound.rows.count + (bound.fallbackIndex == nil ? 0 : 1))
-                .map { MihomoCompilation.SourcePosition(origin: $0.origin, offset: $0.offset) }
-        } ?? []
+        let positions: [MihomoCompilation.SourcePosition]
+        if let bound = plan.rules, let doc = input.documents[bound.source] {
+            positions = doc[.rules].prefix(bound.rows.count + (bound.fallbackIndex == nil ? 0 : 1))
+                .map { .init(origin: doc.ruleOrigin($0), offset: $0.offset) }
+        } else {
+            positions = []
+        }
+        // Group ordinals on the wire use the sorted ASCII runtime names.
+        // Keep the source's own ordinals even when definitions are filtered out.
+        var providerPositions = [MihomoCompilation.RuleGroup]()
+        let providers = root["rule-providers"]?.mapping ?? [:]
+        for name in providers.keys.compactMap(\.string).sorted() {
+            guard let id = names.reverse[name]?.first, let owner = providerOwners[id], let row = resources[id],
+                  let count = providers[name]?["payload"]?.sequence?.count else { throw stale }
+            providerPositions.append(.init(source: owner, index: row.id, count: count))
+        }
+        var subrulePositions = [MihomoCompilation.RuleGroup]()
+        if let bound = plan.rules, !routes.subrules.isEmpty, let doc = input.documents[bound.source] {
+            var positions = [String: Int]()
+            for (index, key) in doc.subRuleNames.enumerated() where bound.subrules[key] != nil {
+                positions[try names.resolve("sub:" + key)] = index
+            }
+            for name in routes.subrules.keys.sorted() {
+                guard let index = positions[name], let count = routes.subrules[name]?.count else { throw stale }
+                subrulePositions.append(.init(source: doc.id, index: index, count: count))
+            }
+        }
         var pins = [String: String]()
         for group in root["proxy-groups"]?.sequence ?? [] {
             if let name = group["name"]?.string, let member = group["default-selected"]?.string {
@@ -152,9 +188,11 @@ enum MihomoCompiler {
                   let name = proxy["name"]?.string, let id = names.reverse[name]?.first else { return nil }
             return .init(id: id, relay: relay, host: host, port: port)
         }
+        names.hideHealthDependencies(plan.healthOnly)
         return .init(yaml: yaml, country: country, names: names, pins: pins, dialerEndpoints: endpoints,
                      rules: routes.rules, subrules: routes.subrules,
-                     sourcePositions: positions, revision: revision, warnings: warnings)
+                     sourcePositions: positions, providerPositions: providerPositions, subrulePositions: subrulePositions,
+                     revision: revision, warnings: warnings)
     }
 
     /// Check the emitted graph too. Provider expansion, aliases and cloned chain exits
@@ -184,8 +222,21 @@ enum MihomoCompiler {
                 targets += payload.compactMap { $0["name"]?.string }
             }
             guard !targets.isEmpty else { throw invalid }
-            if let selected = group["default-selected"]?.string, !targets.contains(selected) { throw invalid }
-            if let fallback = group["empty-fallback"]?.string { targets.append(fallback) }
+            // Health-only members remain dependencies, but are not selectable.
+            var selectable = Set(targets)
+            func manifest(_ pattern: String) -> Set<String> {
+                Set(pattern.split { $0 == "|" || $0 == "\u{60}" }.map { String($0.dropFirst().dropLast()) })
+            }
+            if let pattern = group["filter"]?.string {
+                selectable.formIntersection(manifest(pattern))
+                selectable.formUnion(group["proxies"]?.array(of: String.self) ?? [])
+            }
+            if let excluded = group["exclude-filter"]?.string { selectable.subtract(manifest(excluded)) }
+            if let fallback = group["empty-fallback"]?.string {
+                if selectable.isEmpty { selectable.insert(fallback) }
+                targets.append(fallback)
+            }
+            if let selected = group["default-selected"]?.string, !selectable.contains(selected) { throw invalid }
             try add(group, targets: targets)
         }
         var dependents = [String: [String]]()

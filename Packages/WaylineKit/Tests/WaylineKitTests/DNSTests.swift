@@ -49,6 +49,40 @@ struct DNSTests {
         #expect(try store.read().servers.count == 4)
     }
 
+    @Test func scopedResolverIdentityChangesWithoutDefaultRouteChange() throws {
+        func snapshot(_ service: String, _ device: String, _ address: String) -> DNSNetwork {
+            MacDNS.snapshot([
+                "State:/Network/Global/IPv4": ["PrimaryInterface": "en0", "PrimaryService": "lan"],
+                "State:/Network/Service/\(service)/DNS": [
+                    "InterfaceName": device, "ServerAddresses": [address],
+                    "SupplementalMatchDomains": ["zone.example.org"]]
+            ])
+        }
+        let original = snapshot("example-vpn", "utun1", "192.0.2.1")
+        #expect(original == snapshot("example-vpn", "utun1", "192.0.2.1"))
+        for other in [snapshot("example-vpn", "utun1", "192.0.2.2"),
+                      snapshot("example-vpn", "utun2", "192.0.2.1"),
+                      snapshot("example-other", "utun1", "192.0.2.1")] {
+            #expect(original.service == other.service)
+            #expect(original.protected == other.protected)
+            #expect(original != other)
+        }
+        func sharedResolver(_ first: Bool) -> DNSNetwork {
+            let prefix = "State:/Network/Service/"
+            let zone = ["zone.example.org"]
+            return MacDNS.snapshot([
+                prefix + "a/DNS": ["InterfaceName": "utun1", "ServerAddresses": ["192.0.2.1"],
+                                   "SupplementalMatchDomains": ["a.example.org"] + (first ? zone : [])],
+                prefix + "b/DNS": ["InterfaceName": "utun2", "ServerAddresses": ["192.0.2.1"],
+                                   "SupplementalMatchDomains": ["b.example.org"] + (first ? [] : zone)]
+            ])
+        }
+        #expect(sharedResolver(true).zones == sharedResolver(false).zones)
+        #expect(sharedResolver(true) != sharedResolver(false))
+        let data = try JSONEncoder().encode(original)
+        #expect(!String(decoding: data, as: UTF8.self).contains("example-vpn"))
+    }
+
     @Test func resolverScopes() {
         let prefix = "State:/Network/Service/"
         var values: [String:[String:Any]] = [

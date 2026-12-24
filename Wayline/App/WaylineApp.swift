@@ -94,13 +94,18 @@ final class AppSession {
         installation?.observe(self)
         if let capture = environment.capture {
             overview.exitIP.readNetworkPath = environment.exitPath
+            if let state = try? MacDNS.current() { dns.observeNetwork(state) }
             networkObserver = MacProxyObserver { [weak self] in
                 Task { @MainActor in
                     guard let self else { return }
                     self.existingDrafts?.capture.system.refresh()
                     let network = self.overview.exitIP.network
                     self.overview.exitIP.invalidatePath(onlyIfChanged: true)
-                    if network != self.overview.exitIP.network { self.overview.local?.networkChanged() }
+                    if let state = try? MacDNS.current() {
+                        self.dns.observeNetwork(state, pathChanged: network != self.overview.exitIP.network)
+                    } else if network != self.overview.exitIP.network {
+                        self.overview.local?.networkChanged()
+                    }
                 }
             }
             wakeTask = Task { [weak self] in

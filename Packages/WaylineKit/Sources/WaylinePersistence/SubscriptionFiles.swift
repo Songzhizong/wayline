@@ -255,7 +255,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
         // Bump the format when catalog semantics or validation rules change. Bind the
         // index to the exact source bytes, including missing vs empty overrides.
-        var context = Data("Wayline.catalog.v3/\(item.id)/\(version)/\(item.isLocal)/".utf8)
+        var context = Data("Wayline.catalog.v8/\(item.id)/\(version)/\(item.isLocal)/".utf8)
         context.append(contentsOf: SHA256.hash(data: source))
         context.append(contentsOf: SHA256.hash(data: Data(label.utf8)))
         if let changes { context.append(contentsOf: SHA256.hash(data: changes)) }
@@ -436,8 +436,8 @@ public struct SubscriptionFiles: SubscriptionRepository {
                 if case .links = change, case .group(_, let issue) = fault { throw SourceIssue.invalid(issue) }
             }
             for kind in ResourceKind.allCases {
-                let existing = Set((document.conflicts[kind] ?? []).map { $0.key(kind) })
-                if candidate.conflicts[kind]?.contains(where: { !existing.contains($0.key(kind)) }) == true {
+                let existing = Set((document.conflicts[kind] ?? []).map { $0.key(kind).sourceKey })
+                if candidate.conflicts[kind]?.contains(where: { !existing.contains($0.key(kind).sourceKey) }) == true {
                     throw SourceIssue.invalid(String(localized: "名称已被占用。请先重命名或删除同名附加资源。", table: "Subscriptions"))
                 }
             }
@@ -590,8 +590,8 @@ public struct SubscriptionFiles: SubscriptionRepository {
                 if !fresh[.nodes].isEmpty || !fresh[.groups].isEmpty, let original = try? SourceYAML.parse(old) {
                     func crossed(_ from: ResourceKind, _ to: ResourceKind) -> Bool {
                         guard !fresh[to].isEmpty, let rows = original[from.rawValue]?.sequence else { return false }
-                        let names = Set(fresh[to].map { $0.key(to) })
-                        return rows.contains { $0["name"]?.string.map(names.contains) == true }
+                        let names = Set(fresh[to].map { $0.key(to).sourceKey })
+                        return rows.contains { $0["name"]?.string.map { names.contains($0.sourceKey) } == true }
                     }
                     kindChanged = crossed(.nodes, .groups) || crossed(.groups, .nodes)
                 }
@@ -615,7 +615,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
             for kind in ResourceKind.allCases where kind != .rules {
                 for row in doc[kind] {
                     let key = kind.rawValue + ":" + row.key(kind)
-                    ids[key] = metadata.identities[key] ?? UUID()
+                    ids[key] = metadata.identities[exact: key] ?? UUID()
                 }
             }
             metadata.identities = ids
@@ -628,7 +628,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
             item.id.uuidString + ":" + $0.uuidString
         })
         result.removedNodeNames = Set(previousIDs.keys.compactMap { key in
-            guard key.hasPrefix(prefix), metadata.identities[key] == nil else { return nil }
+            guard key.hasPrefix(prefix), metadata.identities[exact: key] == nil else { return nil }
             return String(key.dropFirst(prefix.count))
         })
         result.baseRevision = revision

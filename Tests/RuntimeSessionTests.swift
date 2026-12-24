@@ -2,7 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import WaylineApplication
-import WaylineBridgeMihomo
+@testable import WaylineBridgeMihomo
 import WaylineRuntimeAPI
 import WaylineDomain
 import WaylineRuntime
@@ -47,12 +47,79 @@ import WaylineRuntime
         guard timeout.state == .timedOut else { throw RuntimeFailure.mismatch }
     }
 
+    static func benchmarkProviders(_ session: RuntimeSession<MihomoBridge>, port: Int) async throws {
+        let rows = (0..<500).map {
+            "      - {name: N\($0), type: http, server: 127.0.0.1, port: 8080}"
+        }.joined(separator: "\n")
+        let text = """
+        proxy-providers:
+          Pool:
+            type: inline
+            filter: ^N
+            payload:
+        \(rows)
+        proxy-groups:
+          - {name: First, type: select, proxies: [DIRECT, REJECT], use: [Pool]}
+          - {name: Second, type: select, use: [Pool]}
+        rules: ['DOMAIN,a.example.org,Second', 'MATCH,First']
+        """
+        let id = UUID(), version = UUID()
+        let start = ContinuousClock.now
+        let doc = try SourceOverrides().merge(SourceYAML.document(text, id: id, version: version))
+        print("parse", start.duration(to: .now))
+        let source = ConfigurationCatalog(doc, label: "Test")
+        let preview = source.preview(in: [source], personal: nil)
+        func input(_ pin: ProxyMember) throws -> RuntimeConfiguration {
+            var state = SessionState()
+            state.mockProfile = source.key
+            state.mockSelections[source.key] = [preview.groups[0].id: pin.id]
+            let selection = ProxySelection(profile: source.key, groups: preview.groups, state: state)
+            let route = GlobalRoute(selection: selection, sources: [source], library: nil, primary: source.defaultOutlet, pin: nil)
+            let library = PersonalLibrary()
+            let plan = try ConfigurationComposer.compose(route: route, preview: preview, rules: ConfigurationRules(doc),
+                library: library, personal: nil, paused: false, mode: .rule)
+            var settings = AppSettings()
+            settings.proxy.mixedPort.port = port
+            return RuntimeConfiguration(configuration: plan, documents: [doc.id:doc], library: library,
+                                        settings: settings, target: .localOnly, login: nil)
+        }
+        let initial = try input(.direct), selected = try input(.reject)
+        let compile = ContinuousClock.now
+        let result = try MihomoCompiler.compile(initial)
+        print("compile", compile.duration(to: .now), "bytes", result.yaml.count)
+        do {
+            let launch = ContinuousClock.now
+            _ = try await session.apply(initial)
+            print("start", launch.duration(to: .now))
+            let change = ContinuousClock.now
+            _ = try await session.apply(selected)
+            print("select", change.duration(to: .now))
+            await session.stop()
+        } catch {
+            await session.stop()
+            throw error
+        }
+    }
+
     static func main() async throws {
+        if CommandLine.arguments.contains("--benchmark-providers") {
+            let (fd, port) = try reserve()
+            close(fd)
+            let core = URL(fileURLWithPath: CommandLine.arguments[1])
+            let digest = Data(SHA256.hash(data: try Data(contentsOf: core)))
+            try await benchmarkProviders(RuntimeSession(bridge: MihomoBridge(executable: core, expectedSHA256: digest)), port: port)
+            return
+        }
         try await testServerProbe()
         print("PASS SOCKS5 negotiation and timeout without a target")
         let core = URL(fileURLWithPath: CommandLine.arguments[1])
         let digest = Data(SHA256.hash(data: try Data(contentsOf: core)))
-        let session = RuntimeSession(bridge: MihomoBridge(executable: core, expectedSHA256: digest))
+        let locks = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: locks, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: locks) }
+        let session = RuntimeSession(bridge: MihomoBridge(executable: core, expectedSHA256: digest,
+            lockDirectory: CommandLine.arguments.contains("--benchmark") ? nil : locks))
         let (blocker, unavailable) = try reserve()
         defer { close(blocker) }
         let (fd, port) = try reserve()
@@ -71,8 +138,9 @@ import WaylineRuntime
         let library = PersonalLibrary()
         let credentialID = UUID()
         func input(_ p: Int, _ mode: RoutingMode, _ member: String? = nil, lan: Bool = false, password: String? = nil,
-                   chain: Bool = false) throws -> RuntimeConfiguration {
-            let doc = chain ? chained : doc
+                   chain: Bool = false, source override: SourceDocument? = nil,
+                   network: UUID? = nil, interface: String = "") throws -> RuntimeConfiguration {
+            let doc = override ?? (chain ? chained : doc)
             let source = ConfigurationCatalog(doc, label: "Test")
             let preview = source.preview(in: [source], personal: nil)
             var state = SessionState()
@@ -84,11 +152,12 @@ import WaylineRuntime
                 library: library, personal: nil, paused: false, mode: mode)
             var settings = AppSettings()
             settings.proxy.allowLan = lan
+            settings.kernel.interfaceName = interface
             settings.proxy.mixedPort.port = p
             let login = try password.map { try ProxyLogin(username: "test", password: $0) }
             if login != nil { settings.proxy.credentialID = credentialID }
             return RuntimeConfiguration(configuration: plan, documents: [doc.id:doc],
-                library: library, settings: settings, target: .localOnly, login: login.map { (credentialID, $0) })
+                library: library, settings: settings, target: .localOnly, login: login.map { (credentialID, $0) }, networkRevision: network, dnsPrimary: source.defaultOutlet)
         }
         do {
             if CommandLine.arguments.contains("--benchmark") {
@@ -115,6 +184,48 @@ import WaylineRuntime
             let probePlan = try ConfigurationComposer.compose(route: probeRoute, preview: nil, rules: nil,
                 library: library, personal: nil, paused: true, mode: .direct, measurementNodes: [node.id])
             precondition(probePlan.dependencies[node.id] != nil)
+            // Alias-only changes can compile to identical bytes. A superseded
+            // preparation must not republish even a single DNS name.
+            let link = PersonalLibrary.Link(source: chained.id, original: node.name, name: "Alias")
+            let alias = PersonalLibrary.key(link.id)
+            var linked = PersonalLibrary()
+            linked.links = [link]
+            let personal = try PersonalCatalog(linked, document: PersonalEditor.document(linked),
+                external: [chained.id: probeSource.personalEndpoints])
+            let linkedRoute = GlobalRoute(selection: probeSelection, sources: [probeSource], library: personal,
+                                          primary: nil, pin: nil)
+            func aliasInput(_ id: String) throws -> RuntimeConfiguration {
+                let plan = try ConfigurationComposer.compose(route: linkedRoute, preview: nil, rules: nil,
+                    library: linked, personal: personal, paused: true, mode: .direct, measurementNodes: [id])
+                var settings = AppSettings()
+                settings.proxy.mixedPort.port = port
+                return .init(configuration: plan, documents: [chained.id: chained], library: linked,
+                             settings: settings, target: .localOnly, dnsPrimary: alias)
+            }
+            let usingLink = try aliasInput(alias), usingNode = try aliasInput(node.id)
+            guard try MihomoCompiler.compile(usingLink).yaml == MihomoCompiler.compile(usingNode).yaml else {
+                throw RuntimeFailure.mismatch
+            }
+            let linkedState = try await session.apply(usingLink, labels: [alias: "Alias"])
+            let linkedRoutes = DNSChannel.snapshot()
+            guard linkedRoutes.names.count == 2, linkedRoutes.names["main"] == linkedRoutes.names[alias] else { throw RuntimeFailure.unavailable }
+            do {
+                _ = try await session.apply(usingNode, isCurrent: { false })
+                throw RuntimeFailure.mismatch
+            } catch is CancellationError {}
+            guard DNSChannel.snapshot() == linkedRoutes else {
+                print("FAIL superseded candidate withdrew live alias")
+                throw RuntimeFailure.mismatch
+            }
+            let unlinked = try await session.apply(usingNode)
+            let refreshed = DNSChannel.snapshot()
+            guard unlinked.session == linkedState.session, refreshed.names.isEmpty,
+                  refreshed.version != linkedRoutes.version else {
+                print("FAIL accepted alias withdrawal retained old DNS version")
+                throw RuntimeFailure.mismatch
+            }
+            await session.stop()
+            print("PASS same YAML alias retained on cancellation, withdrawn on acceptance")
             var probeSettings = AppSettings()
             probeSettings.proxy.mixedPort.port = unavailable
             probeSettings.kernel.speedTest.url = "http://127.0.0.1:\(unavailable)/204"
@@ -126,7 +237,60 @@ import WaylineRuntime
             let delay = try await probe.latency(node)
             await probe.close()
             precondition(delay == nil)
-            let initial = try await session.apply(input(port, .rule))
+            let candidate = try input(port, .rule)
+            let primary = candidate.configuration.fallback
+            let labels = [primary: "Example", "builtin:DIRECT": "Unauthorized"]
+            let initial = try await session.apply(candidate, labels: labels)
+            let originalRoutes = DNSChannel.snapshot()
+            precondition(originalRoutes.names.count == 2 && originalRoutes.names[primary] != nil && originalRoutes.names["main"] == originalRoutes.names[primary])
+            // The offline child must report the immutable source position and
+            // leave both the serving session and its DNS tag untouched.
+            let bad = try SourceOverrides().merge(SourceYAML.document("""
+            sub-rules: {Part: ['DOMAIN,example.org,DIRECT', 'DOMAIN-REGEX,[marker,REJECT']}
+            rules: ['SUB-RULE,(NETWORK,TCP),Part', 'MATCH,DIRECT']
+            """, id: UUID(), version: UUID()))
+            do {
+                _ = try await session.apply(input(port, .rule, source: bad))
+                fatalError("accepted malformed sub-rule")
+            } catch let error as CompilationDiagnostic {
+                guard error.code == "invalid_rule", let at = error.location, at.source == bad.id,
+                      at.version == bad.version, at.kind == .subRule, at.group == 0, at.index == 1,
+                      !error.message.contains("marker") else { throw RuntimeFailure.mismatch }
+            }
+            let unchangedAfterCheck = await session.status
+            precondition(unchangedAfterCheck?.revision == initial.revision)
+            precondition(DNSChannel.snapshot() == originalRoutes)
+            print("PASS offline sub-rule rejection retains session, selection and DNS version")
+            // An indeterminate match must not turn a source default into
+            // DIRECT. The subsequent service check still uses this revision.
+            let word = try NSRegularExpression(pattern: #"\w"#)
+            let privateWords = ["\u{F870}", "\u{F871}", "\u{F884}", "\u{F89F}"].filter {
+                word.firstMatch(in: $0, range: NSRange(location: 0, length: 1)) != nil
+            }
+            for name in ["A\u{200B}A", "A\u{2060}A", "A\u{24B6}A", "A\u{1F170}A"] + privateWords.map({ "A" + $0 + "A" }) {
+                for (provider, group, code) in [
+                    (#"override: {proxy-name: [{pattern: '^A\b.A$', target: Chosen}]}, "#, "default-selected: Chosen", "unsupported_pool"),
+                    ("", #"filter: '^A\b.A$', default-selected: "# + name, "unsupported_filter"),
+                    ("", #"exclude-filter: '^A\B.A$', default-selected: "# + name, "unsupported_filter")
+                ] {
+                    let uncertain = try SourceOverrides().merge(SourceYAML.document("""
+                    proxy-providers:
+                      P: {type: inline, \(provider)payload: [{name: \(name), type: http, server: 127.0.0.1, port: \(unavailable)}]}
+                    proxy-groups: [{name: Pick, type: select, proxies: [DIRECT], use: [P], \(group)}]
+                    rules: ['MATCH,Pick']
+                    """, id: UUID(), version: UUID()))
+                    do {
+                        _ = try await session.apply(input(port, .rule, source: uncertain))
+                        throw RuntimeFailure.mismatch
+                    } catch let failure as CompilationDiagnostic {
+                        guard failure.code == code, !failure.message.contains(name) else { throw RuntimeFailure.mismatch }
+                    }
+                    guard await session.status?.revision == initial.revision, DNSChannel.snapshot() == originalRoutes else {
+                        throw RuntimeFailure.mismatch
+                    }
+                }
+            }
+            print("PASS rejected word-boundary candidates preserve the live graph and DNS authorization")
             let (web, number) = try reserve()
             defer { close(web) }
             let responder = Task.detached {
@@ -148,12 +312,19 @@ import WaylineRuntime
             target.outlet = "missing"
             let missing = try await session.checkService(target, revision: initial.revision)
             precondition(missing.state == .unavailable)
-            let duplicate = try await session.apply(input(port, .rule))
+            let duplicate = try await session.apply(input(port, .rule), labels: labels)
             precondition(duplicate.revision == initial.revision)
-            let changed = try await session.apply(input(port, .rule, ProxyMember.reject.id))
+            let changed = try await session.apply(input(port, .rule, ProxyMember.reject.id), labels: labels)
             precondition(initial.session == changed.session && initial.revision != changed.revision)
+            let newRoutes = DNSChannel.snapshot()
+            precondition(newRoutes.names == originalRoutes.names && newRoutes != originalRoutes)
             let selected = try await session.sample()
             precondition(selected.events.contains { $0.kind == .selectionChanged })
+            let restricted = try await session.apply(input(port, .rule, ProxyMember.reject.id), labels: [:])
+            let restrictedRoutes = DNSChannel.snapshot()
+            precondition(restricted.session == changed.session && restrictedRoutes.names.isEmpty &&
+                         restrictedRoutes.version != nil && restrictedRoutes.version != newRoutes.version)
+            print("PASS same YAML and runtime identities, DNS authorization withdrawn")
             let direct = try await session.apply(input(port, .direct))
             precondition(initial.session == direct.session && direct.mode == .direct)
             do {
@@ -168,8 +339,47 @@ import WaylineRuntime
             } catch RuntimeFailure.restored {}
             let restored = try await session.sample()
             precondition(restored.status.session != initial.session && restored.status.listeners.mixedPort.port == port)
+            // Refreshing an external payload can change the authorization
+            // snapshot even when the subscription ID and version stay fixed.
+            let owner = UUID(), version = UUID()
+            func provider(_ value: String) throws -> SourceDocument {
+                try SourceOverrides().merge(SourceYAML.document("""
+                rule-providers:
+                  Set: {type: inline, behavior: classical, payload: ['DOMAIN,\(value)']}
+                rules: ['RULE-SET,Set,REJECT', 'MATCH,DIRECT']
+                """, id: owner, version: version))
+            }
+            let set = try provider("a.example.org")
+            let withSet = try await session.apply(input(port, .rule, source: set))
+            precondition(withSet.session != restored.status.session)
+            do {
+                _ = try await session.apply(input(unavailable, .rule, source: set))
+                fatalError("accepted occupied port with rule provider")
+            } catch RuntimeFailure.restored {}
+            let afterRollback = try await session.sample()
+            precondition(afterRollback.status.session != withSet.session)
+            do {
+                _ = try await session.apply(input(unavailable, .rule, source: provider("b.example.org")))
+                fatalError("restored retired provider payload")
+            } catch RuntimeFailure.failed {}
+            let withdrawn = await session.status
+            precondition(withdrawn == nil && DNSChannel.snapshot().version == nil)
+            print("PASS provider restart, verified rollback, changed payload denied and DNS withdrawn")
+            let network = UUID()
+            for otherNetwork in [true, false] {
+                _ = try await session.apply(input(port, .direct, network: network))
+                do {
+                    _ = try await session.apply(input(unavailable, .direct,
+                        network: otherNetwork ? UUID() : network, interface: otherNetwork ? "" : "lo0"))
+                    throw RuntimeFailure.mismatch
+                } catch RuntimeFailure.failed {}
+                let remaining = await session.status
+                precondition(remaining == nil && DNSChannel.snapshot().version == nil)
+            }
+            print("PASS rollback denied across network and outbound interface changes")
+            let beforeChain = try await session.apply(input(port, .direct))
             let withChain = try await session.apply(input(port, .rule, chain: true))
-            precondition(withChain.session != restored.status.session)
+            precondition(withChain.session != beforeChain.session)
             let withoutChain = try await session.apply(input(port, .direct))
             precondition(withoutChain.session != withChain.session)
             let update = Task { try await session.apply(input(port, .rule)) }
@@ -195,6 +405,8 @@ import WaylineRuntime
             _ = await (first, second)
             let finalStatus = await session.status
             precondition(finalStatus == nil)
+            precondition(DNSChannel.snapshot().names.isEmpty)
+            print("PASS verified DNS route publication, refresh and withdrawal")
             print("PASS Swift compiler, offline check, selection, reload, LAN rejection, rollback, stop during apply, restart")
         } catch {
             await session.stop()

@@ -6618,19 +6618,19 @@
         }
       }
     },
-    "当前 Mihomo 不支持 FINAL，请移除后添加 MATCH。" : {
+    "此处不支持 FINAL，请使用 MATCH。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "currently, Mihomo does not support FINAL. Please remove it and add MATCH."
+            "value" : "FINAL is unavailable here. Use MATCH instead."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前 Mihomo 不支持 FINAL，请移除后添加 MATCH。"
+            "value" : "此处不支持 FINAL，请使用 MATCH。"
           }
         }
       }

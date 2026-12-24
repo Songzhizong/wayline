@@ -170,6 +170,7 @@ final class Child {
                 // this live core's socket, before releasing the exclusive lock.
                 if lock != nil && !delayOnly, let path = Child.linkDirectory {
                     _ = unlink(path + "/dial")
+                    _ = unlink(path + "/dns-version")
                 }
                 try? lock?.close()
                 signal.finish()

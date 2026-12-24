@@ -35,23 +35,6 @@
         }
       }
     },
-    " · 跨配置使用" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " · Cross-configuration use"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " · 跨配置使用"
-          }
-        }
-      }
-    },
     "profiles.picker.label" : {
       "comment" : "Label for choosing one profile as the source of a proxy node.",
       "localizations" : {
@@ -325,11 +308,12 @@
       }
     },
     "仅检测代理连接" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test the proxy connection only"
+            "value" : "Connection Only"
           }
         },
         "zh-Hans" : {
@@ -390,30 +374,13 @@
         }
       }
     },
-    "代理协议已响应，不保证所有目标均可访问" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The proxy protocol has responded, and it is not guaranteed that all targets can be accessed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理协议已响应，不保证所有目标均可访问"
-          }
-        }
-      }
-    },
     "代理连接" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy connection"
+            "value" : "Connection"
           }
         },
         "zh-Hans" : {
@@ -633,7 +600,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Individual testing"
+            "value" : "Test Server"
           }
         },
         "zh-Hans" : {
@@ -674,23 +641,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消当前批次"
-          }
-        }
-      }
-    },
-    "台服务器" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "台服务器"
           }
         }
       }
@@ -837,7 +787,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The TCP port has been connected, and the proxy protocol and authentication have not been verified"
+            "value" : "The TCP port is open. The proxy protocol and credentials were not checked."
           }
         },
         "zh-Hans" : {
@@ -1007,7 +957,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the current list according to the detection method of each server"
+            "value" : "Use each listed server’s test mode"
           }
         },
         "zh-Hans" : {
@@ -1074,7 +1024,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search the server"
+            "value" : "Search servers"
           }
         },
         "zh-Hans" : {
@@ -1305,23 +1255,6 @@
         }
       }
     },
-    "条代理链" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proxy chain"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "条代理链"
-          }
-        }
-      }
-    },
     "来源已变化，请重新选择有效节点。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1362,7 +1295,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detection method"
+            "value" : "Test mode"
           }
         },
         "zh-Hans" : {
@@ -1379,7 +1312,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test screening results"
+            "value" : "Test Filtered"
           }
         },
         "zh-Hans" : {
@@ -1447,7 +1380,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This transmission cannot verify the connection independently. It can be verified by the target speed measurement"
+            "value" : "This transport does not support connection-only checks. Test a target instead."
           }
         },
         "zh-Hans" : {
@@ -1600,7 +1533,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Target speed measurement"
+            "value" : "Target"
           }
         },
         "zh-Hans" : {
@@ -2319,6 +2252,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。"
+          }
+        }
+      }
+    },
+    "%lld 台服务器 · 跨配置使用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servers: %lld · All profiles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台服务器 · 跨配置使用"
+          }
+        }
+      }
+    },
+    "%lld 条代理链 · 跨配置使用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chains: %lld · All profiles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条代理链 · 跨配置使用"
+          }
+        }
+      }
+    },
+    "已协商" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negotiated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已协商"
+          }
+        }
+      }
+    },
+    "本次测速无法确认是否已连接代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This test could not confirm a connection to the proxy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次测速无法确认是否已连接代理。"
+          }
+        }
+      }
+    },
+    "已协商 SOCKS5 认证方式，未验证账号。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SOCKS5 authentication method was negotiated. No credentials were checked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已协商 SOCKS5 认证方式，未验证账号。"
+          }
+        }
+      }
+    },
+    "已完成 QUIC 握手，未验证账号。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The QUIC handshake succeeded. No credentials were checked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成 QUIC 握手，未验证账号。"
+          }
+        }
+      }
+    },
+    "已通过代理收到 HTTP 响应，服务是否可用需另行检测。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An HTTP response arrived through the proxy. Check service availability separately."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已通过代理收到 HTTP 响应，服务是否可用需另行检测。"
+          }
+        }
+      }
+    },
+    "测速配置或出口不可用，未发起请求。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The test configuration or outbound is unavailable. No request was sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速配置或出口不可用，未发起请求。"
           }
         }
       }

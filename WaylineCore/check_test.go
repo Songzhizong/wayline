@@ -41,6 +41,19 @@ func TestOffline(t *testing.T) {
 		{"minimal", "mode: rule\nrules: ['MATCH,DIRECT']", ""},
 		{"tun", "mode: rule\ntun: {enable: true, dns-hijack: []}\nrules: ['AND,((IN-TYPE,TUN),(DOMAIN,localhost)),DIRECT','MATCH,REJECT']", ""},
 		{"inline", "mode: rule\nproxy-providers: {pool: {type: inline, payload: [{name: local, type: http, server: proxy.example.org, port: 8080}]}}\nproxy-groups: [{name: class, type: select, use: [pool], default-selected: local, empty-fallback: REJECT}]\nrules: ['NETWORK,UDP,class','NETWORK,UDP,REJECT','MATCH,class']", ""},
+		{"two pools same name", `mode: rule
+proxy-providers:
+  a: {type: inline, payload: [{name: item, type: http, server: one.example.org, port: 80}]}
+  b: {type: inline, payload: [{name: item, type: http, server: two.example.org, port: 80}]}
+proxy-groups: [{name: group, type: select, use: [a,b], default-selected: item, empty-fallback: REJECT}]
+rules: ['MATCH,REJECT']`, "group_content"},
+		{"ordered mixed group", `mode: rule
+proxies: [{name: relay, type: socks5, server: relay.example.org, port: 1080}]
+proxy-providers:
+  a: {type: inline, payload: [{name: item, type: http, server: one.example.org, port: 80, dialer-proxy: relay}]}
+  b: {type: inline, payload: [{name: other, type: http, server: two.example.org, port: 80}]}
+proxy-groups: [{name: group, type: select, proxies: [REJECT], use: [b,a], default-selected: item, empty-fallback: REJECT}]
+rules: ['MATCH,REJECT']`, ""},
 		{"implicit hijack", "mode: rule\ntun: {enable: true}\nrules: ['MATCH,DIRECT']", "offline_unsupported"},
 		{"lost pin", "mode: rule\nproxy-groups: [{name: group, type: select, proxies: [DIRECT], default-selected: missing, empty-fallback: REJECT}]\nrules: ['MATCH,group']", "invalid_selection"},
 		{"invalid", "mode: rule\nrules: ['MATCH,missing']", "invalid_rule"},

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -43,18 +44,20 @@ type runtimePlan struct {
 }
 type localRuntime struct {
 	C.Tunnel
-	delayOnly  bool
-	gate       sync.RWMutex
-	ready      atomic.Bool
-	delays     chan struct{}
-	services   chan struct{}
-	generation uint64
-	source     []byte
-	active     *runtimePlan
-	ports      ports
-	listeners  []io.Closer
-	events     eventLog
-	peers      peerLookups
+	delayOnly    bool
+	gate         sync.RWMutex
+	ready        atomic.Bool
+	delays       chan struct{}
+	measurements map[context.Context]context.CancelFunc // guarded by gate
+	services     chan struct{}
+	generation   uint64
+	dnsLinks     dnsRelays
+	source       []byte
+	active       *runtimePlan
+	ports        ports
+	listeners    []io.Closer
+	events       eventLog
+	peers        peerLookups
 }
 
 func runtimeConfig(data []byte) (*runtimePlan, ports, string) {
@@ -130,12 +133,22 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 			return 400
 		}
 	}
+	cfg.observeServices()
+	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
+		closeProviders(cfg)
+		return 409
+	}
+	// Abort outstanding manual tests before the new graph becomes visible.
+	// A rejected replacement must leave the live samples alone.
+	for _, cancel := range rt.measurements {
+		cancel()
+	}
 	// Each swap is locked by mihomo, but the two swaps are not atomic
 	// together. A worker already queued must never see old rules with new
 	// names (a missing adapter can fall through to DIRECT).
 	tunnel.UpdateRules([]C.Rule{rules.NewMatch("REJECT")}, nil, nil)
-	cfg.observeServices()
 	rt.peers.install(cfg)
+	cfg.guardDNS(rt.dnsLinks.version)
 	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 	tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
 	closeProviders(rt.active)
@@ -336,7 +349,23 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		rt.peers.lookup = localTCPPeer
 		rt.peers.install(cfg)
 	}
-	executor.ApplyConfig(cfg.Config, true)
+	// ApplyConfig resets all global resolvers before calling Initial, which
+	// can start native health checks immediately. Defer only proxy provider
+	// initialization until the final resolver set has been installed.
+	linked := !delayOnly && os.Getenv("WAYLINE_DNS_DIR") != ""
+	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
+		return "controller_failed"
+	}
+	defer rt.dnsLinks.close()
+	if linked {
+		cfg.guardDNS(rt.dnsLinks.version)
+	}
+	bootstrap := *cfg.Config
+	if linked {
+		bootstrap.Providers = nil
+	}
+	executor.ApplyConfig(&bootstrap, true)
+	defer executor.Shutdown()
 	rt.active, rt.generation = cfg, 1
 	if os.Getenv("WAYLINE_DNS_DIR") != "" {
 		var link *net.UnixListener
@@ -352,7 +381,15 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		}
 		defer link.Close()
 	}
-	defer executor.Shutdown()
+	if linked {
+		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
+		for _, provider := range cfg.Providers {
+			if err := provider.Initial(); err != nil {
+				closeProviders(cfg)
+				return "controller_failed"
+			}
+		}
+	}
 	defer func() {
 		for _, l := range rt.listeners {
 			_ = l.Close()

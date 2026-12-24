@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
@@ -19,7 +19,6 @@ import (
 // Parsing can initialize geography data even within nested predicates.
 // Reject these inputs before invoking it, including classical provider rows.
 var geo = regexp.MustCompile("(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOIP|GEOSITE|IP-ASN)[[:space:]]*[:,]")
-var location = regexp.MustCompile("^(rules|proxy)(?:\\[| )([0-9]+)(?:\\]|:)")
 
 func check(data []byte) *diagnostic { return checkedConfig(data, nil, nil) }
 
@@ -45,6 +44,9 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		if !allowed(key, value) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
+	}
+	if !safeManifests(root) {
+		return &diagnostic{Code: "offline_unsupported", Section: "proxy-groups"}
 	}
 	if field(root, "mode").Value != "rule" || len(field(root, "rules").Content) == 0 {
 		return &diagnostic{Code: "invalid_configuration"}
@@ -108,14 +110,7 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		parsed, err = parseOffline(data)
 	}
 	if err != nil {
-		if match := location.FindStringSubmatch(err.Error()); match != nil {
-			index, _ := strconv.Atoi(match[2])
-			if match[1] == "rules" {
-				return &diagnostic{Code: "invalid_rule", Section: "rules", Index: &index}
-			}
-			return &diagnostic{Code: "invalid_proxy", Section: "proxies", Index: &index}
-		}
-		return &diagnostic{Code: "invalid_configuration"}
+		return parserFailure(root, err)
 	}
 	if output != nil && len(field(root, "authentication").Content) != len(parsed.Users) {
 		return &diagnostic{Code: "invalid_authentication"}
@@ -127,8 +122,11 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		case "", "COMPATIBLE", "GLOBAL", "PASS", "PASS-RULE":
 			return &diagnostic{Code: "unsafe_fallback", Section: "proxy-groups", Index: &i}
 		}
+		proxy := parsed.Proxies[field(group, "name").Value]
+		if !matchesGroup(group, proxy, parsed) {
+			return &diagnostic{Code: "group_content", Section: "proxy-groups", Index: &i}
+		}
 		if target := field(group, "default-selected").Value; target != "" {
-			proxy := parsed.Proxies[field(group, "name").Value]
 			selector, ok := proxy.Adapter().(*outboundgroup.Selector)
 			if !ok || selector.Now() != target {
 				return &diagnostic{Code: "invalid_selection", Section: "proxy-groups", Index: &i}
@@ -147,8 +145,11 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		for j := 0; j < len(providers.Content); j += 2 {
 			name, provider := providers.Content[j].Value, providers.Content[j+1]
 			count := len(field(provider, "payload").Content)
-			if key == "rule-providers" && parsed.RuleProviders[name].Count() != count ||
-				key == "proxy-providers" && len(parsed.Providers[name].Proxies()) != count {
+			if key == "rule-providers" {
+				if p := parsed.RuleProviders[name]; p == nil || p.Count() != count {
+					return droppedRule(providers, name, provider, p != nil)
+				}
+			} else if parsed.Providers[name] == nil || !matchesPool(field(provider, "payload").Content, parsed.Providers[name].Proxies()) {
 				return &diagnostic{Code: "provider_content", Section: key}
 			}
 		}
@@ -161,6 +162,195 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 		output.Config = parsed
 	}
 	return nil
+}
+
+// A generated group filter is a finite manifest, never a subscription
+// expression. Restrict every term before regexp2 compiles it (including
+// health-task alternations) and compare actual membership independently.
+var runtimeLiteral = regexp.MustCompile("^\\^(wl_[ngpc]_[0-9a-f]{32}|DIRECT|REJECT|REJECT-DROP)\\$$")
+
+func manifest(n *yaml.Node) ([]string, bool) {
+	if n.Kind == 0 {
+		return nil, true
+	}
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
+		return nil, false
+	}
+	if n.Value == "^$" {
+		return []string{}, true
+	}
+	var names []string
+	for segment := range strings.SplitSeq(n.Value, "\x60") {
+		for literal := range strings.SplitSeq(segment, "|") {
+			if !runtimeLiteral.MatchString(literal) {
+				return nil, false
+			}
+			names = append(names, literal[1:len(literal)-1])
+		}
+	}
+	return names, true
+}
+
+// GroupBase matches every candidate against every generated segment.
+// Bound total work before native parsing, even for non-Swift inputs.
+func safeManifests(root *yaml.Node) bool {
+	sizes := map[string]int{}
+	providers := field(root, "proxy-providers").Content
+	for i := 1; i < len(providers); i += 2 {
+		sizes[providers[i-1].Value] = len(field(providers[i], "payload").Content)
+	}
+	budget := 1 << 25
+	for _, group := range field(root, "proxy-groups").Content {
+		terms := 0
+		for _, key := range []string{"filter", "exclude-filter"} {
+			node := field(group, key)
+			if node.Kind == 0 {
+				continue
+			}
+			// Compatible providers also own health checks for members
+			// excluded from selection. They never need an include filter.
+			explicitOnly := key == "exclude-filter" && len(field(group, "proxies").Content) > 0
+			if (!explicitOnly && field(group, "use").Kind != yaml.SequenceNode) || len(node.Value) > 4096*64 {
+				return false
+			}
+			names, ok := manifest(node)
+			if !ok {
+				return false
+			}
+			terms += len(names)
+		}
+		if terms == 0 {
+			continue
+		}
+		count := len(field(group, "proxies").Content)
+		for _, ref := range field(group, "use").Content {
+			count += sizes[ref.Value]
+		}
+		if terms > 2*count || terms*count > budget {
+			return false
+		}
+		budget -= terms * count
+	}
+	return true
+}
+
+func matchesGroup(row *yaml.Node, proxy C.Proxy, parsed *config.Config) bool {
+	if proxy == nil {
+		return false
+	}
+	group, ok := proxy.Adapter().(outboundgroup.ProxyGroup)
+	if !ok {
+		return false
+	}
+	excluded, _ := manifest(field(row, "exclude-filter"))
+	omitted := make(map[string]bool, len(excluded))
+	for _, name := range excluded {
+		if omitted[name] {
+			return false
+		}
+		omitted[name] = true
+	}
+	var expected, pool []string
+	seen := map[string]bool{}
+	use := field(row, "use")
+	multi := strings.Contains(field(row, "filter").Value, "\x60")
+	// The compatible provider and at least one inline provider trigger
+	// GroupBase's global name deduplication only with multiple segments.
+	global := multi && len(use.Content) > 0
+	repeated := false
+	for _, item := range field(row, "proxies").Content {
+		if seen[item.Value] {
+			if !strings.HasPrefix(item.Value, "wl_n_") || !runtimeLiteral.MatchString("^"+item.Value+"$") {
+				return false
+			}
+			if use.Kind != 0 && !omitted[item.Value] {
+				repeated = true
+			}
+		}
+		seen[item.Value] = true
+		expected = append(expected, item.Value)
+	}
+	for _, ref := range use.Content {
+		provider := parsed.Providers[ref.Value]
+		if provider == nil {
+			return false
+		}
+		for _, item := range provider.Proxies() {
+			if seen[item.Name()] {
+				return false
+			}
+			seen[item.Name()] = true
+			pool = append(pool, item.Name())
+		}
+	}
+	included, _ := manifest(field(row, "filter"))
+	// Never infer the intended multiplicity from a pool filter alone.
+	// Require the complete compatible prefix, including health repetitions.
+	if multi || repeated {
+		if len(included) < len(expected) || !slices.Equal(expected, included[:len(expected)]) {
+			return false
+		}
+		included = included[len(expected):]
+	}
+	if included != nil {
+		pool = included
+	}
+	visible := expected[:0]
+	for _, name := range expected {
+		if !global || seen[name] {
+			visible = append(visible, name)
+		}
+		delete(seen, name)
+	}
+	expected = visible
+	for _, name := range pool {
+		if !seen[name] {
+			return false
+		}
+		delete(seen, name)
+		expected = append(expected, name)
+	}
+	if len(excluded) != 0 {
+		// Apply exclusions after combining compatible and inline providers.
+		// Each literal must identify a member of this exact group.
+		clear(seen)
+		expected = slices.DeleteFunc(expected, func(name string) bool {
+			if !omitted[name] {
+				return false
+			}
+			seen[name] = true
+			return true
+		})
+		if len(seen) != len(excluded) {
+			return false
+		}
+	}
+	if len(expected) == 0 && (included != nil || excluded != nil) {
+		expected = append(expected, field(row, "empty-fallback").Value)
+	}
+	members := group.Proxies()
+	if len(expected) == 0 || len(members) != len(expected) {
+		return false
+	}
+	for i, member := range members {
+		if member.Name() != expected[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesPool(rows []*yaml.Node, members []C.Proxy) bool {
+	if len(rows) != len(members) {
+		return false
+	}
+	for i, member := range members {
+		if member.Name() != field(rows[i], "name").Value ||
+			member.ProxyInfo().DialerProxy != field(rows[i], "dialer-proxy").Value {
+			return false
+		}
+	}
+	return true
 }
 
 // Verify the parsed Wayline tail without invoking Match or selecting a live
@@ -297,7 +487,7 @@ func allowed(key string, n *yaml.Node) bool {
 			if !groupURLAllowed(field(group, "type").Value, field(group, "url").Value, field(group, "interval").Value) {
 				return false
 			}
-			if !keys(group, "name type proxies use url interval timeout max-failed-times empty-fallback lazy disable-udp expected-status hidden tolerance strategy hash-key default-selected") {
+			if !keys(group, "name type proxies use filter exclude-filter url interval timeout max-failed-times empty-fallback lazy disable-udp expected-status hidden tolerance strategy hash-key default-selected") {
 				return false
 			}
 		}

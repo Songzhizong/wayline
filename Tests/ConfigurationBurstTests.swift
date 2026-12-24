@@ -55,7 +55,7 @@ private extension MenuSessionTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         var environment = AppEnvironment.localTest
-        guard let engine = environment.runtime else { throw Failure("缺少测试内核") }
+        let engine = AppEnvironment.bundledRuntime(root: root)
         let probe = BurstRuntime(engine)
         environment.runtime = probe
         environment.repository = SubscriptionFiles(data: root, subscriptions: root.appending(path: "sources"))
@@ -88,7 +88,31 @@ private extension MenuSessionTests {
         model.select(.reject, in: group, using: model.proxies)
         try await waitFor("停止状态下未应用节点切换") { model.generation != previous && model.effective != nil }
         guard nodes.delays[sample.id] == 42 else { throw Failure("停止状态下选组清除了测速结果") }
+        // Start an independent resolver with no network upstream. Hold the
+        // verified core before LocalProxy has received any display labels.
+        let resolver = DNSProcess()
+        var settings = DNSSettings()
+        settings.servers = []
+        settings.primary = []
+        settings.bootstrap = ""
+        func publish(_ op: String) async throws {
+            var request = DNSRequest(op, config: settings, network: .init(), routes: session.dns.routeSnapshot)
+            request.canary = "canary.example.org"
+            guard try await resolver.send(request).ok else { throw Failure("隔离 DNS 未接纳配置") }
+        }
+        try await publish("start")
+        probe.boundary = .afterInstall
         model.settings.startLocal()
+        try await waitFor("未到达冷启动核验边界") { probe.release != nil }
+        let paths = session.dns.routes
+        guard let primary = model.current?.defaultOutlet, let main = paths[primary],
+              paths["main"] == main, paths["builtin:DIRECT"] == nil,
+              model.local?.status == nil, model.local?.outlets.isEmpty == true else {
+            throw Failure("冷启动出口版本、授权名称与主出口不同步")
+        }
+        try await publish("update")
+        await resolver.stop()
+        probe.resume()
         try await waitFor("连续变更测试启动失败") { model.power.phase == .localOnly && model.local?.status?.profile == a }
         let initialRevision = model.local?.status?.revision
         model.select(.direct, in: group, using: model.proxies)
@@ -96,7 +120,25 @@ private extension MenuSessionTests {
             model.local?.status?.revision != initialRevision && model.local?.applying == false
         }
         guard nodes.delays[sample.id] == 42 else { throw Failure("运行中选组清除了测速结果") }
-        let firstSession = model.local?.status?.session
+        guard let local = model.local else { throw Failure("缺少本地代理") }
+        for boundary in [BurstRuntime.Boundary.beforeInstall, .afterInstall] {
+            probe.boundary = boundary
+            let baseline = probe.submissions
+            let previous = local.status?.session
+            let update = local.schedule(restart: boundary == .afterInstall)
+            try await waitFor("未到达换网边界") { probe.release != nil }
+            let stale = await engine.status
+            local.networkChanged()
+            probe.resume()
+            await update?.value
+            let accepted = await engine.status
+            guard probe.submissions == baseline + 2, accepted?.session == stale?.session,
+                  (previous != stale?.session) == (boundary == .afterInstall),
+                  accepted?.revision != stale?.revision, local.status?.revision == accepted?.revision,
+                  local.measurementReady, local.message == nil else { throw Failure("换网后未重新核验运行资格") }
+        }
+        print("PASS cold DNS authorization and network changes before/after install")
+        let firstSession = local.status?.session
         let computed = OverviewModel.testCompositionCount
         let submitted = probe.submissions, installed = probe.installs
         probe.boundary = .beforeInstall

@@ -37,8 +37,36 @@ final class DNSModel {
     var local: LocalProxy? { overview?.local }
     var outlets: [String:String] { local?.outlets ?? [:] }
     var routes: [String:String] {
-        let primary = overview?.current?.defaultOutlet ?? "group:" + (overview?.primaryID ?? "")
-        return DNSChannel.routes(Array(outlets.keys), primary: primary)
+        _ = local?.status // Refresh the displayed mapping when the session changes.
+        return routeSnapshot.names
+    }
+    var routeSnapshot: DNSRoutes { DNSChannel.snapshot() }
+
+    struct ProbeContext: Equatable {
+        let network: DNSNetwork
+        let networkRevision, runtimeRevision: UUID?
+        let settings: DNSSettings
+    }
+
+    var probeContext: ProbeContext {
+        .init(network: network, networkRevision: local?.networkRevision,
+              runtimeRevision: local?.status?.revision, settings: settings)
+    }
+
+    // An editor may have opened before a protected suffix was learned.
+    func protectedDraft(_ draft: DNSSettings) -> DNSSettings {
+        var next = draft
+        next.learned = Array(Set(settings.learned + draft.learned)).sorted()
+        return next
+    }
+
+    func measurementSettings(_ draft: DNSSettings, network: DNSNetwork) throws -> DNSSettings {
+        let config = protectedDraft(draft)
+        try config.validate()
+        guard !config.isProtected("example.com", network: network) else {
+            throw DNSIssue(String(localized: "测速域名受内网保护，已跳过查询。", table: "DNS"))
+        }
+        return config
     }
 
     init(_ environment: AppEnvironment, overview: OverviewModel) {
@@ -80,6 +108,19 @@ final class DNSModel {
         } catch { notice = String(localized: "无法读取系统 Hosts。", table: "DNS") }
     }
 
+    // The app observer and the running resolver see the same snapshot at
+    // different times. Invalidate once, independently of the displayed state.
+    @ObservationIgnored private var observedNetwork: DNSNetwork?
+
+    func observeNetwork(_ value: DNSNetwork, pathChanged: Bool = false) {
+        let previous = observedNetwork
+        observedNetwork = value
+        if pathChanged || (previous != nil && previous != value) {
+            local?.networkChanged()
+            DNSChannel.wake()
+        }
+    }
+
     func refresh() {
         guard !preview, !unreadable, task == nil else { return }
         do { network = try MacDNS.current() }
@@ -89,10 +130,13 @@ final class DNSModel {
     func save(_ draft: DNSSettings) throws {
         guard !unreadable else { throw DNSIssue(String(localized: "请先恢复损坏的 DNS 配置。", table: "DNS")) }
         if task != nil && draft.scope != settings.scope { throw DNSIssue(String(localized: "请先关闭 DNS 保护，再更改范围。", table: "DNS")) }
-        var next = draft
-        next.learned = Array(Set(settings.learned + draft.learned)).sorted()
+        let next = protectedDraft(draft)
         try next.validate()
         try files?.save(next)
+        if settings.protected != next.protected || settings.learned != next.learned ||
+           settings.local != next.local || settings.vpnDNS != next.vpnDNS {
+            local?.networkChanged()
+        }
         settings = next
         updateDependencies()
         if !settings.record { erase() }
@@ -122,8 +166,9 @@ final class DNSModel {
         await task.value
     }
 
-    func snapshot() throws -> DNSNetwork {
+    func snapshot(resumed: Bool = false) throws -> DNSNetwork {
         let value = try MacDNS.current()
+        observeNetwork(value, pathChanged: resumed)
         if value.conflict {
             throw DNSIssue(String(localized: "检测到 VPN 或其他服务接管了默认 DNS，已让系统继续解析。请检查 VPN 分域配置。", table: "DNS"))
         }
@@ -134,22 +179,31 @@ final class DNSModel {
         let session = UUID(), system = settings.scope == "system"
         var published = false
         var previous: DNSSettings?
-        var lastRoutes = [String:String]()
+        var lastRoutes: DNSRoutes?
+        var lastNetwork: UUID?
+        var lastPoll = ContinuousClock.now
         var canary = ""
         var verified = Date.distantPast
         total = 0; hits = 0; size = 0; trend = []
         do {
             while !Task.isCancelled {
-                let state = try snapshot()
+                let resumed = lastPoll.duration(to: .now) > .seconds(10)
+                lastPoll = .now
+                let state = try snapshot(resumed: resumed)
                 if !Set(state.protected).isSubset(of: settings.learned) {
                     var next = settings
                     next.learned += state.protected
                     try save(next)
                 }
-                let config = settings, paths = routes
+                // Authorization, primary and version belong to the verified graph,
+                // including while the main actor is still applying its labels.
+                let paths = routeSnapshot
+                let config = settings
                 let starting = previous == nil
-                let verify = system && (starting || state != network || Date.now.timeIntervalSince(verified) > 60)
-                let update = state != network || config != previous || paths != lastRoutes
+                let revision = local?.networkRevision
+                let changed = resumed || state != network || revision != lastNetwork
+                let verify = system && (starting || changed || Date.now.timeIntervalSince(verified) > 60)
+                let update = changed || config != previous || paths != lastRoutes
                 if verify || starting { canary = UUID().uuidString.lowercased() + ".example.com" }
                 var req = DNSRequest(starting ? "start" : (update ? "update" : command.isEmpty ? "stats" : command),
                                      config: config, network: state, routes: paths)
@@ -167,7 +221,7 @@ final class DNSModel {
                             throw DNSIssue(String(localized: "默认 DNS 无法解析 example.com，未接管系统。请先测速，检查加密服务器和查询出口。", table: "DNS"))
                         }
                         try Task.checkCancellation()
-                        guard try snapshot() == state, config == settings, paths == routes else {
+                        guard try snapshot() == state, revision == local?.networkRevision, config == settings, paths == routeSnapshot else {
                             throw DNSIssue(String(localized: "网络或配置已经变化，请重新开启保护。", table: "DNS"))
                         }
                     }
@@ -188,7 +242,7 @@ final class DNSModel {
                     }
                 }
                 try Task.checkCancellation()
-                network = state; previous = config; lastRoutes = paths
+                network = state; previous = config; lastRoutes = paths; lastNetwork = revision
                 if settings.record && command != "erase" {
                     records = Array(((data.records ?? []).reversed() + records).prefix(2000))
                     if settings.retention > 0 {
@@ -199,7 +253,9 @@ final class DNSModel {
                 trend = Array((trend + [max(0, data.count - total)]).suffix(60))
                 total = data.count; hits = data.hits; size = data.size
                 running = true; busy = false
-                try await Task.sleep(for: .seconds(2))
+                if revision == local?.networkRevision && config == settings {
+                    await DNSChannel.wait(after: paths)
+                }
             }
         } catch {
             if !Task.isCancelled { notice = Self.describe(error) }
@@ -219,20 +275,36 @@ final class DNSModel {
     }
 
     func probe(_ value: String, kind: String = "A", servers: [DNSServer], https: Bool = false,
-               draft: DNSSettings? = nil) async throws -> [DNSRecord] {
+               draft: DNSSettings? = nil, testingServers: Bool = false) async throws -> [DNSRecord] {
         let name = DNSSettings.clean(value)
         guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
         guard DNSSettings.domain(name), name.contains(".") else { throw DNSIssue(String(localized: "请输入完整域名。", table: "DNS")) }
         let state = try snapshot()
-        let cfg = draft ?? settings
-        try cfg.validate()
-        var request = DNSRequest("probe", config: cfg, network: state, routes: routes)
+        let context = probeContext
+        let cfg: DNSSettings
+        if testingServers {
+            guard name == "example.com", !servers.isEmpty, servers.allSatisfy({ !$0.address.isEmpty }) else {
+                throw DNSIssue(String(localized: "没有可用的测试结果。", table: "DNS"))
+            }
+            cfg = try measurementSettings(draft ?? settings, network: state)
+        } else {
+            cfg = protectedDraft(draft ?? settings)
+            try cfg.validate()
+        }
+        guard local?.applying != true else { throw DNSIssue(String(localized: "出口不可用")) }
+        let paths = routeSnapshot
+        var request = DNSRequest("probe", config: cfg, network: state, routes: paths)
         request.domain = name; request.kind = kind; request.tests = servers; request.https = https
         let worker = DNSProcess()
         do {
             let result = try await worker.send(request)
             await worker.stop()
-            guard let rows = result.records, !rows.isEmpty else { throw DNSIssue(String(localized: "没有可用的测试结果。", table: "DNS")) }
+            try Task.checkCancellation()
+            guard context == probeContext, paths == routeSnapshot, try snapshot() == state,
+                  let rows = result.records, !rows.isEmpty,
+                  !testingServers || (rows.count == servers.count && rows.allSatisfy { $0.builtinRule != true }) else {
+                throw DNSIssue(String(localized: "没有可用的测试结果。", table: "DNS"))
+            }
             return rows
         } catch {
             await worker.stop()

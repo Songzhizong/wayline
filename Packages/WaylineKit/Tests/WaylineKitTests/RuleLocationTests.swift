@@ -1,0 +1,240 @@
+import CryptoKit
+import Foundation
+import Testing
+import WaylineApplication
+@testable import WaylineBridgeMihomo
+import WaylineDomain
+@testable import WaylinePersistence
+import WaylineRuntimeAPI
+import Yams
+
+@Test func classicalRuleCompilationSample() throws {
+    let payload = (0..<1000).map { "      - 'AND,((DOMAIN,a\($0).example.org),(NETWORK,TCP))'" }.joined(separator: "\n")
+    let doc = try compilationDocument("""
+    rule-providers:
+      A:
+        type: inline
+        behavior: classical
+        payload:
+    \(payload)
+    rules: ['RULE-SET,A,REJECT', 'MATCH,DIRECT']
+    """)
+    let input = try compilationInput(doc)
+    let first = try MihomoCompiler.compile(input)
+    for _ in 0..<5 {
+        let start = ContinuousClock.now
+        let output = try MihomoCompiler.compile(input)
+        print(start.duration(to: .now))
+        #expect(output.yaml == first.yaml)
+    }
+}
+
+private func failure(_ candidate: MihomoCompilation, section: String = "rules", code: String = "invalid_rule",
+                     group: Int? = nil, index: Int?) -> CompilationDiagnostic {
+    let issue = CoreChecker.Report.Issue(code: code, section: section, group: group, index: index)
+    let report = CoreChecker.Report(schemaVersion: 1, mihomoVersion: CoreProcess.expectedVersion, valid: false,
+                                    diagnostics: [issue], countries: nil)
+    return report.failure(for: candidate)
+}
+
+@Test func ruleLocationsKeepOriginalOffsetsAndGuards() throws {
+    let raw = try compilationDocument("""
+    proxies: [{name: A, type: http, server: proxy.example.org, port: 8080}]
+    rules: ['DOMAIN,removed.example.org,DIRECT','DOMAIN,example.org,REJECT','MATCH,A']
+    """)
+    var edits = SourceOverrides()
+    try edits.apply(.delete(.rules, [0]), to: raw)
+    try edits.apply(.rule(nil, "DOMAIN,first.example.org,A", append: false), to: edits.merge(raw))
+    try edits.apply(.rule(nil, "DOMAIN,last.example.org,A", append: true), to: edits.merge(raw))
+    var doc = try edits.merge(raw)
+    doc.revision = 7
+    let candidate = try MihomoCompiler.compile(compilationInput(doc))
+    let expected: [(RuleLocation.Kind, Int, Bool)] = [
+        (.prepend, 0, false), (.prepend, 0, true), (.original, 1, false), (.append, 0, false), (.append, 0, true),
+        (.original, 2, false), (.original, 2, true), (.original, 2, false)
+    ]
+    #expect(candidate.rules.count == expected.count)
+    for (index, entry) in expected.enumerated() {
+        let issue = failure(candidate, index: index)
+        #expect(issue.location == RuleLocation(entry.0, source: doc.id, version: doc.version, revision: 7,
+                                               index: entry.1, protection: entry.2))
+        #expect(!issue.message.contains("example.org") && issue.resource == nil)
+    }
+    #expect(failure(candidate, index: Int.max).location == RuleLocation(.rules))
+    #expect(failure(candidate, index: -1).location == RuleLocation(.rules))
+    #expect(failure(candidate, code: "private-marker", index: 0).code == "invalid_configuration")
+    #expect(failure(candidate, section: "private-marker", index: 0).location == nil)
+    var personal = PersonalRule()
+    personal.name = "示例规则"
+    personal.ports = "443"
+    personal.exit = .node(source: doc.id, name: "A")
+    let library = try PersonalLibrary().replacingRules([personal])
+    let other = try MihomoCompiler.compile(compilationInput(doc, library: library, mode: .direct))
+    #expect(failure(other, index: 1).location == RuleLocation(.personal(personal.id), version: library.revision, protection: true))
+}
+
+private func nestedRuleCandidates() throws -> [(MihomoCompilation, RuleLocation)] {
+    let source = try compilationDocument("""
+    rule-providers:
+      Unused: {type: inline, behavior: domain, payload: [example.org]}
+      A: {type: inline, behavior: classical, payload: ['NETWORK,TCP', 'DOMAIN-REGEX,[private-marker']}
+      B: {type: inline, behavior: domain, payload: [example.org]}
+    """)
+    var links = ConfigurationLinks()
+    for row in source[.ruleProviders].dropFirst() {
+        links.ruleSets[row.key(.ruleProviders)] = ConfigurationCatalog.identity(source, row, .ruleProviders)
+    }
+    let linked = try compilationDocument("rules: ['RULE-SET,A,DIRECT','RULE-SET,B,REJECT','MATCH,DIRECT']", links: links)
+    let provider = try MihomoCompiler.compile(compilationInput(linked, others: [source]))
+    #expect(provider.revision.providers.count == 2)
+    for row in source[.ruleProviders].dropFirst() {
+        let key = ConfigurationCatalog.identity(source, row, .ruleProviders)
+        #expect(provider.revision.providers[key] == Data(SHA256.hash(data: Data(row.yaml.utf8))))
+    }
+    let sub = try compilationDocument("""
+    rules: ['SUB-RULE,(NETWORK,TCP),A','SUB-RULE,(NETWORK,UDP),B','MATCH,REJECT']
+    sub-rules:
+      Unused: ['MATCH,DIRECT']
+      A: ['DOMAIN,example.org,REJECT','DOMAIN-REGEX,[private-marker,DIRECT']
+      B: ['MATCH,DIRECT']
+    """)
+    let nested = try MihomoCompiler.compile(compilationInput(sub))
+    let raw = try compilationDocument("rules: ['MATCH,DIRECT']")
+    var edits = SourceOverrides()
+    try edits.apply(.rule(nil, "DOMAIN-REGEX,[private-marker,REJECT", append: true), to: raw)
+    let override = try edits.merge(raw)
+    return [
+        (provider, .init(.ruleProvider, source: source.id, version: source.version, revision: source.revision, group: 1, index: 1)),
+        (nested, .init(.subRule, source: sub.id, version: sub.version, revision: sub.revision, group: 1, index: 1)),
+        (try MihomoCompiler.compile(compilationInput(override)),
+            .init(.append, source: raw.id, version: raw.version, revision: override.revision, index: 0))
+    ]
+}
+
+@Test func ruleLocationOrdinalsAreBoundToTheEmittedGraph() throws {
+    for (candidate, expected) in try nestedRuleCandidates().prefix(2) {
+        let provider = expected.kind == .ruleProvider
+        let groups = provider ? candidate.providerPositions : candidate.subrulePositions
+        let group = try #require(groups.firstIndex { $0.index == 1 })
+        let section = provider ? "rule-providers" : "sub-rules"
+        let code = provider ? "provider_content" : "invalid_rule"
+        let issue = failure(candidate, section: section, code: code, group: group, index: 1)
+        #expect(issue.location == expected)
+        #expect(!issue.message.contains("private-marker"))
+        #expect(failure(candidate, section: section, code: code, index: 1).location == RuleLocation(expected.kind))
+        #expect(failure(candidate, section: section, code: code, group: group, index: -1).location?.index == nil)
+        #expect(failure(candidate, section: section, code: code, group: Int.max, index: 1).location?.source == nil)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"] != nil))
+func ruleLocationsFromIsolatedCore() async throws {
+    let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"]))
+    let core = dir.appendingPathComponent("WaylineCore")
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: core, options: .mappedIfSafe)))
+    let checker = CoreChecker(executable: core, expectedSHA256: digest)
+    var candidates = try nestedRuleCandidates()
+    for row in ["NETWORK,icmp", "IP-CIDR,192.0.2.0/33", "IP-SUFFIX,192.0.2.0/33"] {
+        candidates.append(try await stagedRuleCandidate(row))
+    }
+    for (candidate, expected) in candidates {
+        let report = try await checker.check(candidate)
+        #expect(!report.valid)
+        let diagnostic = report.failure(for: candidate)
+        #expect(diagnostic.location == expected)
+        #expect(!diagnostic.message.contains("private-marker"))
+    }
+}
+
+@Test func ruleSourceFinalCompilesToProtectedMatchAndKeepsReferences() throws {
+    let original = """
+    proxies: [{name: A, type: http, server: proxy.example.org, port: 8080}]
+    rules: ['DOMAIN,example.org,REJECT', ' final , A ', 'MATCH,DIRECT']
+    """
+    let doc = try compilationDocument(original)
+    var overrides = SourceOverrides()
+    try overrides.apply(.rule(nil, "NETWORK,TCP,DIRECT", append: true), to: doc)
+    let merged = try overrides.merge(doc)
+    let candidate = try MihomoCompiler.compile(compilationInput(merged))
+    let output = try YAML.parse(String(decoding: candidate.yaml, as: UTF8.self))
+    let name = try candidate.names.resolve(ConfigurationCatalog.identity(doc, doc[.nodes][0], .nodes))
+    #expect(output["rules"]?.array(of: String.self) == [
+        "DOMAIN,example.org,REJECT", "NETWORK,TCP,DIRECT", "NETWORK,UDP," + name, "NETWORK,UDP,REJECT", "MATCH," + name
+    ])
+    #expect(candidate.sourcePositions.map(\.origin) == [.original, .append, .fallback])
+    #expect(candidate.warnings.contains { $0.code == "truncated_rules" })
+    let renamed = original.replacingOccurrences(of: "name: A", with: "name: B")
+    let result = try SourceReferences(SourceYAML.parse(original)).reconcile(.raw(renamed), draft: renamed)
+    #expect(try compilationDocument(result)[.rules][1].yaml == " final , B ")
+    #expect(throws: SourceIssue.self) { try overrides.apply(.rule(nil, "FINAL,REJECT", append: false), to: doc) }
+    for raw in [
+        "rules: ['FINAL,missing']",
+        "rules: ['FINAL,DIRECT,src']",
+        "rules: ['MATCH,REJECT', 'FINAL,DIRECT']",
+        "rules: ['SUB-RULE,(NETWORK,TCP),A', 'MATCH,DIRECT']\nsub-rules: {A: ['FINAL,REJECT']}"
+    ] {
+        #expect(try SourceYAML.document(raw, id: UUID(), version: UUID()).mergeBlocked)
+    }
+}
+
+@Test func localEditableRowsKeepTheirFilePositions() throws {
+    var doc = try compilationDocument("rules: ['NETWORK,UDP,REJECT','DOMAIN,example.org,REJECT','FINAL,DIRECT']")
+    doc.local = true
+    doc.parsedRules = []
+    for i in doc[.rules].indices { doc.resources[.rules]?[i].origin = .added }
+    let output = try MihomoCompiler.compile(compilationInput(doc))
+    #expect(output.sourcePositions.map(\.origin) == [.original, .original, .original])
+    #expect(failure(output, index: 1).location == RuleLocation(.original, source: doc.id,
+        version: doc.version, revision: doc.revision, index: 1))
+    #expect(try YAML.parse(String(decoding: output.yaml, as: UTF8.self))["rules"]?.sequence?.last?.string == "MATCH,DIRECT")
+}
+
+@Test func ruleParametersAndNestedCapabilitiesStayGuarded() throws {
+    let typo = "IP-CIDR,192.0.2.0/24,REJECT,no-resolv"
+    for raw in [typo, "AND,((IP-CIDR,192.0.2.0/24,no-resolv),(NETWORK,TCP)),REJECT",
+                "UNKNOWN,example.org,REJECT", "RULE-SET,A,REJECT,no-resolve,no-resolve"] {
+        #expect(ParsedRule(raw).issue != nil)
+    }
+    #expect(ParsedRule("IP-CIDR,192.0.2.0/24,no-resolv", context: .classical).issue != nil)
+    for row in ["AND,((NETWORK,TCP),(PROCESS-NAME,Example))", "GEOSITE,example", "REMATCH-NAME,example"] {
+        let doc = try compilationDocument("""
+        rule-providers:
+          A: {type: inline, behavior: classical, payload: ['DOMAIN,example.org','\(row)']}
+        rules: ['RULE-SET,A,REJECT','MATCH,DIRECT']
+        """)
+        var settings = AppSettings()
+        settings.kernel.processMode = .off
+        let input = try compilationInput(doc, settings: settings)
+        #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+    }
+}
+
+private func stagedRuleCandidate(_ row: String) async throws -> (MihomoCompilation, RuleLocation) {
+    let source = try compilationDocument("""
+    rule-providers:
+      A: {type: http, behavior: classical, url: https://example.org/rules.yaml}
+    rules: ['RULE-SET,A,REJECT','MATCH,DIRECT']
+    """)
+    let input = try compilationInput(source)
+    let providers = RuntimeProviders { _, _ in
+        Data("payload: ['DOMAIN,example.org','\(row)']".utf8)
+    }
+    let staged = try await providers.stage(source, plan: input.configuration, root: FileManager.default.temporaryDirectory) {
+        URL(string: "https://example.org/source.yaml")!
+    }
+    let ready = RuntimeConfiguration(configuration: input.configuration, documents: [source.id: staged],
+        library: input.library, settings: input.settings, target: input.target)
+    return (try MihomoCompiler.compile(ready), .init(.ruleProvider, source: source.id, version: source.version,
+                                                    revision: source.revision, group: 0, index: 1))
+}
+
+@Test func ruleClassicalSnapshotDefersOnlyNativePayloads() async throws {
+    for row in ["NETWORK,icmp", "IP-CIDR,192.0.2.0/33", "IP-SUFFIX,192.0.2.0/33"] {
+        #expect(ParsedRule(row, context: .classical).issue != nil)
+        let (output, _) = try await stagedRuleCandidate(row)
+        #expect(output.providerPositions.first?.count == 2)
+    }
+    for row in ["DST-PORT,80//443", "DSCP,*", "DOMAIN,https://example.org", "IP-CIDR,192.0.2.0/24,no-resolv"] {
+        await #expect(throws: CompilationDiagnostic.self) { try await stagedRuleCandidate(row) }
+    }
+}

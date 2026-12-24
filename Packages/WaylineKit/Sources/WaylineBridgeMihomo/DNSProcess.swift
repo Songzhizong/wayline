@@ -3,15 +3,60 @@ import Foundation
 import os
 import WaylineDomain
 
+public struct DNSRoutes: Sendable, Equatable {
+    public let names: [String:String]
+    let version: String?
+}
+
 public enum DNSChannel {
-    static let names = OSAllocatedUnfairLock(initialState: [String:String]())
-    public static func routes(_ ids: [String], primary: String?) -> [String:String] {
-        names.withLock { names in
-            let allowed = Set(ids)
-            var result = names.filter { allowed.contains($0.key) }
-            if let primary { result["main"] = result[primary] }
-            return result
+    private struct State: Sendable {
+        var owner: UUID?
+        var names = [String:String]()
+        var version: String?
+        var waiter: AsyncStream<Void>.Continuation?
+    }
+    private static let current = OSAllocatedUnfairLock(initialState: State())
+
+    static func publish(_ names: [String:String], version: String?, owner: UUID) {
+        guard let version, !version.isEmpty else { return }
+        current.withLock { state in
+            if state.version != version || state.names != names { state.waiter?.finish() }
+            state.owner = owner
+            state.version = version
+            state.names = names
         }
+    }
+
+    static func withdraw(owner: UUID) {
+        current.withLock { state in
+            guard state.owner == owner else { return }
+            state.waiter?.finish()
+            state = State()
+        }
+    }
+
+    public static func snapshot() -> DNSRoutes {
+        current.withLock { DNSRoutes(names: $0.names, version: $0.version) }
+    }
+
+    // One long-lived resolver owns the lease. Wake its normal two-second
+    // polling loop early when a verified runtime is replaced or withdrawn.
+    @MainActor public static func wake() {
+        current.withLock { $0.waiter?.finish() }
+    }
+
+    @MainActor public static func wait(after routes: DNSRoutes) async {
+        let (stream, wake) = AsyncStream<Void>.makeStream()
+        current.withLock { state in
+            if state.version != routes.version || state.names != routes.names { wake.finish() }
+            else { state.waiter = wake }
+        }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(2))
+            wake.finish()
+        }
+        defer { timer.cancel() }
+        for await _ in stream {}
     }
 }
 
@@ -19,12 +64,14 @@ public struct DNSRequest: Encodable, Sendable {
     var op: String
     public var config: DNSSettings
     public var network: DNSNetwork
-    public var routes: [String:String]
+    let routes: [String:String]
+    let version: String?
     public var canary = "", domain = "", kind = "A"
     public var tests: [DNSServer] = []
     public var https = false
-    public init(_ op: String, config: DNSSettings, network: DNSNetwork, routes: [String:String]) {
-        self.op = op; self.config = config; self.network = network; self.routes = routes
+    public init(_ op: String, config: DNSSettings, network: DNSNetwork, routes: DNSRoutes) {
+        self.op = op; self.config = config; self.network = network; self.routes = routes.names
+        version = routes.version
     }
 }
 
@@ -94,7 +141,7 @@ public actor DNSProcess {
     init(probeDirectory: String?) { self.probeDirectory = probeDirectory }
     public var pid: Int32 { child?.process.processIdentifier ?? 0 }
 
-    public func send(_ request: DNSRequest) throws -> DNSResponse {
+    public func send(_ request: DNSRequest) async throws -> DNSResponse {
         try Task.checkCancellation()
         if request.op == "start" || request.op == "probe" || (request.op == "measure" && child == nil) {
             guard child == nil else { throw DNSIssue(String(localized: "已有 DNS 服务运行。", table: "DNS")) }
@@ -105,6 +152,18 @@ public actor DNSProcess {
             ownsListeners = request.op == "start"
         }
         guard let child else { throw DNSIssue(String(localized: "DNS 服务未启动。", table: "DNS")) }
+        if ownsListeners { return try exchange(request, child: child) }
+        // Closing stdin alone does not interrupt a Go worker blocked on a
+        // resolver. Only short-lived probe workers may be stopped immediately.
+        let process = child.process
+        return try await withTaskCancellationHandler {
+            try exchange(request, child: child)
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    private func exchange(_ request: DNSRequest, child: Child) throws -> DNSResponse {
         let failure = DNSIssue(String(localized: "DNS 服务连接中断或超时。", table: "DNS"))
         var data = try JSONEncoder().encode(request)
         data.append(10)
@@ -149,7 +208,7 @@ public actor DNSProcess {
         cleanup.cancel()
         if child === instance {
             if ownsListeners, let path = Child.linkDirectory {
-                for name in ["node", "direct", "rule"] { _ = unlink(path + "/" + name) }
+                for name in ["node", "direct", "rule", "dns-ready"] { _ = unlink(path + "/" + name) }
             }
             child = nil
         }

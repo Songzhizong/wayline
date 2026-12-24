@@ -52,14 +52,14 @@ func parseReplacement(data []byte, live *runtimePlan) (*config.Config, *diagnost
 		}
 		next.Proxies[group.Name()] = adapter.NewProxy(group)
 	}
-	for _, line := range raw.Rule {
+	for i, line := range raw.Rule {
 		kind, payload, target, params := common.ParseRulePayload(line, true)
 		if target == "" || next.Proxies[target] == nil {
-			return nil, invalid
+			return nil, &diagnostic{Code: "invalid_rule", Section: "rules", Index: &i}
 		}
 		rule, err := rules.ParseRule(kind, payload, target, params, nil)
 		if err != nil || len(rule.ProviderNames()) != 0 {
-			return nil, invalid
+			return nil, &diagnostic{Code: "invalid_rule", Section: "rules", Index: &i}
 		}
 		next.Rules = append(next.Rules, wrapper.NewRuleWrapper(rule))
 	}

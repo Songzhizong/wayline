@@ -98,9 +98,14 @@ final class LocalProxy {
 
     func rate(_ tick: Int) -> (down: Double, up: Double) { rates[tick] ?? (0, 0) }
 
+    var measurementReady: Bool {
+        !tearingDown && !applying && (status == nil || appliedGeneration == model?.generation)
+    }
+
     func measurement(_ nodes: [ProxyNode], test: KernelSettings.SpeedTest?,
                      make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
-        guard let model, !tearingDown, !applying, !model.power.stopping else { throw RuntimeFailure.unavailable }
+        // A rejected update can leave an older graph serving the same IDs.
+        guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
         // A custom target is bound to its own compiled proxy in a listener-free core.
         let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
         let custom = nodes.contains { chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom }
@@ -142,6 +147,8 @@ final class LocalProxy {
     }
 
     private func start() async throws {
+        applying = true
+        defer { applying = false }
         message = nil
         do {
             guard let model else { throw CancellationError() }
@@ -196,6 +203,7 @@ final class LocalProxy {
         if let model, model.power.started != nil, !tearingDown {
             applying = true
             model.checks.cancelBatch()
+            model.nodes.cancelMeasurement()
         }
     }
 
@@ -210,7 +218,10 @@ final class LocalProxy {
         }
         let next = UUID()
         token = next
-        if restart { update?.cancel() }
+        if restart {
+            update?.cancel()
+            model.nodes.cancelMeasurement()
+        }
         let previous = update
         updateGeneration = generation
         model.checks.cancelBatch()
@@ -284,6 +295,7 @@ final class LocalProxy {
         guard model.generation == stamp else { throw CancellationError() }
         guard let plan = model.effective, model.settings.loadError == nil else { throw RuntimeFailure.invalid }
         let library = model.personal.value, saved = model.settings.settings, profile = model.profile
+        let primary = model.current?.defaultOutlet ?? "group:" + model.primaryID
         var docs = [UUID: SourceDocument]()
         var labels = [String:String]()
         for id in plan.versions.keys {
@@ -310,14 +322,36 @@ final class LocalProxy {
         try Task.checkCancellation()
         guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
               saved.kernel == model.settings.settings.kernel else { throw RuntimeFailure.invalid }
-        let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-            settings: saved, target: .localOnly, login: login, outletRegions: outletRegions)
-        let result = try await engine.apply(input, profile: profile, labels: labels, restart: restart) { @MainActor [weak self] in
-            guard let self else { return false }
-            return model.isCurrent(stamp, store: sources) && !tearingDown && !model.power.stopping
+        // An issued write must finish verification. If only the network
+        // changed, revalidate the same input on the new network before
+        // accepting it. Never repeat a requested restart after it succeeded.
+        var needsRestart = restart
+        let result: RuntimeStatus
+        while true {
+            let network = networkRevision
+            let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
+                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
+                networkRevision: network, dnsPrimary: primary)
+            let verified: RuntimeStatus
+            do {
+                verified = try await engine.apply(input, profile: profile, labels: labels, restart: needsRestart) { @MainActor [weak self] in
+                    guard let self else { return false }
+                    return networkRevision == network && model.isCurrent(stamp, store: sources) &&
+                        !tearingDown && !model.power.stopping
+                }
+            } catch is CancellationError where network != networkRevision && !Task.isCancelled &&
+                !tearingDown && !model.power.stopping && model.isCurrent(stamp, store: sources) {
+                continue
+            }
+            try Task.checkCancellation()
+            guard !tearingDown, !model.power.stopping,
+                  saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
+            if network == networkRevision || !model.isCurrent(stamp, store: sources) {
+                result = verified
+                break
+            }
+            needsRestart = false
         }
-        try Task.checkCancellation()
-        guard !tearingDown, saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
         appliedGeneration = stamp
         outlets = labels.filter { plan.dependencies[$0.key] != nil }
         chainHops = [:]
@@ -340,7 +374,12 @@ final class LocalProxy {
     @ObservationIgnored private var speedSchedule = SpeedTestSchedule()
     @ObservationIgnored private var automaticTest: Task<Void, Never>?
 
+    private(set) var networkRevision = UUID()
+
     func networkChanged() {
+        networkRevision = UUID()
+        automaticTest?.cancel()
+        model?.nodes.clearDelays()
         if status != nil { speedSchedule.networkChanged() }
     }
 

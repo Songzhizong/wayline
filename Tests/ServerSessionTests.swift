@@ -1,10 +1,28 @@
+import WaylineBridgeMihomo
+import WaylineMock
+import WaylineRuntime
 
 private extension MenuSessionTests {
+    private actor ServerCalls {
+        private var calls = [String: Int]()
+        func record(_ key: String) { calls[key, default: 0] += 1 }
+        func drain() -> [String: Int] {
+            defer { calls.removeAll() }
+            return calls
+        }
+    }
+
     static func serverChecks() async throws {
         var environment = AppEnvironment.preview
+        environment.runtime = RuntimeSession(bridge: MockBridge())
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        environment.repository = SubscriptionFiles(data: root, subscriptions: root.appending(path: "sources"))
         environment.previewLibrary = {
             var library = PersonalLibrary()
-            for (i, name) in ["美国示例节点", "东京示例节点", "示例代理", "备用代理"].enumerated() {
+            for (i, name) in ["示例节点 01", "示例节点 02", "示例代理", "备用代理"].enumerated() {
                 let host = ["us.example.com", "jp.example.com", "192.0.2.12", "edge.example.com"][i]
                 let port = [1080, 443, 2080, 8080][i]
                 var entry = PersonalLibrary.Entry(yaml: "{name: \(name), type: socks5, server: \(host), port: \(port)}")
@@ -14,30 +32,68 @@ private extension MenuSessionTests {
             }
             return library
         }
+        environment.lookupCountries = { addresses in
+            addresses.map { $0 == "192.0.2.12" ? "CA" : "DE" }
+        }
         let session = AppSession(environment: environment)
         let model = session.overview, nodes = model.nodes
-        try await waitFor("未载入服务器") { model.personal.catalog?.servers.count == 4 }
+        let yaml = """
+        proxy-groups: [{name: Sample, type: select, proxies: [DIRECT, REJECT]}]
+        rules: ['MATCH,Sample']
+        """
+        for name in ["A", "B"] {
+            let url = root.appending(path: name + ".yaml")
+            try Data(yaml.utf8).write(to: url)
+            await session.subscriptions.importFiles([url])
+        }
+        try await waitFor("未载入服务器和隔离配置") {
+            model.personal.catalog?.servers.count == 4 && model.configurations.count == 2
+        }
+        model.profile = model.configurations[0].key
+        try await waitFor("未启用第一份隔离配置") {
+            model.current != nil && model.isCurrent(model.generation, store: session.subscriptions)
+        }
         guard let all = model.personal.catalog?.servers else { throw Failure("代理服务器目录为空") }
+        let speed = model.settings.settings.kernel.speedTest
+        let calls = ServerCalls()
+        nodes.probeServer = { endpoint, _ in
+            await calls.record(endpoint.host == "edge.example.com" ? "connection" : "preflight")
+            return ServerProbe(.reachable, ip: "203.0.113.10")
+        }
         nodes.prepare = { targets, _ in
-            guard targets.map(\.id) == all.prefix(3).map(\.id) else { throw Failure("仅检测连接的服务器不应参与目标测速") }
+            await calls.record("prepare")
+            guard targets == Array(all.prefix(3)) else { throw Failure("仅检测连接的服务器不应参与目标测速") }
             return NodeMeasurement(latency: { node in
+                await calls.record("global")
                 if node.id == all[0].id { return 86 }
                 guard node.id == all[2].id else { throw Failure("使用了错误的测速方式") }
                 return nil
             }, custom: { node, address in
+                await calls.record("custom")
                 guard node.id == all[1].id, address == "https://service.example/health" else { throw Failure("自定义测速地址丢失") }
                 return 42
-            })
+            }, close: { await calls.record("close") })
         }
-        _ = try await nodes.measure(all, concurrency: 2)
-        guard nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
-              nodes.connections[all[2].id] == .reachable, nodes.delayText(all[2].id) == "超时",
-              nodes.skipped == [all[3].id], !nodes.needsRetry(all[3].id) else { throw Failure("代理连接和目标测速状态互相覆盖") }
-
-        let summary = nodes.summary(for: all, speed: model.settings.settings.kernel.speedTest)
+        let count = try await nodes.measure(all, concurrency: 2)
+        guard count == 3, await calls.drain() == ["prepare": 1, "global": 2, "custom": 1, "connection": 1, "close": 1],
+              nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
+              nodes.connections[all[0].id] == .reachable, nodes.connections[all[1].id] == .reachable,
+              nodes.connections[all[2].id] == .unconfirmed, nodes.delayText(all[2].id) == String(localized: "超时"),
+              nodes.skipped == [all[3].id], !nodes.needsRetry(all[3].id) else {
+            throw Failure("完整测速额外预检、延迟或连接状态错误")
+        }
+        try await waitFor("未完成离线地区查询") { model.personal.countries.count == 2 }
+        guard model.personal.resolved == [all[3].id: "203.0.113.10"],
+              all.map(model.personal.region) == [.unknown, .country("JP"), .country("CA"), .country("DE")] else {
+            throw Failure("地区未按手动设置、入口 IP 和实际连接区分")
+        }
+        let summary = nodes.summary(for: all, speed: speed)
         guard summary.normal == 3, summary.timeouts == 1, summary.retry == [all[2]], summary.latest != nil else {
             throw Failure("未正确汇总超时及仅检测连接的成员")
         }
+        _ = try await nodes.measure([all[3]], concurrency: 1)
+        guard await calls.drain() == ["connection": 1] else { throw Failure("仅连接模式调用了目标测速") }
+        print("PASS server checks: full=3 preflight=0 connection-only=1 target=0")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 540),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -61,6 +117,131 @@ private extension MenuSessionTests {
             guard host.bounds.width <= width + 1 else { throw Failure("服务器列表超出窗口") }
             try capture(host, "servers-\(Int(width))")
         }
+        window.selectNextKeyView(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        guard let responder = window.firstResponder, responder !== window else {
+            throw Failure("无法通过键盘聚焦服务器列表控件")
+        }
+        window.selectPreviousKeyView(nil)
+        try await checkServerResults(model, all: all) { name in
+            host.layoutSubtreeIfNeeded()
+            try capture(host, name)
+        }
+
+        guard let local = model.local else { throw Failure("缺少隔离的本地会话") }
+        var scoped = DNSNetwork()
+        scoped.protected = ["zone.example.org"]
+        scoped.zones = ["zone.example.org": ["192.0.2.1"]]
+        var draft = session.dns.settings
+        draft.learned = scoped.protected
+        try session.dns.save(draft)
+        session.dns.observeNetwork(scoped)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in
+                await calls.record("request")
+                signal.finish()
+                try? await Task.sleep(for: .seconds(10))
+                return 999
+            }, close: { await calls.record("close") })
+        }
+        let interrupted = Task { try await nodes.measure([all[0], all[2]], concurrency: 1) }
+        for await _ in started {}
+        let prior = local.networkRevision
+        scoped.zones["zone.example.org"] = ["192.0.2.2"]
+        session.dns.observeNetwork(scoped)
+        let next = local.networkRevision
+        session.dns.observeNetwork(scoped)
+        guard next == local.networkRevision else { throw Failure("相同分域快照重复失效") }
+        do { _ = try await interrupted.value; throw Failure("网络变化未取消旧批次") }
+        catch is CancellationError {}
+        guard local.networkRevision != prior, nodes.tested.isEmpty, nodes.sortingDelays.isEmpty,
+              nodes.connections.isEmpty, nodes.pending.isEmpty, nodes.active.isEmpty,
+              await calls.drain() == ["request": 1, "close": 1] else {
+            throw Failure("网络变化后残留结果或继续派发")
+        }
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in await calls.record("request"); return 55 })
+        }
+        for _ in 0..<2 { _ = try await nodes.measure([all[0]], concurrency: 1) }
+        guard nodes.delays[all[0].id] == 55, await calls.drain() == ["request": 2] else {
+            throw Failure("重测复用了旧历史")
+        }
+        model.settings.update { $0.kernel.unifiedDelay.toggle() }
+        try await waitFor("更改统一延迟后仍保留旧结果") { nodes.tested.isEmpty }
+        print("PASS network change: requests=1 queued=0 closed=1 stale=0 retests=2")
+
+        let dns = session.dns
+        guard dns.preview, let server = dns.settings.servers.first else { throw Failure("缺少隔离的 DNS 出口") }
+        let staleDraft = dns.settings
+        var learned = staleDraft
+        learned.learned = ["example.com", "zone.example.org"]
+        try dns.save(learned)
+        let guarded = dns.protectedDraft(staleDraft)
+        guard guarded.isProtected("dns.zone.example.org", network: .init()) else {
+            throw Failure("旧草稿丢失了新学习的专用引导后缀")
+        }
+        do {
+            _ = try dns.measurementSettings(staleDraft, network: .init())
+            throw Failure("专用查询被计为服务器测速")
+        } catch is DNSIssue {}
+        let before = dns.probeContext
+        local.networkChanged()
+        guard before.network == dns.network, before != dns.probeContext else {
+            throw Failure("相同 DNS 参数下换网未使结果失效")
+        }
+        print("PASS draft preserves learned zones, protected sample skipped, same DNS network invalidated")
+        let tests = DNSOutletMeasurements()
+        let picker = NSHostingView(rootView: DNSOutletPicker(model: dns, server: server, tests: tests,
+            open: .constant(false)).padding().waylineTheme(.standard))
+        window.contentView = picker
+        for (appearance, width) in [(NSAppearance.Name.aqua, 574.0), (.darkAqua, 420.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 180))
+            try await Task.sleep(for: .milliseconds(150))
+            picker.layoutSubtreeIfNeeded()
+            guard picker.bounds.width <= width + 1 else { throw Failure("DNS 出口超出窗口") }
+            // The preview rejects real queries. Even an error belongs only
+            // to the network that produced it, including with the panel shut.
+            tests.start(["direct"], model: dns, server: server, config: dns.settings)
+            try await waitFor("预览未拦截 DNS 测速") { tests.error != nil && !tests.running }
+            local.networkChanged()
+            try await waitFor("网络变化后仍显示旧 DNS 结果") { tests.error == nil && tests.pending.isEmpty }
+        }
+
+        let sample = """
+        {"Name":"example.org","Kind":"A","Rule":"","Source":"A","Route":"direct","Transport":"TCP",
+         "Status":"NOERROR","Address":"192.0.2.12","MS":4,"Time":0,"TTL":30,"Hit":false,
+         "Probe":{"Policy":true,"Attempts":[
+           {"Server":"A","Route":"direct","Stage":"response","Failure":"","MS":4,"Code":0,"Connected":true},
+           {"Server":"B","Route":"direct","Stage":"response","Failure":"cancelled","MS":3,"Code":0,"Connected":true},
+           {"Server":"C","Route":"direct","Stage":"response","Failure":"unobserved","MS":0,"Code":0,"Connected":false}]}}
+        """
+        let record = try JSONDecoder().decode(DNSRecord.self, from: Data(sample.utf8))
+        let diagnostic = DNSDiagnostics(model: session.dns, domain: "example.org", create: { _ in }, example: record)
+        let details = NSHostingView(rootView: diagnostic.padding()
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        details.sizingOptions = []
+        window.contentView = details
+        window.setContentSize(.init(width: 574, height: 340))
+        for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(150))
+            details.layoutSubtreeIfNeeded()
+            guard details.bounds.width <= 575, details.bounds.height <= 341 else { throw Failure("DNS 连接详情超出窗口") }
+            try capture(details, appearance == .aqua ? "dns-light" : "dns-dark")
+        }
+        let empty = AppSession(environment: .preview)
+        try await waitFor("空服务器目录未载入") { empty.overview.personal.catalog?.servers.isEmpty == true }
+        let blank = NSHostingView(rootView: PersonalList(model: empty.overview, page: .servers, present: { _ in })
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = blank
+        window.setContentSize(.init(width: 574, height: 540))
+        try await Task.sleep(for: .milliseconds(200))
+        blank.layoutSubtreeIfNeeded()
+        guard blank.bounds.width <= 575 else { throw Failure("空服务器列表超出窗口") }
+        try capture(blank, "servers-empty")
+        window.contentView = host
         window.setContentSize(.init(width: 900, height: 740))
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
                              styleMask: [.titled], backing: .buffered, defer: false)
@@ -73,27 +254,126 @@ private extension MenuSessionTests {
         defer { window.endSheet(sheet) }
         try await Task.sleep(for: .milliseconds(450))
         editor.layoutSubtreeIfNeeded()
-        try capture(editor, "server-editor")
-        guard window.attachedSheet === sheet else { throw Failure("未挂载服务器编辑器") }
-        nodes.probeServer = { _, _ in ServerProbe(.timedOut) }
-        _ = try await nodes.measure(all, concurrency: 2)
-        guard nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
-              nodes.skipped == [all[3].id], nodes.connections[all[3].id] == .timedOut else {
-            throw Failure("连接预检超时后应继续通过节点检测目标")
-        }
-        for state in [ServerProbe.State.dns, .refused] {
-            nodes.probeServer = { _, _ in ServerProbe(state) }
-            _ = try await nodes.measure(all, concurrency: 2)
-            guard nodes.delays[all[0].id] == 86, nodes.delays[all[1].id] == 42,
-                  nodes.skipped == [all[3].id], nodes.connections[all[3].id] == state else {
-                throw Failure("系统预检失败不应跳过已选择的目标测速")
+        if CommandLine.arguments.contains("--server-checks") {
+            let english = Bundle.main.preferredLocalizations.first == "en"
+            guard String(localized: "代理协议") == (english ? "Proxy protocol" : "代理协议") else {
+                throw Failure("服务器编辑器协议标签与当前语言不符")
             }
         }
-        let refused = nodes.summary(for: [all[3]], speed: model.settings.settings.kernel.speedTest)
-        guard refused.failures == 1, refused.timeouts == 0, refused.retry == [all[3]] else {
-            throw Failure("重测列表应限定在当前可见成员，连接拒绝不计为超时")
+        try capture(editor, "server-editor")
+        guard window.attachedSheet === sheet else { throw Failure("未挂载服务器编辑器") }
+    }
+
+    static func checkServerResults(_ model: OverviewModel, all: [ProxyNode], capture: (String) throws -> Void) async throws {
+        let nodes = model.nodes, speed = model.settings.settings.kernel.speedTest
+        let first = all[0].id, custom = all[1].id, last = all[3].id
+        let calls = ServerCalls()
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in throw RuntimeFailure.communication },
+                            custom: { _, _ in nil })
         }
-        guard nodes.needsRetry(all[3].id), nodes.connections[all[3].id] == .refused else { throw Failure("连接失败状态丢失") }
+        _ = try await nodes.measure([all[0], all[1]], concurrency: 2)
+        let failures = nodes.summary(for: [all[0], all[1]], speed: speed)
+        guard nodes.connections[first] == .unconfirmed, nodes.connections[custom] == .unconfirmed,
+              nodes.delays[first] == nil, nodes.delays[custom] == nil,
+              nodes.delayText(first) == String(localized: "失败"), nodes.delayText(custom) == String(localized: "超时"),
+              failures.failures == 1, failures.timeouts == 1, failures.retry == [all[0], all[1]] else {
+            throw Failure("测速失败后残留旧成功，或失败与超时混淆")
+        }
+
+        nodes.prepare = { _, _ in throw RuntimeFailure.invalid }
+        nodes.probeServer = { _, _ in
+            await calls.record("connection")
+            return ServerProbe(.port)
+        }
+        let count = try await nodes.measure(all, concurrency: 2)
+        let unavailable = nodes.summary(for: all, speed: speed)
+        guard count == 1, await calls.drain() == ["connection": 1], nodes.connections[last] == .port,
+              all.prefix(3).allSatisfy({ nodes.connections[$0.id] == .notRun && nodes.delayText($0.id) == String(localized: "不可用") }),
+              unavailable.retry == Array(all.prefix(3)), unavailable.failures == 3, unavailable.timeouts == 0,
+              model.personal.resolved.isEmpty, model.personal.region(all[3]) == .unknown else {
+            throw Failure("目标准备失败影响了独立检测，或将旧地址当成本次入口")
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        try capture("servers-unavailable")
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in throw RuntimeFailure.unavailable }) }
+        _ = try await nodes.measure([all[0]], concurrency: 1)
+        guard nodes.connections[first] == .notRun else { throw Failure("出口不可用时误报已发起连接") }
+
+        for state in [ServerProbe.State.quic, .unsupported, .timedOut, .dns, .refused, .negotiation] {
+            nodes.probeServer = { _, _ in ServerProbe(state) }
+            _ = try await nodes.measure([all[3]], concurrency: 1)
+            let summary = nodes.summary(for: [all[3]], speed: speed)
+            let retry = !state.positive && state != .unsupported
+            guard nodes.connections[last] == state, nodes.skipped == [last], nodes.needsRetry(last) == retry,
+                  summary.retry == (retry ? [all[3]] : []), summary.timeouts == (state == .timedOut ? 1 : 0),
+                  summary.failures == (retry && state != .timedOut ? 1 : 0) else {
+                throw Failure("独立检测的汇总或重测范围不符")
+            }
+        }
+
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in await calls.record("global"); return 91 },
+                            custom: { _, _ in await calls.record("custom"); return 43 })
+        }
+        _ = try await nodes.measure(unavailable.retry, concurrency: 1)
+        guard await calls.drain() == ["global": 2, "custom": 1], nodes.connections[first] == .reachable,
+              nodes.summary(for: all, speed: speed).retry == [all[3]] else { throw Failure("重测未按失败列表实际发起请求") }
+        nodes.prepare = { _, _ in throw CancellationError() }
+        do { _ = try await nodes.measure(all, concurrency: 1); throw Failure("准备阶段取消被误报为失败") }
+        catch is CancellationError {}
+        guard nodes.delays[custom] == 43, nodes.connections[last] == .negotiation else { throw Failure("准备阶段取消后覆盖旧结果") }
+
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in 71 }, custom: { _, _ in
+                try? await Task.sleep(for: .seconds(30))
+                return 999 // Simulate a late success after cancellation.
+            }, close: { await calls.record("close") })
+        }
+        let batch = Task { try await nodes.measure(all, concurrency: 1) }
+        try await waitFor("未逐项发布完成结果") { nodes.active.contains(custom) && nodes.delays[first] == 71 }
+        guard nodes.delayText(custom) == String(localized: "测速中", table: "Nodes"),
+              nodes.delayText(all[2].id) == String(localized: "等待中") else { throw Failure("未区分测速与排队状态") }
+        try await Task.sleep(for: .milliseconds(150))
+        try capture("servers-pending")
+        nodes.cancelMeasurement()
+        do { _ = try await batch.value; throw Failure("未取消测速") } catch is CancellationError {}
+        guard await calls.drain() == ["close": 1], !nodes.measuring, nodes.pending.isEmpty, nodes.active.isEmpty,
+              nodes.delays[first] == 71, nodes.delays[custom] == 43, nodes.connections[custom] == .reachable,
+              nodes.summary(for: all, speed: speed).retry == [all[3]] else {
+            throw Failure("取消丢失已完成项、覆盖旧有效项或未关闭会话")
+        }
+
+        guard let other = model.configurations.first(where: { $0.key != model.profile }) else {
+            throw Failure("缺少第二份隔离配置")
+        }
+        let switching = Task { try await nodes.measure([all[1]], concurrency: 1) }
+        try await waitFor("未开始切换配置测试") { nodes.active.contains(custom) }
+        model.profile = other.key
+        do { _ = try await switching.value; throw Failure("切换配置未取消在途请求") } catch is CancellationError {}
+        guard await calls.drain() == ["close": 1], model.profile == other.key,
+              nodes.delays[custom] == 43, nodes.connections[custom] == .reachable else {
+            throw Failure("切换配置后接收旧请求或覆盖仍然有效的结果")
+        }
+
+        let stale = Task { try await nodes.measure([all[1]], concurrency: 1) }
+        try await waitFor("未开始地址变更测试") { nodes.active.contains(custom) }
+        let address = "https://service.example.org/new?check=1"
+        let yaml = model.personal.value.servers[1].yaml
+        try await model.personal.save(.resource(.fragment(.nodes, 1, yaml),
+            preferences: .init(country: "JP", mode: .custom, address: address)), revision: model.personal.value.revision)
+        do { _ = try await stale.value; throw Failure("地址变化未取消旧请求") } catch is CancellationError {}
+        guard await calls.drain() == ["close": 1], nodes.connections.isEmpty, !nodes.tested.contains(custom),
+              nodes.delays[custom] == nil else { throw Failure("地址变化后仍发布旧结果") }
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in nil }, custom: { _, target in
+                guard target == address else { throw Failure("未使用新地址") }
+                await calls.record("custom")
+                return 41
+            })
+        }
+        _ = try await nodes.measure([all[1]], concurrency: 1)
+        guard await calls.drain() == ["custom": 1], nodes.delays[custom] == 41 else { throw Failure("取消后未实际重测新地址") }
     }
 }
 

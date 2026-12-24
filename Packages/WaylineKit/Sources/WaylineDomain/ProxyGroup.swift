@@ -29,6 +29,14 @@ public enum ProxyMember: Identifiable, Equatable, Sendable {
         }
     }
 
+    package var configurationName: String {
+        switch self {
+        case .direct: "DIRECT"
+        case .reject: "REJECT"
+        default: name
+        }
+    }
+
     public var kind: String {
         switch self {
         case .node(let node): node.transport
@@ -42,6 +50,25 @@ public enum ProxyMember: Identifiable, Equatable, Sendable {
 public final class ProxyGroup: Identifiable, Sendable {
     public enum Mode: String, Sendable {
         case select = "手动选择", automatic = "自动选择", fallback = "故障转移", balance = "负载均衡"
+
+        package var adapterType: String {
+            switch self {
+            case .select: "Selector"
+            case .automatic: "URLTest"
+            case .fallback: "Fallback"
+            case .balance: "LoadBalance"
+            }
+        }
+
+        package init?(mihomoType: String) {
+            switch mihomoType {
+            case "select": self = .select
+            case "url-test": self = .automatic
+            case "fallback": self = .fallback
+            case "load-balance": self = .balance
+            default: return nil
+            }
+        }
     }
     public let id: String
     public let name: String

@@ -11,9 +11,13 @@ struct MihomoProxies {
     let resources: [String: SourceRow]
     var names: RuntimeNames
     var pools = [String: [PoolMember]]()
+    var poolHealth = [String: Node]()
+    var remainingPoolBytes = YAML.byteLimit
+    var filterBudget = 1 << 25 // Keep in sync with WaylineCore.safeManifests.
     var needsCountry = false
     var providers = [String: Node]()
-    private var local = [String: [String: String]]()
+    private var local = [String: [Data: String]]()
+    private var personalTitles = [String: String]()
     private var proxies = [String: Node]()
     private var groupDefinitions = [String: Node]()
     private var plan: EffectiveConfiguration { input.configuration }
@@ -32,7 +36,7 @@ struct MihomoProxies {
         for id in ids {
             guard let row = resources[id], row.values["provider"] == nil else { continue }
             let key = row.key(id.hasPrefix("group:") ? .groups : .nodes)
-            guard local[owner(id), default: [:]].updateValue(id, forKey: key) == nil else {
+            guard local[owner(id), default: [:]].updateValue(id, forKey: Data(key.utf8)) == nil else {
                 throw CompilationDiagnostic("duplicate_proxy", String(localized: "同一来源内的出口名称重复。", table: "Runtime"), resource: id)
             }
         }
@@ -49,6 +53,9 @@ struct MihomoProxies {
         }
         try personal()
         let sets = try compileProviders(ids)
+        if !pools.isEmpty {
+            for (title, token) in local["personal"] ?? [:] { personalTitles[token] = String(decoding: title, as: UTF8.self) }
+        }
         let groups = try plan.members.keys.sorted().map { try group($0) }
         if !proxies.isEmpty { output["proxies"] = YAML.list(proxies.keys.sorted().compactMap { proxies[$0] }) }
         if !groups.isEmpty { output["proxy-groups"] = YAML.list(groups) }
@@ -57,7 +64,7 @@ struct MihomoProxies {
         return output
     }
 
-    private func owner(_ id: String) -> String {
+    func owner(_ id: String) -> String {
         String((id.hasPrefix("group:") ? id.dropFirst(6) : id[...]).prefix { $0 != ":" })
     }
 
@@ -69,14 +76,14 @@ struct MihomoProxies {
             let name = try names.resolve(id)
             let node = try YAML.parse(server.yaml)
             proxies[name] = try proxy(node, name: name, id: id)
-            if let title = node["name"]?.string { local["personal", default: [:]][title] = id }
+            if let title = node["name"]?.string { local["personal", default: [:]][Data(title.utf8)] = id }
         }
         for link in library.links where plan.dependencies[key(link.id)] != nil {
             let id = key(link.id)
             guard try proxies[names.resolve(id)] != nil else {
                 throw CompilationDiagnostic("missing_link", String(localized: "个人代理引用的节点不可用。", table: "Runtime"), resource: id)
             }
-            local["personal", default: [:]][link.name] = id
+            local["personal", default: [:]][Data(link.name.utf8)] = id
         }
         for chain in library.chains where plan.dependencies[key(chain.id)] != nil {
             let id = key(chain.id)
@@ -92,7 +99,7 @@ struct MihomoProxies {
             node["name"] = YAML.string(name)
             node["dialer-proxy"] = YAML.string(relay)
             proxies[name] = node
-            local["personal", default: [:]][chain.name] = id
+            local["personal", default: [:]][Data(chain.name.utf8)] = id
         }
         for entry in library.groups {
             let id = "group:" + key(entry.id)
@@ -123,7 +130,7 @@ struct MihomoProxies {
                 mapping["dialer-proxy"] = nil
                 node = .mapping(mapping)
             } else if dialer != "DIRECT" {
-                guard let token = local[owner(id)]?[dialer], plan.dependencies[id]?.contains(token) == true else {
+                guard let token = local[owner(id)]?[Data(dialer.utf8)], plan.dependencies[id]?.contains(token) == true else {
                     throw CompilationDiagnostic("invalid_dialer", String(localized: "拨号代理不在有效依赖中。", table: "Runtime"), resource: id)
                 }
                 node["dialer-proxy"] = YAML.string(try names.resolve(token))
@@ -166,23 +173,42 @@ struct MihomoProxies {
         guard Set(members).count == members.count else {
             throw CompilationDiagnostic("duplicate_member", String(localized: "策略组中的多个引用指向同一节点。", table: "Runtime"), resource: id)
         }
-        if !members.isEmpty { fields["proxies"] = YAML.list(members.map(YAML.string)) }
-        let (use, extras) = try groupPools(id, source: source)
-        if !use.isEmpty { fields["use"] = YAML.list(use.map(YAML.string)) }
+        if let runs = plan.compatible[id] {
+            var repeated = [Node]()
+            for (token, count, _) in runs {
+                try Task.checkCancellation()
+                let name = try names.resolve(token)
+                remainingPoolBytes -= count * name.utf8.count
+                guard remainingPoolBytes >= 0 else { throw invalid }
+                repeated.append(contentsOf: repeatElement(YAML.string(name), count: count))
+            }
+            fields["proxies"] = YAML.list(repeated)
+        } else if !members.isEmpty { fields["proxies"] = YAML.list(members.map(YAML.string)) }
+        var explicit = [String]()
+        if plan.pools[id]?.isEmpty == false,
+           source["filter"]?.string?.contains("\u{60}") == true || source["default-selected"]?.string?.isEmpty == false {
+            explicit = try (plan.members[id] ?? []).map { token -> String in
+                if token.hasPrefix("builtin:") { return String(token.dropFirst(8)) }
+                guard let title = resources[token]?.values["name"] ?? groupDefinitions[token]?["name"]?.string ??
+                    personalTitles[token] else { throw invalid }
+                return title
+            }
+        }
+        let extras = try groupPools(id, source: source, explicit: explicit, fields: &fields)
         // A provider may supply its own URL. Never send the user's private
         // manual test URL to a subscription's health checker.
         if (fields["url"]?.string ?? "").isEmpty && (type != "select" || (fields["interval"]?.int ?? 0) > 0),
-           !use.contains(where: { !(providers[$0]?["health-check"]?["url"]?.string ?? "").isEmpty }) {
+           fields["use"] == nil {
             fields["url"] = YAML.string(KernelSettings.SpeedTest.defaultURL)
         }
         let original = resources[id].map { row in
             guard let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid], doc.enabled else { return true }
-            return doc.links.groups[row.title]?.keepOriginal != false
+            return doc.links.groups[exact: row.title]?.keepOriginal != false
         } ?? true
         var fallback = "REJECT"
         if original, let target = source["empty-fallback"]?.string, !target.isEmpty {
             if ["DIRECT", "REJECT", "REJECT-DROP"].contains(target) { fallback = target }
-            else if let token = local[owner(id)]?[target], !token.hasPrefix("group:"),
+            else if let token = local[owner(id)]?[Data(target.utf8)], !token.hasPrefix("group:"),
                     plan.dependencies[id]?.contains(token) == true {
                 fallback = try names.resolve(token)
             } else {
@@ -193,22 +219,25 @@ struct MihomoProxies {
             guard original, !plan.pinnedGroups.contains(id), plan.pools[id]?.isEmpty == false else {
                 throw CompilationDiagnostic("empty_group", String(localized: "策略组没有可用成员。", table: "Runtime"), resource: id)
             }
-            fields["proxies"] = YAML.list([YAML.string(fallback)])
+            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback)]) }
             if type == "select" { fields["default-selected"] = YAML.string(fallback) }
         } else if type == "select" {
             let preferred = original && !plan.pinnedGroups.contains(id) ? source["default-selected"]?.string : nil
             let selected: String
             if let choice = plan.selections[id] {
                 // The static preview could only see the explicit candidates.
-                if let preferred, !preferred.isEmpty, extras.contains(where: { $0.title == preferred }) {
+                if let preferred, !preferred.isEmpty, extras.contains(where: { $0.title.utf8.elementsEqual(preferred.utf8) }) {
                     throw CompilationDiagnostic("ambiguous_default", String(localized: "集合展开后默认成员重名，请明确选择成员。", table: "Runtime"), resource: id)
                 }
                 selected = try names.resolve(choice)
                 guard members.contains(selected) else { throw invalid }
             } else if let preferred, !preferred.isEmpty {
-                let hits = extras.filter { $0.title == preferred }
-                guard hits.count <= 1, let match = hits.first ?? extras.first else { throw invalid }
-                selected = match.name
+                let hits = extras.filter { $0.title.utf8.elementsEqual(preferred.utf8) }
+                // A source default may disappear on refresh. Resolve only
+                // after expansion and fall back to the first actual member.
+                guard hits.count <= 1, !explicit.contains(where: { $0.utf8.elementsEqual(preferred.utf8) }),
+                      let match = hits.first?.name ?? members.first ?? extras.first?.name else { throw invalid }
+                selected = match
             } else if let first = members.first ?? extras.first?.name {
                 selected = first
             } else { throw invalid }

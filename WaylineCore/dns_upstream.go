@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	quic "github.com/metacubex/quic-go"
 	qtls "github.com/metacubex/tls"
@@ -19,6 +20,8 @@ import (
 )
 
 type dnsServer struct {
+	// Nil for IPC requests. Loopback tests supply an isolated trust store.
+	roots                                          *x509.CertPool
 	ID, Name, Address, Bootstrap, Transport, Route string
 	Enabled                                        bool
 }
@@ -38,16 +41,40 @@ const (
 	dnsQueryBudget = 2*dnsAttempt + 2*time.Second
 )
 
-func (p *dohPool) transport(key dohKey, dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+func (p *dohPool) transport(key dohKey, roots *x509.CertPool, dial func(context.Context, *dnsTrace) (net.Conn, error)) *http.Transport {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if tr := p.transports[key]; tr != nil {
 		return tr
 	}
 	tr := &http.Transport{
-		DialContext: dial, TLSClientConfig: &tls.Config{ServerName: key.host, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:   &tls.Config{ServerName: key.host, RootCAs: roots, MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2: true, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second,
-		TLSHandshakeTimeout: dnsAttempt, MaxResponseHeaderBytes: 32768, DisableKeepAlives: p.closed,
+		MaxResponseHeaderBytes: 32768, DisableKeepAlives: p.closed,
+	}
+	// net/http detaches new dials from the request. Keep the attempt's
+	// cancellation through the handshake, but never tie an established
+	// HTTP/2 connection to the lifetime of the request that opened it.
+	tr.DialTLSContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		attempt, ok := ctx.Value(dnsHTTPAttemptKey{}).(dnsHTTPAttempt)
+		if !ok {
+			return nil, unavailable
+		}
+		raw, err := dial(attempt.ctx, attempt.trace)
+		if err != nil {
+			return nil, err
+		}
+		attempt.trace.stage("tls")
+		conn := tls.Client(raw, tr.TLSClientConfig)
+		if err := conn.HandshakeContext(attempt.ctx); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		if err := checkDNSSend(attempt.ctx, attempt.current); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		return conn, nil
 	}
 	if !p.closed {
 		if p.transports == nil {
@@ -84,10 +111,44 @@ func validReply(m, reply *dns.Msg) bool {
 }
 
 func plainDNS(ctx context.Context, m *dns.Msg, addr string) (*dns.Msg, error) {
+	return exchangePlain(ctx, m, addr, nil, nil)
+}
+
+// Dial, TLS negotiation and stream acquisition can outlive the policy
+// that selected this upstream. Recheck before handing over query bytes.
+func checkDNSSend(ctx context.Context, current func() bool) error {
+	if current != nil && !current() {
+		return dnsFailure{kind: "route"}
+	}
+	return ctx.Err()
+}
+
+func exchangePlain(ctx context.Context, m *dns.Msg, addr string, dialer *net.Dialer, current func() bool) (*dns.Msg, error) {
 	ctx, cancel := context.WithTimeout(ctx, dnsAttempt)
 	defer cancel()
 	for _, network := range []string{"udp", "tcp"} {
-		r, _, err := (&dns.Client{Net: network, Timeout: dnsAttempt}).ExchangeContext(ctx, m, addr)
+		if dnsBudgetExpired(ctx) {
+			return nil, context.DeadlineExceeded
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		client := &dns.Client{Net: network, Dialer: dialer, Timeout: dnsAttempt}
+		conn, err := client.DialContext(ctx, addr)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkDNSSend(ctx, current); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		r, _, err := client.ExchangeWithConnContext(ctx, m, conn)
+		stop()
+		conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -96,6 +157,10 @@ func plainDNS(ctx context.Context, m *dns.Msg, addr string) (*dns.Msg, error) {
 		}
 		if !r.Truncated {
 			return r, nil
+		}
+		// A truncated UDP response can arrive after the graph changed.
+		if current != nil && !current() {
+			return nil, dnsFailure{kind: "route"}
 		}
 	}
 	return nil, unavailable
@@ -136,23 +201,38 @@ func answerIPs(r *dns.Msg) []string {
 
 // Bootstrap never calls the resolver being configured. Keep the original
 // hostname for certificate verification even when connecting by numeric IP.
-func (c *dnsConfig) serverIPs(ctx context.Context, host, pins string) []string {
+func (c *dnsConfig) serverIPs(ctx context.Context, host, pins string, current func() bool) []string {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return []string{ip.String()}
 	}
 	if ips := words(pins); len(ips) > 0 {
 		return ips
 	}
+	query := c.bootstrapQuery
+	if query == nil {
+		query = func(ctx context.Context, q *dns.Msg, addr string) (*dns.Msg, error) {
+			return exchangePlain(ctx, q, addr, nil, current)
+		}
+	}
 	servers := words(c.Bootstrap)
 	if zone, special := c.private(host); special {
 		servers = zone
 	}
 	for _, ip := range servers {
-		if net.ParseIP(ip) == nil {
-			continue
+		if ctx.Err() != nil || dnsBudgetExpired(ctx) || !current() {
+			break
 		}
 		msg := new(dns.Msg).SetQuestion(dns.Fqdn(host), dns.TypeA)
-		if reply, err := plainDNS(ctx, msg, net.JoinHostPort(ip, "53")); err == nil {
+		var reply *dns.Msg
+		var err error
+		if strings.HasPrefix(ip, "vpn:") {
+			reply, err = vpnDNS(ctx, msg, ip[4:])
+		} else if net.ParseIP(ip) != nil {
+			reply, err = query(ctx, msg, net.JoinHostPort(ip, "53"))
+		} else {
+			continue
+		}
+		if err == nil {
 			if ips := answerIPs(reply); len(ips) > 0 {
 				return ips
 			}
@@ -160,7 +240,29 @@ func (c *dnsConfig) serverIPs(ctx context.Context, host, pins string) []string {
 	}
 	return nil
 }
+
+// A socket deadline can fire just before the context timer runs. Check the
+// shared deadline itself before starting another address or fallback.
+func dnsBudgetExpired(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline)
+}
+
 func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, report *dnsReport) (*dns.Msg, error) {
+	// Explicit direct diagnostics do not rely on the running proxy graph.
+	return c.exchangeIfCurrent(ctx, m, s, report, func() bool {
+		return s.Route == "direct" || currentDNSVersion(c.Version)
+	})
+}
+
+func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServer, report *dnsReport, current func() bool) (*dns.Msg, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if !current() || (s.Route != "direct" && (s.Transport == "UDP" || s.Transport == "DoQ")) {
+		report.finish(report.begin(s, "proxy"), dnsFailure{kind: "route"})
+		return nil, unavailable
+	}
 	addr := s.Address
 	if s.Transport != "DoH" {
 		if net.ParseIP(addr) != nil && strings.Contains(addr, ":") {
@@ -184,13 +286,19 @@ func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, repor
 		}
 	}
 	bootstrap := report.begin(s, "bootstrap")
-	ips := c.serverIPs(ctx, host, s.Bootstrap)
+	ips := c.serverIPs(ctx, host, s.Bootstrap, current)
 	if len(ips) == 0 {
-		report.finish(bootstrap, dnsFailure{kind: "bootstrap"})
+		var fail error = dnsFailure{kind: "bootstrap"}
+		if dnsBudgetExpired(ctx) {
+			fail = dnsFailure{kind: "budget"}
+		} else if ctx.Err() != nil {
+			fail = ctx.Err()
+		}
+		report.finish(bootstrap, fail)
 		return nil, unavailable
 	}
 	for _, ip := range ips {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || dnsBudgetExpired(ctx) || !current() {
 			break
 		}
 		if net.ParseIP(ip) == nil {
@@ -202,11 +310,15 @@ func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, repor
 		if s.Route != "direct" {
 			trace.stage("proxy")
 		}
-		r, err := c.queryAddress(sub, m, s, host, address, trace)
-		if err == nil {
+		r, err := c.queryAddress(sub, m, s, host, address, trace, current)
+		if sub.Err() != nil {
+			err = sub.Err()
+		} else if !current() {
+			err = dnsFailure{kind: "route"}
+		} else if err == nil {
 			err = replyFailure(m, r)
 		}
-		if err != nil && ctx.Err() == context.DeadlineExceeded {
+		if dnsBudgetExpired(ctx) {
 			err = dnsFailure{kind: "budget"}
 		}
 		report.finish(trace, err)
@@ -217,36 +329,66 @@ func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, repor
 	}
 	return nil, unavailable
 }
-func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, host, address string, trace *dnsTrace) (*dns.Msg, error) {
+
+type dnsHTTPAttemptKey struct{}
+type dnsHTTPAttempt struct {
+	ctx     context.Context
+	trace   *dnsTrace
+	current func() bool
+}
+
+// A pooled connection can serve concurrent requests with different
+// policies. Check each POST (including replays) when net/http reads it.
+type dnsHTTPBody struct {
+	reader  *bytes.Reader
+	attempt dnsHTTPAttempt
+}
+
+func (b dnsHTTPBody) Read(p []byte) (int, error) {
+	if err := checkDNSSend(b.attempt.ctx, b.attempt.current); err != nil {
+		return 0, err
+	}
+	return b.reader.Read(p)
+}
+
+func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, host, address string, trace *dnsTrace, current func() bool) (*dns.Msg, error) {
 	if s.Transport == "UDP" || s.Transport == "DoQ" {
 		if s.Route != "direct" {
 			return nil, unavailable
 		}
 		if s.Transport == "UDP" {
 			trace.stage("response")
-			return plainDNS(ctx, m, address)
+			return exchangePlain(ctx, m, address, nil, current)
 		}
 		trace.stage("quic")
-		return queryQUIC(ctx, m, host, address, trace)
+		return queryQUIC(ctx, m, host, address, trace, s.roots, current)
 	}
-	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		// net/http detaches dials from request cancellation for connection reuse.
-		ctx, cancel := context.WithTimeout(ctx, dnsAttempt)
-		defer cancel()
+	dial := func(ctx context.Context, probe *dnsTrace) (net.Conn, error) {
 		if s.Route == "direct" {
-			return new(net.Dialer).DialContext(ctx, "tcp", address)
+			conn, err := new(net.Dialer).DialContext(ctx, "tcp", address)
+			if err == nil {
+				probe.connected(nil)
+			}
+			return conn, err
 		}
-		return dialViaCore(ctx, address, s.Route, s.Transport == "DoH", trace)
+		return dialViaCore(ctx, address, s.Route, c.Version, s.Transport == "DoH", probe)
 	}
 	if s.Transport == "DoH" {
 		wire, err := m.Pack()
 		if err != nil {
 			return nil, err
 		}
-		req, err := http.NewRequestWithContext(ctx, "POST", s.Address, bytes.NewReader(wire))
+		attempt := dnsHTTPAttempt{ctx, trace, current}
+		ctx = context.WithValue(ctx, dnsHTTPAttemptKey{}, attempt)
+		req, err := http.NewRequestWithContext(ctx, "POST", s.Address, nil)
 		if err != nil {
 			return nil, err
 		}
+		req.ContentLength = int64(len(wire))
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(dnsHTTPBody{bytes.NewReader(wire), attempt}), nil
+		}
+		req.Body, _ = req.GetBody()
 		req.Header.Set("Content-Type", "application/dns-message")
 		req.Header.Set("Accept", "application/dns-message")
 		pool := c.pool
@@ -254,7 +396,7 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 			pool = &dohPool{}
 			defer pool.close()
 		}
-		tr := pool.transport(dohKey{host, address, s.Route}, dial)
+		tr := pool.transport(dohKey{host, address, s.Route}, s.roots, dial)
 		res, err := tr.RoundTrip(trace.request(req))
 		if err != nil {
 			return nil, err
@@ -279,14 +421,17 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 		}
 		return r, nil
 	}
-	conn, err := dial(ctx, "", "")
+	conn, err := dial(ctx, trace)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
+	raw := conn
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	defer stop()
 	if s.Transport == "DoT" {
 		trace.stage("tls")
-		secured := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		secured := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: s.roots, MinVersion: tls.VersionTLS12})
 		if err := secured.HandshakeContext(ctx); err != nil {
 			return nil, err
 		}
@@ -295,15 +440,21 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 		return nil, unavailable
 	}
 	trace.stage("response")
+	if err := checkDNSSend(ctx, current); err != nil {
+		return nil, err
+	}
 	r, _, err := (&dns.Client{Net: "tcp", Timeout: dnsAttempt}).ExchangeWithConnContext(ctx, m, &dns.Conn{Conn: conn})
 	return r, err
 }
-func queryQUIC(ctx context.Context, m *dns.Msg, host, address string, trace *dnsTrace) (*dns.Msg, error) {
-	session, err := quic.DialAddr(ctx, address, &qtls.Config{ServerName: host, NextProtos: []string{"doq"}}, nil)
+func queryQUIC(ctx context.Context, m *dns.Msg, host, address string, trace *dnsTrace, roots *x509.CertPool, current func() bool) (*dns.Msg, error) {
+	session, err := quic.DialAddr(ctx, address, &qtls.Config{ServerName: host, RootCAs: roots, NextProtos: []string{"doq"}}, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer session.CloseWithError(0, "")
+	stop := context.AfterFunc(ctx, func() { session.CloseWithError(0, "") })
+	defer stop()
+	trace.connected(nil)
 	trace.stage("response")
 	stream, err := session.OpenStreamSync(ctx)
 	if err != nil {
@@ -316,6 +467,9 @@ func queryQUIC(ctx context.Context, m *dns.Msg, host, address string, trace *dns
 	q.Id = 0
 	wire, err := q.Pack()
 	if err != nil {
+		return nil, err
+	}
+	if err := checkDNSSend(ctx, current); err != nil {
 		return nil, err
 	}
 	if _, err = stream.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(wire))), wire...)); err != nil {

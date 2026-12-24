@@ -22,6 +22,12 @@ while IFS= read -r file; do
             Self.testCompositionCount += 1
 ' "$file" > "$work/OverviewModel.swift"
             printf '\nextension OverviewModel { static var testCompositionCount = 0 }\n' >> "$work/OverviewModel.swift" ;;
+        Wayline/Features/DNS/DNSDiagnostics.swift)
+            sed 's/^    var body: some View {$/    var example: DNSRecord? = nil\
+    @ViewBuilder var body: some View {\
+        if let example { details(example) } else { dialogBody }\
+    }\
+    private var dialogBody: some View {/' "$file" > "$work/DNSDiagnostics.swift" ;;
         Wayline/Navigation/MainWindow.swift)
             cp "$file" "$work/MainWindow.swift"
             printf '\nextension MainWindow { var testedModel: OverviewModel { model } }\n' >> "$work/MainWindow.swift" ;;
@@ -34,7 +40,7 @@ xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayl
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
 cp "$work"/Wayline/Resources/Service-*.svg "$work/"
 cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
-if [[ "${1:-}" == --software-update ]]; then
+if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     cp "$work/MenuSessionTests" "$app/MacOS/Wayline"
@@ -44,7 +50,12 @@ if [[ "${1:-}" == --software-update ]]; then
         python3 -I Scripts/compile-string-catalog.py "$catalog" "$app/Resources"
     done
     for language in en zh-Hans; do
-        "$app/MacOS/Wayline" --software-update -AppleLanguages "($language)"
+        if [[ "$1" == --server-checks && -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
+            mkdir -p "$WAYLINE_SERVER_PREVIEW/$language"
+            WAYLINE_SERVER_PREVIEW="$WAYLINE_SERVER_PREVIEW/$language" "$app/MacOS/Wayline" "$1" -AppleLanguages "($language)"
+        else
+            "$app/MacOS/Wayline" "$1" -AppleLanguages "($language)"
+        fi
     done
     exit
 fi

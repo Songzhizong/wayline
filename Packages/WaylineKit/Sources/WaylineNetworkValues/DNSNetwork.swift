@@ -8,6 +8,12 @@ public struct DNSNetwork: Codable, Equatable, Sendable {
     public var conflict = false
     public var tunnels = [String]()
     public var protected: [String] = []
+    // Swift compares service bindings even when the same addresses move
+    // between VPNs. Service identifiers stay out of the resolver wire format.
+    package var resolverBindings = [String:[String]]()
+    private enum CodingKeys: String, CodingKey {
+        case zones, lan, service, conflict, tunnels, protected
+    }
     public init() {}
 }
 

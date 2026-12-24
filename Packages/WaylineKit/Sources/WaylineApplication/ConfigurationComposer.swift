@@ -1,6 +1,14 @@
 import Foundation
 import WaylineDomain
 
+extension SourceDocument {
+    /// SubscriptionStore marks every local row as editable (.added). These
+    /// rows still belong to the source file, not to an override block.
+    package func ruleOrigin(_ row: SourceRow) -> ResourceOrigin {
+        local && row.origin == .added ? .original : row.origin
+    }
+}
+
 /// Conditions stay in their original document. An index is meaningful only for this exact revision.
 public struct ConfigurationRules: Sendable {
     public struct Binding: Sendable {
@@ -45,17 +53,17 @@ public struct ConfigurationRules: Sendable {
             var result = [Binding]()
             for (i, rule) in list.enumerated() {
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
-                guard rule.issue == nil else { throw SourceIssue.invalid(String(localized: "请检查配置规则。", table: "Subscriptions")) }
+                guard rule.issue == nil, rule.type != "FINAL" || (main && !doc.ruleOrigin(doc[.rules][i]).custom) else { throw SourceIssue.invalid(String(localized: "请检查配置规则。", table: "Subscriptions")) }
                 let target: String
                 if rule.type == "SUB-RULE" {
                     pending.append(rule.target)
                     target = "sub:" + rule.target
                 } else {
-                    guard let token = targets[rule.target] else { throw SourceIssue.invalid(String(localized: "配置规则出口失效。", table: "Subscriptions")) }
+                    guard let token = targets[exact: rule.target] else { throw SourceIssue.invalid(String(localized: "配置规则出口失效。", table: "Subscriptions")) }
                     target = token
                     required.insert(token)
                 }
-                let sets = rule.providers.compactMap { providers[$0] }
+                let sets = rule.providers.compactMap { providers[exact: $0] }
                 guard sets.count == rule.providerRanges.count else { throw SourceIssue.invalid(String(localized: "规则集引用失效。", table: "Subscriptions")) }
                 required.formUnion(sets)
                 let end = rule.type == "MATCH" || rule.type == "FINAL"
@@ -67,7 +75,9 @@ public struct ConfigurationRules: Sendable {
             }
             return (result, nil)
         }
-        let rules = doc.parsedRules.count == doc[.rules].count ? doc.parsedRules : doc[.rules].map { ParsedRule($0.yaml) }
+        let rules = doc.parsedRules.count == doc[.rules].count ? doc.parsedRules : doc[.rules].map {
+            ParsedRule($0.yaml, scope: doc.ruleOrigin($0).custom ? .routing : .source)
+        }
         (rows, fallback) = try bind(rules, main: true)
         fallbackIndex = fallback == nil ? nil : rows.count
         var nested = [String: [Binding]]()
@@ -96,6 +106,11 @@ public struct EffectiveConfiguration: Sendable {
     public let dependencies: [String: [String]]
     public let members: [String: [String]]
     public let pools: [String: [String]]
+    // Native global name deduplication precedes type exclusions. Preserve
+    // explicit names hidden from the preview until pool expansion finishes.
+    package let excludedNames: [String: Set<Data>]
+    package let compatible: [String: [ConfigurationCatalog.CompatibleMember]]
+    package let healthOnly: Set<String>
     /// Saved identities take precedence over name-based YAML defaults.
     package let pinnedGroups: Set<String>
     public let selections: [String: String]
@@ -179,7 +194,7 @@ public enum ConfigurationComposer {
         required.insert(fallback)
         required.formUnion(measurementNodes)
 
-        var independent = [UUID: [String: String]]()
+        var independent = [UUID: [Data: String]]()
         var owners = [String: UUID]()
         var edges = [String: [String]]()
         var available = Set<String>()
@@ -190,20 +205,23 @@ public enum ConfigurationComposer {
         var pinnedGroups = Set<String>()
         var selections = [String: String]()
         var pools = [String: [String]]()
+        var excludedNames = [String: Set<Data>]()
+        var compatible = [String: [ConfigurationCatalog.CompatibleMember]]()
+        var health = [String: [String]]()
         var groupInfo = [String: ProxyGroup]()
         func register(_ id: String, owner: UUID) {
             available.insert(id)
             owners[id] = owner
         }
         for source in route.sources {
-            independent[source.id] = Dictionary(source.nodes.map { ($0.name, $0.id) }, uniquingKeysWith: { a,_ in a })
+            independent[source.id] = Dictionary(source.nodes.map { (Data($0.name.utf8), $0.id) }, uniquingKeysWith: { a,_ in a })
             for node in source.ownedNodes { register(node.id, owner: source.id) }
             for id in source.providers.keys { register(id, owner: source.id); pending.insert(id) }
             for id in source.ruleSets.keys { register(id, owner: source.id); pending.insert(id) }
             for (id, targets) in source.dependencies { edges[id] = targets }
         }
         func external(_ owner: UUID, _ name: String) -> String? {
-            independent[owner]?[name]
+            independent[owner]?[Data(name.utf8)]
         }
         if let personal, personal.revision == library.revision {
             available.formUnion(route.personal.map(\.id))
@@ -247,10 +265,15 @@ public enum ConfigurationComposer {
                 groupInfo[id] = group
                 membership[id] = group.members.map(\.id)
                 pools[id] = preview.pools[group.id] ?? []
+                excludedNames[id] = preview.excludedNames[group.id]
+                compatible[id] = preview.compatible[group.id]
                 edges[id] = group.members.map(\.id) + (pools[id] ?? [])
+                if let hidden = compatible[id]?.filter(\.hidden).map(\.id), !hidden.isEmpty {
+                    health[id] = hidden
+                }
                 if let row = definitions[group.id], let name = row.values["empty-fallback"], !name.isEmpty,
-                   active.links.groups[row.title]?.keepOriginal != false {
-                    if let node = active.ownedNodes.first(where: { $0.name == name }) { edges[id]?.append(node.id) }
+                   active.links.groups[exact: row.title]?.keepOriginal != false {
+                    if let node = active.ownedNodes.first(where: { $0.name.utf8.elementsEqual(name.utf8) }) { edges[id]?.append(node.id) }
                     else if !RuleChoices.builtins.contains(name) { invalid.insert(id) }
                 }
                 if group.pendingProviders || preview.unverified.contains(group.id) { pending.insert(id) }
@@ -277,7 +300,7 @@ public enum ConfigurationComposer {
             while let (id, closing) = stack.popLast() {
                 if closing {
                     visiting.remove(id)
-                    selected[id] = edges[id] ?? []
+                    selected[id] = (edges[id] ?? []) + (health[id] ?? [])
                     continue
                 }
                 if id.hasPrefix("builtin:") || selected[id] != nil { continue }
@@ -297,6 +320,7 @@ public enum ConfigurationComposer {
                 guard available.contains(id), !invalid.contains(id) else { throw Issue.missing }
                 stack.append((id, true))
                 for child in edges[id] ?? [] { stack.append((child, false)) }
+                for child in health[id] ?? [] { stack.append((child, false)) }
             }
         }
         for rule in plan.personal {
@@ -319,13 +343,23 @@ public enum ConfigurationComposer {
             }
         }
         for id in required.sorted() { try Task.checkCancellation(); try collect(id) }
+        // The health graph can reach nodes (including dialers) that were
+        // never available for DNS or manual measurements in this mode.
+        var healthOnly = Set<String>()
+        if !health.isEmpty {
+            healthOnly = Set(selected.keys)
+            var stack = Array(required) + prefix.map(\.target)
+            while let id = stack.popLast() {
+                if healthOnly.remove(id) != nil { stack += edges[id] ?? [] }
+            }
+        }
         // A filter may match no nodes today. An update of that source can still
         // change the group, so its revision is part of this snapshot.
         var inputs = Set(selected.keys.compactMap { owners[$0] })
         if let bound { inputs.insert(bound.source) }
         if let active {
             for group in groups where selected["group:" + group.id] != nil {
-                guard let options = active.links.groups[group.name], options.keepOriginal else { continue }
+                guard let options = active.links.groups[exact: group.name], options.keepOriginal else { continue }
                 let scope = options.followDefaults ? active.links.defaults : options.custom
                 if let scope { inputs.formUnion(scope.owners) }
             }
@@ -342,6 +376,8 @@ public enum ConfigurationComposer {
                                       personal: prefix, rules: bound, fallback: fallback, dependencies: selected,
                                       members: membership.filter { selected[$0.key] != nil },
                                       pools: pools.filter { selected[$0.key] != nil },
+                                      excludedNames: excludedNames.filter { selected[$0.key] != nil },
+                                      compatible: compatible.filter { selected[$0.key] != nil }, healthOnly: healthOnly,
                                       pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision)
     }
 }

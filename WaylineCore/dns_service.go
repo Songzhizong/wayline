@@ -13,16 +13,15 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
-	"golang.org/x/sync/singleflight"
 )
 
 type dnsCommand struct {
-	Op, Canary, Domain, Kind string
-	Config                   dnsConfig
-	Network                  dnsNetwork
-	Routes                   map[string]string
-	Tests                    []dnsServer
-	HTTPS                    bool
+	Op, Canary, Domain, Kind, Version string
+	Config                            dnsConfig
+	Network                           dnsNetwork
+	Routes                            map[string]string
+	Tests                             []dnsServer
+	HTTPS                             bool
 }
 type dnsResult struct {
 	Port, Count, Hits, Size int
@@ -69,9 +68,15 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 			ctx, cancel := context.WithTimeout(context.Background(), budget)
 			defer cancel()
 			q := new(dns.Msg).SetQuestion(dns.Fqdn(cmd.Domain), kind)
-			e := dnsEntry{Name: cmd.Domain, Kind: cmd.Kind, Source: s.Name, Transport: s.Transport, Route: s.Route, Status: "失败", Probe: &dnsReport{Policy: s.ID == "policy"}}
+			// Only addressless placeholders represent built-in diagnostics.
+			// A saved server ID cannot opt the caller into a plaintext baseline.
+			role := ""
+			if s.Address == "" {
+				role = s.ID
+			}
+			e := dnsEntry{Name: cmd.Domain, Kind: cmd.Kind, Source: s.Name, Transport: s.Transport, Route: s.Route, Status: "失败", Probe: &dnsReport{Policy: role == "policy"}}
 			var r *dns.Msg
-			switch s.ID {
+			switch role {
 			case "private", "policy":
 				r = c.resolve(ctx, q, cmd.Domain, "system", &e)
 			case "baseline":
@@ -108,7 +113,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 				failure := "route"
 				if ctx.Err() != nil {
 					failure = "budget"
-				} else if s.ID == "baseline" || s.ID == "private" {
+				} else if role == "baseline" || role == "private" {
 					failure = "private"
 				}
 				e.Probe.finish(e.Probe.begin(dnsServer{}, "response"), dnsFailure{kind: failure})
@@ -123,7 +128,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 					}
 					e.Address += ip
 				}
-				if cmd.HTTPS && len(ips) > 0 && s.ID != "private" {
+				if cmd.HTTPS && len(ips) > 0 && role != "private" {
 					// Testing the destination is a separate direct request, outside DNS timing.
 					web, stop := context.WithTimeout(context.Background(), dnsAttempt)
 					e.Status += " · " + httpsProbe(web, cmd.Domain, ips[0], e.Probe)
@@ -161,7 +166,7 @@ func httpsProbe(ctx context.Context, name, ip string, report *dnsReport) string 
 }
 
 func newDNS() *dnsEngine {
-	return &dnsEngine{pending: new(singleflight.Group), gate: make(chan struct{}, 128), cache: make(map[string]dnsCached)}
+	return &dnsEngine{pending: newDNSBatch(), gate: make(chan struct{}, 128), cache: make(map[string]dnsCached)}
 }
 func (e *dnsEngine) start() (int, func(), error) {
 	var closers []func()
@@ -212,6 +217,10 @@ func serveDNS(out io.Writer) {
 		}
 		cmd.Config.Network = cmd.Network
 		cmd.Config.Routes = cmd.Routes
+		cmd.Config.Version = cmd.Version
+		if cmd.Version == "" && len(cmd.Routes) > 0 {
+			return
+		}
 		cmd.Config.Canary = cmd.Canary
 		if cmd.Op == "measure" {
 			if enc.Encode(cmd.measure()) != nil {
@@ -223,29 +232,25 @@ func serveDNS(out io.Writer) {
 			enc.Encode(dnsResult{Records: cmd.probe(), OK: true})
 			return
 		}
+		// Withdraw admission before cancelling old work, including same-graph
+		// network changes and explicit cache clears.
+		changed := cmd.Op == "start" || cmd.Op == "update" || cmd.Op == "clear"
+		if changed && !withdrawDNS() {
+			return
+		}
 		switch cmd.Op {
 		case "start", "update":
 			if cmd.Network.Conflict || cmd.Canary == "" {
 				return
 			}
-			e.mu.Lock()
-			if e.cfg != nil {
-				e.cfg.pool.close()
-			}
 			cmd.Config.pool = &dohPool{}
-			e.pending = new(singleflight.Group)
-			e.cfg = &cmd.Config
-			e.canary = cmd.Canary
-			clear(e.cache)
-			if !e.cfg.Record {
-				e.entries = nil
-			}
-			e.mu.Unlock()
+			e.install(&cmd.Config)
 			if cmd.Op == "start" {
 				var closeAll func()
 				var err error
 				port, closeAll, err = e.start()
 				defer closeAll()
+				defer withdrawDNS()
 				if err != nil {
 					return
 				}
@@ -254,7 +259,7 @@ func serveDNS(out io.Writer) {
 			// Prove the default pool can answer before publishing a system resolver.
 			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
 			q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
-			r, _ := e.cfg.upstream(ctx, q, e.cfg.plan("example.com", "system"), nil)
+			r := e.cfg.preflight(ctx, q)
 			cancel()
 			if enc.Encode(dnsResult{OK: len(answerIPs(r)) > 0}) != nil {
 				return
@@ -262,7 +267,7 @@ func serveDNS(out io.Writer) {
 			continue
 		case "clear":
 			e.mu.Lock()
-			clear(e.cache)
+			e.clearLocked()
 			e.mu.Unlock()
 		case "erase":
 			e.mu.Lock()
@@ -270,6 +275,9 @@ func serveDNS(out io.Writer) {
 			e.mu.Unlock()
 		case "stats":
 		default:
+			return
+		}
+		if changed && (e.cfg == nil || !publishDNS(e.cfg.Version)) {
 			return
 		}
 		e.mu.Lock()
@@ -283,4 +291,16 @@ func serveDNS(out io.Writer) {
 			return
 		}
 	}
+}
+
+// Do not use a Hosts entry or a protected suffix to qualify a public pool.
+func (c *dnsConfig) preflight(ctx context.Context, q *dns.Msg) *dns.Msg {
+	if _, protected := c.private("example.com"); protected || c.Network.Conflict || !currentDNSVersion(c.Version) {
+		return nil
+	}
+	r, _ := c.upstream(ctx, q, c.plan("example.com", "system"), nil)
+	if !currentDNSVersion(c.Version) {
+		return nil
+	}
+	return r
 }

@@ -6,8 +6,11 @@ import Yams
 
 extension MihomoProxies {
     struct PoolMember {
-        let title, name, type: String
+        let originalDigest: String
+        let variant: String?
+        let title, type: String
         let node: Node
+        let bytes: Int
     }
 
     mutating func compileProviders(_ ids: [String]) throws -> [String: Node] {
@@ -21,13 +24,14 @@ extension MihomoProxies {
                   let payload = source["payload"]?.sequence, !payload.isEmpty else {
                 throw CompilationDiagnostic("invalid_provider", String(localized: "请检查内联资源的定义及内容。", table: "Runtime"), resource: id)
             }
-            let name = try names.resolve(id)
             if let behavior = row.values["behavior"] {
-                sets[name] = try ruleProvider(source, id: id, behavior: behavior)
+                sets[try names.resolve(id)] = try ruleProvider(source, id: id, behavior: behavior)
             } else {
-                let members = try pool(source, id: id)
-                pools[id] = members
-                providers[name] = Self.inline(members, health: source["health-check"])
+                guard row.providerIssue == nil else {
+                    throw CompilationDiagnostic("invalid_provider", String(localized: "请检查内联资源的定义及内容。", table: "Runtime"), resource: id)
+                }
+                pools[id] = try pool(source, id: id)
+                poolHealth[id] = source["health-check"]
             }
         }
         return sets
@@ -38,29 +42,29 @@ extension MihomoProxies {
         guard RuleProviderSettings.behaviors.contains(behavior),
               ["yaml", "text"].contains(source["format"]?.string ?? "yaml"),
               let payload = source["payload"]?.sequence else { throw invalid }
-        let rows = try payload.map { node in
+        let rows = try payload.enumerated().map { index, node in
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
             guard let text = node.string, !text.isEmpty, !text.contains(where: \.isNewline) else { throw invalid }
             if behavior == "classical" {
-                let rule = ParsedRule(text, context: .classical)
+                let rule = ParsedRule(text, scope: .compiledClassical)
                 needsCountry = needsCountry || rule.requiresGeodata
                 guard rule.issue == nil, !rule.requiresOtherDatabase, !rule.requiresRematch,
                       !(rule.requiresProcess && input.settings.kernel.processMode == .off) else { throw invalid }
             }
             return text
         }
-        let report = try RuleProviderSettings.Report.check(rows.joined(separator: "\n"), behavior: behavior)
-        guard report.errors == 0, report.count == rows.count else { throw invalid }
+        // Report would parse each classical predicate a second time. The
+        // one-to-one map above preserves every row for the core count audit.
+        if behavior != "classical" {
+            let report = try RuleProviderSettings.Report.check(rows.joined(separator: "\n"), behavior: behavior)
+            guard report.errors == 0, report.count == rows.count else { throw invalid }
+        }
         return YAML.map(["type": "inline", "behavior": YAML.string(behavior), "payload": YAML.list(rows.map(YAML.string))])
     }
 
-    private static func inline(_ members: [PoolMember], health: Node?) -> Node {
-        var fields: [String: Node] = ["type": "inline", "payload": YAML.list(members.map(\.node))]
-        if var health {
-            if health["enable"]?.bool == true, (health["url"]?.string ?? "").isEmpty {
-                health["url"] = YAML.string(KernelSettings.SpeedTest.defaultURL)
-            }
-            fields["health-check"] = health
-        }
+    private static func inline(_ members: [Node], health: Node?) -> Node {
+        var fields: [String: Node] = ["type": "inline", "payload": YAML.list(members)]
+        if let health { fields["health-check"] = health }
         return YAML.map(fields)
     }
 
@@ -69,7 +73,24 @@ extension MihomoProxies {
         "skip-cert-verify", "name-cert-verify", "ip-version", "interface-name", "additional-prefix", "additional-suffix", "proxy-name"
     ]
 
-    private mutating func pool(_ source: Node, id: String) throws -> [PoolMember] {
+    // Bound amplification before materializing per-group copies. The final
+    // serialized document (including quoting and indentation) is checked too.
+    private static func scalarBytes(_ value: Node) -> Int {
+        switch value {
+        case .mapping(let pairs): pairs.reduce(0) { $0 + scalarBytes($1.key) + scalarBytes($1.value) }
+        case .sequence(let items): items.reduce(0) { $0 + scalarBytes($1) }
+        case .scalar(let scalar): scalar.string.utf8.count
+        case .alias: 0 // YAML.parse rejects aliases.
+        }
+    }
+
+    private func filter(_ source: Node) -> GroupSettings.Filter {
+        GroupSettings.Filter(["filter": source["filter"]?.string ?? "",
+                              "exclude-filter": source["exclude-filter"]?.string ?? "",
+                              "exclude-type": source["exclude-type"]?.string ?? ""])
+    }
+
+    private func pool(_ source: Node, id: String) throws -> [PoolMember] {
         let invalid = CompilationDiagnostic("unsupported_pool", String(localized: "集合筛选、覆写或节点无法可靠展开。", table: "Runtime"), resource: id)
         let options = source["override"] ?? [:]
         guard let fields = options.mapping, fields.allSatisfy({ Self.overrideFields.contains($0.key.string ?? "") }),
@@ -80,87 +101,181 @@ extension MihomoProxies {
             return (regex, replacement)
         }
         var members = [PoolMember]()
-        var original = Set<String>(), renamed = Set<String>()
-        guard let ordered = GroupSettings.ordered(Array(payload), by: source["filter"]?.string ?? "", name: { $0["name"]?.string ?? "" }) else { throw invalid }
-        for (index, item) in ordered.enumerated() {
-            if index.isMultiple(of: 128) { try Task.checkCancellation() }
-            guard let title = item["name"]?.string, let type = item["type"]?.string else { throw invalid }
-            guard try accepts(title, type: type, source: source, id: id, group: false) else { continue }
-            // The upstream provider tests the original name, then applies the legacy
-            // dialer and finally the override (an empty string clears the dialer).
-            var node = item
-            if let dialer = source["dialer-proxy"]?.string, !dialer.isEmpty { node["dialer-proxy"] = YAML.string(dialer) }
-            for (key, value) in fields where !["additional-prefix","additional-suffix","proxy-name"].contains(key.string) {
-                node[key] = value
+        let filter = filter(source)
+        guard let segments = filter.include else { throw invalid }
+        let items = Array(payload)
+        var current = [Int: String](), used = [Data: Int](), renamed = Set<Data>()
+        var remaining = YAML.byteLimit
+        // v1.19.35 scans mutable mappings once per segment. A previous
+        // override may make a later segment emit this same endpoint again.
+        for pass in 0..<max(1, segments.count) {
+            for (index, item) in items.enumerated() {
+                if index.isMultiple(of: 128) { try Task.checkCancellation() }
+                guard let original = item["name"]?.string, let type = item["type"]?.string else { throw invalid }
+                let title = current[index] ?? original
+                guard title.utf8.count <= 4096 else { throw invalid }
+                let key = Data(title.utf8)
+                if used[key] == index { continue }
+                guard let eligible = filter.eligible(title, type: type) else { throw invalid }
+                if !eligible { continue }
+                if !segments.isEmpty {
+                    guard let hit = segments[pass].matches(title) else { throw invalid }
+                    if !hit { continue }
+                }
+                if let previous = used[key] {
+                    // An earlier override may now occupy another row's input
+                    // name. Mihomo keeps the first hit. Reject only ambiguous
+                    // original declarations, not a deterministic skipped row.
+                    if items[previous]["name"]?.string?.utf8.elementsEqual(original.utf8) == true,
+                       items[previous] != item {
+                        throw CompilationDiagnostic("duplicate_pool_member", String(localized: "集合中存在重复或无效的节点名称。", table: "Runtime"), resource: id)
+                    }
+                    continue
+                }
+                used[key] = index
+                // All supported non-name overrides are idempotent assignments.
+                var node = item
+                if let dialer = source["dialer-proxy"]?.string, !dialer.isEmpty { node["dialer-proxy"] = YAML.string(dialer) }
+                for (key, value) in fields where !["additional-prefix","additional-suffix","proxy-name"].contains(key.string) {
+                    node[key] = value
+                }
+                var alias = title
+                for (pattern, replacement) in replacements {
+                    guard let result = pattern.replacing(alias, with: replacement) else { throw invalid }
+                    alias = result
+                }
+                alias = (options["additional-prefix"]?.string ?? "") + alias + (options["additional-suffix"]?.string ?? "")
+                guard alias.utf8.count <= 4096 else { throw invalid }
+                guard renamed.insert(Data(alias.utf8)).inserted, GroupSettings.validName(alias) else {
+                    throw CompilationDiagnostic("duplicate_pool_member", String(localized: "集合中存在重复或无效的节点名称。", table: "Runtime"), resource: id)
+                }
+                let digest = Data(SHA256.hash(data: Data(original.utf8))).base64EncodedString()
+                let variant = current[index] == nil ? nil : Data(SHA256.hash(data: key)).base64EncodedString()
+                current[index] = alias
+                let compiled = try proxy(node, name: "", id: id)
+                let bytes = Self.scalarBytes(compiled)
+                remaining -= bytes + alias.utf8.count
+                guard remaining >= 0 else { throw invalid }
+                members.append(.init(originalDigest: digest, variant: variant, title: alias, type: type, node: compiled, bytes: bytes))
             }
-            var alias = title
-            for (pattern, replacement) in replacements {
-                guard let result = pattern.replacing(alias, with: replacement) else { throw invalid }
-                alias = result
-            }
-            alias = (options["additional-prefix"]?.string ?? "") + alias + (options["additional-suffix"]?.string ?? "")
-            guard alias.utf8.count <= 4096 else { throw invalid }
-            guard original.insert(title).inserted, renamed.insert(alias).inserted, GroupSettings.validName(alias) else {
-                throw CompilationDiagnostic("duplicate_pool_member", String(localized: "集合中存在重复或无效的节点名称。", table: "Runtime"), resource: id)
-            }
-            let digest = Data(SHA256.hash(data: Data(title.utf8))).base64EncodedString()
-            let name = try names.register(id + ":member:" + digest, prefix: "n")
-            let compiled = try proxy(node, name: name, id: id)
-            members.append(.init(title: alias, name: name, type: type, node: compiled))
         }
         guard !members.isEmpty else { throw invalid }
         return members
     }
 
-    private func accepts(_ title: String, type: String, source: Node, id: String, group: Bool) throws -> Bool {
-        let include = source["filter"]?.string ?? ""
-        let exclude = source["exclude-filter"]?.string ?? ""
-        let types = source["exclude-type"]?.string ?? ""
-        guard let matches = GroupSettings.matches(include, title),
-              let removed = exclude.isEmpty ? false : GroupSettings.matches(exclude, title) else {
-            throw CompilationDiagnostic("unsupported_filter", String(localized: "集合的复杂筛选无法在离线编译中确认。", table: "Runtime"), resource: id)
-        }
-        if group {
-            let row = SourceRow(id: 0, title: title, type: type, detail: "", values: ["name": title], yaml: "")
-            return matches && !removed && GroupSettings.inclusion(of: row, in: [
-                "include-all-proxies": "true", "exclude-type": types
-            ]) == true
-        }
-        return matches && !removed && !types.lowercased().split(separator: "|").contains(Substring(type.lowercased()))
-    }
-
-    /// A group-specific subset keeps the provider semantics and never filters
-    /// opaque runtime names or changes the membership of a second group.
-    mutating func groupPools(_ id: String, source: Node) throws -> ([String], [PoolMember]) {
-        var use = [String]()
-        var extras = [PoolMember]()
+    // Keep one instance per (group, provider) in original use order. Mihomo
+    // inherits the first health URL before sorting, and registers explicit
+    // group tasks against the include filter, before any exclusions.
+    mutating func groupPools(_ id: String, source: Node, explicit: [String], fields: inout [String: Node]) throws
+        -> [(title: String, name: String)] {
+        let refs = input.configuration.pools[id] ?? []
+        let compatible = input.configuration.compatible[id] ?? []
+        let healthOnly = compatible.filter(\.hidden)
+        guard !refs.isEmpty || !healthOnly.isEmpty else { return [] }
+        let unsupported = CompilationDiagnostic("unsupported_filter", String(localized: "集合的复杂筛选无法在离线编译中确认。", table: "Runtime"), resource: id)
+        let filter = filter(source)
+        let pattern = source["filter"]?.string ?? ""
+        let hidden = input.configuration.excludedNames[id] ?? []
+        let global = pattern.contains("\u{60}") && (refs.count > 1 || !explicit.isEmpty || !hidden.isEmpty)
+        // The static preview has already applied exclusions to compatible
+        // proxies. These names still occupy the first slot before exclusions.
+        var titles = hidden.union(explicit.map { Data($0.utf8) })
         var seen = Set<String>()
-        for pool in input.configuration.pools[id] ?? [] {
-            guard let members = pools[pool], seen.insert(pool).inserted else {
+        var use = [String]()
+        var ranked = [Int: [String]]()
+        var hiddenNames = Set<String>()
+        var omitted = try healthOnly.map { try names.resolve($0.id) }.filter { hiddenNames.insert($0).inserted }
+        // Aliases can share a runtime proxy. Never hide a selectable member
+        // when rebuilding the exclusion list for health checks.
+        for member in compatible where !member.hidden && !hiddenNames.isEmpty {
+            guard try !hiddenNames.contains(names.resolve(member.id)) else { throw unsupported }
+        }
+        var visible = [Int: [(title: String, name: String)]]()
+        var lastRank = -1, reordered = false, filtered = false
+        let explicitNames = fields["proxies"]?.array(of: String.self) ?? []
+        // Repeated compatible names need their complete manifest. With
+        // multiple segments and providers, only the health tasks repeat.
+        var visibleIDs = Set<String>()
+        let repeated = !refs.isEmpty && compatible.contains {
+            !$0.hidden && ($0.count > 1 || !visibleIDs.insert($0.id).inserted)
+        }
+        var total = explicitNames.count
+        let groupHealth = !(source["url"]?.string ?? "").isEmpty
+        if !refs.isEmpty && groupHealth && !pattern.isEmpty {
+            // Extra URL tasks trim and skip empty segments, unlike GroupBase.
+            let parts = pattern.components(separatedBy: "\u{60}")
+            guard parts.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }) else { throw unsupported }
+        }
+        for pool in refs {
+            guard let members = pools[pool], seen.insert(pool).inserted,
+                  let owner = UUID(uuidString: owner(pool)), input.configuration.versions[owner] != nil else {
                 throw CompilationDiagnostic("invalid_pool_reference", String(localized: "策略组的集合引用失效或重复。", table: "Runtime"), resource: id)
             }
-            var included = try members.filter { try accepts($0.title, type: $0.type, source: source, id: id, group: true) }
-            if included.isEmpty { continue }
-            guard let ordered = GroupSettings.ordered(included, by: source["filter"]?.string ?? "", name: { $0.title }) else {
-                throw CompilationDiagnostic("unsupported_filter", String(localized: "集合的复杂筛选无法在离线编译中确认。", table: "Runtime"), resource: id)
+            let health = poolHealth[pool]
+            let keepHealth = !(health?["url"]?.string ?? "").isEmpty || groupHealth
+            var payload = [Node]()
+            for member in members {
+                try Task.checkCancellation()
+                guard let rank = filter.rank(member.title) else { throw unsupported }
+                let first = rank >= 0 && (!global || titles.insert(Data(member.title.utf8)).inserted)
+                guard let eligible = first ? filter.eligible(member.title, type: member.type, group: true) : false else { throw unsupported }
+                if !eligible && !keepHealth && !repeated { continue }
+                let name = try names.registerMember(.init(source: owner, pool: pool, group: id, originalDigest: member.originalDigest, variant: member.variant))
+                remainingPoolBytes -= member.bytes + name.utf8.count
+                guard remainingPoolBytes >= 0 else { throw unsupported }
+                var node = member.node
+                node["name"] = YAML.string(name)
+                payload.append(node)
+                if rank < 0 { filtered = true; continue }
+                reordered = reordered || rank < lastRank
+                lastRank = rank
+                ranked[rank, default: []].append(name)
+                if eligible { visible[rank, default: []].append((member.title, name)) }
+                else { omitted.append(name) }
             }
-            included = ordered
-            if included.map(\.name) == members.map(\.name) {
-                use.append(try names.resolve(pool))
-            } else {
-                let subset = id + ":subset:" + pool
-                let name = try names.register(subset, prefix: "pp")
-                included = try included.map { member in
-                    let key = try names.register(subset + ":" + member.name, prefix: "n")
-                    var node = member.node
-                    node["name"] = YAML.string(key)
-                    return PoolMember(title: member.title, name: key, type: member.type, node: node)
-                }
-                providers[name] = Self.inline(included, health: providers[try names.resolve(pool)]?["health-check"])
-                use.append(name)
-            }
-            extras += included
+            if payload.isEmpty { continue }
+            total += payload.count
+            let provider = try names.register(id + ":pool:" + pool, prefix: "pp")
+            if let health { remainingPoolBytes -= Self.scalarBytes(health) }
+            providers[provider] = Self.inline(payload, health: health)
+            use.append(provider)
         }
-        return (use, extras)
+        let extras = visible.keys.sorted().flatMap { visible[$0]! }
+        if global && !explicit.isEmpty {
+            let all = explicit + extras.map(\.title)
+            guard Set(explicit.map { Data($0.utf8) }).count == explicit.count,
+                  let order = GroupSettings.ordered(Array(all.indices), by: pattern, name: { all[$0] }),
+                  order.starts(with: explicit.indices) else { throw unsupported }
+        }
+
+        // Only literal runtime IDs cross this boundary. Rebuild ordering only
+        // when concatenating providers differs from native segment order.
+        func literals(_ names: [String]) -> String {
+            names.map { "^" + $0 + "$" }.joined(separator: "|")
+        }
+        filterBudget -= total * omitted.count
+        if filtered || reordered || repeated {
+            var parts = ranked.keys.sorted().map { ranked[$0]! }
+            if repeated && !global {
+                // A single segment must retain the original selection weight.
+                parts = [explicitNames + parts.flatMap { $0 }]
+            } else if repeated && parts.isEmpty {
+                // All pool members were filtered. Split the complete prefix
+                // into two nonempty segments so GroupBase still deduplicates.
+                parts = [Array(explicitNames.prefix(1)), Array(explicitNames.dropFirst())]
+            } else if repeated && parts.count == 1 {
+                parts.insert(explicitNames, at: 0)
+            } else if parts.count > 1 {
+                parts[0].insert(contentsOf: explicitNames, at: 0)
+            }
+            filterBudget -= total * parts.reduce(0) { $0 + $1.count }
+            guard filterBudget >= 0 else { throw unsupported }
+            let expression = parts.isEmpty ? "^$" : parts.map(literals).joined(separator: "\u{60}")
+            fields["filter"] = YAML.string(expression)
+        }
+        guard filterBudget >= 0 else { throw unsupported }
+        if !omitted.isEmpty { fields["exclude-filter"] = YAML.string(literals(omitted)) }
+        if !use.isEmpty { fields["use"] = YAML.list(use.map(YAML.string)) }
+        return extras
     }
 }

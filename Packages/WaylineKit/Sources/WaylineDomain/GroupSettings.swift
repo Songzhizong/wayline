@@ -49,22 +49,86 @@ public enum GroupSettings {
 
     // Runtime names are opaque. Match the original names before resolving
     // source IDs. Bound both backtracking and expansion of untrusted patterns.
-    package static func matches(_ pattern: String, _ name: String) -> Bool? {
-        if pattern.isEmpty { return true }
+    private static func expressions(_ pattern: String) -> [NameExpression]? {
+        guard pattern.utf8.count <= 4096 else { return nil }
+        if pattern.isEmpty { return [] }
+        var result = [NameExpression]()
         for part in pattern.components(separatedBy: "\u{60}") {
-            guard let expression = NameExpression(part), let match = expression.matches(name) else { return nil }
+            guard let expression = NameExpression(part) else { return nil }
+            result.append(expression)
+        }
+        return result
+    }
+
+    private static func matches(_ expressions: [NameExpression]?, _ name: String) -> Bool? {
+        guard let expressions, name.utf8.count <= 4096, !Task.isCancelled else { return nil }
+        for expression in expressions {
+            guard let match = expression.matches(name) else { return nil }
             if match { return true }
         }
-        return false
+        return expressions.isEmpty
+    }
+
+    package static func matches(_ pattern: String, _ name: String) -> Bool? {
+        matches(expressions(pattern), name)
+    }
+
+    // A provider excludes raw YAML types. A group sees parsed adapter names.
+    // Compile once for the entire payload and keep interrupted matches unknown.
+    package struct Filter {
+        package let include: [NameExpression]?
+        private let exclude: [NameExpression]?
+        private let excluded: Set<String>
+
+        package init(_ fields: [String: String]) {
+            include = expressions(fields["filter"] ?? "")
+            exclude = expressions(fields["exclude-filter"] ?? "")
+            excluded = Set((fields["exclude-type"] ?? "").lowercased().split(separator: "|").map(String.init))
+        }
+
+        // A negative rank means the name did not match any segment. A nil
+        // result is indeterminate and must never become an empty selection.
+        package func rank(_ name: String) -> Int? {
+            guard let include, name.utf8.count <= 4096, !Task.isCancelled else { return nil }
+            for (index, expression) in include.enumerated() {
+                guard let hit = expression.matches(name) else { return nil }
+                if hit { return index }
+            }
+            return include.isEmpty ? 0 : -1
+        }
+
+        // include-all-proxies appends once per matching segment.
+        package func multiplicity(_ name: String) -> Int? {
+            guard let include, name.utf8.count <= 4096, !Task.isCancelled else { return nil }
+            var count = 0
+            for expression in include {
+                guard let hit = expression.matches(name) else { return nil }
+                if hit { count += 1 }
+            }
+            return include.isEmpty ? 1 : count
+        }
+
+        package func eligible(_ name: String, type: String, group: Bool = false) -> Bool? {
+            guard let exclude else { return nil }
+            let adapter = group ? protocols[type.lowercased()] ?? type : type
+            if excluded.contains(adapter.lowercased()) { return false }
+            guard let removed = exclude.isEmpty ? false : matches(exclude, name) else { return nil }
+            return !removed
+        }
+
+        package func accepts(_ name: String, type: String, group: Bool = false) -> Bool? {
+            guard let rank = rank(name), let allowed = eligible(name, type: type, group: group) else { return nil }
+            return rank >= 0 && allowed
+        }
     }
 
     package static func ordered<Element>(_ items: [Element], by pattern: String, name: (Element) -> String) -> [Element]? {
+        guard pattern.utf8.count <= 4096, !Task.isCancelled else { return nil }
         guard pattern.contains("\u{60}") else { return items }
-        let parts = pattern.components(separatedBy: "\u{60}")
+        guard let parts = expressions(pattern) else { return nil }
         var remaining = items
         var result: [Element] = []
-        for part in parts {
-            guard let expression = NameExpression(part) else { return nil }
+        for expression in parts {
             var next: [Element] = []
             for item in remaining {
                 guard let hit = expression.matches(name(item)) else { return nil }
@@ -77,14 +141,7 @@ public enum GroupSettings {
 
     public static func inclusion(of node: SourceRow, in fields: [String:String]) -> Bool? {
         guard includes("include-all-proxies", fields) else { return false }
-        let name = node.key(.nodes)
-        let include = matches(fields["filter"] ?? "", name)
-        let exclude = fields["exclude-filter"].flatMap { $0.isEmpty ? false : matches($0, name) }
-        if include == false || exclude == true { return false }
-        let type = protocols[node.type.lowercased()] ?? node.type
-        if (fields["exclude-type"] ?? "").split(separator: "|").contains(where: { $0.lowercased() == type.lowercased() }) { return false }
-        if include == nil || (fields["exclude-filter"] != nil && exclude == nil) { return nil }
-        return true
+        return Filter(fields).accepts(node.key(.nodes), type: node.type, group: true)
     }
 
     package static func summary(_ fields: [String:String]) -> String {
@@ -233,15 +290,84 @@ extension SourceRow {
 
 package struct NameExpression {
     private let regex: NSRegularExpression
+    private let insensitive, wordClasses, boundary: Bool
+    private let asciiPrefixLength: Int?
 
+    // Only evaluate syntax shared by ICU and regexp2. In particular ICU
+    // numbers captures by position, supports extra escapes/set operations,
+    // and folds a single character into several under case-insensitive flags.
     package init?(_ pattern: String) {
-        guard pattern.utf8.count <= 4096,
+        guard pattern.utf8.count <= 4096, !Task.isCancelled else { return nil }
+        let bytes = Array(pattern.utf8)
+        var ignoreCase = false, classes = false, boundary = false, bracket = false, escaped = false
+        for (i, c) in bytes.enumerated() {
+            if escaped {
+                escaped = false
+                if "bB".utf8.contains(c) { boundary = true }
+                else if "wW".utf8.contains(c) { classes = true }
+                else if !#"^$.*+?()[]{}|-\/ dDsS"#.utf8.contains(c) { return nil }
+            } else if c == 92 { escaped = true }
+            else if c == 91 {
+                guard !bracket else { return nil }
+                bracket = true
+            } else if c == 93 { bracket = false }
+            else if bracket {
+                if c == 38 || bytes[i...].starts(with: "--".utf8) { return nil }
+            } else if bytes[i...].starts(with: "(?".utf8) {
+                if bytes[i...].starts(with: "(?i)".utf8) || bytes[i...].starts(with: "(?i:".utf8) {
+                    ignoreCase = true
+                } else if !["(?:", "(?=", "(?!", "(?<"].contains(where: { bytes[i...].starts(with: $0.utf8) }) {
+                    return nil
+                }
+            } else if "*+?}".utf8.contains(c), bytes.dropFirst(i + 1).first == 43 { return nil }
+        }
+        insensitive = ignoreCase
+        wordClasses = classes
+        self.boundary = boundary
+        // An anchored ASCII literal cannot inspect the rest of the name.
+        // Only exempt the suffix when the entire inspected prefix is ASCII.
+        let literal = bytes.dropFirst(5)
+        asciiPrefixLength = bytes.starts(with: "(?i)^".utf8) && !literal.isEmpty &&
+            literal.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
+            ? literal.count : nil
+        guard (!ignoreCase || Self.simpleCase(pattern)),
               let compiled = try? NSRegularExpression(pattern: pattern.isEmpty ? "(?:)" : pattern) else { return nil }
         regex = compiled
     }
 
+    private static func simpleCase(_ value: String) -> Bool {
+        value.unicodeScalars.allSatisfy { $0.isASCII || !$0.properties.isCased }
+    }
+
+    // Apple ICU can treat private-use scalars as words even when Swift
+    // reports no Alphabetic property. Probe the actual regex engine.
+    private static let wordProbe = try? NSRegularExpression(pattern: #"(\b)?(?:(\w)|\W)"#)
+
+    private func simpleWord(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar.isASCII { return true }
+        // regexp2 v1.12.0 uses L, Mn, Nd, Pc and joiners. Marks, joiners
+        // and non-letter Alphabetic scalars remain outside the shared subset.
+        let word: Bool
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .connectorPunctuation: word = true
+        case .spacingMark, .nonspacingMark, .enclosingMark: return false
+        default:
+            guard !scalar.properties.isAlphabetic, !scalar.properties.isJoinControl else { return false }
+            word = false
+        }
+        let text = String(scalar)
+        guard let match = Self.wordProbe?.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)),
+              (match.range(at: 2).location != NSNotFound) == word else { return false }
+        // A standalone word scalar must also have a leading boundary.
+        return !boundary || (match.range(at: 1).location != NSNotFound) == word
+    }
+
     private func enumerate(_ name: String, visit: @escaping (NSTextCheckingResult) -> Bool) -> Bool {
-        guard name.utf8.count <= 4096 else { return false }
+        guard name.utf8.count <= 4096, !Task.isCancelled,
+              (!insensitive || asciiPrefixLength.map { name.utf8.prefix($0).allSatisfy { $0 < 128 } } == true || Self.simpleCase(name)),
+              (!(wordClasses || boundary) || name.unicodeScalars.allSatisfy(simpleWord)),
+              (!boundary || !name.unicodeScalars.contains { $0.properties.generalCategory == .format }) else { return false }
         let deadline = ContinuousClock.now + .milliseconds(20)
         var valid = true
         regex.enumerateMatches(in: name, options: .reportProgress, range: NSRange(name.startIndex..., in: name)) { match, flags, stop in
@@ -252,7 +378,7 @@ package struct NameExpression {
                 stop.pointee = true
             }
         }
-        return valid
+        return valid && !Task.isCancelled && ContinuousClock.now < deadline
     }
 
     package func matches(_ name: String) -> Bool? {
@@ -262,7 +388,19 @@ package struct NameExpression {
     }
 
     package func replacing(_ name: String, with template: String) -> String? {
-        guard template.utf8.count <= 4096 else { return nil }
+        // ICU and regexp2 disagree on escaping, special substitutions and
+        // missing groups. Do not let a literal replacement change the default.
+        guard template.utf8.count <= 4096, !template.contains("\\") else { return nil }
+        var bytes = template.utf8[...]
+        while let dollar = bytes.firstIndex(of: 36) {
+            bytes = bytes[bytes.index(after: dollar)...]
+            let digits = bytes.prefix { (48...57).contains($0) }
+            guard let index = Int(String(decoding: digits, as: UTF8.self)),
+                  index <= regex.numberOfCaptureGroups, digits.count == String(index).count,
+                  // regexp2 numbers named groups after all unnamed groups.
+                  index == 0 || !regex.pattern.contains("(?<") else { return nil }
+            bytes = bytes.dropFirst(digits.count)
+        }
         var output = "", offset = 0
         let text = name as NSString
         let valid = enumerate(name) { match in

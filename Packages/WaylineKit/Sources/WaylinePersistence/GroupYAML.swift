@@ -15,6 +15,7 @@ enum GroupYAML {
         var warning = false
         for key in ["filter", "exclude-filter"] {
             guard let text = fields[key], !text.isEmpty else { continue }
+            guard text.utf8.count <= 4096 else { warning = true; continue }
             let parts = splitPatterns ? text.components(separatedBy: "\u{60}") : [text]
             for part in parts where !part.isEmpty {
                 if (try? NSRegularExpression(pattern: part)) != nil { continue }
@@ -107,7 +108,8 @@ enum GroupYAML {
     }
 
     struct Targets {
-        let nodes, members, providers, duplicates: Set<String>
+        let nodes, members, providers: Set<Data>
+        let duplicates: Set<String>
         let nodeRows: [SourceRow]
         let links: ConfigurationLinks
         init(_ doc: SourceDocument) {
@@ -116,9 +118,9 @@ enum GroupYAML {
                 if !seen.insert(row.key(.groups)).inserted { repeated.insert(row.key(.groups)) }
             }
             duplicates = repeated
-            nodes = Set(doc[.nodes].map { $0.key(.nodes) } + GroupSettings.builtins)
-            members = nodes.union(doc[.groups].map { $0.key(.groups) })
-            providers = Set(doc.proxyProviderNames)
+            nodes = Set((doc[.nodes].map { $0.key(.nodes) } + GroupSettings.builtins).map(\.sourceKey))
+            members = nodes.union(doc[.groups].map { $0.key(.groups).sourceKey })
+            providers = Set(doc.proxyProviderNames.map(\.sourceKey))
             nodeRows = doc[.nodes]
             links = doc.enabled ? doc.links : ConfigurationLinks()
         }
@@ -143,7 +145,7 @@ enum GroupYAML {
             let dynamic = scope.map { !$0.owners.isEmpty } ?? (allNodes || (allProviders ? !providers.isEmpty : !use.isEmpty))
             let remaining = explicit.contains { custom?.removed.contains($0) != true }
             let additions = custom?.additions ?? []
-            if !additions.isEmpty && providers.contains(name) { return String(localized: "策略组添加指定成员后与代理集合同名。", table: "Subscriptions") }
+            if !additions.isEmpty && providers.contains(name.sourceKey) { return String(localized: "策略组添加指定成员后与代理集合同名。", table: "Subscriptions") }
             if row.type != "select", additions.contains(where: { $0.hasPrefix("builtin:") || $0.hasPrefix("group:") }) {
                 return String(localized: "自动策略组不能添加内置出口或个人策略组。", table: "Subscriptions")
             }
@@ -151,16 +153,16 @@ enum GroupYAML {
                 return String(localized: "请添加成员或选择可用的代理集合，也可引入全部节点。", table: "Subscriptions")
             }
             if !duplicates.isDisjoint(with: explicit) { return String(localized: "指定成员存在重名，请先检查来源配置。", table: "Subscriptions") }
-            let missing = explicit.filter { !members.contains($0) }
+            let missing = explicit.filter { !members.contains($0.sourceKey) }
             if !missing.isEmpty {
                 return String(localized: "有 \(missing.count) 个失效成员，请检查成员列表。", table: "Subscriptions")
             }
-            if !allProviders && !providers.isSuperset(of: use) { return String(localized: "代理集合不存在。", table: "Subscriptions") }
-            if providers.contains(name) && GroupYAML.createsProvider(f, nodes: nodeRows) == true { return String(localized: "策略组与代理集合重名。", table: "Subscriptions") }
-            if let fallback = f["empty-fallback"], !fallback.isEmpty && !nodes.contains(fallback) {
+            if !allProviders && !providers.isSuperset(of: use.map(\.sourceKey)) { return String(localized: "代理集合不存在。", table: "Subscriptions") }
+            if providers.contains(name.sourceKey) && GroupYAML.createsProvider(f, nodes: nodeRows) == true { return String(localized: "策略组与代理集合重名。", table: "Subscriptions") }
+            if let fallback = f["empty-fallback"], !fallback.isEmpty && !nodes.contains(fallback.sourceKey) {
                 return String(localized: "空组回退出口必须是已有节点或内置出口。", table: "Subscriptions")
             }
-            if editing && (Set(explicit).count != explicit.count || (!allProviders && Set(use).count != use.count)) {
+            if editing && (Set(explicit.map(\.sourceKey)).count != explicit.count || (!allProviders && Set(use.map(\.sourceKey)).count != use.count)) {
                 return String(localized: "请移除重复的成员或代理集合。", table: "Subscriptions")
             }
             if editing, let issue = GroupSettings.incompatible(f) { return issue }

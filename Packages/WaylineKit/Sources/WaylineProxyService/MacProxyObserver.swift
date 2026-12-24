@@ -50,7 +50,7 @@ public final class MacProxyObserver {
         if let store {
             let patterns = [
                 "State:/Network/Global/(IPv4|IPv6|Proxies)$",
-                "State:/Network/Service/[^/]+/(IPv4|IPv6|Proxies)$",
+                "State:/Network/Service/[^/]+/(IPv4|IPv6|Proxies|DNS)$",
                 "State:/Network/Interface/[^/]+/(Link|IPv4|IPv6|AirPort)$",
                 "Setup:/Network/.*"
             ]

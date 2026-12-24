@@ -40,7 +40,7 @@ public enum RuleSettings {
     static func issue(_ type: String, _ value: String) -> String? {
         let base = base(type)
         switch base {
-        case "FINAL": return String(localized: "当前 Mihomo 不支持 FINAL，请移除后添加 MATCH。", table: "Subscriptions")
+        case "FINAL": return String(localized: "此处不支持 FINAL，请使用 MATCH。", table: "Subscriptions")
         case "UID": return String(localized: "macOS 不支持 UID 规则。", table: "Subscriptions")
         case "MATCH": break
         case "IP-CIDR", "IP-SUFFIX":
@@ -63,8 +63,9 @@ public enum RuleSettings {
             if value.contains(where: { $0.isWhitespace || "/:*?".contains($0) }) || value.contains("..") {
                 return String(localized: "请填写域名，不含协议、路径或通配符。", table: "Subscriptions")
             }
-        default:
-            if labels[base] == nil { return String(localized: "当前 Mihomo 不支持此规则类型。") }
+        // ParsedRule already checked the spelling and parameter applicability.
+        // Regex and wildcard syntax belongs to the native parser.
+        default: break
         }
         return nil
     }

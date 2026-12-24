@@ -39,6 +39,10 @@ private actor ProbeBridge: CoreBridge {
     let id = UUID()
     let resolutions = Mutex(0)
     var samples = 0
+    var delayed = false
+    let (waiting, entered) = AsyncStream<Void>.makeStream()
+    let (gate, release) = AsyncStream<Void>.makeStream()
+    func suspendLatency() { delayed = true }
     var rejectRestart = false
     func failNextRestart() { rejectRestart = true }
 
@@ -57,11 +61,18 @@ private actor ProbeBridge: CoreBridge {
         return try await mock.install(candidate, replacing: old, restart: restart)
     }
 
-    func restore(_ previous: MockBridge.State) async throws -> MockBridge.State { try await mock.restore(previous) }
+    func restore(_ previous: MockBridge.State, after failed: MockBridge.Candidate,
+                 isCurrent: @Sendable () async -> Bool) async throws -> MockBridge.State {
+        try await mock.restore(previous, after: failed, isCurrent: isCurrent)
+    }
     private(set) var stops = 0
     func stop() async { stops += 1 }
     func close(_ id: UUID, in state: MockBridge.State) async throws { throw VendorError.unexpected }
     func latencyMilliseconds(for node: ProxyNode, in state: MockBridge.State) async throws -> Int? {
+        if delayed {
+            entered.finish()
+            for await _ in gate {}
+        }
         throw VendorError.unexpected
     }
 
@@ -174,4 +185,38 @@ private actor ProbeBridge: CoreBridge {
     await #expect(throws: CancellationError.self) { try await preparing.value }
     #expect(await session.status == nil)
     #expect(await bridge.stops == 1)
+}
+
+@Test func lateMeasurementFailureDoesNotOverwriteNewSelection() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try compilationInput(compilationDocument("rules: ['MATCH,DIRECT']"))
+    _ = try await session.apply(input, profile: "A")
+    await bridge.suspendLatency()
+    let stale = Task { try await session.latencyMilliseconds(for: MockEngine.nodes[0]) }
+    for await _ in bridge.waiting {}
+    _ = try await session.apply(input, profile: "B")
+    bridge.release.finish()
+    await #expect(throws: CancellationError.self) { try await stale.value }
+    await session.stop()
+}
+
+@Test(arguments: [1, 2, 3])
+func replacementFailureCannotRestoreAfterAuthorizationChanges(validChecks: Int) async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try compilationInput(compilationDocument("rules: ['MATCH,DIRECT']"))
+    _ = try await session.apply(input)
+    let checks = Mutex(0)
+    await bridge.failNextRestart()
+    await #expect(throws: RuntimeFailure.failed) {
+        try await session.apply(input, restart: true, isCurrent: {
+            checks.withLock { count in
+                count += 1
+                return count <= validChecks
+            }
+        })
+    }
+    #expect(await session.status == nil)
+    await session.stop()
 }

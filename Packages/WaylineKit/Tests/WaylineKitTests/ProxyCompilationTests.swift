@@ -184,7 +184,7 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
         return .init(candidate: candidate, controller: .init(socketPath: "", pid: 0),
             status: .init(session: UUID(), revision: UUID(), mode: .global, listeners: .init(),
                           udp: false, profile: "test", since: date, sessionStarted: date),
-            generation: 1, rules: [:])
+            generation: 1, dnsVersion: nil, rules: [:])
     }
     let live = try active([first])
     let relay = try live.candidate.output.names.resolve(key(middle.id))
@@ -236,7 +236,9 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     #expect(first["tls"]?.bool == true)
     #expect(first["client-fingerprint"]?.string == "randomized")
     #expect(second["smux"]?["enabled"]?.bool == true)
-    #expect(yaml["proxy-groups"]?[0]?["default-selected"]?.string == second["name"]?.string)
+    #expect(yaml["proxy-groups"]?[0]?["default-selected"]?.string == first["name"]?.string)
+    let order = try [first, second, second].map { try #require($0["name"]?.string) }
+    #expect(yaml["proxy-groups"]?[0]?["proxies"]?.array(of: String.self) == order)
     #expect(try #require(NameExpression("^Node([A-Z])")).replacing("NodeB", with: "Group-$1") == "Group-B")
 }
 
