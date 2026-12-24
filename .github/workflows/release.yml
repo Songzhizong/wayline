@@ -1,11 +1,9 @@
 name: Build Wayline Release
 on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
-      rotate_signer:
-        description: "更换发布证书（仅首次迁移，需手动升级）"
-        type: boolean
-        default: false
       allow_helper_change:
         description: "确认 Helper 变化及管理员重新授权"
         type: boolean
@@ -19,29 +17,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    environment: release-signing
-    runs-on: macos-26
+  plan:
+    if: >-
+      (github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced) ||
+      (github.event_name == 'workflow_dispatch' && (github.ref_type == 'tag' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      rotate: ${{ steps.version.outputs.rotate }}
+      helper: ${{ steps.version.outputs.helper }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify version and matching tag at the selected commit
+      - name: Verify release tag, version and default branch history
         id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
-          build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
-          grep -Fx "MARKETING_VERSION = $version" Configuration/Base.xcconfig
-          grep -Fx "CURRENT_PROJECT_VERSION = $build" Configuration/Base.xcconfig
-          [[ "$(git rev-parse --verify "refs/tags/v$version^{commit}")" == "$GITHUB_SHA" ]]
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ALLOW_HELPER: ${{ inputs.allow_helper_change || false }}
+        run: python3 -I Scripts/release-plan.py
+
+  package:
+    needs: plan
+    name: Sign ${{ needs.plan.outputs.tag }} (rotate signer = ${{ needs.plan.outputs.rotate }}, allow Helper change = ${{ needs.plan.outputs.helper }})
+    environment: release-signing
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: WaylineCore/go.mod
@@ -64,12 +70,15 @@ jobs:
           WAYLINE_SIGNING_P12: ${{ secrets.WAYLINE_SIGNING_P12 }}
           WAYLINE_SIGNING_PASSWORD: ${{ secrets.WAYLINE_SIGNING_PASSWORD }}
           WAYLINE_PREVIOUS_FINGERPRINT: ${{ vars.WAYLINE_PREVIOUS_FINGERPRINT }}
-          WAYLINE_ALLOW_HELPER_CHANGE: ${{ inputs.allow_helper_change }}
-          ROTATE: ${{ inputs.rotate_signer }}
+          WAYLINE_ALLOW_HELPER_CHANGE: ${{ needs.plan.outputs.helper }}
+          ROTATE: ${{ needs.plan.outputs.rotate }}
           WAYLINE_BASELINE_DIR: ${{ github.workspace }}/.build/baseline
         run: |
           set -euo pipefail
           if [[ "$ROTATE" == true ]]; then
+            for chip in Apple-Silicon Intel; do
+              test -f "$WAYLINE_BASELINE_DIR/Wayline-0.1.5-17-$chip.dmg"
+            done
             [[ "$WAYLINE_PREVIOUS_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]
             [[ "$WAYLINE_PREVIOUS_FINGERPRINT" != "$WAYLINE_BUILD_IDENTITY" && "$WAYLINE_ALLOW_HELPER_CHANGE" == true ]]
           else
@@ -83,7 +92,7 @@ jobs:
         id: package
         shell: bash
         env:
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
           build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
@@ -100,7 +109,7 @@ jobs:
           retention-days: 1
 
   release:
-    needs: package
+    needs: [plan, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,9 +121,9 @@ jobs:
       - name: Verify and create draft
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.package.outputs.tag }}
-          ROTATE: ${{ inputs.rotate_signer }}
-          HELPER: ${{ inputs.allow_helper_change }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          ROTATE: ${{ needs.plan.outputs.rotate }}
+          HELPER: ${{ needs.plan.outputs.helper }}
         run: |
           set -euo pipefail
           cd dist

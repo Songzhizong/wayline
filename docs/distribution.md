@@ -81,11 +81,11 @@ go test -count=1 -mod=vendor .
 
 ### 一次性配置
 
-[发布工作流](../.github/workflows/release.yml)手动启动，使用 GitHub 标准 macOS 托管机打包，在独立 Ubuntu 任务中创建草稿。公开仓库的[标准托管机运行时间免费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。无需自托管 Runner 或 Apple 开发者会员。仅发布维护者需要以下配置。贡献者照常执行 `./Scripts/build.sh`。
+[发布工作流](../.github/workflows/release.yml)由新版本标签自动触发，也可手动启动，使用 GitHub 标准 macOS 托管机打包，在独立 Ubuntu 任务中创建草稿。公开仓库的[标准托管机运行时间免费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。无需自托管 Runner 或 Apple 开发者会员。仅发布维护者需要以下配置。贡献者照常执行 `./Scripts/build.sh`。
 
 1. 在可信 Mac 的仓库根目录运行 `./Scripts/create-release-identity.sh` **一次**。在密码管理器中生成并保存至少 24 位的随机英文字母和数字组合，在终端输入两次。脚本在仓库外生成十年期自签名证书与加密私钥包，拒绝覆盖已有文件。把 P12 另做离线备份，与密码分开保管。记录输出中等号后的 40 位大写指纹。
-2. 在仓库 Settings → Actions → General 启用 Actions，允许 GitHub 官方 Actions。默认令牌保留只读，工作流仅在创建草稿的任务申请 `contents: write`。在 Rules → Rulesets 保护默认分支及 `v*` 标签，限制发布标签的创建、更新与删除。审查所有将运行的构建脚本、依赖和工作流。
-3. 在 Settings → Environments 新建或修改 `release-signing`。在 Deployment branches and tags 选择 Selected branches and tags，仅添加默认**分支**（当前为 `main`），不要放行标签或 PR。启用 Required reviewers，选择发布维护者。单人维护且自己审批时保留允许自审。多人维护时建议独立审批。不要把发布密钥放在普通仓库变量或 PR 工作流里。参见 [GitHub 环境保护](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
+2. 在仓库 Settings → Actions → General 启用 Actions，允许 GitHub 官方 Actions。默认令牌保留只读，工作流仅在创建草稿的任务申请 `contents: write`。先保护默认分支，再到 Settings → Rules → Rulesets → New tag ruleset，目标标签模式填 `v*`，启用 Restrict creations、Restrict updates 和 Restrict deletions。Bypass list 仅允许可信发布维护者（单人仓库可选 Repository admin），Enforcement status 设为 Active。审查所有将运行的构建脚本、依赖和工作流。
+3. 在 Settings → Environments 新建或修改 `release-signing`。在 Deployment branches and tags 选择 Selected branches and tags，保留 Branch 规则 `main`，另外通过 Add deployment branch or tag rule 添加 **Tag** 规则 `v*`。确认显示一条分支规则和一条标签规则。不要放行 PR。启用 Required reviewers，选择发布维护者。单人维护且自己审批时保留允许自审。多人维护时建议独立审批。不要把发布密钥放在普通仓库变量或 PR 工作流里。参见 [GitHub 环境保护](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
 4. 在该环境配置下表四项。旧指纹仅首次换证使用。核对本机记录与已发布安装说明一致。已有旧环境时先确认新工作流已在受保护的默认分支生效，再放入秘密。
 
 | 类型 | 名称 | 内容 |
@@ -113,8 +113,8 @@ pbcopy < /dev/null
 
 ### 运行发布
 
-1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。合并到默认分支后，为待发布提交推送对应的 `v主.次.修订` 标签。执行工作流时它须指向默认分支当前提交。标签本身不会触发签名。
-2. 打开 Actions → Build Wayline Release → Run workflow，使用默认分支。**从旧本机证书首次迁移**时同时勾选 `rotate_signer` 与 `allow_helper_change`。此时旧 DMG 和旧 Helper 必须符合旧指纹，候选包必须符合新指纹。普通版本两个选项均关闭。若有意改变 Helper，核实差异后仅勾选 `allow_helper_change`。
+1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
+2. **仅 v0.1.6 自动换证**。自动触发与手动重试都允许本次 Helper 变更，要求上一正式版为 0.1.5 Build 17。旧 DMG 和旧 Helper 必须符合旧指纹，新包必须符合不同的新指纹。后续版本忽略旧指纹，默认阻止未预期的 Helper 变化。失败时可直接重跑原工作流，无需重推标签。需要明确批准其他版本的 Helper 变化时，打开 Actions → Build Wayline Release → Run workflow，选默认分支（其当前提交必须有对应标签）并勾选 `allow_helper_change`。也可执行 `gh workflow run release.yml --ref v0.1.7 -f allow_helper_change=true` 指定已合并的对应标签。
 3. 核对提交、标签和工作流后批准环境部署。工作流从 go.mod 选择 Go，运行测试，把证书导入临时钥匙串，构建并回挂两个镜像、校验更新包，退出时删除临时钥匙串。只有选定的安装包、校验文件、说明、内核源码包及许可进入发布任务。任务再次检查标签和摘要后创建草稿，不覆盖已有版本。
 4. 检查 Release 草稿及源码入口后手动发布为最新正式版。换证版需明确提示使用旧证书的用户先在旧版恢复网络、移除服务，再手动安装并重新授权。旧客户端不能跨证书自动更新，后续直接跳过迁移版本的用户也需手动安装。确认新版本已成为最新正式版后，删除环境变量 `WAYLINE_PREVIOUS_FINGERPRINT`，保留原始备份。此后换电脑只需有相应 GitHub 权限。
 
