@@ -36,7 +36,7 @@ description: 设计、实现、调整、排查或验收 Wayline 原生 macOS 界
 | 主窗口、导航与页面切换 | [Frost 材质](../../../docs/wayline-ui.md#frost-材质)、[MainWindow](../../../Wayline/Navigation/MainWindow.swift) |
 | 弹窗、表单与编辑器 | [Frost 弹窗](../../../docs/wayline-ui.md#frost-弹窗)、[NodeForm](../../../Wayline/Features/Subscriptions/NodeForm.swift)、[Dialogs](../../../Wayline/DesignSystem/Dialogs/) |
 | 窄窗口、分栏、滚动与内容溢出 | [滚动与边距](../../../docs/wayline-ui.md#滚动与边距)、[SubscriptionsView](../../../Wayline/Features/Subscriptions/SubscriptionsView.swift)、[SettingsPage](../../../Wayline/Features/Settings/SettingsPage.swift) |
-| 菜单栏及其设置预览 | [菜单栏实现](../../../Wayline/Features/MenuBar/)、[AppearanceSettingsView](../../../Wayline/Features/Settings/AppearanceSettingsView.swift)、[菜单栏验收](../../../docs/development.md#菜单栏) |
+| 菜单栏及其设置预览 | [菜单栏实现](../../../Wayline/Features/MenuBar/)、[AppearanceSettingsView](../../../Wayline/Features/Settings/AppearanceSettingsView.swift)、[菜单栏验收](../../../docs/acceptance.md#菜单栏) |
 
 开发页面或调整控件时，先读[组件开发规范](../../../docs/wayline-components.md)。从[常用入口](../../../docs/wayline-components.md#常用入口)和功能目录查找实现与调用点，按实际差异选择复用、升级或新增。涉及共享组件时，按[升级与验收要求](../../../docs/wayline-components.md#如何升级和验收)检查其他使用场景并维护入口。
 
@@ -44,6 +44,6 @@ description: 设计、实现、调整、排查或验收 Wayline 原生 macOS 界
 
 ## 在实际界面验收
 
-1. 实现后按[工程约定](../../../AGENTS.md#工程约定)完成适用的构建、测试和重启。按[手动检查](../../../docs/development.md#手动检查)选择验证路径。需要样例数据时使用[隔离预览](../../../docs/development.md#配置来源模拟场景)，避免在截图和报告中暴露真实配置。
+1. 实现后按[工程约定](../../../AGENTS.md#工程约定)完成适用的构建、测试和重启。按[手动检查](../../../docs/acceptance.md#手动检查)选择验证路径。需要样例数据时使用[隔离预览](../../../docs/acceptance.md#配置来源模拟场景)，避免在截图和报告中暴露真实配置。
 2. 在实际窗口、挂载的 Sheet 或菜单栏复现目标状态。对新增或改动的界面，用英文和简体中文走同一条操作路径，尤其检查窄窗口的长标签、按钮和提示。有设计稿时，在相近窗口尺寸和内容状态下对照运行截图，优先核对布局层级、裁切与操作可达性。材质差异按规范中的透色方法判断。
 3. 实现任务中修正发现的相关偏差并复验。报告实际检查过的场景、结果及未验证项。只有构建结果或静态预览时，明确说明哪些运行时行为仍未验证。

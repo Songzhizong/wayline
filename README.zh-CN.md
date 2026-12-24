@@ -43,6 +43,8 @@ open .build/Wayline.app
 
 ## 文档
 
+[文档导航](docs/README.md) · [DNS 管理](docs/dns.md) · [Mihomo 原生能力集成](docs/mihomo-native-integration.md)
+
 - [配置、策略组与个人规则](docs/configuration-and-proxies.md)
 - [本地代理运行机制与配置支持范围](docs/local-runtime.md)
 - [系统代理的安装、恢复与卸载](docs/system-proxy.md)

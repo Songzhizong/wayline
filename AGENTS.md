@@ -3,7 +3,7 @@
 ## 项目上下文
 
 - 每次开始新的开发任务前，优先阅读 [项目上下文](docs/project-context.md)，再读 [工程结构](docs/project-structure.md)。
-- 功能实现、架构设计、产品决策或开发进度发生实质性变化时，同步更新 docs/project-context.md。
+- 功能实现、架构设计、产品决策或开发进度发生实质性变化时，同步更新[项目上下文](docs/project-context.md)中的现状结论和相关专题。按[文档导航](docs/README.md)选择维护位置，历史验收保留在[研究记录](docs/research/README.md)，注明版本、环境和未覆盖范围。
 - 保持上下文简洁、准确。已有文档详述的内容用相对路径引用，避免重复。
 - 明确区分已实现、已确定但未实现、仍在讨论中的内容。完成情况以实际代码为准。
 - 未经用户明确要求，不主动制定或调整后续开发计划。
@@ -16,11 +16,11 @@
 - 主应用使用 SwiftUI、Observation 和原生 macOS 控件，按功能组织页面。新界面检查深浅外观、键盘操作、窗口缩放和空状态。
 - 新增或修改界面时，同一次变更交付并验证简体中文和英文。改名、移表或删除功能时，同步清理确认已无引用的旧条目。选表、动态 key 和验收方式见[界面本地化](docs/development.md#界面本地化)。
 - 领域和应用模块不引入 SwiftUI 或 AppKit。具体实现由 AppEnvironment 注入。新增业务逻辑配套测试。
-- 目前使用模拟引擎。模拟界面明确标注未接管网络，预览和测试隔离数据，避免读取用户配置。凭据、真实订阅和私钥不得进入日志、样例或版本库。
+- 开发版和正式版正常启动均通过 AppEnvironment 注入 MihomoBridge，由 WaylineCore 运行真实内核。本地代理和系统代理已接入，独立 DNS 按需开启，TUN 仅有参数设置和模拟交互。MockEngine 用于模拟预览和测试，MockBridge 用于隔离测试。调试参数 `-RuntimePreview` 使用内存数据和真实内核。模拟界面明确标注未接管网络，预览和测试隔离数据，避免读取用户配置。凭据、真实订阅和私钥不得进入日志、样例或版本库。
 - 包逻辑变更运行 ./Scripts/test.sh，界面或模块变更运行 ./Scripts/build.sh。完整 Xcode 环境另验证共享 Scheme。报告未能验证的项目。
 - 日常开发构建只运行本机架构的 `./Scripts/build.sh`。只有用户明确要求双架构验证，或本次改动直接影响双架构产物时，才运行 `./Scripts/build.sh --universal`。
 - 每次修改应用后，构建成功并完成验证时自动重启工程内的 `.build/Wayline.app`，确认新版已启动。遇到未保存的编辑时先保留现场，不强制退出。
-- 功能直接在 Wayline 与 Packages/WaylineKit 中开发。
+- 主应用与 Swift 模块分别在 Wayline 和 Packages/WaylineKit 中开发，Go 内核集成在 WaylineCore 中维护。
 
 ## 开源脱敏
 

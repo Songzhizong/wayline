@@ -1,6 +1,6 @@
 # 工程结构
 
-Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按运行与配置分组，未实现的页面显示占位提示。
+Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按运行与配置分组。
 
 ## 当前目录
 
@@ -21,11 +21,11 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Features/Subscriptions | Frost 配置列表、默认节点来源与成员编辑器、详情、空状态、订阅表单、本地文件导入、资源列表与 YAML 编辑器。SubscriptionStore 负责浏览、编辑和更新调度，ConfigurationLinks 保存关联，ConfigurationCatalog 提供静态预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
 | Wayline/Features/Proxies | 代理页配置切换、策略组分栏、收藏排序及窄窗口选择 |
 | Wayline/Features/Rules | 个人规则导航、条件详情、Frost 编辑弹窗与出口选择。复用 PersonalModel 管理个人数据及来源观察，WaylineDomain 的 PersonalRule 定义匹配条件，WaylineApplication 的 RulePlan 描述个人规则与默认分流 |
-| Wayline/Features/Nodes | 当前组成员网格与列表、筛选、详情、模拟测速和原节点收藏 |
+| Wayline/Features/Nodes | 当前组成员网格与列表、筛选、详情、[节点延迟测速](local-runtime.md#节点延迟测速)和原节点收藏。正式运行通过 Mihomo 测速，隔离预览使用模拟数据 |
 | Wayline/DesignSystem | [主题与界面规范](wayline-ui.md)、窗口磨砂与材质分层、品牌图、按钮、表单、卡片与公共顶栏。Controls 提供[按钮](wayline-ui.md#按钮)、[普通输入框](wayline-ui.md#普通输入框)、[搜索框](wayline-ui.md#搜索框)、分段单选和[下拉选择](wayline-ui.md#下拉选择)，包括组合筛选与可搜索选择。Containers 提供公共顶栏、[卡片容器、标题和表面](wayline-ui.md#卡片)、[列表与表格](wayline-ui.md#列表与表格)和[设置分组、设置行与表单字段](wayline-ui.md#设置分组设置行与表单字段)。Feedback 提供[空状态、加载与错误提示](wayline-ui.md#空状态加载与错误提示)及[状态标签、信息标签、数量徽章和状态圆点](wayline-ui.md#状态标签与徽章)。Dialogs 提供 [Frost 弹窗](wayline-ui.md#frost-弹窗)、自适应布局、标题、底栏与快捷键、提示、分组和表单控件 |
 | Wayline/SharedUI | 跨功能业务展示组件。Network 提供节点标识和延迟徽章，Routing 提供出口选择行，Sources 提供配置选择菜单。见[目录分工](wayline-components.md#目录分工) |
 | Wayline/Resources、PreviewContent | 原生资源目录和 Xcode 预览入口 |
-| Packages/WaylineKit | 八个 Swift 库、系统 libcurl 的 C 适配、供命令行链接的聚合静态库和一个 Swift Testing 测试 target |
+| Packages/WaylineKit | [包清单](../Packages/WaylineKit/Package.swift)定义九个普通库产品、内部共享模块、系统 libcurl 的 C 适配、供命令行链接的聚合静态库、Helper 可执行目标和 Swift Testing 测试目标 |
 | Packages/WaylineKit/Sources/WaylineSystemProxy | 应用侧系统代理客户端，负责设置转换、服务管理、升级核验和 DNS 探测 |
 | Packages/WaylineKit/Sources/WaylineNetworkValues | 系统代理和领域层共用的绕过列表解析与 DNS 值类型 |
 | Packages/WaylineKit/Sources/WaylineProxyService | 依赖 WaylineNetworkValues，包含原生网络配置、恢复事务、租约、XPC 和安装记录校验 |
@@ -41,15 +41,24 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 
 ## 模块依赖
 
-```text
-Wayline/App → WaylinePersistence → WaylineApplication → WaylineDomain
-            → WaylineRuntimeAPI → WaylineApplication、WaylineDomain
-            → WaylineRuntime → WaylineCoreSPI、WaylineRuntimeAPI、WaylineApplication、WaylineDomain
-            → WaylineBridgeMihomo → WaylineCoreSPI、WaylineRuntimeAPI、WaylineApplication、WaylineDomain、CWaylineHTTP、Yams
-            → WaylineMock → WaylineCoreSPI、WaylineRuntimeAPI、WaylineApplication、WaylineDomain
-WaylineCoreSPI → WaylineRuntimeAPI、WaylineDomain
-Wayline/Features → WaylineRuntimeAPI、WaylineApplication、WaylineDomain
-```
+[Package.swift](../Packages/WaylineKit/Package.swift) 定义下列直接依赖。各行省略模块名前缀 `Wayline`，CWaylineHTTP 和 Yams 保留原名。
+
+| 模块 | 直接依赖 |
+| --- | --- |
+| NetworkValues | 无包内依赖 |
+| Domain、ProxyService | 各自仅依赖 NetworkValues |
+| SystemProxy | Domain、ProxyService |
+| Helper | ProxyService |
+| Application | Domain |
+| Persistence | Domain、Application、Yams |
+| RuntimeAPI | Domain、Application |
+| CoreSPI | Domain、RuntimeAPI |
+| Runtime、Mock | 各自依赖 Domain、Application、RuntimeAPI、CoreSPI |
+| BridgeMihomo | Domain、Application、RuntimeAPI、CoreSPI、CWaylineHTTP、Yams |
+
+Helper 与主应用通过 XPC 通信。Go 内核作为独立进程由 BridgeMihomo 管理。签名与打包见[分发说明](distribution.md)。
+
+## 应用装配与数据流
 
 代理页通过 NodesViewModel 调用 NodeService。应用层声明 FavoriteRepository 与 ProxyEngine。JSONFavorites 负责版本化文件和原子写入，MemoryFavorites 只供预览和测试，MockEngine 提供固定延迟。收藏按节点 ID 保存，日常节点由配置静态预览与个人库提供，纯样例预览仍可使用模拟组。筛选随窗口和当前组变化，选择与组收藏由共享会话按配置 ID 保存。跨功能跳转由 Navigation 协调。
 
@@ -61,14 +70,15 @@ WaylineBridgeMihomo 中的 MihomoCompiler 只处理不可变输入。CoreChecker
 
 SubscriptionStore 依赖 SubscriptionRepository。WaylinePersistence 的 SubscriptionFiles 负责版本化记录、链接和明文缓存，SubscriptionHTTP 负责下载和 Yams 基础校验。AppSession 在应用运行期间调度更新。
 
-## 扩展顺序
+## 窗口与缓存
 
-以下是早期划分。[仅本地代理](local-runtime.md)由 WaylineRuntime 管理会话和恢复，WaylineBridgeMihomo 处理启动与 UDS 通信。系统接管见[正式服务](system-proxy.md)。
+- [主侧边栏](../Wayline/Navigation/MainSidebar.swift)常驻，可拖动系统分隔线调宽，不支持折叠。原生单选列表与底部设置入口共用当前页面，⌘, 也可打开设置。
+- [主窗口](../Wayline/Navigation/MainWindow.swift)按需创建页面。仅在概览与代理之间直接切换时保留上一页，最多保留 30 秒。切往其他页面、切换到其他应用、关窗或收到内存压力通知时释放隐藏页。概览隐藏时暂停流量图和出口检测，主窗口完全被遮挡时暂停流量图时钟。
+- Dock 与菜单栏复用仍挂载的原生窗口。重新激活时异步读取登录项，设置页在后台枚举网络接口和服务，规则页在后台复查应用路径。窗口集中解析主题，概览按序列绘制实时流量图。
+- 静默启动按需创建设置编辑器和局域网地址模型。状态栏仅在运行且显示网速时定时采样，展开策略组时构建成员菜单，收起主菜单后释放菜单项。
+- [配置目录](../Packages/WaylineKit/Sources/WaylinePersistence/SubscriptionFiles.swift)首次成功校验后按配置写入可重建的 `catalog.json`，供概览、状态栏与个人代理引用复用。绑定来源版本、配置及覆写摘要、来源类型与显示名，失效时重新解析。修改目录语义或校验规则时需升级索引格式。索引不进入备份。
+- 后台目录与个人代理引用读取不保留编辑用原始快照。[主窗口关闭](../Wayline/Platform/MacPanel.swift)后暂停概览流量图刷新，30 秒内重开可复用卡片。超时后卸载概览卡片并清理可重建的配置缓存，保留导航、设置草稿和菜单栏服务。系统内存压力升高时也会清理缓存，仅在关窗时卸载卡片。
 
-1. M1–M2 在 Features 中逐步加入导航、节点编辑和真实节点仓库。菜单栏与设置复用应用服务。窗口和系统文件选择等平台代码放入 Platform。
-2. M3–M5 增加 WaylineSubscription、订阅、策略组、规则和规则集页面。外部输入先转换为领域对象。协议格式需要复用时再抽出 WaylineMihomoSchema。
-3. M6 增加 WaylineConfiguration，用不可变配置快照生成 YAML 与诊断，校验工具独立运行。
-4. M7 增加 WaylineRuntime，模拟会话状态、监控和失败恢复。
-5. M8 引入 WaylineMihomo、WaylineIPC、签名 Helper 和独立 Go 可执行文件 [WaylineCore](architecture.md#内核集成边界)。Swift 侧负责内核控制与通信，mihomo Go Module 依赖和增强适配集中在 WaylineCore 内。分别验证本地端口与系统接管。主应用和 Helper 只共享必要的协议与校验代码。
+## 工程维护
 
-新功能按需创建目录和 target。新增本地库需同步 Package.swift、Xcode 链接依赖与 WaylineStandalone 聚合产品。应用和 Helper 专属测试在对应功能落地时加入。
+新增公开库时检查 SwiftPM 产品、Xcode 链接依赖与 WaylineStandalone 聚合产品。包测试、应用验收和独立内核验证入口见[开发指南](development.md)。

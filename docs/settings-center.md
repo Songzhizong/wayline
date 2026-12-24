@@ -2,7 +2,7 @@
 
 [项目上下文](project-context.md) · [工程结构](project-structure.md) · [界面规范](wayline-ui.md) · [开发与验证](development.md)
 
-**正式环境已接入[仅本地代理](local-runtime.md)和[系统代理](system-proxy.md)。** 本机已验证系统代理启动、关闭、退出恢复和重新启动后恢复上次接管方式。启用认证时仅可使用本地 TCP 代理。TUN 仅保留设置和模拟交互。
+**正式环境已接入[仅本地代理](local-runtime.md)和[系统代理](system-proxy.md)。** [分版本实机记录](research/system-proxy-validation.md)分别说明网络恢复与服务安装的验证范围。启用认证时仅可使用本地 TCP 代理。TUN 仅保留设置和模拟交互。
 
 “高级 → 系统服务”中的[系统代理服务卡片](../Wayline/Features/Settings/SystemServiceCard.swift)区分已就绪、使用中、未安装、权限受限、连接异常和恢复待核实。仅展示当前可用的主要操作。连接异常时先重新检查，确认任务未加载时可直接启动。“更多服务操作”提供服务详情、登录项与扩展、诊断和移除服务。接管中或未确认恢复时禁止移除，移除前需二次确认。
 
@@ -15,8 +15,8 @@
 隔离预览在主内容区底部标明「模拟 · 未接管网络」。设置顶栏保留搜索和窄窗口分类选择，接管详情在网络接管设置中查看。[SimulationNotice](../Wayline/DesignSystem/SimulationNotice.swift) 共享网络和地址说明。设置页在相关分组用辅助文字说明操作效果，不增加逐项标记或额外确认。
 
 - 端口检测、网卡读取和凭据文件存储使用实际系统能力。端口可用仅表示检测时可以绑定。复制的地址来自设置，实际监听以生效状态为准。端口冲突和认证异常保持原有警告与处理入口。
-- 系统代理与 TUN 参数可校验和保存，不会写入系统网络。下文涉及接管的切换表仅适用于预览。
-- 正式运行可手动测试已加载的节点。应用层自动测速在内核运行时按启动、定时和网络变化触发。组健康检查按内核策略独立执行。[GeoIP](local-runtime.md#geoip-国家数据库) 内置离线库。新配置默认每 7 天后台检查，可手动检查，旧设置沿用保存的开关与间隔。高级页区分应用磁盘日志、内核日志与连接历史偏好，提供 WaylineHelper 管理与恢复提示。
+- 隔离预览可校验和保存系统代理与 TUN 参数，不会写入系统网络。下文涉及 TUN 接管的切换仅适用于预览。
+- 正式运行优先复用已加载的节点，必要时使用[独立测速内核](local-runtime.md#节点延迟测速)。应用层自动测速在内核运行时按启动、定时和网络变化触发。组健康检查按内核策略独立执行。[GeoIP](local-runtime.md#geoip-国家数据库) 内置离线库。新配置默认每 7 天后台检查，可手动检查，旧设置沿用保存的开关与间隔。高级页区分应用磁盘日志、内核日志与连接历史偏好，提供 WaylineHelper 管理与恢复提示。
 
 ### 启停、接管和路由各自独立
 
@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | 现在是否接管网络 | 电源按钮，默认冷启动时停止 | 接管方式、路由模式 |
 | 如何接管网络 | 系统代理或 TUN，默认系统代理，允许停止期间切换 | 停止时在概览预选不会启动代理 |
-| 未命中个人规则的流量如何选择出口 | 规则、全局、直连，默认规则。见[两层分流设计](architecture.md#两层分流)，当前仅模拟 | 接管方式、个人规则启用状态 |
+| 未命中个人规则的流量如何选择出口 | 规则、全局、直连，默认规则。三种模式都先匹配个人规则，见[两层分流](architecture.md#两层分流) | 接管方式、个人规则启用状态 |
 | 停止接管后是否保留端口 | 本地代理中的「关闭接管后保留本地代理服务」，默认开启 | 保留已配置的端口和局域网访问偏好 |
 
 菜单栏和概览共用两个勾选项。「系统代理」是接管总开关，勾选表示正在接管。「TUN 模式」记住增强偏好，停止时单独勾选不会启动代理。两项同时勾选表示以 TUN 模式接管。取消总开关会停止接管并保留 TUN 偏好，再次开启沿用该偏好。网络接管设置页的 TUN 开关同步这一偏好。真实 TUN 尚未开放，仅模拟环境可启用。已有 TUN 偏好可手动取消。
@@ -142,7 +142,7 @@ Proxifier 可使用已有的回环 SOCKS5 或混合端口。按当前生效的�
 
 [本地代理](../Wayline/Features/Settings/ProxySettingsView.swift)保留本地端口、本机代理地址、局域网访问三张卡片。「允许局域网连接」默认关闭。开启后按当前草稿展示本机 IP、HTTP 和 SOCKS5 地址，可单独复制，不包含代理凭据。未启用或参数无效时禁用对应代理地址复制，仍可复制有效的本机 IP。协议沿用独立端口优先规则，只标记实际依赖冲突端口的协议，允许带警告复制。未认证时提示风险并提供「设置认证」入口，启用或移除认证后显示待保存状态。查看地址不读取凭据。
 
-[MacLANAddresses](../Wayline/Platform/MacLANAddresses.swift) 只读当前启用的网络服务及动态 IPv4 状态，匹配 Wi-Fi、以太网（含兼容的 USB 适配器）和蜂窝接口，过滤断开、回环、链路本地、隧道和常见虚拟接口。只按接口类型及系统状态筛选，不按私有网段猜测可达性。未扫描设备、读取 SSID 或修改网络配置。当前为模拟运行，不提供真实代理服务。
+[MacLANAddresses](../Wayline/Platform/MacLANAddresses.swift) 只读当前启用的网络服务及动态 IPv4 状态，匹配 Wi-Fi、以太网（含兼容的 USB 适配器）和蜂窝接口，过滤断开、回环、链路本地、隧道和常见虚拟接口。只按接口类型及系统状态筛选，不按私有网段猜测可达性。未扫描设备、读取 SSID 或修改网络配置。这里展示的是草稿推算的地址。正式内核仅监听 IPv4 回环，启动前须关闭局域网访问，见[运行范围](local-runtime.md#运行范围)。
 
 [LANNetworks](../Packages/WaylineKit/Sources/WaylineApplication/LANNetworks.swift) 优先使用主要可用网络。单地址直接显示，多地址可手动切换，仅在会话中记住选择。切换地址不会改变监听、端口检测范围或系统代理设置。进入页面、重新激活、手动刷新和系统网络变化时读取。IP 更新时沿用所选接口，接口消失时回退至其他可用地址。无网络和读取失败分别提示，清除失效地址。关闭共享或离开页面停止监听。地址不写入配置、备份或日志。
 
@@ -183,9 +183,9 @@ IPv4 与 IPv6 分开计算。IPv6 接管关闭时跳过 IPv6。单个 IP 按主�
 | TUN | 路由排除的目标不进入 TUN。已进入的连接先匹配个人规则，再检查共用列表等普通直连偏好，最后按规则、全局或直连模式处理 | 按需使用 Fake-IP、嗅探或 DNS 劫持，保留企业分域解析和局域网例外 |
 | 显式本地代理 | 应用直接连接 HTTP、SOCKS5 或 Mixed 端口时执行两层分流，不继承系统代理例外或 TUN 直连偏好 | 仅本地代理时默认不改系统 DNS。能否匹配域名取决于请求和可用的域名证据 |
 
-例如，个人规则指定 `10.20.30.40:3306` 走公司 SOCKS5。若该地址只在共用绕过列表中，进入 TUN 后仍优先走公司代理。若所在网段已排除出 TUN，且应用未使用本地代理，则保留系统路径。此类个人规则冲突提示尚未实现。内核 `DIRECT` 由内核重新建连，实际是否经由 OpenVPN 需核验。
+以 TUN 的设计目标为例，示例规则指定 `192.0.2.12:3306` 走示例代理。若该地址只在共用绕过列表中，进入 TUN 后仍优先走示例代理。若所在网段已排除出 TUN，且应用未使用本地代理，则保留系统路径。此类个人规则冲突提示尚未实现。内核 `DIRECT` 由内核重新建连，实际是否经由 OpenVPN 需核验。
 
-VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 Fake-IP 不能证明查询交还了系统。无法确认企业 DNS 路径时提示冲突，不将内部域名自动交给公共 DNS。详见[DNS、路由与恢复](architecture.md#6-dns路由与恢复m8)。
+VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 Fake-IP 不能证明查询交还了系统。无法确认企业 DNS 路径时提示冲突，不将内部域名自动交给公共 DNS。详见[DNS、路由与恢复](architecture.md#6-dns路由与恢复)。
 
 ## 七个页面的实现范围
 
@@ -195,7 +195,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | 应用 · [外观](../Wayline/Features/Settings/AppearanceSettingsView.swift) | 系统或指定深浅色、降低透明度、流量单位、菜单栏预览与刷新。可显示节点和路由模式，网速支持单行或双行、1/2/5 秒刷新。菜单栏无其他内容时保留猫咪入口 | 即时保存到 `appearance` |
 | 网络 · [本地代理](../Packages/WaylineKit/Sources/WaylineApplication/ProxyEditor.swift) | 端口、停止后的本地服务、地址与命令复制、局域网访问、单组认证 | 草稿显式保存到 `proxy`，凭据单独保存到 `Credentials/<UUID>.json` |
 | 网络 · [网络接管](../Wayline/Features/Settings/NetworkCaptureView.swift) | 共用绕过、系统协议、只读枚举网络服务、切网和冲突偏好。[TUN](../Wayline/Features/Settings/TUNSettingsView.swift) 包括自动路由、出口网卡检测、DNS 劫持、IPv6、协议栈、MTU、接口名、严格路由与接管网段 | 方式写入 `captureMode`，参数显式保存到 `bypass`、`systemProxy`、`tun` |
-| 网络 · [内核设置](../Wayline/Features/Settings/KernelSettingsView.swift) | 连接、嗅探、网卡、测速、地理数据库、模拟引擎启停和重启。支持草稿校验、脱敏预览和模拟测速。菜单栏、代理和我的代理共用测速阈值。默认 ≤300 ms 绿色，301–799 ms 橙色，≥800 ms、失败和超时红色。旧版 100/300 ms 默认组合自动迁移，其余组合保留。测速地址支持查询参数，数据库地址不接受查询参数。两者都使用不含凭据或片段的 HTTP(S) 地址。设置页可直接试测草稿。测速地址可留空，输入框以占位文字显示[默认地址](local-runtime.md#节点延迟测速)。已保存的地址继续生效。GeoIP 卡片显示就绪状态、来源和版本，内置 DB-IP，在线更新固定使用 MetaCubeX 并执行隔离校验。旧版地址仅在已有值或定位相关字段时显示 | 参数显式保存到 `kernel` |
+| 网络 · [内核设置](../Wayline/Features/Settings/KernelSettingsView.swift) | 连接、嗅探、网卡、测速、地理数据库、本地代理启停和重启。支持草稿校验、脱敏预览和[节点试测](local-runtime.md#节点延迟测速)。菜单栏、代理和我的代理共用测速阈值。默认 ≤300 ms 绿色，301–799 ms 橙色，≥800 ms、失败和超时红色。旧版 100/300 ms 默认组合自动迁移，其余组合保留。测速地址支持查询参数，数据库地址不接受查询参数。两者都使用不含凭据或片段的 HTTP(S) 地址。设置页可直接试测草稿。测速地址可留空，输入框以占位文字显示[默认地址](local-runtime.md#节点延迟测速)。已保存的地址继续生效。GeoIP 卡片显示就绪状态、来源和版本，内置 DB-IP，在线更新固定使用 MetaCubeX 并执行隔离校验。旧版地址仅在已有值或定位相关字段时显示 | 参数显式保存到 `kernel` |
 | 其他 · [高级](../Wayline/Features/Settings/AdvancedSettingsView.swift) | 本地事件日志、参数诊断、数据占用和清理、全局重置、导入导出和备份。磁盘日志默认关闭。支持 Helper 管理与恢复状态查看 | 日志偏好即时保存到 `advanced`，数据操作单独执行 |
 | 其他 · [关于](../Wayline/Features/Settings/AboutSettingsView.swift) | 版本和环境摘要、随包更新记录及离线许可。手动匿名查询 GitHub Releases 最新正式版本，查询失败或无发布时不判为最新，已安装正式版支持确认下载、独立的自动更新开关及[手动重启安装](distribution.md#github-release-与在线升级) | 信息与操作页 |
 
@@ -223,7 +223,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | 选项 | `general.proxyStartup` | 冷启动行为 |
 | --- | --- | --- |
 | 保持停止 | `stopped` | 默认。停止接管和本地服务 |
-| 自动运行代理 | `automatic` | 正式环境保持停止，模拟预览可请求当前接管方式 |
+| 自动运行代理 | `automatic` | 支持系统接管时按已保存设置请求启动，需通过服务与端口检查。仅支持本地代理的真实运行环境保持停止，模拟预览按模拟方式启动 |
 | 仅运行本地代理 | `localOnly` | 直接启动本地服务，不经过系统代理或 TUN。只要求有已启用的端口，独立于关闭代理后保留服务的偏好。启动失败时重试仍仅启动本地服务 |
 | 恢复上次状态 | `restorePrevious` | 仅恢复本机上次正常退出时的稳定状态。原来运行中则按当前接管方式启动。原来仅本地代理则要求保留服务仍开启且存在启用的端口，否则停止并提示。首次启动或无记录时保持停止 |
 
@@ -231,7 +231,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 
 启动先在 `state.json` 中将 `cleanExit` 标为 false。退出确认通过后，[AppDelegate](../Wayline/App/WaylineApp.swift) 在正常终止回调中保存 `lastProxyState`（`stopped`、`localOnly` 或 `running`）及 `cleanExit: true`。正在启动、等待启动确认及启动失败均按停止记录。取消退出或草稿保存失败不生成正常退出记录。只恢复运行类型，端口、接管方式及路由使用当前已保存配置，不恢复旧会话时长和流量。
 
-上次未正常退出时，仅「恢复上次状态」暂停本次自动恢复，菜单栏和概览显示原因。允许手动启动，正常退出后下次按新记录恢复。运行记录无法读取或无法安全写入启动标记时也跳过自动恢复。加密备份中的运行选择排除本机退出标记和运行类型，导入时保留目标设备的本机记录。
+按 [SettingsStore](../Packages/WaylineKit/Sources/WaylineApplication/SettingsStore.swift) 的冷启动检查，上次未正常退出时，「恢复上次状态」和支持系统接管时的「自动运行代理」都会暂停本次自动启动，菜单栏和概览显示原因。允许手动启动，正常退出后下次按新记录恢复。运行记录无法读取或无法安全写入启动标记时也跳过自动恢复。加密备份中的运行选择排除本机退出标记和运行类型，导入时保留目标设备的本机记录。
 
 ## 存储、迁移与恢复
 
@@ -273,7 +273,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 | TUN | MTU、接口或网段参数无效。允许不使用本地端口 |
 | 仅本地代理 | 必须存在已启用的监听端口。恢复上次仅本地运行仍检查保留偏好 |
 
-测速、数据库更新、日志限制错误影响备份，不阻止当前模拟代理启动。静默启动受阻时由菜单栏和概览提示，手动操作提供定位入口。修复后只更新提示，由用户主动重新检查并继续原目标，恢复设置不自动启动。
+测速、数据库更新、日志限制错误影响备份，不阻止模拟预览中的代理启动。静默启动受阻时由菜单栏和概览提示，手动操作提供定位入口。修复后只更新提示，由用户主动重新检查并继续原目标，恢复设置不自动启动。
 
 ## 异常恢复与退出保护
 
@@ -298,58 +298,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 
 ### 静默启动
 
-静默自动启动系统代理缺少本地端口时，模拟引擎仍为停止状态。[菜单栏](../Wayline/Features/MenuBar/WaylineMenu.swift) 显示「等待确认」、原因、处理入口和取消本次启动。即使关闭猫咪显示，也会保留问号角标。点击处理后打开管理窗口，明确点「启用并启动」才写入建议混合端口并继续。取消、进入管理或切换到 TUN 均不会自动启用端口。自行修复端口后手动启动。引擎启动失败单独显示感叹号和重试操作。
-
-## 验证记录
-
-保存反馈收尾时，290 项包测试通过，双架构构建与签名校验通过。新增 [SettingsHealthTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsHealthTests.swift) 覆盖偏好无变化、成功、外部冲突，以及三页草稿分步提交和失败保留。命令行工具环境未验证完整 Xcode 共享 Scheme。
-
-使用独立应用标识、数据目录和钥匙串服务检查七页，覆盖浅色标准窗口、深色窄窗口、搜索空状态、关于页更新记录、自动保存与冲突回退、日志事件数量、⌘S 连续提交、单页与合并保存反馈、非法端口定位、诊断失效、恢复上一版、⌘W 后台保留草稿和 ⌘Q 保存退出。未触发真实登录项注册、联网检查更新或系统网络接管。
-
-恢复默认与重置优化后，288 项包测试通过，见 [SettingsDefaultsTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsDefaultsTests.swift) 和 [SettingsSearchTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsSearchTests.swift)。隔离应用在浅色标准窗口与深色窄窗口检查搜索定位、按钮禁用、草稿覆盖和放弃、分组隔离、放大绕过列表、布局即时保存、全局重置与退出保护。确认框验证了 Esc 取消和 Return 防误触。
-
-模拟能力提示调整后，279 项包测试通过。隔离应用使用独立数据目录和钥匙串服务名，在浅色标准窗口与深色窄窗口检查设置搜索、地址说明、认证弹窗、模拟测速和引擎启停。临时占用测试端口后，启动受阻并显示「重新检测」，本机地址区同时保留冲突警告和模拟说明。
-
-搜索与诊断复用改动后，最终工作区 277 项包测试通过，双架构构建、签名校验和工程应用重启完成。当前为 Command Line Tools 环境，未验证 Xcode 共享 Scheme。见 [SettingsPresentationTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsPresentationTests.swift) 和 [ProxyCredentialTests](../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCredentialTests.swift)。核对五种范围与即时重算的一致性、重复查询刷新、跨页冲突、服务及网卡变化、运行状态、端口及认证更新。隔离应用实测大列表连续搜索、↑ ↓、Return、Esc、⌘F、⌘S、错误修正、IPv6 冲突与组合保存、窄窗口未保存项浮层、端口占用和释放后的报告失效及主动复检，检查深浅外观。
-
-**性能对照**（Apple M1 Pro、Swift 6.4.4、arm64、`-O`）。临时 Swift 测试程序在主线程对比改动前搜索页的分类收集与匹配路径和改动后的共享展示路径。下表为 5 轮中位数，单位毫秒。首次查询使用新会话，已预热静态目录；连续查询以「端口」预热后依次请求「连、连接、连接保、连接保活、连接保、连接、错误、未保存、代理、代理」。不含构造测试数据、窗口绘制、键盘事件和系统检测。
-
-| 绕过条数 / 嗅探域名数 / TUN 网段数 | 首次查询，优化前 → 后 | 连续 10 次，优化前 → 后 |
-| --- | --- | --- |
-| 默认设置 | 0.51 → 0.67 | 3.53 → 2.88 |
-| 200 / 200 / 50 | 9.43 → 2.24 | 92.73 → 2.32 |
-| 1000 / 1000 / 300 | 47.74 → 9.65 | 467.04 → 2.34 |
-| 同上，三页均有草稿 | 46.13 → 18.71 | 460.07 → 2.43 |
-
-临时计数显示，连续 10 次查询的诊断输入构建和规则求值均从 50 次降到 0 次，绕过、网段和嗅探列表解析分别从 50、100、100 次降到 0 次。大配置无草稿时，连续读取 8 条网络接管行内规则从 72.55 降至 0.02 毫秒；修改保活空闲时间后查询「内核」从 45.71 降至 2.83 毫秒。默认设置首次查询有少量额外开销。计数与计时代码仅在隔离副本中运行。
-
-设置文件外部变更提示改动后，268 项包测试通过。见 [SettingsHealthTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsHealthTests.swift) 和 [ProxyCredentialTests](../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCredentialTests.swift)。覆盖两个会话先后保存、相同目标恢复与状态回滚、损坏文件被外部修复、凭据文件写入期间外部改动、普通文件错误区分。隔离应用运行期间用独立进程改写设置，实测即时保存、恢复上一版、重置、⌘S、保存全部、⌘W 后 ⌘Q 保存失败、Finder 选中文件及重新启动读取外部修改。检查深浅外观、宽窄窗口和键盘操作，逐字节核对冲突前后的设置及上一版。双架构构建、签名校验和工程应用重启完成。当前为 Command Line Tools 环境，未验证完整 Xcode 共享 Scheme。
-
-单页校验定位改动后，263 项包测试通过。见 [SettingsSearchTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsSearchTests.swift)、[DiagnosticsTests](../Packages/WaylineKit/Tests/WaylineKitTests/DiagnosticsTests.swift) 和 [ProxyCredentialTests](../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCredentialTests.swift)。隔离应用实测 ⌘S 定位 GeoIP、展开独立端口和 TUN 高级组、单页保存保留其他草稿、SOCKS5 端口与系统协议组合保存、合并失败和 ⌘W 后 ⌘Q 保存失败重新打开窗口定位、文件写入失败保留原页面及重试。检查深浅外观和窄窗口双行操作栏。双架构构建、签名校验和工程应用重启完成。当前为 Command Line Tools 环境，未验证完整 Xcode 共享 Scheme。
-
-内核条件隐藏参数修复后，261 项包测试通过，见 [SettingsHealthTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsHealthTests.swift)。使用隔离应用验证连接保活单项及双项超限、定时测速间隔清空、正常偏好折叠、恢复已保存值、历史异常回退默认值和部分修复保存。实测多位数字连续输入、Return、Tab、⌘S、⌘Q 保存失败保留草稿、搜索定位与多项错误、深浅外观及窄窗口。双架构构建和签名校验通过。当前为 Command Line Tools 环境，未验证完整 Xcode 共享 Scheme。
-
-端口检测结果一致性优化后，258 项包测试通过，见 [PortTests](../Packages/WaylineKit/Tests/WaylineKitTests/PortTests.swift)。覆盖请求乱序、取消和不完整结果、草稿隔离、诊断快照、启动独立复检及保留重试目标。隔离应用配合临时回环 TCP 监听，实测检测时间提示、诊断后占用和释放、诊断定位、不同草稿与已保存端口同时展示、⌘S 冲突确认与 Esc 取消、静默启动受阻后从菜单栏重试仅本地代理。检查深浅外观、窗口缩放及键盘搜索。双架构构建、签名校验和工程应用重启完成。当前为 Command Line Tools 环境，未验证 Xcode 共享 Scheme。
-
-代理认证异常处理完成后，250 项包测试通过，双架构构建、签名校验和工程应用重启完成。见 [ProxyCredentialTests](../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCredentialTests.swift)。使用独立目录、应用标识和钥匙串服务实测静默启动受阻、菜单栏修复、搜索高亮、诊断定位、加密备份选项、重新设置与回读、运行中移除凭据后重新激活、关闭认证确认与退出保存。检查深浅外观、窄窗口、⌘S、⌘Q、Return 和 Esc。损坏内容、读写失败、清理重试和旧读取晚到通过注入存储验证，未锁定用户登录钥匙串。当前仅安装 Command Line Tools，未验证 Xcode 共享 Scheme。
-
-配置可靠性改动后，237 项包测试通过，新增 [SettingsHealthTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsHealthTests.swift)，覆盖部分修复、再次打开、原件归档、备份保护、无效新值、按目标阻断、凭据标识保留及导出边界。隔离应用实测静默启动受阻、菜单栏定位、窄窗口恢复上一版、深色外观下手动启动 TUN 失败、⌘S 修复和主动重试，以及普通导出与加密备份的草稿提醒。完整 Universal 2 构建及签名校验通过，使用构建副本验证无效 TUN 参数不影响系统代理启动，切换受阻时原会话与已保存接管方式保持不变。导出及加密文件回读由包测试验证，未验证完整 Xcode 共享 Scheme。
-
-Dock 控制改动后，225 项包测试通过，见 [DockTests](../Packages/WaylineKit/Tests/WaylineKitTests/DockTests.swift)。使用独立应用标识和临时数据目录验证三种模式与静默启动的六种组合、菜单栏「设置…」、⌘,、程序坞搜索、切换后的焦点、深浅外观与窄窗口。实测 ⌘W 重复关闭与重开、最小化、⌘H、Dock 点击恢复、静默启动缺少端口时的确认、配置损坏时的恢复入口，以及隐藏 Dock 后从菜单栏退出时保留无效草稿并定位 MTU。完整工作区 Universal 2 构建及签名通过。未验证完整 Xcode 共享 Scheme、全屏与跨桌面切换、实际登录启动。
-
-设置项搜索改动后，217 项包测试通过，见 [SettingsSearchTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsSearchTests.swift)。使用独立数据目录和应用标识运行隔离应用，检查深浅外观、宽窄窗口切换、空结果、点击与重复定位、折叠展开、依赖提示、状态筛选和诊断跳转。实测 ⌘F、上下选择、回车、Tab、Esc、⌘S，以及「保存全部更改」与 ⌘Q 保存失败后保留草稿并定位 MTU。未实测中文输入法候选窗或完整 Xcode 共享 Scheme。
-
-跨页诊断改动后，212 项包测试通过，见 [DiagnosticsTests](../Packages/WaylineKit/Tests/WaylineKitTests/DiagnosticsTests.swift)。隔离程序在原生窗口挂载设置页，通过窗口事件验证内核与 TUN 跳转、⌘S 仅保存内核、再点击保存全部更改提交剩余两页。检查浅色和深色、900 × 560 窄窗口、错误与未保存标识、草稿解决提示和报告过期。锁屏期间未做桌面级操作或系统保存面板验收，报告脱敏由包测试验证。
-
-局域网地址改动后，202 项包测试通过，见 [LANTests](../Packages/WaylineKit/Tests/WaylineKitTests/LANTests.swift)。实机只读检查主要网络识别和监听启停。隔离应用注入网络样例，实测多网卡键盘切换、断开回退、地址更新、空状态、读取失败、手动刷新、三项复制、认证待保存及放弃、单协议冲突、仅 SOCKS5、无效端口和 ⌘S。检查深浅外观及最小窗口。未切换真实物理网络或验证跨设备连接。
-
-端口检测改动后，196 项包测试通过，双架构构建和签名校验通过。使用隔离应用和临时回环 TCP 监听验证多端口冲突、建议值、草稿与已保存地址分离、保存取消、退出确认、静默启动受阻与释放后重试仅本地服务。检查深浅外观、窄窗口及键盘操作。测试见 [PortTests](../Packages/WaylineKit/Tests/WaylineKitTests/PortTests.swift)。
-
-启动策略改动后，188 项包测试通过，arm64 与 x86_64 构建和签名校验通过。隔离应用实测四项选择菜单、深浅外观、标准及最小窗口、键盘选择与取消、仅本地冷启动、缺少端口提示、静默恢复本地及系统代理。强制结束测试副本后验证仅暂停一次，手动启动并正常退出后可再次恢复。⌘W 和取消草稿退出均未写入正常退出标记。另验证旧版自动运行缺少端口时仍等待确认。备份隔离、运行记录损坏、TUN 及策略组合通过包测试验证。
-
-前一轮设置异常保护完成时，179 项包测试通过，arm64 与 x86_64 构建和签名校验通过，工程应用已重启。隔离应用实测损坏原件归档、上一版恢复、重置默认值、恢复后再次保存、三页未保存标记、退出确认与失败定位、后台退出、静默等待确认及取消、进入管理和确认启用。另用临时故障副本检查启动失败和重试入口。检查了深浅外观、标准和窄窗口、Tab、Esc、回车、⌘S、⌘W 和 ⌘Q。普通导入、加密恢复及失败回滚另有隔离包测试。使用独立 Command Line Tools，未验证完整 Xcode 共享 Scheme、注销重登或真实网络效果。
-
-回归时参照 [AGENTS.md](../AGENTS.md) 和[开发与验证](development.md)。重点用例见 [SettingsSafetyTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsSafetyTests.swift)、[CaptureTests](../Packages/WaylineKit/Tests/WaylineKitTests/CaptureTests.swift)、[SystemProxyTests](../Packages/WaylineKit/Tests/WaylineKitTests/SystemProxyTests.swift)、[TUNTests](../Packages/WaylineKit/Tests/WaylineKitTests/TUNTests.swift)、[StartupTests](../Packages/WaylineKit/Tests/WaylineKitTests/StartupTests.swift)、[SettingsTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsTests.swift) 和 [AdvancedTests](../Packages/WaylineKit/Tests/WaylineKitTests/AdvancedTests.swift)。
+静默自动启动系统代理缺少本地端口时，代理保持停止。[菜单栏](../Wayline/Features/MenuBar/WaylineMenu.swift) 显示「等待确认」、原因、处理入口和取消本次启动。即使关闭猫咪显示，也会保留问号角标。点击处理后打开管理窗口，明确点「启用并启动」才写入建议混合端口并继续。取消、进入管理或切换到 TUN 均不会自动启用端口。自行修复端口后手动启动。引擎启动失败单独显示感叹号和重试操作。
 
 ## 应用日志与磁盘历史
 
@@ -366,3 +315,9 @@ Dock 控制改动后，225 项包测试通过，见 [DockTests](../Packages/Wayl
 会话列表由新事件触发更新，搜索等待约 180 毫秒后在后台筛选。关窗后停止页面刷新，30 秒后释放列表和历史快照。重新打开时保留筛选条件，使用当前环形缓存或磁盘重新构建页面，已暂停的页面也会重新取一次快照。
 
 日志页底部「磁盘历史」显示每页最多 10,000 条记录。使用「更早」「较新」按文件位置翻页，支持相同时间戳。可自定义时间范围，搜索、关联筛选和导出作用于当前页。刷新回到最新页。导出时排除应用数据目录，脱敏文本不含关联标识。顶栏更多菜单中的「清空会话日志」仅作用于会话。「高级 → 数据管理 → 清除应用日志」确认后删除磁盘记录，保留当前会话和订阅更新历史。
+
+## 回归入口
+
+回归时参照 [AGENTS.md](../AGENTS.md) 和[开发与验证](development.md)。重点用例见 [SettingsSafetyTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsSafetyTests.swift)、[CaptureTests](../Packages/WaylineKit/Tests/WaylineKitTests/CaptureTests.swift)、[SystemProxyTests](../Packages/WaylineKit/Tests/WaylineKitTests/SystemProxyTests.swift)、[TUNTests](../Packages/WaylineKit/Tests/WaylineKitTests/TUNTests.swift)、[StartupTests](../Packages/WaylineKit/Tests/WaylineKitTests/StartupTests.swift)、[SettingsTests](../Packages/WaylineKit/Tests/WaylineKitTests/SettingsTests.swift) 和 [AdvancedTests](../Packages/WaylineKit/Tests/WaylineKitTests/AdvancedTests.swift)。
+
+[历次验收与搜索性能对照](research/settings-validation.md)记录当时的环境与限制。

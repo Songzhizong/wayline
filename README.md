@@ -43,6 +43,8 @@ Run the Swift package tests with `./Scripts/test.sh`. For Xcode development, ope
 
 ## Documentation
 
+[Documentation index](docs/README.md) · [DNS](docs/dns.md) · [Mihomo integration](docs/mihomo-native-integration.md)
+
 The detailed guides are in Simplified Chinese.
 
 - [Profiles, proxy groups, and personal rules](docs/configuration-and-proxies.md)
