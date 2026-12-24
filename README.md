@@ -1,39 +1,96 @@
-# Wayline
+<p align="center">
+  <img src="Wayline/Resources/WaylineBrand.png" width="80" alt="">
+</p>
 
-**English** · [简体中文](README.zh-CN.md)
+<h1 align="center">Wayline</h1>
 
-Wayline is a native macOS proxy client powered by [Mihomo](https://github.com/MetaCubeX/mihomo). Use a Clash or Mihomo profile for everyday traffic, then add exceptions by app, destination, or port. For example, you can send one app through a specific proxy while everything else follows your subscription’s rules.
+<p align="center">
+  <strong>Keep your subscription’s routing rules. Choose your own proxies for the apps and sites that need them.</strong><br>
+  A native macOS proxy client powered by <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a>
+</p>
 
-**macOS 15 or later** · Apple silicon and Intel · [GPL-3.0-only](LICENSE)
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br>
+  macOS 15 or later · Apple silicon and Intel · <a href="LICENSE">GPL-3.0-only</a>
+</p>
 
-![Design preview of Wayline’s overview with proxy status, traffic, and service checks](docs/design/overview.jpg)
+<p align="center">
+  <a href="https://github.com/Songzhizong/wayline/releases/latest"><strong>Download the latest release</strong></a> ·
+  <a href="#install-and-get-started">Quick start</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
 
-*Overview design preview.*
+![Wayline on a MacBook showing live traffic, a routing summary, recent connections, and service checks](docs/screenshots/en/hero.webp)
 
-## What you can do
+*Screenshots show Wayline running in an isolated preview with sample profiles and simulated traffic. Network settings are unchanged.*
 
-- **Manage profiles.** Add a subscription URL or import a local YAML file. Refresh subscriptions automatically, switch profiles, and choose a node from a proxy group.
-- **Route exceptions.** Match an app, destination, or port on its own, or combine them in one rule. Personal rules take priority in Rule, Global, and Direct modes.
-- **Check where traffic went.** Inspect a connection’s matched rule and outbound route. Run a service check from the overview to see whether a site is reachable through the selected route.
-- **Choose which apps use the proxy.** Point an individual app at a local HTTP, SOCKS5, or mixed port. Enable the optional macOS system proxy for apps that follow system settings. TUN capture is still in development.
+## Why Wayline?
 
-## Install and try it
+Your Clash profile already handles most of your traffic. What if you want to send one app through your own server, or add a few nodes to an existing proxy group? **Wayline lets you manage personal rules, servers, and two-hop chains without editing subscription YAML or writing scripts.**
 
-Wayline follows your macOS language preference and supports English and Simplified Chinese. To choose a language for Wayline, open System Settings → General → Language & Region → Applications, then relaunch the app.
+### Route one app’s requests to a specific site
 
-1. Check [Releases](https://github.com/Songzhizong/wayline/releases) for the Apple Silicon or Intel DMG matching your Mac. Verify the SHA-256 checksum, open the DMG, and drag Wayline into Applications. Builds are self-signed and have not been notarized by Apple. See the [installation guide](docs/distribution.md) for Gatekeeper prompts, or [build from source](#build-from-source).
+Suppose you want VS Code to use a two-hop chain for TCP connections to `login.example.org` on port `443`. Your browser should still follow your subscription’s rules for the same site. In **Personal Rules**, drag in VS Code, enter the domain, port, and protocol, then choose the chain. One rule covers it.
 
-   **If macOS cannot verify the DMG or Wayline**, click **Done**. Confirm the download came from a trusted source and save the matching `.dmg.sha256` file beside the DMG. In Terminal, change to the download folder, type `shasum -a 256 -c` followed by a space, drag the checksum file into Terminal, and press Return. Check that the correct DMG shows `OK`. In **System Settings → Privacy & Security**, select [**Open Anyway**](https://support.apple.com/en-us/102445) only if it appears for that item. The DMG and app may prompt separately.
+![A personal rule routes VS Code through a two-hop chain only for the specified domain and TCP port 443](docs/screenshots/en/rules.webp)
 
-   Stop if verification fails or macOS reports damage, malware, or a device policy restriction. If **Open Anyway** is missing, contact the maintainer or device administrator. Leave the download quarantine attribute intact.
+- **Combine only the conditions you need.** Match an app alone, or narrow the rule by domain, IP address, network, or port range. Drag rules to reorder them. Wayline flags overlaps and rules fully covered by an earlier one.
+- **Keep your rules when you switch profiles.** Wayline stores personal rules separately and checks them first for traffic it receives. Rule, Global, and Direct modes determine what happens to everything else. You can pause all personal rules from the menu bar.
 
-2. Open **Profiles**. Choose **Add Subscription** to add a subscription or press **⌘O** to import a local YAML file. Select the profile and choose **Use This Profile** to make it active.
-3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, set the proxy host to `127.0.0.1` and use the corresponding port from Wayline’s settings. You can skip helper installation for this setup.
-4. Open a site in that app, then inspect the connection in Wayline. To use macOS system proxy settings, install and authorize WaylineHelper and enable the system proxy in Wayline.
+### Build a two-hop chain across profiles
 
-For subsequent releases, open **Settings → About → Check for Updates**, then choose **Update**. Follow the download in the sidebar or status menu and select **Restart and Update** when ready. Enable **Automatic Updates** in About to check daily and download in the background. Wayline backs up the current app before restarting. An unchanged helper keeps its authorization. If the system proxy was active, Wayline reconnects it after the restart.
+Under **Proxies → My Proxies**, add your own servers or reference individual nodes from subscriptions and local profiles. Pick a relay and a final exit, then save the chain for reuse.
 
-Wayline stores subscription URLs, configurations, and proxy credentials in local plaintext files. Release builds use `~/Library/Application Support/Wayline/` and development builds use `Local/` inside the checkout. Keep these directories out of bug reports and shared archives.
+<p align="center">
+  <img src="docs/screenshots/en/chain.webp" width="680" alt="The chain editor uses a relay from Example Profile A and an exit from Example Profile B">
+</p>
+
+The two hops can come from different subscriptions. You can also use a subscription node as the relay and your own server as the exit. Choose a test URL for each chain to measure end-to-end response time. When available, Wayline also shows how long it took to establish each hop.
+
+### Add your proxies to an existing subscription group
+
+Want a whole category of traffic to use that chain? Open **Profiles → Proxy Groups** and manage the group’s members. Under **My Proxies**, click **+** next to the chain and save. Select it in the original manual group to use it for the rules that already point there.
+
+<p align="center">
+  <img src="docs/screenshots/en/members.webp" width="740" alt="The group keeps its six subscription nodes on the left, with personal servers and a two-hop chain available to add on the right">
+</p>
+
+You can also add individual nodes from another subscription, exclude specific members, or define the entire list yourself. Your changes survive subscription updates. If a referenced node disappears, Wayline flags the broken reference instead of silently sending traffic directly.
+
+## Check where your traffic goes
+
+- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a personal rule from a connection to prefill the app, destination, and port when available.
+- **Test a service.** Check a site from the overview to see which stage of a request took the most time or where it failed.
+- **Manage DNS independently.** Apply DNS settings to Wayline alone or to the whole Mac. Route queries by domain, use encrypted DNS, manage host mappings, and compare results in the query log and diagnostics. Switching profiles leaves your DNS policy intact.
+
+Use the menu bar to switch profiles and nodes or toggle individual rules. When moving to a new Mac, export your profiles, proxies, and rules together in a ZIP backup with an optional password.
+
+## Install and get started
+
+1. Download the Apple Silicon or Intel DMG for your Mac and the matching `.dmg.sha256` file from [Releases](https://github.com/Songzhizong/wayline/releases). Verify the SHA-256 checksum, open the DMG, and drag Wayline into Applications. **Builds are self-signed and have not been notarized by Apple.**
+
+   <details>
+   <summary>Verify the download or handle a macOS verification prompt</summary>
+
+   If prompted, click **Done** first. Confirm you trust the source and put both files in the same folder. In Terminal, change to that folder, type `shasum -a 256 -c` followed by a space, drag the checksum file into Terminal, and press Return. Check that the correct DMG shows `OK` and confirm the checksum through an independent trusted channel.
+
+   macOS may check the DMG and app separately. Once you have verified the source and checksum, go to **System Settings → Privacy & Security** and look for [**Open Anyway**](https://support.apple.com/en-us/102445) for that specific item. If the option is missing, contact the maintainer or device administrator. Leave the download quarantine attribute intact.
+
+   Stop if verification fails or macOS reports damage, malware, or a device policy restriction. See the [installation guide](docs/distribution.md#安装) in Simplified Chinese.
+
+   </details>
+
+2. Open **Profiles**. Choose **Add Subscription** to paste a subscription URL or press **⌘O** to import a local YAML file. Select the profile and choose **Use This Profile**.
+3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, enter `127.0.0.1` and the HTTP, SOCKS5, or mixed port shown in Wayline’s settings. You can skip helper installation for this setup.
+4. Visit a site in that app and check its route in **Connections**. To include apps that follow macOS proxy settings, install and authorize WaylineHelper, then enable the [system proxy](docs/system-proxy.md).
+
+Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable automatic updates. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
+
+## Scope and privacy
+
+- **TUN capture is still in development.** Personal rules apply only to traffic that reaches Wayline. App conditions also require an identifiable source process. For apps that ignore the system proxy, configure a local proxy port directly if the app supports it.
+- **Local plaintext storage.** Wayline stores subscription URLs, configurations, and proxy credentials in local plaintext files. Release builds use `~/Library/Application Support/Wayline/` and development builds use `Local/` inside the checkout. Keep these directories out of bug reports and shared archives.
 
 ## Build from source
 
