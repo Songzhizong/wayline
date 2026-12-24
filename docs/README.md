@@ -37,7 +37,7 @@
 
 [设计稿目录](design/)按[设计稿管理约定](../AGENTS.md#设计稿管理)维护。采纳设计稿不代表功能已上线。
 
-- 概览与菜单栏包括[概览](design/overview.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)和[菜单栏](design/menubar.jpg)。
+- 概览与菜单栏包括[概览](design/overview.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)和[菜单栏](design/menubar.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
 - 配置包括[配置页](design/subscriptions.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
 - 代理包括[代理页](design/proxies.jpg)、[节点](design/nodes.jpg)、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)、[服务器](design/proxy-servers.jpg)、[代理链列表](design/proxy-chains.jpg)和[代理链编辑](design/proxy-chain.jpg)。
 - 个人规则包括[规则列表](design/rules-list.jpg)和[规则编辑](design/personal-rule-editor.jpg)。

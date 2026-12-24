@@ -17,5 +17,7 @@ cp "$resources"/Flags/Flag-*.png "$resources"/Flags/CircleFlags-LICENSE.txt "$ou
 cp "$resources"/Service-*.svg "$resources"/SubscriptionFolder.png "$resources"/WaylineBrand.png "$out/Resources/"
 cp "$resources"/Icons/Personal/*.svg "$out/Resources/"
 mkdir -p "$work/AppIcon.iconset"
-cp "$resources"/Assets.xcassets/AppIcon.appiconset/*.png "$work/AppIcon.iconset/"
+icon=AppIcon
+if [[ "${WAYLINE_CONFIGURATION:-release}" == debug ]]; then icon=AppIconDev; fi
+cp "$resources/Assets.xcassets/$icon.appiconset/"*.png "$work/AppIcon.iconset/"
 iconutil --convert icns "$work/AppIcon.iconset" --output "$out/Resources/WaylineCat.icns"

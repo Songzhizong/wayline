@@ -117,8 +117,12 @@ struct RouteIcon: Sendable, Equatable {
         defer { ctx.restoreGState() }
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         defer { ctx.endTransparencyLayer() }
+        #if DEBUG
+        WaylineCat.drawEngineer(in: ctx, color: .black, alpha: alpha, eyes: eyes)
+        #else
         WaylineCat.draw(in: ctx, center: CGPoint(x: 10, y: 11.5), height: 15,
                         color: CGColor(gray: 0, alpha: alpha), eyes: eyes)
+        #endif
 
         let gap: CGFloat = 1.1
         ctx.translateBy(x: 20.5, y: 7)

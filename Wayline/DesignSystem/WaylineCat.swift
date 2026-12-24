@@ -3,6 +3,7 @@ import CoreGraphics
 /// V2 artwork. Local coordinates are in points, origin at the head's centre, positive Y up.
 enum WaylineCat {
     enum Eyes { case open, blinking, closed }
+    static let orange = CGColor(srgbRed: 1, green: 0.36, blue: 0, alpha: 1)
     static let blue = CGColor(srgbRed: 0.025, green: 0.42, blue: 0.98, alpha: 1)
 
     static func draw(in context: CGContext, center: CGPoint, height: CGFloat,
@@ -42,5 +43,34 @@ enum WaylineCat {
         context.setFillColor(color)
         context.addPath(path)
         context.drawPath(using: .eoFill)
+    }
+
+    // Shared 22 × 22 pt artwork. Dock rendering scales the same silhouette.
+    static func drawEngineer(in context: CGContext, color: CGColor, alpha: CGFloat = 1, eyes: Eyes = .open) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setAlpha(alpha)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer { context.endTransparencyLayer() }
+        draw(in: context, center: CGPoint(x: 11, y: 10.5), height: 15, color: color, eyes: eyes)
+
+        let helmet = CGMutablePath()
+        helmet.addArc(center: CGPoint(x: 11, y: 12), radius: 7.5, startAngle: 0, endAngle: .pi, clockwise: false)
+        helmet.closeSubpath()
+        helmet.addRoundedRect(in: CGRect(x: 0, y: 12, width: 22, height: 2), cornerWidth: 1, cornerHeight: 1)
+        context.setBlendMode(.clear)
+        context.setLineWidth(2)
+        context.addPath(helmet)
+        context.drawPath(using: .fillStroke)
+        context.setBlendMode(.normal)
+        context.setFillColor(color)
+        context.addPath(helmet)
+        context.fillPath()
+        context.setBlendMode(.clear)
+        for x: CGFloat in [8, 13] {
+            context.addPath(CGPath(roundedRect: CGRect(x: x, y: 14.5, width: 1, height: 3.5),
+                                   cornerWidth: 0.5, cornerHeight: 0.5, transform: nil))
+        }
+        context.fillPath()
     }
 }
