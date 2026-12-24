@@ -6,15 +6,11 @@ cd "$(dirname "$0")/.."
 install=false
 case "${1:-}" in
     --install) install=true ;;
-    "") ;;
-    *) echo "usage: $0 [--install]" >&2; exit 64 ;;
+    ""|--forget-password) ;;
+    *) echo "usage: $0 [--install | --forget-password]" >&2; exit 64 ;;
 esac
 [[ $# -le 1 && $EUID != 0 ]] || { echo '请以普通用户运行，不要使用 sudo。' >&2; exit 64; }
-app=/Applications/Wayline.app
-[[ -d "$app" && ! -L "$app" ]] || { echo '请先安装官方 Wayline 到 /Applications。' >&2; exit 1; }
-arch=x86_64
-if [[ "$(sysctl -in hw.optional.arm64)" == 1 ]]; then arch=arm64; fi
-mkdir -p .build dist/local
+mkdir -p .build
 stage="$(mktemp -d "$PWD/.build/local-dmg.XXXXXXXX")"
 pending=
 cleanup() {
@@ -25,6 +21,21 @@ cleanup() {
     rm -r "$stage"
 }
 trap cleanup EXIT
+login="$HOME/Library/Keychains/login.keychain-db"
+if [[ "${1:-}" == --forget-password || -z "${WAYLINE_LOCAL_P12:-}" ]]; then
+    # Opening a specific file keychain requires the deprecated SecKeychainOpen API.
+    xcrun swiftc -swift-version 6 -suppress-warnings Scripts/LocalSigningPassword.swift -o "$stage/WaylineSigningPassword"
+fi
+if [[ "${1:-}" == --forget-password ]]; then
+    "$stage/WaylineSigningPassword" "$login" forget || { echo '无法清除密码，请检查登录钥匙串。' >&2; exit 1; }
+    echo '登录钥匙串中已无 Wayline 正式签名 P12 密码。'
+    exit 0
+fi
+app=/Applications/Wayline.app
+[[ -d "$app" && ! -L "$app" ]] || { echo '请先安装官方 Wayline 到 /Applications。' >&2; exit 1; }
+arch=x86_64
+if [[ "$(sysctl -in hw.optional.arm64)" == 1 ]]; then arch=arm64; fi
+mkdir -p dist/local
 # Only the public certificate is extracted. The temporary keychain enforces its pin.
 codesign -d --extract-certificates="$stage/cert" "$app" 2>/dev/null
 WAYLINE_BUILD_IDENTITY="$(shasum -a 1 < "$stage/cert0" | awk '{print toupper($1)}')"
@@ -84,10 +95,36 @@ if [[ -z "${WAYLINE_LOCAL_P12:-}" && ! -e "$target" && ! -L "$target" ]]; then
     p12="$pending"
 fi
 [[ -s "$p12" && -f "$p12" && -r "$p12" ]] || { echo '无法读取正式签名 P12，请检查文件和 WAYLINE_LOCAL_P12。' >&2; exit 1; }
-IFS= read -rsp '正式签名 P12 密码（仅本次使用）：' pass
-echo
-[[ -n "$pass" ]] || { echo '密码不能为空。' >&2; exit 1; }
+unset pass encoded
 encoded="$(/usr/bin/base64 < "$p12")"
+pass=
+remember=false
+can_remember=false
+if [[ -z "${WAYLINE_LOCAL_P12:-}" ]]; then
+    if pass="$("$stage/WaylineSigningPassword" "$login" read)"; then
+        # Check the same encrypted snapshot we will import. Never retry a failed build.
+        if printf '%s' "$encoded" | /usr/bin/base64 -D |
+            WAYLINE_SIGNING_PASSWORD="$pass" /usr/bin/openssl pkcs12 -noout -passin env:WAYLINE_SIGNING_PASSWORD 2>/dev/null; then
+            echo '已从登录钥匙串读取正式签名密码。'
+        else
+            echo '已保存的密码无法解锁当前 P12，请重新输入。' >&2
+            pass=
+            can_remember=true
+        fi
+    elif [[ $? == 2 ]]; then
+        can_remember=true
+    else
+        echo '无法读取登录钥匙串，请手动输入密码。' >&2
+    fi
+fi
+if [[ -z "$pass" ]]; then
+    IFS= read -rsp '正式签名 P12 密码：' pass
+    echo
+    [[ -n "$pass" ]] || { echo '密码不能为空。' >&2; exit 1; }
+    if "$can_remember" && IFS= read -rp '是否将密码记入本机登录钥匙串？[Y/n] ' choice; then
+        case "$choice" in ""|y|Y|yes|YES) remember=true ;; esac
+    fi
+fi
 WAYLINE_SIGNING_PASSWORD="$pass" WAYLINE_SIGNING_P12="$encoded" \
     ./Scripts/with-release-keychain.sh /bin/bash -eu -c '
         if [[ -n "$2" ]]; then
@@ -102,6 +139,13 @@ WAYLINE_SIGNING_PASSWORD="$pass" WAYLINE_SIGNING_P12="$encoded" \
         ./Scripts/build.sh --local-release "$1"
         ./Scripts/dmg.sh --local "$1"
     ' local "$arch" "$pending" "$target"
+if "$remember"; then
+    if printf '%s' "$pass" | "$stage/WaylineSigningPassword" "$login" save; then
+        echo '正式签名密码已保存到登录钥匙串。'
+    else
+        echo '密码未能保存到登录钥匙串，本次打包已完成。' >&2
+    fi
+fi
 unset pass encoded
 image="$(cat "$stage/image-path")"
 if "$install"; then
