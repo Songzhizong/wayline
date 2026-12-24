@@ -1,6 +1,7 @@
 """Run with python3 -IB Tests/test_signing.py. No access to the real keychain."""
 from pathlib import Path
 import io
+import runpy
 import sys
 import tempfile
 import unittest
@@ -66,6 +67,33 @@ class SigningTests(unittest.TestCase):
                     signing.main()
             self.assertEqual((Path(tmp) / "release-identity").read_text().strip(), "A")
         self.create_identity.assert_not_called()
+
+    def test_release_keychain_is_separate_from_local_state(self):
+        pin = "A" * 40
+        env = {"WAYLINE_RELEASE_KEYCHAIN": "temporary", "WAYLINE_BUILD_IDENTITY": pin}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(signing, "STATE", Path(tmp)), \
+                patch.dict(signing.os.environ, env), patch.object(sys, "stdout", io.StringIO()) as printed, \
+                patch.object(sys, "argv", ["signing.py", "--initialize", "--release"]):
+            self.inventory.return_value = ({pin}, {pin: True})
+            signing.main()
+            self.inventory.assert_called_once_with("Wayline Release Signing", ("temporary",))
+            self.assertEqual(printed.getvalue(), pin + "\n")
+            for identities in [(set(), {}), ({pin}, {pin: False}), ({pin, "B"}, {pin: True})]:
+                self.inventory.return_value = identities
+                with self.assertRaises(SystemExit):
+                    signing.main()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.create_identity.assert_not_called()
+
+    def test_release_must_increase_both_versions(self):
+        check = runpy.run_path(str(Path(signing.__file__).with_name("release-baseline.py")))["check_upgrade"]
+        def validate(version, build):
+            check({"CFBundleShortVersionString": version, "CFBundleVersion": build}, "0.1.9", "19")
+
+        validate("0.1.10", "20")
+        for version, build in [("0.1.9", "20"), ("0.1.8", "20"), ("0.2.0", "19"), ("0.2.0", "18")]:
+            with self.assertRaises(SystemExit):
+                validate(version, build)
 
     def test_no_silent_replacement(self):
         for matches, certs, pin, initialize in [

@@ -21,10 +21,10 @@ def output(*args):
     return subprocess.check_output(args, text=True)
 
 
-def inventory():
-    identities = output(SECURITY, "find-identity", "-p", "codesigning")
-    matches = set(re.findall(r'\b([A-F0-9]{40}) "' + NAME + '"', identities))
-    pem = output(SECURITY, "find-certificate", "-a", "-c", NAME, "-p")
+def inventory(name=NAME, keychains=()):
+    identities = output(SECURITY, "find-identity", "-p", "codesigning", *keychains)
+    matches = set(re.findall(r'\b([A-F0-9]{40}) "' + re.escape(name) + '"', identities))
+    pem = output(SECURITY, "find-certificate", "-a", "-c", name, "-p", *keychains)
     certs = {}
     for block in re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem, re.S):
         der = ssl.PEM_cert_to_DER_cert(block)
@@ -100,6 +100,16 @@ def main():
     mode.add_argument("--select", type=str.upper)
     parser.add_argument("--release", action="store_true", help="pin the local DMG publisher")
     args = parser.parse_args()
+    chain = os.environ.get("WAYLINE_RELEASE_KEYCHAIN")
+    if chain is not None:
+        expected = os.environ.get("WAYLINE_BUILD_IDENTITY", "")
+        if args.select or not chain or not re.fullmatch("[A-F0-9]{40}", expected):
+            sys.exit("缺少有效的云端发布身份。")
+        matches, certs = inventory("Wayline Release Signing", (chain,))
+        if matches != {expected} or not certs.get(expected):
+            sys.exit("临时钥匙串中的发布身份无效或与指定指纹不符。")
+        print(expected)
+        return
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     record = STATE / "identity"

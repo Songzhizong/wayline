@@ -4,7 +4,7 @@
 
 适用于 macOS 15 及更高版本。下载对应芯片的 Apple-Silicon 或 Intel DMG，核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。安装无需开发工具、构建证书或私钥。请通过独立可信渠道核对 SHA-256。安装说明在 DMG 和同版本的外置文本中，内容由[安装模板](../Configuration/DiskImage/Install.txt)生成。
 
-Wayline 使用本地自签名，未获 Apple Developer ID 签名或公证。系统可能拦截从网上下载的应用或后台服务。确认来源、文件完整性及警告原因后，按 [Apple 的单应用放行说明](https://support.apple.com/zh-cn/102445)操作。请勿关闭 Gatekeeper、移除隔离属性或安装信任根。若明确报告损坏、恶意软件、签名不匹配或管理策略禁止，请停止安装。主应用放行不代表后台服务获准运行。详见[授权与恢复](system-proxy.md#首次安装正式版)。
+Wayline 使用自签名，未获 Apple Developer ID 签名或公证。系统可能拦截从网上下载的应用或后台服务。确认来源、文件完整性及警告原因后，按 [Apple 的单应用放行说明](https://support.apple.com/zh-cn/102445)操作。请勿关闭 Gatekeeper、移除隔离属性或安装信任根。若明确报告损坏、恶意软件、签名不匹配或管理策略禁止，请停止安装。主应用放行不代表后台服务获准运行。详见[授权与恢复](system-proxy.md#首次安装正式版)。
 
 如果首次拦截发生在打开 DMG 时，先点「完成」，用镜像旁的校验文件核对下载，然后查看「隐私与安全性」是否为这个镜像提供「仍要打开」。复制到「应用程序」后，系统还可能单独评估应用。缺少例外选项时联系发布者或设备管理员。自签名分发无法保证免提示打开。
 
@@ -31,9 +31,9 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 ## 身份连续性
 
-[签名脚本](../Scripts/signing.py)首次打包会在当前用户的 `~/Library/Application Support/WaylineBuild/release-identity` 记录发布证书公开指纹。切换开发身份不改变此记录。打包时如有冲突，先核对历史安装包和原证书，再用 `python3 -I Scripts/signing.py --select 原指纹` 恢复。公用发布渠道应始终在同一签名环境构建，另一个用户或电脑会建立自己的记录。新生成的私钥标记为不可导出，切勿把公开指纹当成签名备份。
+本机直接运行 `dmg.sh` 时，[签名脚本](../Scripts/signing.py)首次打包会在当前用户的 `~/Library/Application Support/WaylineBuild/release-identity` 记录发布证书公开指纹。切换开发身份不改变此记录。打包时如有冲突，先核对历史安装包和原证书，再用 `python3 -I Scripts/signing.py --select 原指纹` 恢复。本机自动生成的开发私钥不可导出。不同用户或电脑各有记录，公开指纹无法恢复私钥。云端发布独立使用加密 P12 和指定的公开指纹，临时钥匙串不会读写上述本机身份记录。
 
-确需更换身份时，保留原版并通知接收者先通过旧版恢复网络、移除服务。记录并核对新旧证书指纹，归档本机旧 release-identity，显式选择新身份后重新打包。新证书即便同名也无法继承旧版 Helper 的信任。
+确需更换身份时，保留原版并通知接收者先通过旧版恢复网络、移除服务。核对新旧证书指纹，保留旧签名环境和旧版 DMG，按下方首次迁移步骤操作。新证书即便同名也无法继承旧版 Helper 的信任。
 
 若不同签名的新版已经覆盖安装，先按[旧服务移除条件](system-proxy.md#更新与卸载)操作。原安装包的内外安装说明均含旧证书指纹。本机自行构建旧 DMG 时，也可向原构建者核实当时的发布记录 `~/Library/Application Support/WaylineBuild/release-identity`。
 
@@ -79,23 +79,48 @@ go test -count=1 -mod=vendor .
 
 ## GitHub Release 与在线升级
 
-公开仓库可直接在签名 Mac 上从干净的发布标签构建，运行下方命令创建同样的发布草稿。以下 Bash 命令从版本配置读取当前版本和构建号，远程标签应已指向当前提交。
+### 一次性配置
+
+[发布工作流](../.github/workflows/release.yml)手动启动，使用 GitHub 标准 macOS 托管机打包，在独立 Ubuntu 任务中创建草稿。公开仓库的[标准托管机运行时间免费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。无需自托管 Runner 或 Apple 开发者会员。仅发布维护者需要以下配置。贡献者照常执行 `./Scripts/build.sh`。
+
+1. 在可信 Mac 的仓库根目录运行 `./Scripts/create-release-identity.sh` **一次**。在密码管理器中生成并保存至少 24 位的随机英文字母和数字组合，在终端输入两次。脚本在仓库外生成十年期自签名证书与加密私钥包，拒绝覆盖已有文件。把 P12 另做离线备份，与密码分开保管。记录输出中等号后的 40 位大写指纹。
+2. 在仓库 Settings → Actions → General 启用 Actions，允许 GitHub 官方 Actions。默认令牌保留只读，工作流仅在创建草稿的任务申请 `contents: write`。在 Rules → Rulesets 保护默认分支及 `v*` 标签，限制发布标签的创建、更新与删除。审查所有将运行的构建脚本、依赖和工作流。
+3. 在 Settings → Environments 新建或修改 `release-signing`。在 Deployment branches and tags 选择 Selected branches and tags，仅添加默认**分支**（当前为 `main`），不要放行标签或 PR。启用 Required reviewers，选择发布维护者。单人维护且自己审批时保留允许自审。多人维护时建议独立审批。不要把发布密钥放在普通仓库变量或 PR 工作流里。参见 [GitHub 环境保护](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
+4. 在该环境配置下表四项。旧指纹仅首次换证使用。核对本机记录与已发布安装说明一致。已有旧环境时先确认新工作流已在受保护的默认分支生效，再放入秘密。
+
+| 类型 | 名称 | 内容 |
+| --- | --- | --- |
+| Environment secret | `WAYLINE_SIGNING_P12` | 加密 P12 的单行 Base64 |
+| Environment secret | `WAYLINE_SIGNING_PASSWORD` | 创建 P12 时输入的密码 |
+| Environment variable | `WAYLINE_RELEASE_FINGERPRINT` | 新证书公开指纹 |
+| Environment variable | `WAYLINE_PREVIOUS_FINGERPRINT` | 上一公开正式版的旧证书指纹 |
+
+在原发布 Mac 上可用以下命令分别复制旧指纹和加密包。先粘贴旧指纹，再执行括号内的整段命令复制加密包。使用可信设备，避免同步剪贴板或记录剪贴板历史。最后一行清空剪贴板。不要把密码或 Base64 写入命令、日志或聊天。
 
 ```bash
-set -euo pipefail
-./Scripts/dmg.sh
-version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
-build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
-base="dist/Wayline-$version-$build"
-./Scripts/test-update-image.sh "$base"-{Apple-Silicon,Intel}.dmg
-gh release create "v$version" --verify-tag --draft --generate-notes \
-  "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
-  "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS}
+dir="$HOME/Library/Application Support/WaylineBuild"
+tr -d '[:space:]' < "$dir/release-identity" | pbcopy
+(
+  set -eo pipefail
+  encoded="$(/usr/bin/base64 < "$HOME/Library/Application Support/WaylineBuild/official/Wayline-Release.p12" | tr -d '[:space:]')"
+  test -n "$encoded"
+  printf '%s' "$encoded" | pbcopy
+)
+pbcopy < /dev/null
 ```
 
-采用 Actions 构建时，在隔离的正式签名 Mac 上以持有原证书的用户安装自托管 macOS Actions runner，添加标签 `wayline-signing`。运行环境需具备本地打包所用的 Swift、Go、Python 和可用的代码签名身份。为仓库配置 `release-signing` Environment，变量 `WAYLINE_RELEASE_FINGERPRINT` 填已有 DMG 对应的证书指纹。限制发布标签的创建者和环境的可部署标签，并确保签名 runner 仅接受可信工作流；runner 标签本身只负责调度。公开仓库的签名机隔离要求见 [GitHub Actions 安全说明](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)。该私钥不可导出。
+使用已登录且确认目标仓库的 GitHub CLI 时，也可用 `/usr/bin/base64 < "$dir/official/Wayline-Release.p12" | gh secret set WAYLINE_SIGNING_P12 --env release-signing` 直接传入加密包。密码用 `gh secret set WAYLINE_SIGNING_PASSWORD --env release-signing` 交互输入。
 
-发布时同步更新 Configuration 下两份应用元数据的版本与构建号，每次正式发布递增三段版本号。推送对应的 `v主.次.修订` 标签后，通过 GitHub CLI 按标签启动工作流，例如 `gh workflow run release.yml --ref v0.1.3`。工作流需先存在于默认分支。签名机校验标签和指纹，测试、构建并回挂两份 DMG。GitHub 托管的发布任务复核校验和并生成草稿，含安装说明、校验文件、内核源码与许可，标签提供主工程源码。检查草稿后发布为最新正式版。已存在同名发布时工作流会失败，保留原附件。
+### 运行发布
+
+1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。合并到默认分支后，为待发布提交推送对应的 `v主.次.修订` 标签。执行工作流时它须指向默认分支当前提交。标签本身不会触发签名。
+2. 打开 Actions → Build Wayline Release → Run workflow，使用默认分支。**从旧本机证书首次迁移**时同时勾选 `rotate_signer` 与 `allow_helper_change`。此时旧 DMG 和旧 Helper 必须符合旧指纹，候选包必须符合新指纹。普通版本两个选项均关闭。若有意改变 Helper，核实差异后仅勾选 `allow_helper_change`。
+3. 核对提交、标签和工作流后批准环境部署。工作流从 go.mod 选择 Go，运行测试，把证书导入临时钥匙串，构建并回挂两个镜像、校验更新包，退出时删除临时钥匙串。只有选定的安装包、校验文件、说明、内核源码包及许可进入发布任务。任务再次检查标签和摘要后创建草稿，不覆盖已有版本。
+4. 检查 Release 草稿及源码入口后手动发布为最新正式版。换证版需明确提示使用旧证书的用户先在旧版恢复网络、移除服务，再手动安装并重新授权。旧客户端不能跨证书自动更新，后续直接跳过迁移版本的用户也需手动安装。确认新版本已成为最新正式版后，删除环境变量 `WAYLINE_PREVIOUS_FINGERPRINT`，保留原始备份。此后换电脑只需有相应 GitHub 权限。
+
+本地可运行 `./Scripts/test-release-signing.sh` 以一次性证书测试导入、错误指纹拦截、实际签名及清理。此测试不使用正式秘密。云端配置和真实跨版本安装需另行验证。
+
+### 在线升级
 
 从「设置 → 关于 → 检查更新」查询最新公开正式版。安装在 /Applications 的正式版可下载与芯片匹配的 DMG，核对发布签名、版本、构建号和架构。默认手动检查并确认下载，可独立开启每日后台检查和下载。侧栏与菜单栏共享进度；已验证的安装包缓存在本机，重新打开应用可继续安装。仅在用户选择「重启并更新」并确认后复验安装包、备份当前应用、恢复网络、原子替换并重启。从 0.1.2 发起在线升级时，若已安装的 Helper 与新版各架构签名代码及任务配置一致，会保留原服务和授权。升级前正在接管的系统代理会在重启后按端口、权限与运行时检查重新接管，日常启动偏好保持原值。服务变化时仍注销旧服务并按新版提示重新授权。0.1.1 发起的升级沿用该旧版的注销流程。应用目录需允许当前用户替换文件，否则从发布页下载并使用 Finder 安装。首次从尚无在线安装功能的旧版升级时也需要手动安装。工程开发版只查询版本。更新链路尚待真实 GitHub Release 和两台目标架构的 Mac 联测。
 

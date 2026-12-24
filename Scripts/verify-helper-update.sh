@@ -4,6 +4,8 @@ set -euo pipefail
 export LC_ALL=C
 prior="$1" app="$2" leaf="$3" arch="$4"
 [[ "$leaf" =~ ^[[:xdigit:]]{40}$ && ( "$arch" == arm64 || "$arch" == x86_64 ) ]]
+previous="${WAYLINE_PREVIOUS_FINGERPRINT:-$leaf}"
+[[ "$previous" =~ ^[A-F0-9]{40}$ ]]
 work="$(mktemp -d)"
 mounted=false
 cleanup() {
@@ -13,13 +15,13 @@ cleanup() {
 trap cleanup EXIT
 # A private copy avoids detaching a volume opened by the user.
 cp -c "$prior" "$work/base.dmg" || cp "$prior" "$work/base.dmg"
-codesign --verify --strict -R="identifier \"local.wayline.image\" and certificate leaf = H\"$leaf\"" "$work/base.dmg"
+codesign --verify --strict -R="identifier \"local.wayline.image\" and certificate leaf = H\"$previous\"" "$work/base.dmg"
 mkdir "$work/mount"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/base.dmg"
 mounted=true
 old="$work/mount/Wayline.app"
 fingerprint() {
-    local binary="$1/Contents/Helpers/WaylineHelper" info hash
+    local binary="$1/Contents/Helpers/WaylineHelper" info hash leaf="$2"
     [[ "$(lipo -archs "$binary")" == "$arch" ]] || return 1
     codesign --verify --strict -R="identifier \"local.wayline.helper\" and certificate leaf = H\"$leaf\"" "$binary" || return 1
     info="$(codesign -dvvv "$binary" 2>&1)" || return 1
@@ -27,16 +29,17 @@ fingerprint() {
     [[ "$hash" =~ ^[[:xdigit:]]{40}$ ]] || return 1
     echo "$hash"
 }
-before="$(fingerprint "$old")"
-after="$(fingerprint "$app")"
+before="$(fingerprint "$old" "$previous")"
+after="$(fingerprint "$app" "$leaf")"
 plist=Contents/Resources/local.wayline.helper.plist
 # Missing or unreadable files are verification failures, even for intentional changes.
 old_config="$(shasum -a 256 < "$old/$plist")"
 new_config="$(shasum -a 256 < "$app/$plist")"
 result="可沿用已有授权"
 changed=false
-if [[ "$before" != "$after" || "$old_config" != "$new_config" ]]; then
+if [[ "$previous" != "$leaf" || "$before" != "$after" || "$old_config" != "$new_config" ]]; then
     changes=()
+    if [[ "$previous" != "$leaf" ]]; then changes+=("发布证书（需用旧版移除服务并手动安装）"); fi
     if [[ "$before" != "$after" ]]; then changes+=("Helper 签名代码"); fi
     if [[ "$old_config" != "$new_config" ]]; then changes+=("launchd 配置"); fi
     result="${changes[*]}已变，使用系统代理的用户升级时需要重新授权"

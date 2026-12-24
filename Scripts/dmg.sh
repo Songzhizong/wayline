@@ -31,7 +31,7 @@ cp "$arm/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 
 export PYTHONPATH="$PWD/.build/dmg-tools"
 if ! python3 -c 'import ds_store, mac_alias' 2>/dev/null; then
-    python3 -m pip install --target "$PYTHONPATH" ds_store==1.3.4 mac_alias==2.2.4
+    python3 -m pip install --target "$PYTHONPATH" --only-binary=:all: --require-hashes -r "$layout/requirements.txt"
 fi
 xcrun swift "$layout/Background.swift" "$stage/install.tiff"
 baseline="${WAYLINE_BASELINE_DIR:-$stage/baseline}"

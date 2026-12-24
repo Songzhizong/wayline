@@ -2,7 +2,7 @@
 set -euo pipefail
 out="$1"
 cd "$(dirname "$0")/.."
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 core=WaylineCore/.build/WaylineCore
 mkdir -p "$out/Helpers" "$out/Resources"
 if [[ -n "${WAYLINE_SLICE:-}" && "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then

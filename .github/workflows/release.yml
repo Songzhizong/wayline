@@ -2,8 +2,12 @@ name: Build Wayline Release
 on:
   workflow_dispatch:
     inputs:
+      rotate_signer:
+        description: "更换发布证书（仅首次迁移，需手动升级）"
+        type: boolean
+        default: false
       allow_helper_change:
-        description: "Allow an intentional Helper change requiring administrator authorization"
+        description: "确认 Helper 变化及管理员重新授权"
         type: boolean
         default: false
 
@@ -16,44 +20,84 @@ concurrency:
 
 jobs:
   package:
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     environment: release-signing
-    runs-on: [self-hosted, macOS, wayline-signing]
+    runs-on: macos-26
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Verify release tag and signing identity
-        env:
-          WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
+          fetch-depth: 0
+      - name: Verify version and matching tag at the selected commit
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
+          build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
+          grep -Fx "MARKETING_VERSION = $version" Configuration/Base.xcconfig
+          grep -Fx "CURRENT_PROJECT_VERSION = $build" Configuration/Base.xcconfig
+          [[ "$(git rev-parse --verify "refs/tags/v$version^{commit}")" == "$GITHUB_SHA" ]]
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: WaylineCore/go.mod
+          cache: false
+      - name: Test and prepare dependencies before importing secrets
         run: |
           set -eu
-          test -n "$WAYLINE_BUILD_IDENTITY"
-          test "$(python3 -I Scripts/signing.py --release)" = "$WAYLINE_BUILD_IDENTITY"
-          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
-          test "$GITHUB_REF_NAME" = "v$version"
-      - name: Test and build both disk images
-        id: package
+          swift --version
+          go version
+          mkdir -p .build/baseline
+          python3 -I Scripts/release-baseline.py .build/baseline --check-version
+          ./Scripts/test.sh
+          python3 -IB Tests/test_signing.py
+          ./Scripts/test-release-signing.sh
+          python3 -m pip install --target .build/dmg-tools --only-binary=:all: --require-hashes -r Configuration/DiskImage/requirements.txt
+      - name: Build, sign and verify both disk images
         shell: bash
         env:
           WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
+          WAYLINE_SIGNING_P12: ${{ secrets.WAYLINE_SIGNING_P12 }}
+          WAYLINE_SIGNING_PASSWORD: ${{ secrets.WAYLINE_SIGNING_PASSWORD }}
+          WAYLINE_PREVIOUS_FINGERPRINT: ${{ vars.WAYLINE_PREVIOUS_FINGERPRINT }}
+          WAYLINE_ALLOW_HELPER_CHANGE: ${{ inputs.allow_helper_change }}
+          ROTATE: ${{ inputs.rotate_signer }}
+          WAYLINE_BASELINE_DIR: ${{ github.workspace }}/.build/baseline
         run: |
-          ./Scripts/test.sh
-          WAYLINE_ALLOW_HELPER_CHANGE="${{ inputs.allow_helper_change }}" ./Scripts/dmg.sh
-          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
+          set -euo pipefail
+          if [[ "$ROTATE" == true ]]; then
+            [[ "$WAYLINE_PREVIOUS_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]
+            [[ "$WAYLINE_PREVIOUS_FINGERPRINT" != "$WAYLINE_BUILD_IDENTITY" && "$WAYLINE_ALLOW_HELPER_CHANGE" == true ]]
+          else
+            unset WAYLINE_PREVIOUS_FINGERPRINT
+          fi
+          ./Scripts/with-release-keychain.sh bash -eu -c '
+            ./Scripts/dmg.sh
+            ./Scripts/test-update-image.sh dist/*.dmg
+          '
+      - name: Select verified files
+        id: package
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
           build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
-          base="dist/Wayline-$version-$build"
-          ./Scripts/test-update-image.sh "$base-Apple-Silicon.dmg" "$base-Intel.dmg"
+          base="dist/Wayline-${TAG#v}-$build"
           assets="$(mktemp -d "$RUNNER_TEMP/wayline-release.XXXXXXXX")"
           cp "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
             "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS} "$assets/"
           echo "assets=$assets" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wayline-release
           path: ${{ steps.package.outputs.assets }}
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
 
   release:
     needs: package
@@ -61,17 +105,30 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: wayline-release
           path: dist
       - name: Verify and create draft
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+          ROTATE: ${{ inputs.rotate_signer }}
+          HELPER: ${{ inputs.allow_helper_change }}
         run: |
           set -euo pipefail
           cd dist
           sha256sum -c Wayline-*-SHA256SUMS
-          guide="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/distribution.md"
-          printf '请选择与本机芯片匹配的 Apple Silicon 或 Intel DMG，核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。本版使用自签名，首次打开应用时 macOS 可能提示无法验证。\n\n[在线阅读安装说明（无需打开 DMG）](%s)\n' "$guide" > "$RUNNER_TEMP/wayline-notes.md"
-          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${GITHUB_REF_NAME#v}"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          guide="https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/distribution.md"
+          {
+            if [[ "$ROTATE" == true ]]; then
+              echo '**本版更换签名证书，旧版无法在线升级。请先用旧版恢复网络、移除已安装的系统服务并退出，再手动安装新版，按提示重新授权。**'
+              echo
+            elif [[ "$HELPER" == true ]]; then
+              echo '系统代理用户请做好重新授权的准备。'
+              echo
+            fi
+            printf '请选择与本机芯片匹配的 DMG 并核对 SHA-256。本版使用自签名，首次打开时 macOS 可能提示无法验证。\n\n[在线阅读安装说明](%s)\n' "$guide"
+          } > "$RUNNER_TEMP/wayline-notes.md"
+          gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${TAG#v}"
