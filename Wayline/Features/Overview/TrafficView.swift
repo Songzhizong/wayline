@@ -13,11 +13,15 @@ struct TrafficView: View {
         let id: Int
         let down: Double
         let up: Double
+        let kind: LocalProxy.SampleKind
+        // Separate series prevent Charts from joining the two lines across the plot.
+        var downloadSeries: Int { 0 }
+        var uploadSeries: Int { 1 }
     }
 
     private func history(at date: Date) -> [Sample] {
         guard let start = model.started else {
-            return [Sample(id: 0, down: 0, up: 0), Sample(id: Self.historySeconds, down: 0, up: 0)]
+            return (0...Self.historySeconds).map { Sample(id: $0, down: 0, up: 0, kind: .missing) }
         }
         let elapsed = Int(date.timeIntervalSince(start))
         return (0...Self.historySeconds).map { index in
@@ -25,8 +29,9 @@ struct TrafficView: View {
             let beforeReset = model.trafficClearedAt.map { reset in
                 date.addingTimeInterval(Double(tick - elapsed)) < reset
             } ?? false
-            let (down, up) = tick < 0 || beforeReset ? (0.0, 0.0) : model.traffic(tick)
-            return Sample(id: index, down: down, up: up)
+            guard tick >= 0, !beforeReset else { return Sample(id: index, down: 0, up: 0, kind: .missing) }
+            let (rate, kind) = model.local?.chartRate(at: tick, through: elapsed) ?? (model.traffic(tick), .measured)
+            return Sample(id: index, down: rate.down, up: rate.up, kind: kind)
         }
     }
 
@@ -47,9 +52,11 @@ struct TrafficView: View {
                         .foregroundStyle(.linearGradient(colors: [theme.materials.chartFill, .clear],
                                                          startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
-                    LinePlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "下载"), \.down))
+                    LinePlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "下载"), \.down),
+                             series: .value(String(localized: "下载"), \.downloadSeries))
                         .foregroundStyle(theme.colors.accent).interpolationMethod(.monotone)
-                    LinePlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "上传"), \.up))
+                    LinePlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "上传"), \.up),
+                             series: .value(String(localized: "上传"), \.uploadSeries))
                         .foregroundStyle(theme.colors.mint).interpolationMethod(.monotone)
                 }
                 .chartXScale(domain: 0...Self.historySeconds)
@@ -59,6 +66,11 @@ struct TrafficView: View {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { value in
                         AxisGridLine(stroke: StrokeStyle(dash: [3,3])).foregroundStyle(theme.materials.controlBorder)
 
+                    }
+                }
+                .chartOverlay { proxy in
+                    if model.started != nil, !paused, !activity.occluded {
+                        Inspector(proxy: proxy, samples: values, date: context.date, model: model)
                     }
                 }
                 Divider()
@@ -74,6 +86,87 @@ struct TrafficView: View {
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).lineLimit(1).minimumScaleFactor(0.75)
                     .help(model.local == nil ? String(localized: "最近 60 秒内的模拟流量", table: "Overview") : String(localized: "当前内核会话累计流量", table: "Overview"))
             }
+        }
+    }
+
+    private struct Inspector: View {
+        @Environment(\.wayline) private var theme
+        @State private var selection: Int?
+        private let readoutWidth: CGFloat = 132
+        let proxy: ChartProxy
+        let samples: [Sample]
+        let date: Date
+        let model: OverviewModel
+
+        var body: some View {
+            GeometryReader { geometry in
+                if let anchor = proxy.plotFrame {
+                    let plot = geometry[anchor]
+                    Color.clear.contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            guard case let .active(point) = phase, plot.contains(point),
+                                  let value = proxy.value(atX: point.x - plot.minX, as: Double.self) else {
+                                selection = nil
+                                return
+                            }
+                            selection = min(historySeconds, max(0, Int(value.rounded())))
+                        }
+                    if let selection, let x = proxy.position(forX: selection) {
+                        let sample = samples[selection]
+                        let center = plot.minX + x
+                        ZStack(alignment: .topLeading) {
+                            Rectangle().fill(theme.colors.ink.opacity(0.45))
+                                .frame(width: 1, height: plot.height)
+                                .position(x: center, y: plot.midY)
+                            if sample.kind != .missing {
+                                marker(sample.down, theme.colors.accent, center, plot)
+                                marker(sample.up, theme.colors.mint, center, plot)
+                            }
+                            let offset = readoutWidth / 2 + 10
+                            readout(sample)
+                                .position(x: center + (center < plot.midX ? offset : -offset), y: plot.midY)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func marker(_ value: Double, _ color: Color, _ x: CGFloat, _ plot: CGRect) -> some View {
+            if let y = proxy.position(forY: value) {
+                Circle().fill(color).overlay(Circle().stroke(.background, lineWidth: 1.5))
+                    .frame(width: 8, height: 8).position(x: x, y: plot.minY + y)
+            }
+        }
+
+        private func readout(_ sample: Sample) -> some View {
+            let time = date.addingTimeInterval(Double(sample.id - historySeconds))
+            let appearance = model.settings.settings.appearance
+            return VStack(spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(time, format: .dateTime.hour().minute().second())
+                    if sample.kind == .estimated { Text("估算", tableName: "Overview") }
+                }.foregroundStyle(theme.colors.muted)
+                if sample.kind == .missing {
+                    Text("无数据", tableName: "Overview")
+                } else {
+                    HStack {
+                        Image(systemName: "arrow.down").foregroundStyle(theme.colors.accent)
+                        Spacer()
+                        Text(verbatim: appearance.rate(sample.down))
+                    }
+                    HStack {
+                        Image(systemName: "arrow.up").foregroundStyle(theme.colors.mint)
+                        Spacer()
+                        Text(verbatim: appearance.rate(sample.up))
+                    }
+                }
+            }
+            .font(theme.fonts.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 9).padding(.vertical, 5).frame(width: readoutWidth)
+            .background(.background, in: RoundedRectangle(cornerRadius: theme.metrics.fieldRadius))
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.fieldRadius).stroke(theme.colors.line))
         }
     }
 
