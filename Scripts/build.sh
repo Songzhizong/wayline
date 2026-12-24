@@ -19,8 +19,8 @@ case "${1:-}" in
             slices=(x86_64 arm64)
         fi
         ;;
-    --release)
-        if [[ $# == 1 ]]; then
+    --release|--local-release)
+        if [[ "$1" == --release && $# == 1 ]]; then
             "$0" --release arm64
             exec "$0" --release x86_64
         fi
@@ -28,6 +28,10 @@ case "${1:-}" in
         export WAYLINE_SLICE="$2"
         slices=("$2")
         product=".build/release/$2/Wayline.app"
+        if [[ "$1" == --local-release ]]; then
+            [[ -n "${WAYLINE_RELEASE_KEYCHAIN:-}" && -n "${WAYLINE_LOCAL_STAGE:-}" ]]
+            product="$WAYLINE_LOCAL_STAGE/Wayline.app"
+        fi
         options=(-O -whole-module-optimization -num-threads 4)
         export WAYLINE_CONFIGURATION=release
         ;;
@@ -72,7 +76,11 @@ else
 fi
 cp Configuration/CommandLineInfo.plist "$out/Info.plist"
 appID=local.wayline.app
-if [[ "${1:-}" != --release ]]; then
+if [[ "${1:-}" == --local-release ]]; then
+    plutil -replace CFBundleShortVersionString -string "$WAYLINE_LOCAL_VERSION" "$out/Info.plist"
+    plutil -replace CFBundleVersion -string "$WAYLINE_LOCAL_BUILD" "$out/Info.plist"
+    plutil -insert WaylineLocalBuild -string "$WAYLINE_LOCAL_STAMP" "$out/Info.plist"
+elif [[ "${1:-}" != --release ]]; then
     appID=local.wayline.app.dev
     plutil -replace CFBundleIdentifier -string "$appID" "$out/Info.plist"
     plutil -insert WaylineDevelopmentRoot -string "$PWD/Local" "$out/Info.plist"
@@ -82,7 +90,15 @@ if [[ "$WAYLINE_CONFIGURATION" == debug ]]; then
 else
     bash Scripts/package-resources.sh "$work/Wayline/Resources" "$out" "$work"
     ./Scripts/embed-core.sh "$out"
-    ./Scripts/embed-helper.sh "$out"
+    if [[ "$1" == --local-release && "${WAYLINE_LOCAL_REUSE_HELPER:-}" == 1 ]]; then
+        install -m 755 "$WAYLINE_LOCAL_BASE/Contents/Helpers/WaylineHelper" "$out/Helpers/"
+        install -m 644 "$WAYLINE_LOCAL_BASE/Contents/Resources/local.wayline.helper.plist" "$out/Resources/"
+    else
+        ./Scripts/embed-helper.sh "$out"
+        if [[ "$1" == --local-release ]]; then
+            plutil -insert WaylineLocalHelper -bool YES "$out/Info.plist"
+        fi
+    fi
 fi
 codesign --force --options runtime --timestamp=none --sign "$identity" "$product"
 codesign --verify --strict --all-architectures \

@@ -8615,6 +8615,23 @@
         }
       }
     },
+    "本地构建" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local build"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地构建"
+          }
+        }
+      }
+    },
     "本地代理仅支持回环监听，启动前请关闭局域网连接。" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -43,7 +43,12 @@ private struct BuildInfo {
     #if DEBUG
     let channel = String(localized: "开发版")
     #else
-    let channel = String(localized: "正式版")
+    var channel: String {
+        guard let stamp = Bundle.main.object(forInfoDictionaryKey: "WaylineLocalBuild") as? String else {
+            return String(localized: "正式版")
+        }
+        return String(localized: "本地构建", table: "Settings") + " " + stamp
+    }
     #endif
 
     var summary: String {

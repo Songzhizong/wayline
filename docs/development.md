@@ -5,7 +5,7 @@
 仓库包含[实验源码](../Experiments/README.md)和[研究记录](research/README.md)，不依赖同级目录、原对话或之前设备的产物。使用普通用户，在非同步、本机可写的目录克隆。正式应用所用的用户订阅、代理密码和服务批准均不会随 Git 迁移。
 
 1. 在 macOS 15+ 安装 Command Line Tools 或完整 Xcode。用 `xcode-select -p`、`xcrun --sdk macosx --show-sdk-version`、`swift --version` 和 `uname -m` 记录环境。Swift 6 即可开始[只读网络实验](../Experiments/Network/README.md)。
-2. 首次运行 `./Scripts/build.sh` 会自动准备[本地代码签名](#本地代码签名)。不要从仓库导入私钥。重新构建后验证双向签名，旧机器的系统批准不可复用。
+2. 首次运行 `./Scripts/build.sh` 会自动准备[本地代码签名](#本地代码签名)。不要从仓库导入私钥。重新构建后验证双向签名，旧机器的系统批准不可复用。需要在新 Mac 上构建正式签名的本地 DMG 时，按[证书迁移引导](distribution.md#迁移正式签名证书)操作。
 3. 构建正式内核需要 Go。DNS 和出站实验还需要 Python 3、clang、sandbox-exec，实验精确锁定 Go 1.27.5 和 mihomo v1.19.35。用 `go version`、`python3 --version` 核对。仅需 Swift 观察或 XPC 时可跳过 Go 实验。
 4. 在仓库根目录按需运行下列命令。首次准备依赖可能联网，受限环境请在实验前准备可信模块缓存。依赖校验失败时先排查缓存和工具版本，不放宽回环沙箱。
 
@@ -37,6 +37,8 @@
 开发构建使用 SwiftPM 增量编译主应用，在 `.build/debug-app/` 中保留源码快照和各架构的编译产物。默认构建与 `--universal` 共用相同架构的缓存。首次按架构编译后，修改 Swift 文件会重编该文件及受影响的依赖方，再链接、打包并签名。开发打包在 `.build/debug-packaging/` 中按架构缓存已签名的 WaylineCore（含 GeoIP 和摘要）及 Helper，各架构共用静态资源。开发内核关闭 Go 的 Git 版本戳，主应用的修改不会触发内核重建。Helper 缓存保守地覆盖 WaylineKit 的整个 Sources 目录和包清单。脚本核对输入内容、构建环境和缓存产物，签名身份也参与内核与 Helper 的缓存判断。缺失、损坏或输入变化时重新生成对应部分。外层应用每次重新签名、校验并原子替换。正式构建使用 SwiftPM 构建 WaylineStandalone 静态库，再用 swiftc 编译并链接应用。首次构建或测试需要获取锁定版本的 Yams。构建脚本覆盖当前 Swift 源码和应用元数据。它不处理 Xcode Preview、资源目录编译和发行签名。新增图片、第三方依赖或服务时需复核构建路径。
 
 ### 本地代码签名
+
+维护者使用正式签名覆盖安装时，见[本地自用 DMG](distribution.md#本地自用-dmg)。
 
 运行 `./Scripts/build.sh` 时，[签名脚本](../Scripts/signing.py)优先复用本机的 `Wayline Local Code Signing`。没有同名证书、身份或历史指纹时，自动用系统 LibreSSL 创建十年期自签名代码签名证书，导入登录钥匙串。允许 codesign 使用私钥，无需设置系统根信任。首次使用时 macOS 可能要求授权。仅公开指纹保存在 `~/Library/Application Support/WaylineBuild/identity`，不同工作副本共用。应用、内核和 Helper 按指纹签名并校验。构建在临时目录完成，校验通过后才替换目标应用。建议用 `./Scripts/build.sh && open .build/Wayline.app` 避免失败后启动旧版。
 

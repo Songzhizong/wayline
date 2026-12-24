@@ -2,7 +2,12 @@
 # Build and verify only. No installation, background registration or network changes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# == 0 ]]; then
+local_slice=
+if [[ $# == 2 && "$1" == --local ]]; then
+    [[ -n "${WAYLINE_RELEASE_KEYCHAIN:-}" && ( "$2" == arm64 || "$2" == x86_64 ) ]]
+    local_slice="$2"
+    leaf="$(python3 -I Scripts/signing.py --release)"
+elif [[ $# == 0 ]]; then
     leaf="$(python3 -I Scripts/signing.py --initialize --release)"
     WAYLINE_BUILD_IDENTITY="$leaf" ./Scripts/build.sh --release
 elif [[ $# == 1 && "$1" == --package-only ]]; then
@@ -12,37 +17,52 @@ else
     exit 64
 fi
 layout=Configuration/DiskImage
-arm=.build/release/arm64/Wayline.app/Contents
+primary=.build/release/arm64/Wayline.app/Contents
 intel=.build/release/x86_64/Wayline.app/Contents
-version="$(plutil -extract CFBundleShortVersionString raw "$arm/Info.plist")"
-build="$(plutil -extract CFBundleVersion raw "$arm/Info.plist")"
+if [[ -n "$local_slice" ]]; then
+    primary="$WAYLINE_LOCAL_STAGE/Wayline.app/Contents"
+fi
+version="$(plutil -extract CFBundleShortVersionString raw "$primary/Info.plist")"
+build="$(plutil -extract CFBundleVersion raw "$primary/Info.plist")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
 base="Wayline-$version-$build"
-for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt}; do
-    cmp "$arm/$item" "$intel/$item"
-done
-mkdir -p dist
+output=dist
+if [[ -n "$local_slice" ]]; then
+    [[ "$WAYLINE_LOCAL_STAMP" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+    [[ "$(plutil -extract WaylineLocalBuild raw "$primary/Info.plist")" == "$WAYLINE_LOCAL_STAMP" ]]
+    [[ "$version" == "$WAYLINE_LOCAL_VERSION" && "$build" == "$WAYLINE_LOCAL_BUILD" ]]
+    base="$base-Local-$WAYLINE_LOCAL_STAMP"
+    output=dist/local
+else
+    for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt}; do
+        cmp "$primary/$item" "$intel/$item"
+    done
+    if plutil -extract WaylineLocalBuild raw "$primary/Info.plist" >/dev/null 2>&1; then exit 1; fi
+fi
+mkdir -p "$output"
 stage="$(mktemp -d "$PWD/.build/wayline-dist.XXXXXXXX")"
 trap 'rm -r "$stage"' EXIT
 sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" -e "s/@IDENTITY@/$leaf/g" \
     "$layout/Install.txt" > "$stage/$base-Install.txt"
-cp "$arm/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
-cp "$arm/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
+cp "$primary/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
+cp "$primary/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 
 export PYTHONPATH="$PWD/.build/dmg-tools"
 if ! python3 -c 'import ds_store, mac_alias' 2>/dev/null; then
     python3 -m pip install --target "$PYTHONPATH" --only-binary=:all: --require-hashes -r "$layout/requirements.txt"
 fi
 xcrun swift "$layout/Background.swift" "$stage/install.tiff"
-baseline="${WAYLINE_BASELINE_DIR:-$stage/baseline}"
-if [[ -z "${WAYLINE_BASELINE_DIR:-}" ]]; then
-    mkdir "$baseline"
-    python3 -I Scripts/release-baseline.py "$baseline"
+if [[ -z "$local_slice" ]]; then
+    baseline="${WAYLINE_BASELINE_DIR:-$stage/baseline}"
+    if [[ -z "${WAYLINE_BASELINE_DIR:-}" ]]; then
+        mkdir "$baseline"
+        python3 -I Scripts/release-baseline.py "$baseline"
+    fi
+    prior=("$baseline"/Wayline-*-Apple-Silicon.dmg)
+    [[ ${#prior[@]} == 1 && -f "${prior[0]}" ]] || { echo 'Expected one baseline DMG pair' >&2; exit 1; }
+    prior_base="${prior[0]%-Apple-Silicon.dmg}"
+    [[ -f "$prior_base-Intel.dmg" ]]
 fi
-prior=("$baseline"/Wayline-*-Apple-Silicon.dmg)
-[[ ${#prior[@]} == 1 && -f "${prior[0]}" ]] || { echo 'Expected one baseline DMG pair' >&2; exit 1; }
-prior_base="${prior[0]%-Apple-Silicon.dmg}"
-[[ -f "$prior_base-Intel.dmg" ]]
 package_slice() (
 slice="$1"
 case "$slice" in
@@ -50,6 +70,16 @@ case "$slice" in
     x86_64) chip=Intel ;;
 esac
 app=".build/release/$slice/Wayline.app"
+if [[ -n "$local_slice" ]]; then
+    app="$WAYLINE_LOCAL_STAGE/Wayline.app"
+    {
+        echo "Wayline $version ($build) · 本地构建 $WAYLINE_LOCAL_STAMP"
+        echo '本机自用包，与正式版共用数据。请勿分发。'
+        echo "shasum -a 256 -c $base-$chip.dmg.sha256"
+        sed -n '/^结果应为 OK/,$p' "$stage/$base-Install.txt" | sed '/请从本版发布页获取完整对应源码/d'
+    } > "$stage/local.txt"
+    mv "$stage/local.txt" "$stage/$base-Install.txt"
+fi
 verify_app() {
     ./Scripts/verify-release.sh "$1" "$leaf" "$slice"
     cmp "$1/Contents/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
@@ -88,17 +118,23 @@ mounted=true
 cmp "$stage/$base-Install.txt" "$work/mount/安装说明.txt"
 cmp "$stage/install.tiff" "$work/mount/.background/install.tiff"
 verify_app "$work/mount/Wayline.app"
-./Scripts/verify-helper-update.sh "$prior_base-$chip.dmg" "$work/mount/Wayline.app" "$leaf" "$slice" || {
-    status=$?
-    [[ $status == 3 ]] || exit "$status"
-    touch "$stage/helper-change"
-}
+if [[ -z "$local_slice" ]]; then
+    ./Scripts/verify-helper-update.sh "$prior_base-$chip.dmg" "$work/mount/Wayline.app" "$leaf" "$slice" || {
+        status=$?
+        [[ $status == 3 ]] || exit "$status"
+        touch "$stage/helper-change"
+    }
+fi
 hdiutil detach -quiet "$work/mount"
 mounted=false
 mv "$work/$name.dmg" "$stage/"
 )
-package_slice arm64
-package_slice x86_64
+if [[ -n "$local_slice" ]]; then
+    package_slice "$local_slice"
+else
+    package_slice arm64
+    package_slice x86_64
+fi
 [[ ! -e "$stage/helper-change" ]] || exit 1
 (
     cd "$stage"
@@ -109,6 +145,15 @@ package_slice x86_64
     shasum -a 256 -c "$base-SHA256SUMS"
 )
 # Keep prior artifacts untouched until both images pass the read-only checks.
+if [[ -n "$local_slice" ]]; then
+    images=("$stage/$base"-*.dmg)
+    printf '%s/%s\n' "$output" "${images[0]##*/}" > "$WAYLINE_LOCAL_STAGE/image-path"
+    for asset in "${images[0]}" "${images[0]}.sha256"; do
+        mv "$asset" "$output/"
+        echo "$output/${asset##*/}"
+    done
+    exit 0
+fi
 for asset in "$stage/$base"-*; do
     mv "$asset" dist/
     printf 'dist/%s\n' "${asset##*/}"
