@@ -166,7 +166,6 @@ struct ConnectionTable: View {
                 }
             }
         }
-        .frame(minHeight: detailed ? 42 : 22)
         .help(row.item.process.path ?? row.app)
         .background {
             ConnectionTableAnchor(layout: layout, groupTint: detailed && group && !selection.contains(row.id)
@@ -317,6 +316,8 @@ struct ConnectionTable: View {
         }
         .scrollContentBackground(.hidden)
         .tableStyle(.inset(alternatesRowBackgrounds: false))
+        // The native disclosure button uses the table's minimum row height, including cell padding.
+        .environment(\.defaultMinListRowHeight, detailed ? 50 : 30)
         .font(theme.fonts.compactBody.monospacedDigit()).lineLimit(1)
     }
 

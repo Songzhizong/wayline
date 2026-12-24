@@ -661,7 +661,7 @@ private struct MenuSessionTests {
         }
     }
 
-    static func connectionGroupChecks() throws {
+    static func connectionGroupChecks() async throws {
         let now = Date()
         func row(_ app: String, down: Int) -> ConnectionRow {
             var flow = Connection(session: now, started: now, process: .init(app: app, name: app),
@@ -679,6 +679,41 @@ private struct MenuSessionTests {
               after.last?.children?.map(\.id) == [updated[0].id, rows[1].id],
               ConnectionRow.groups(updated, preservingOrder: true).first?.app == "B"
         else { throw Failure("新连接改变了默认分组顺序、汇总或手动排序") }
+
+        func outline(in view: NSView) -> NSOutlineView? {
+            if let table = view as? NSOutlineView { return table }
+            for child in view.subviews {
+                if let table = outline(in: child) { return table }
+            }
+            return nil
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 270),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for detailed in [true, false] {
+            let host = NSHostingView(rootView: ConnectionTable(rows: updated, grouped: true, detailed: detailed,
+                history: false, layout: ConnectionTableLayout(), split: false, selection: .constant([]), order: .constant([])))
+            window.contentView = host
+            window.orderBack(nil)
+            try await waitFor("未显示连接分组") { outline(in: host)?.numberOfRows == 2 }
+            guard let table = outline(in: host) else { throw Failure("未找到连接表格") }
+            // A later column resize can mask the initial offset. Reload at settled column widths.
+            host.layoutSubtreeIfNeeded()
+            table.reloadData()
+            for expectedCount in [3, 2] {
+                host.layoutSubtreeIfNeeded()
+                guard let row = table.rowView(atRow: 0, makeIfNecessary: true),
+                      let button = row.subviews.first(where: {
+                          $0.identifier == NSOutlineView.disclosureButtonIdentifier
+                      }) as? NSButton,
+                      abs(button.frame.midY - row.bounds.midY) <= 0.5 else {
+                    throw Failure("连接分组展开按钮未垂直居中")
+                }
+                button.performClick(nil)
+                try await waitFor("连接分组未展开或收起") { table.numberOfRows == expectedCount }
+            }
+        }
     }
 
     static func connectionExitMenuChecks() throws {
@@ -776,7 +811,7 @@ private struct MenuSessionTests {
     static func run() async throws {
         _ = NSApplication.shared
         try trafficChecks()
-        try connectionGroupChecks()
+        try await connectionGroupChecks()
         try connectionExitMenuChecks()
         try await componentChecks()
         try await toggleLayouts()
