@@ -682,12 +682,33 @@ private struct MenuSessionTests {
         local.setTestRate(8, 3, 1)
         guard model.currentTraffic(at: now) == (3, 1), model.traffic(10) == (0, 0),
               model.currentTraffic(at: now.addingTimeInterval(1)) == (0, 0) else {
-            throw Failure("实时数字未短暂保留最近采样，或历史曲线被补值")
+            throw Failure("实时数字回看超出范围或原始采样被修改")
+        }
+        guard local.chartRate(at: 7, through: 10).kind == .missing,
+              local.chartRate(at: 9, through: 10).kind == .estimated,
+              local.chartRate(at: 9, through: 10).rate == (3, 1),
+              local.chartRate(at: 10, through: 10).rate == (3, 1),
+              local.chartRate(at: 10, through: 11).rate == (0, 0) else {
+            throw Failure("曲线右端应只在两秒内沿用上次采样")
+        }
+        local.setTestRate(11, 9, 4)
+        guard local.chartRate(at: 9, through: 11).kind == .estimated,
+              local.chartRate(at: 9, through: 11).rate == (5, 2),
+              local.chartRate(at: 10, through: 11).rate == (7, 3),
+              local.chartRate(at: 10, through: 10).rate == (3, 1),
+              model.traffic(10) == (0, 0) else { throw Failure("短缺口插值或时间边界错误") }
+        local.setTestRate(15, 1, 2)
+        guard (12...14).allSatisfy({ local.chartRate(at: $0, through: 15).kind == .missing }) else {
+            throw Failure("长缺口不应补值")
         }
         local.setTestRate(9, 2, 0)
+        guard local.chartRate(at: 10, through: 11).rate == (5.5, 2) else { throw Failure("迟到采样未更新插值") }
         guard model.currentTraffic(at: now) == (2, 0) else { throw Failure("未采用最近采样") }
         local.setTestRate(10, 0, 0)
-        guard model.currentTraffic(at: now) == (0, 0) else { throw Failure("真实零速被旧采样覆盖") }
+        guard model.currentTraffic(at: now) == (0, 0), local.chartRate(at: 10, through: 11).kind == .measured,
+              local.chartRate(at: 10, through: 11).rate == (0, 0) else {
+            throw Failure("真实零速被旧采样覆盖")
+        }
         local.setTestRate(10, 1, 2)
         model.trafficClearedAt = now
         guard model.currentTraffic(at: now) == (0, 0) else { throw Failure("清零后仍显示旧采样") }

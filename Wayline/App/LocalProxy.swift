@@ -89,12 +89,30 @@ final class LocalProxy {
         }
     }
 
-    // The status timer can fire before this second's controller response arrives.
+    // The display can refresh before this second's controller response arrives.
+    private static let maxMissingTicks = 2
+
     func latestRate(at tick: Int) -> (down: Double, up: Double) {
-        for key in stride(from: tick, through: max(0, tick - 2), by: -1) {
-            if let sample = rates[key] { return sample }
+        chartRate(at: tick, through: tick).rate
+    }
+
+    enum SampleKind { case measured, estimated, missing }
+
+    func chartRate(at tick: Int, through end: Int) -> (rate: (down: Double, up: Double), kind: SampleKind) {
+        if let sample = rates[tick] { return (sample, .measured) }
+        for left in stride(from: tick - 1, through: max(0, tick - Self.maxMissingTicks), by: -1) {
+            guard let before = rates[left] else { continue }
+            // Only interpolate within a short gap bounded by two real samples.
+            let limit = left + Self.maxMissingTicks
+            for right in stride(from: tick + 1, through: min(end, limit + 1), by: 1) {
+                guard let after = rates[right] else { continue }
+                let fraction = Double(tick - left) / Double(right - left)
+                return ((before.down + (after.down - before.down) * fraction,
+                        before.up + (after.up - before.up) * fraction), .estimated)
+            }
+            return end <= limit ? (before, .estimated) : ((0, 0), .missing)
         }
-        return (0, 0)
+        return ((0, 0), .missing)
     }
 
     func rate(_ tick: Int) -> (down: Double, up: Double) { rates[tick] ?? (0, 0) }

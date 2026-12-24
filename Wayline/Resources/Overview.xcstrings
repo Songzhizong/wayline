@@ -441,6 +441,23 @@
         }
       }
     },
+    "估算" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "估算"
+          }
+        }
+      }
+    },
     "例如，公司 GitLab" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1251,6 +1268,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无当前配置"
+          }
+        }
+      }
+    },
+    "无数据" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无数据"
           }
         }
       }
