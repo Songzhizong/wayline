@@ -18,6 +18,14 @@
 
 正常结果包括 TCP 回环对照通过、DNS 短测 56/56 和 PASS stage B。长测、真实 VPN 切换及[特权登记](../Experiments/Helper/StageC/README.md)是独立步骤。上述命令不会注册系统服务，不要求填写真实目标。若系统缺少 sandbox-exec，停止依赖该隔离的实验。
 
+## 规则校验
+
+修改 [AI 约定](../AGENTS.md#规则维护)、项目 Skill 或相关文档路径和标题后，在仓库根目录运行 `python3 Scripts/check-ai-rules.py`。使用 Python 3.9+ 和 PyYAML。缺少依赖时可在仓库外的 Python 虚拟环境中运行 `python3 -m pip install PyYAML`。应用构建和包测试不依赖这一步。
+
+[校验脚本](../Scripts/check-ai-rules.py)只读检查 Skill 入口、名称、描述和界面配置，扫描 AGENTS.md、项目 Skill 与 docs 下 Markdown 的本地行内链接和常用标题锚点。发现问题时返回非零状态。脚本不访问外部网址，也不判断规则语义。
+
+调整触发条件时用正反例走读。例如“复查修复是否引入回归”进入代码评审，“修改设置默认值”只走对应开发验证，“写提交消息”仅拟稿。检查授权边界、读取范围和停止条件，避免附带其他任务。
+
 ## 命令行
 
 [自签名分发与验收](distribution.md)使用 `./Scripts/dmg.sh`，分别输出 Apple Silicon 和 Intel 拖拽安装镜像。首次打包通过 python3 和 pip 将 Finder 布局依赖 ds_store 和 mac_alias 安装到工程 .build/dmg-tools。打包仅挂载临时磁盘，不操作 Finder 或安装应用。只构建正式应用可用 `./Scripts/build.sh --release`，可追加 `arm64` 或 `x86_64` 单独构建。调试版执行 `open -n .build/Wayline.app --args -SetupPreview` 可在隔离环境体验设置向导。见[首次安装正式版](system-proxy.md#首次安装正式版)。常规开发构建仍使用工程内的 Local 数据。
@@ -46,7 +54,7 @@
 - **交付范围。** 新增或修改页面、弹窗和菜单时，同步维护简体中文和英文，覆盖按钮、占位文字、空状态、错误提示、工具提示和辅助功能标签。用户命名的节点、配置名称等按原样显示。应用默认跟随 macOS 语言偏好。
 - **选表与 key。** 在[资源目录](../Wayline/Resources/)按功能维护 String Catalog，每张表包含两种语言。通用文案放在 [Localizable.xcstrings](../Wayline/Resources/Localizable.xcstrings)，功能专属文案在调用点指定表名，如 `Text("DNS 诊断", tableName: "DNS")`。简单文案用原文作 key，同词异义或措辞易变的文案使用稳定的语义 key，并给出英文默认值和翻译备注。包含变量的句子整体翻译，核对两种语言的占位符类型和数量。
 - **更新与清理。** 调整语义 key 对应的措辞时，沿用该 key 并复核两种译文。替换原文 key、移表或删除功能时，检查主应用、WaylineKit 和测试中的旧表名与 key，也检查枚举原值、设置搜索、日志事件及历史记录回读等动态入口。Xcode 的 Stale 标记可作为排查线索。确认最后一个使用者已移除后，在同一次变更删除旧表中的整个条目及其译文。仍用于运行时查找的动态 key 在 Catalog 中标记为手动管理。
-- **验收。** 修改 Catalog 后运行 `./Scripts/test.sh` 核对双语条目和格式参数。界面变更按工程约定构建，用隔离预览分别传入 `-AppleLanguages '(en)'` 和 `-AppleLanguages '(zh-Hans)'`，检查改动的界面状态、窄窗口换行或截断，以及是否显示了原始 key。
+- **验收。** 修改 Catalog 后运行 `./Scripts/test.sh --filter interfaceTranslationsShareKeysAndFormatArguments` 核对双语条目和格式参数。按[分级验证](../AGENTS.md#分级验证)选择界面检查范围。新界面或可能影响翻译查找、换行、截断的改动，用隔离预览分别传入 `-AppleLanguages '(en)'` 和 `-AppleLanguages '(zh-Hans)'`，检查相关路径、窄窗口显示和原始 key 泄漏。
 
 完整 Xcode 使用原生 Catalog 编译器。仅安装 Command Line Tools 时，构建脚本将普通字符串编译为各语言的资源表。引入复数变体或 substitutions 时，同步扩展命令行编译和校验。
 
