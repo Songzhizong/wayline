@@ -13,8 +13,26 @@ public struct ConnectionFilter: Equatable, Sendable {
     public var exit: String?
     public var identified: Bool?
     public var failedOnly = false
-    public var hideInternal = false
+    public var hideInternal = true
     public init() {}
+
+    public mutating func setHideInternal(_ hidden: Bool, in rows: [Connection]) {
+        hideInternal = hidden
+        guard hidden else { return }
+        if origin == .kernel { origin = nil }
+        if inbound == "Inner" { inbound = nil }
+        if application == Connection.Process(isCore: true).key { application = nil }
+        // Exit names and targets can be shared by application and internal connections.
+        func internalOnly(_ matches: (Connection) -> Bool) -> Bool {
+            rows.contains { $0.isInternal && matches($0) } && !rows.contains { !$0.isInternal && matches($0) }
+        }
+        if let exit, internalOnly({ $0.exit.name == exit }) { self.exit = nil }
+        if let target, internalOnly({ $0.target == target }) { self.target = nil }
+    }
+
+    public func tabCount(_ rows: [Connection]) -> Int {
+        hideInternal ? rows.count(where: { !$0.isInternal }) : rows.count
+    }
 
     public func matches(_ row: Connection, ignoringResult: Bool = false) -> Bool {
         let process = row.process
@@ -71,6 +89,10 @@ public struct ConnectionContext {
 @Observable @MainActor public final class ConnectionStore {
     public private(set) var active = [Connection]()
     public private(set) var recent = [Connection]()
+    public var overviewConnections: [Connection] {
+        (active + recent).filter { !$0.isInternal }
+    }
+
     private let feed: (any ConnectionFeed)?
     @ObservationIgnored public var requestClose: ((Set<UUID>) -> Void)?
     public init() { feed = nil }

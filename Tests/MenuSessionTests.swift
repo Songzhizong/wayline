@@ -640,6 +640,9 @@ private struct MenuSessionTests {
         let exits: [Connection.Exit] = [.direct, .init(.proxy, name), .init(.proxy, name),
             .init(.proxy, "示例链路 A", region: .country("US")),
             .init(.proxy, "同名", region: .country("JP")), .init(.proxy, "同名", region: .country("US"))]
+        let core = Connection(session: .now, started: .now, process: .init(isCore: true), host: nil, ip: nil, port: 443,
+                              transport: "TCP", inbound: "Inner", capture: "", domainSource: nil, origin: .kernel,
+                              rule: "", exit: .init(.proxy, "示例中转"), revision: UUID(), profile: "fixture")
         let rows = exits.map { outlet in
             Connection(session: .now, started: .now, process: .init(), host: nil, ip: nil, port: 443,
                        transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil, origin: .configuration,
@@ -649,7 +652,7 @@ private struct MenuSessionTests {
         let selection = Selection()
         selection.filter.exit = name
         let view = ConnectionFilterMenu(filter: Binding(get: { selection.filter }, set: { selection.filter = $0 }),
-                                        history: .constant(false), source: rows)
+                                        history: .constant(false), source: rows + [core])
         let host = NSHostingView(rootView: view.frame(width: 32, height: 32))
         host.frame.size = .init(width: 32, height: 32)
         host.layoutSubtreeIfNeeded()
@@ -658,7 +661,17 @@ private struct MenuSessionTests {
             for child in view.subviews { if let match = button(child) { return match } }
             return nil
         }
-        guard let menu = button(host)?.makeMenu?().item(withTitle: "出口")?.submenu,
+        guard let makeMenu = button(host)?.makeMenu else { throw Failure("未找到连接筛选菜单") }
+        for hidden in [false, true] {
+            selection.filter.hideInternal = hidden
+            let filters = makeMenu()
+            for (branch, item) in [("规则来源", "内核内部"), ("入站", "内核内部"),
+                                   ("应用", core.process.label), ("出口", core.exit.name)] {
+                guard let options = filters.item(withTitle: branch)?.submenu,
+                      (options.item(withTitle: item) == nil) == hidden else { throw Failure("内部连接筛选项异常：\(branch)") }
+            }
+        }
+        guard let menu = makeMenu().item(withTitle: "出口")?.submenu,
               menu.numberOfItems == 5,
               let tokyo = menu.item(withTitle: "东京 01"), tokyo.state == .on, tokyo.image != nil,
               let chain = menu.item(withTitle: "示例链路 A"), chain.image != nil,

@@ -549,5 +549,5 @@ final class OverviewModel {
         return proxies.resolved(policy == .primary ? primaryID : policy.rawValue)
     }
 
-    var connectionCount: Int { running ? connections.active.count : 0 }
+    var connectionCount: Int { running ? ConnectionFilter().tabCount(connections.active) : 0 }
 }

@@ -161,18 +161,33 @@ import WaylinePersistence
         #expect(store.active.contains { $0.target == "[2001:db8::42]:853" })
         let internalRow = try #require(store.active.first { $0.isInternal })
         var filter = ConnectionFilter()
+        #expect(store.overviewConnections.count == 34)
+        #expect(!store.overviewConnections.contains { $0.isInternal })
+        #expect(filter.tabCount(store.active) == 31)
+        #expect(store.active.filter { filter.matches($0) }.count == 31)
+        #expect(!filter.matches(internalRow, ignoringResult: true))
+        filter.hideInternal = false
+        #expect(filter.tabCount(store.active) == 32)
         filter.query = "双跳代理"
         #expect(filter.matches(internalRow))
         filter.query = "美国 01"
         #expect(filter.matches(internalRow))
         filter.query = ""
-        filter.hideInternal = true
-        #expect(store.active.filter { filter.matches($0) }.count == 31)
-        #expect(!filter.matches(internalRow, ignoringResult: true))
+        filter.origin = .kernel
+        filter.application = internalRow.process.key
+        filter.inbound = internalRow.inbound
+        filter.exit = internalRow.exit.name
+        filter.target = internalRow.target
+        filter.setHideInternal(true, in: store.active)
+        #expect(filter == ConnectionFilter())
+        #expect(filter.tabCount([internalRow]) == 0)
         store.close([internalRow.id], at: start)
         let archived = try #require(store.recent.first { $0.id == internalRow.id })
+        #expect(filter.tabCount(store.recent) == 3)
         #expect(!filter.matches(archived))
-        filter = ConnectionFilter()
+        #expect(!store.overviewConnections.contains { $0.id == archived.id })
+        filter.hideInternal = false
+        #expect(filter.tabCount(store.recent) == 4)
         #expect(filter.matches(archived) && archived.relayPaths == internalRow.relayPaths)
         #expect(store.recent.contains { $0.rule == "阻止跟踪" && $0.exit == .reject })
     }

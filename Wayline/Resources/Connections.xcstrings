@@ -1512,7 +1512,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hide the internal connection"
+            "value" : "Hide internal connections"
           }
         },
         "zh-Hans" : {

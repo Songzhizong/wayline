@@ -81,16 +81,14 @@ struct DistributionSummary: View {
         var total: Int { max(1, proxy + direct + personal) }
 
         @MainActor init(_ store: ConnectionStore, since cutoff: Date) {
-            for batch in [store.active, store.recent] {
-                for row in batch where row.started >= cutoff {
-                    rows += 1
-                    if row.origin == .personal { personal += 1 }
-                    switch row.exit.result {
-                    case .proxy where row.origin != .personal: proxy += 1
-                    case .direct: direct += 1
-                    case .reject: rejected += 1
-                    default: break
-                    }
+            for row in store.overviewConnections where row.started >= cutoff {
+                rows += 1
+                if row.origin == .personal { personal += 1 }
+                switch row.exit.result {
+                case .proxy where row.origin != .personal: proxy += 1
+                case .direct: direct += 1
+                case .reject: rejected += 1
+                default: break
                 }
             }
         }
@@ -163,7 +161,7 @@ struct RecentConnections: View {
             let gap: CGFloat = 4
             let height = theme.metrics.list.compact
             let count = max(1, Int((geo.size.height - 2 * height - gap) / (height + gap)))
-            let rows = (model.connections.active + model.connections.recent).sorted { $0.started > $1.started }
+            let rows = model.connections.overviewConnections.sorted { $0.started > $1.started }
             VStack(spacing: gap) {
                 WaylineCardHeader(String(localized: "最近连接", table: "Overview"), size: .compact) {
                     Button(String(localized: "全部 ›", table: "Overview")) { open(nil) }.buttonStyle(.waylineGhost).controlSize(.small)

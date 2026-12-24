@@ -24,6 +24,8 @@ struct ConnectionsView: View {
     private var source: [Connection] { history ? store.recent : store.active }
 
     var body: some View {
+        let activeCount = filter.tabCount(store.active)
+        let recentCount = filter.tabCount(store.recent)
         let matching = source.filter { filter.matches($0, ignoringResult: true) }
         let rows: [ConnectionRow] = matching.filter { filter.result == nil || $0.exit.result == filter.result }
             .map { ConnectionRow($0, date: date) }.sorted(using: order)
@@ -41,7 +43,7 @@ struct ConnectionsView: View {
                     let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
                     controls(matching, compact: tableWidth < 840).padding(.horizontal, 16).padding(.vertical, 10)
                     Divider()
-                    if rows.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else {
                         ConnectionTable(rows: rows, grouped: grouped, layout: tableLayout,
                                         split: wide && inspector && current != nil, selection: $selection, order: $order)
@@ -55,7 +57,7 @@ struct ConnectionsView: View {
                             .onCopyCommand { selected.map { NSItemProvider(object: $0.item.target as NSString) } }
                     }
                     Divider()
-                    footer(rows).padding(.horizontal, 16).frame(height: 40)
+                    footer(rows, recentCount: recentCount).padding(.horizontal, 16).frame(height: 40)
                 }.frame(maxWidth: .infinity)
                 if wide, inspector, let current {
                     Divider()
@@ -74,7 +76,7 @@ struct ConnectionsView: View {
         .toolbar {
             WaylinePageHeader(title: String(localized: "连接")) {
                 WaylineSegments(title: String(localized: "连接状态", table: "Connections"), values: [false, true], selection: $history) {
-                    $0 ? String(localized: "最近结束 \(store.recent.count)", table: "Connections") : String(localized: "活跃连接 \(store.active.count)", table: "Connections")
+                    $0 ? String(localized: "最近结束 \(recentCount)", table: "Connections") : String(localized: "活跃连接 \(activeCount)", table: "Connections")
                 }.monospacedDigit().frame(width: 250)
             }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -85,7 +87,7 @@ struct ConnectionsView: View {
                     .buttonStyle(.waylineIcon).controlSize(.regular).help(String(localized: "连接详情", table: "Connections"))
                 Menu(String(localized: "连接操作", table: "Connections"), systemImage: "ellipsis.circle") {
                     Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
-                    Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(store.recent.isEmpty)
+                    Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(recentCount == 0)
                     Divider()
                     Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(selected.map(\.item)) }
                         .disabled(history || selected.isEmpty)
@@ -109,8 +111,13 @@ struct ConnectionsView: View {
         .onChange(of: selection) { _, ids in inspector = ids.count == 1 && ids.first?.hasPrefix("app:") == false }
         .onChange(of: history, initial: true) {
             if let id = model.connectionJump {
-                let ended = store.recent.contains { $0.id == id }
-                if history != ended { history = ended; return }
+                let recent = store.recent.first { $0.id == id }
+                guard let row = recent ?? store.active.first(where: { $0.id == id }) else {
+                    model.connectionJump = nil
+                    return
+                }
+                if row.isInternal { filter.hideInternal = false }
+                if history != (recent != nil) { history = recent != nil; return }
                 model.connectionJump = nil
                 selection = [id.uuidString]
                 inspector = true
@@ -162,6 +169,10 @@ struct ConnectionsView: View {
             if filter != ConnectionFilter() {
                 WaylineClearFilters { filter = ConnectionFilter() }
             }
+            Toggle(String(localized: "隐藏内部连接", table: "Connections"), isOn: Binding(
+                get: { filter.hideInternal }, set: { filter.setHideInternal($0, in: source) }
+            ))
+                .waylineCheckbox(.compact).fixedSize()
             Button { grouped.toggle() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: grouped ? "checkmark" : "point.3.connected.trianglepath.dotted")
@@ -201,7 +212,7 @@ struct ConnectionsView: View {
         .frame(maxWidth: CGFloat(choices.count) * 96)
     }
 
-    private func footer(_ rows: [ConnectionRow]) -> some View {
+    private func footer(_ rows: [ConnectionRow], recentCount: Int) -> some View {
         HStack {
             let apps = Set(rows.compactMap { $0.item.process.app == nil ? nil : $0.item.process.key }).count
             Text("\(rows.count) 个连接 · \(apps) 个应用", tableName: "Connections")
@@ -211,7 +222,7 @@ struct ConnectionsView: View {
             Spacer()
             if history {
                 Text("仅保留最近 30 分钟，最多 500 条", tableName: "Connections")
-                Button("清空") { store.clear() }.disabled(store.recent.isEmpty)
+                Button("清空") { store.clear() }.disabled(recentCount == 0)
                     .buttonStyle(.waylineGhost).controlSize(.small)
             } else {
                 Text("↑ " + ConnectionRow.rate(rows.reduce(0) { $0 + $1.up })).foregroundStyle(theme.colors.success)
@@ -220,7 +231,7 @@ struct ConnectionsView: View {
         }.font(theme.fonts.compactBody.monospacedDigit())
     }
 
-    @ViewBuilder private var empty: some View {
+    @ViewBuilder private func empty(activeCount: Int, recentCount: Int) -> some View {
         if !history && model.runtimeStatus.tone == .progress {
             WaylineLoadingState(model.runtimeStatus.title, delayed: true)
         } else if !history && !model.running {
@@ -231,7 +242,7 @@ struct ConnectionsView: View {
                 WaylineEmptyState(title: status.title, symbol: "waveform.path.ecg",
                                   detail: String(localized: "启动后可查看活跃连接。", table: "Connections"), tone: status.tone) { overviewButton }
             }
-        } else if !source.isEmpty && filter != ConnectionFilter() {
+        } else if (history ? recentCount : activeCount) > 0 && filter != ConnectionFilter() {
             WaylineEmptyState(title: String(localized: "没有匹配的连接", table: "Connections"), detail: String(localized: "请尝试其他关键词或筛选条件。"),
                               reset: .init { filter = ConnectionFilter() })
         } else if history {
@@ -242,7 +253,7 @@ struct ConnectionsView: View {
         } else {
             WaylineEmptyState(title: String(localized: "暂无活跃连接", table: "Connections"), symbol: "waveform.path.ecg",
                               detail: String(localized: "新的连接会显示在这里。", table: "Connections")) {
-                if !store.recent.isEmpty {
+                if recentCount > 0 {
                     Button(String(localized: "查看最近结束的连接", table: "Connections")) { history = true }.buttonStyle(.waylineSecondary).controlSize(.regular)
                 } else {
                     Button(String(localized: "网络接管设置", table: "Connections")) { session.navigation.show(.bypass) }.buttonStyle(.waylineSecondary).controlSize(.regular)
