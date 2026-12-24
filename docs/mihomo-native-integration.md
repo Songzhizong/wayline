@@ -121,7 +121,7 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 - [集合健康任务](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/adapter/provider/healthcheck.go#L68-L101)按 URL 注册和合并。共享实例前核对期望状态码、筛选范围、周期、超时和懒检查。不能只比对 URL。
 - DNS 出口测速即使不写入选择，也会通过运行中代理拨号。[自动组拨号失败](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/adapter/outboundgroup/urltest.go#L57-L75)可能触发健康检查和重新选组。应分别验证 Wayline 未更改配置、内核健康状态是否改变、后续流量实际出口是否改变。
 
-[独立测速内核](../WaylineCore/run.go)的 `delayOnly` 路径不接入完整的 linkedResolver，强制改用临时内核会改变节点域名解析。比较两种路径时核对专用 DNS、拨号依赖、连接复用和自动组状态。临时内核的结果不能证明运行内核使用相同出口。
+[独立测速内核](../WaylineCore/run.go)区分节点测速和 DNS 出口测速。[节点测速进程](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift)仅接入主应用的节点解析通道，不发布出口版本，不绑定主内核的拨号套接字。DNS 出口测速继续使用独立目录和私有拨号套接字。比较两种路径时核对专用 DNS、拨号依赖、连接复用和自动组状态。临时内核的结果不能证明运行内核使用相同出口。
 
 ### 重测与失效
 

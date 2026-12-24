@@ -43,7 +43,11 @@ import WaylinePersistence
     func stop() async { await base.stop(); stops += 1 }
     func sample() async throws -> RuntimeSample { try await base.sample() }
     func close(_ ids: Set<UUID>) async throws { try await base.close(ids) }
-    func latencyMilliseconds(for node: ProxyNode) async throws -> Int? { try await base.latencyMilliseconds(for: node) }
+    var measured = [String]()
+    func latencyMilliseconds(for node: ProxyNode) async throws -> Int? {
+        measured.append(node.id)
+        return try await base.latencyMilliseconds(for: node)
+    }
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
         try await base.checkService(target, revision: revision)
     }

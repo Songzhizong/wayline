@@ -31,6 +31,11 @@ def client():
 class Website(BaseHTTPRequestHandler):
     def do_CONNECT(self):
         # A synthetic proxy pair on one socket. Never opens outbound connections.
+        if self.path == "127.0.0.1:34567":
+            self.connection.settimeout(5)
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            self.handle_one_request()
+            return
         if self.path != "127.0.0.1:23456":
             return self.send_error(400)
         self.connection.settimeout(5)
@@ -45,6 +50,10 @@ class Website(BaseHTTPRequestHandler):
                 if line == b"\r\n":
                     break
             self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+
+    def do_HEAD(self):
+        self.send_response(204)
+        self.end_headers()
 
     def do_GET(self):
         self.send_response(204)

@@ -107,12 +107,33 @@ final class LocalProxy {
                      make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
         // A rejected update can leave an older graph serving the same IDs.
         guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
-        // A custom target is bound to its own compiled proxy in a listener-free core.
+        // Decide per target. A chain in the same list must not move loaded
+        // nodes to a different adapter, connection pool or resolver.
         let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
-        let custom = nodes.contains { chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom }
-        if test == nil && !custom && status != nil && nodes.allSatisfy({ outlets[$0.id] != nil }) {
-            return NodeMeasurement(latency: { [engine] in try await engine.latencyMilliseconds(for: $0) })
+        let temporary = nodes.filter {
+            test != nil || status == nil || outlets[$0.id] == nil ||
+                chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom
         }
+        let live = NodeMeasurement(latency: { [engine] in try await engine.latencyMilliseconds(for: $0) })
+        if temporary.isEmpty { return live }
+        let targets = Set(temporary.map(\.id))
+        let probe: NodeMeasurement
+        do {
+            probe = try await temporaryMeasurement(temporary, model: model, test: test, make: make)
+        } catch {
+            try Task.checkCancellation()
+            guard !(error is CancellationError), temporary.count < nodes.count else { throw error }
+            // Keep independent live probes usable. Never retry a missing target on the live graph.
+            probe = NodeMeasurement(latency: { _ in throw RuntimeFailure.unavailable })
+        }
+        if temporary.count == nodes.count { return probe }
+        return NodeMeasurement(latency: { node in
+            try await (targets.contains(node.id) ? probe : live).latency(node)
+        }, custom: probe.custom, chain: probe.chain, close: probe.close)
+    }
+
+    private func temporaryMeasurement(_ nodes: [ProxyNode], model: OverviewModel, test: KernelSettings.SpeedTest?,
+        make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
         let aliases = Dictionary(uniqueKeysWithValues: nodes.compactMap { node -> (String, String)? in
             guard let key = model.globalID(for: .node(node)), key != node.id else { return nil }
             return (node.id, key)

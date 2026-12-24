@@ -176,23 +176,78 @@ private extension WaylineMenu {
 private extension MenuSessionTests {
     static func localChain(_ port: Int) async throws {
         var environment = AppEnvironment.localTest
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = BurstRuntime(AppEnvironment.bundledRuntime(root: root))
+        environment.runtime = runtime
         environment.previewLibrary = {
             var library = PersonalLibrary()
             for (name, number) in [("Relay", port), ("Exit", 23456)] {
-                library.servers.append(.init(yaml: "{name: \(name), type: http, server: 127.0.0.1, port: \(number)}"))
+                library.servers.append(.init(yaml: "{name: \(name), type: http, server: \(name == "Relay" ? "relay.example.org" : "127.0.0.1"), port: \(number)}"))
             }
             var path = PersonalLibrary.Chain(name: "Loopback", relay: library.endpoints[0], exit: library.endpoints[1])
             path.testAddress = "http://127.0.0.1:34567/chain-test"
             library.chains = [path]
-            return library
+            var rule = PersonalRule()
+            rule.name = "Sample"
+            rule.addresses = ["example.org"]
+            rule.exit = .personal(library.servers[0].id)
+            return try library.replacingRules([rule])
         }
         let session = AppSession(environment: environment)
         let model = session.overview
         try await waitFor("回环代理链未加载") { model.personal.catalog?.chains.count == 1 && model.effective != nil }
         guard let chain = model.personal.catalog?.chains.first else { throw Failure("缺少回环代理链") }
-        let count = try await model.nodes.measure([chain], concurrency: 1)
-        guard count == 1, let result = model.nodes.chainResults[chain.id]?.result,
-              result.relayMS != nil, result.exitMS != nil, result.responseMS != nil,
-              model.power.phase == .stopped else { throw Failure("独立内核未返回两跳耗时和目标响应") }
+        try await verifyMixedMeasurement(session, runtime: runtime, chain: chain)
+    }
+
+    static func verifyMixedMeasurement(_ session: AppSession, runtime: BurstRuntime, chain: ProxyNode) async throws {
+        let model = session.overview
+        guard let local = model.local, let server = model.personal.catalog?.servers.first,
+              let port = Int(CommandLine.arguments[3]) else { throw Failure("缺少混合测速环境") }
+        let resolver = DNSProcess()
+        var settings = DNSSettings()
+        settings.servers = []
+        settings.primary = []
+        settings.bootstrap = ""
+        var host = DNSHost()
+        host.name = "relay.example.org"
+        host.addresses = "127.0.0.1"
+        settings.hosts = [host]
+        func publish(_ op: String) async throws {
+            var request = DNSRequest(op, config: settings, network: .init(), routes: session.dns.routeSnapshot)
+            request.canary = "canary.example.org"
+            guard try await resolver.send(request).ok else { throw Failure("测试 DNS 未启动") }
+        }
+        try await publish("start")
+        do {
+            let count = try await model.nodes.measure([chain], concurrency: 1)
+            guard count == 1, let result = model.nodes.chainResults[chain.id]?.result,
+                  result.relayMS != nil, result.exitMS != nil, result.responseMS != nil,
+                  model.power.phase == .stopped else { throw Failure("独立内核未返回两跳耗时和目标响应") }
+            guard model.settings.update({
+                $0.proxy.mixedPort.port = port
+                $0.kernel.speedTest.url = "http://127.0.0.1:34567/chain-test"
+            }) else { throw Failure("混合测速参数无效") }
+            model.settings.startLocal()
+            try await waitFor("混合测速主内核未就绪") { local.measurementReady && local.outlets[server.id] != nil }
+            try await publish("update")
+            let routes = DNSChannel.snapshot()
+            let success = try await model.nodes.measure([server, chain], concurrency: 2)
+            guard success == 2, runtime.measured == [server.id], DNSChannel.snapshot() == routes else {
+                throw Failure("普通节点与代理链未分别使用主内核和临时内核")
+            }
+            let partial = try await local.measurement([server, chain], test: nil) { _, _ in throw RuntimeFailure.invalid }
+            guard try await partial.latency(server) != nil, partial.chain == nil else {
+                throw Failure("临时内核准备失败影响了已加载节点")
+            }
+        } catch {
+            await resolver.stop()
+            await local.stop()
+            throw error
+        }
+        await resolver.stop()
+        await local.stop()
     }
 }

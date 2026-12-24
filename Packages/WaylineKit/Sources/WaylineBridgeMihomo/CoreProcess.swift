@@ -150,7 +150,11 @@ final class Child {
             if delayOnly && measureDNS {
                 // Private to this measurement. Never bind or replace the live DNS links.
                 process.environment?["WAYLINE_DNS_DIR"] = root.path
-            } else if dns || (!delayOnly && lockDirectory != nil) {
+            } else if delayOnly {
+                // Client only. Never publish a graph or bind the live dial socket.
+                guard let path = Child.linkDirectory else { throw CoreProcessError.unavailable }
+                process.environment?["WAYLINE_NODE_DNS_SOCKET"] = path + "/node"
+            } else if dns || lockDirectory != nil {
                 guard let path = probeDirectory ?? Child.linkDirectory else { throw CoreProcessError.unavailable }
                 process.environment?["WAYLINE_DNS_DIR"] = path
             }

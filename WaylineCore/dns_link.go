@@ -32,7 +32,14 @@ func sibling(c *net.UnixConn) bool {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	return err == nil && int(info.Eproc.Ppid) == os.Getppid()
 }
-func linkPath(name string) string { return filepath.Join(os.Getenv("WAYLINE_DNS_DIR"), name) }
+func linkPath(name string) string {
+	if name == "node" {
+		if path := os.Getenv("WAYLINE_NODE_DNS_SOCKET"); path != "" {
+			return path
+		}
+	}
+	return filepath.Join(os.Getenv("WAYLINE_DNS_DIR"), name)
+}
 func serveLink(name string, handle func(*net.UnixConn)) (*net.UnixListener, error) {
 	if os.Getenv("WAYLINE_DNS_DIR") == "" {
 		return nil, unavailable

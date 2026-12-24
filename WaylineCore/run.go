@@ -18,6 +18,7 @@ import (
 
 	"github.com/metacubex/mihomo/adapter/inbound"
 	"github.com/metacubex/mihomo/component/auth"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
@@ -353,6 +354,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	// can start native health checks immediately. Defer only proxy provider
 	// initialization until the final resolver set has been installed.
 	linked := !delayOnly && os.Getenv("WAYLINE_DNS_DIR") != ""
+	nodeOnly := delayOnly && os.Getenv("WAYLINE_NODE_DNS_SOCKET") != ""
 	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
 		return "controller_failed"
 	}
@@ -361,7 +363,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		cfg.guardDNS(rt.dnsLinks.version)
 	}
 	bootstrap := *cfg.Config
-	if linked {
+	if linked || nodeOnly {
 		bootstrap.Providers = nil
 	}
 	executor.ApplyConfig(&bootstrap, true)
@@ -381,7 +383,10 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		}
 		defer link.Close()
 	}
-	if linked {
+	if nodeOnly {
+		resolver.ProxyServerHostResolver = linkedResolver{resolver.SystemResolver, "node"}
+	}
+	if linked || nodeOnly {
 		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 		for _, provider := range cfg.Providers {
 			if err := provider.Initial(); err != nil {
