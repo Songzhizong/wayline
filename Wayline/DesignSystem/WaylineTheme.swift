@@ -48,11 +48,12 @@ struct WaylineTheme: Sendable {
         var dialogErrorLimit: CGFloat = 88
         var workspaceWidth: CGFloat = 860, workspaceHeight: CGFloat = 660
 
-        func dialogLimit(_ available: CGFloat) -> CGFloat {
-            min(sheetLimit, max(380, available - section))
+        func dialogLimit(_ available: CGFloat, fullHeight: Bool = false) -> CGFloat {
+            let height = max(380, available - section)
+            return fullHeight ? height : min(sheetLimit, height)
         }
 
-        var editorHeight: CGFloat = 410, fragmentHeight: CGFloat = 300
+        var fragmentHeight: CGFloat = 300
         var cardRadius: CGFloat = 16, groupRadius: CGFloat = 12, fieldRadius: CGFloat = 10
         var buttonRadius: CGFloat = 9, iconRadius: CGFloat = 6
         var fieldHeight: CGFloat = 36, rowHeight: CGFloat = 50

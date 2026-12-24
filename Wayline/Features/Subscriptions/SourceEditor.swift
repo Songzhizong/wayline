@@ -49,7 +49,7 @@ struct SourceEditor: View {
     @ViewState private var values = [String: String]()
     @ViewState private var text = ""
     @ViewState private var advanced = false
-    @ViewState private var reveal = false
+    @ViewState private var ruleRevealed = false
     @ViewState private var saving = false
     @ViewState private var error: String?
     @ViewState private var discard = false
@@ -95,7 +95,6 @@ struct SourceEditor: View {
         text = saved?.text ?? ""
         generated = text
         error = nil
-        reveal = false
     }
 
     private var readOnly: Bool {
@@ -153,10 +152,6 @@ struct SourceEditor: View {
         default: false
         }
     }
-    private var editingText: Bool {
-        if case .raw = request.action { return true }
-        return advanced
-    }
     private var dirty: Bool {
         if readOnly { return false }
         if case .record(.rules, let row, _) = request.action {
@@ -180,7 +175,7 @@ struct SourceEditor: View {
 
     private var size: DialogSize {
         switch request.action {
-        case .raw: .editor
+        case .raw: .fullHeightEditor
         case .record(let kind, _, _): kind == .rules ? .standard : .large
         default: .small
         }
@@ -245,9 +240,9 @@ struct SourceEditor: View {
         if readOnly { return true }
         if needsTestingConsent && !confirmedTesting { return false }
         if case .record(.rules, _, _) = request.action {
-            return reveal && ruleChoices != nil && ruleIssue == nil
+            return ruleRevealed && ruleChoices != nil && ruleIssue == nil
         }
-        if editingText { return reveal && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if advanced { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard case .record(let kind, _, _) = request.action else { return true }
         if kind == .proxyProviders {
             if values["type"] == "inline", (values["payload"] ?? "").isEmpty { return false }
@@ -365,7 +360,9 @@ struct SourceEditor: View {
 
     private func configure() {
         switch request.action {
-        case .raw: text = request.document.text
+        case .raw:
+            text = request.document.text
+            advanced = true
         case .record(let kind, let row, let copy):
             if let row {
                 values = row.values
@@ -414,9 +411,9 @@ struct SourceEditor: View {
                     if kind.isProvider { values = copy.values }
                 } catch { self.error = sourceMessage(error) }
             }
-            advanced = kind == .rules && row?.title == "••••"
-            reveal = row == nil || (kind == .rules && row?.title != "••••")
+            advanced = false
             if kind == .rules {
+                ruleRevealed = row?.title != "••••"
                 var doc = request.document
                 if doc.local {
                     bindings = ConfigurationCatalog.ruleOptions(doc, sources: model.configurations, personal: model.personal.catalog)
@@ -425,7 +422,7 @@ struct SourceEditor: View {
                 ruleChoices = RuleChoices(doc)
                 ruleDraft = RuleDraft(text)
                 let parsed = ParsedRule(text)
-                advanced = advanced || !parsed.formSupported || (row != nil && parsed.issue != nil)
+                advanced = !ruleRevealed || !parsed.formSupported || (row != nil && parsed.issue != nil)
             }
             if kind == .groups { groupDraft.acceptYAML(values) }
             baseline = values
@@ -449,7 +446,6 @@ struct SourceEditor: View {
         do {
             if readOnly {
                 advanced = next
-                reveal = false
                 return
             }
             if next && (!changes.isEmpty || text.isEmpty) {
@@ -489,9 +485,6 @@ struct SourceEditor: View {
                 baseline = values
                 generated = text
             }
-            if next && !text.isEmpty {
-                reveal = false
-            }
             error = nil
             advanced = next
         } catch { self.error = sourceMessage(error) }
@@ -512,26 +505,19 @@ struct SourceEditor: View {
         if case .record(let kind, _, _) = request.action, kind != .rules {
             DialogModes(code: Binding(get: { advanced }, set: { switchMode($0) }), readOnly: readOnly)
         }
-        if editingText {
-            if reveal {
-                YAMLTextView(text: $text, editable: !readOnly)
-                    .frame(height: min(size == .editor ? theme.metrics.editorHeight : theme.metrics.fragmentHeight,
-                                       max(160, available - (size == .editor ? 300 : 350))))
-                HStack {
-                    Text(readOnly ? String(localized: "⌘F 查找", table: "Subscriptions") : String(localized: "⌘F 查找   ⌥⌘F 替换   ⌘Z 撤销", table: "Subscriptions"))
-                    Spacer()
-                    Text("UTF-8   ·   \(text.utf8.count.formatted()) 字节", tableName: "Subscriptions")
-                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+        if advanced {
+            if case .raw = request.action {
+                YAMLTextView(text: $text, editable: true)
+                    .frame(minHeight: 160, maxHeight: .infinity)
             } else {
-                DialogSection {
-                    VStack(spacing: theme.metrics.large) {
-                        Image(systemName: "lock.shield").font(theme.fonts.pageTitle)
-                        Text("原文可能含密码、私钥或订阅链接，请避免共享屏幕。", tableName: "Subscriptions")
-                        Button(readOnly ? String(localized: "显示原文", table: "Subscriptions") : String(localized: "显示原文并编辑", table: "Subscriptions")) { reveal = true }
-                            .buttonStyle(.waylinePrimary).controlSize(.regular)
-                    }.frame(maxWidth: .infinity).padding(theme.metrics.large)
-                }
+                YAMLTextView(text: $text, editable: !readOnly)
+                    .frame(height: min(theme.metrics.fragmentHeight, max(160, available - 350)))
             }
+            HStack {
+                Text(readOnly ? String(localized: "⌘F 查找", table: "Subscriptions") : String(localized: "⌘F 查找   ⌥⌘F 替换   ⌘Z 撤销", table: "Subscriptions"))
+                Spacer()
+                Text("UTF-8   ·   \(text.utf8.count.formatted()) 字节", tableName: "Subscriptions")
+            }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
         } else if case .record(let kind, let row, let isCopy) = request.action {
             if kind == .nodes {
                 let copy = copying || isCopy
@@ -567,7 +553,7 @@ struct SourceEditor: View {
 
     private var ruleText: String { advanced ? text : ruleDraft.text }
     private var ruleNotice: String? {
-        guard case .record(.rules, let row, _) = request.action, reveal, ruleChoices != nil,
+        guard case .record(.rules, let row, _) = request.action, ruleRevealed, ruleChoices != nil,
               row != nil || ruleText != originalText else { return nil }
         return ruleIssue
     }
@@ -606,9 +592,9 @@ struct SourceEditor: View {
 
     @ViewBuilder private func ruleContent(_ row: SourceRow?, choices: RuleChoices) -> some View {
         let parsed = ParsedRule(ruleText)
-        if !reveal {
+        if !ruleRevealed {
             WaylineNotice(String(localized: "此规则可能包含敏感信息，请避免共享屏幕。", table: "Subscriptions"))
-            Button(readOnly ? String(localized: "显示规则", table: "Subscriptions") : String(localized: "显示并编辑规则", table: "Subscriptions")) { reveal = true }
+            Button(readOnly ? String(localized: "显示规则", table: "Subscriptions") : String(localized: "显示并编辑规则", table: "Subscriptions")) { ruleRevealed = true }
                 .buttonStyle(.waylinePrimary).controlSize(.regular)
         } else {
             if readOnly {

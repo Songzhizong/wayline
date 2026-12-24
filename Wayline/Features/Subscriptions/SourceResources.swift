@@ -496,22 +496,19 @@ struct ResourceList: View {
 struct RawSourceView: View {
     @Environment(\.wayline) private var theme
     let document: SourceDocument
-    @Binding var revealed: Bool
     let edit: () -> Void
-    @ViewState private var confirming = false
     @ViewState private var mode = 0
 
     private var yaml: String {
         switch mode {
-        case 1:
-            return revealed ? document.overrideYAML : String(localized: "附加 \(document.addedCount) 项 · 移除 \(document.removedCount) 项", table: "Subscriptions")
-        case 2: return revealed ? document.mergedText : document.mergedPreview
-        default: return revealed ? document.text : document.preview
+        case 1: document.overrideYAML
+        case 2: document.mergedText
+        default: document.text
         }
     }
 
     var body: some View {
-        WaylineCard {
+        WaylineCard(height: .fill) {
             VStack(alignment: .leading, spacing: theme.metrics.medium) {
                 HStack {
                     if document.local {
@@ -521,14 +518,9 @@ struct RawSourceView: View {
                             [String(localized: "原始配置", table: "Subscriptions"), String(localized: "覆写配置", table: "Subscriptions"), document.mergeBlocked ? String(localized: "合并暂停", table: "Subscriptions") : String(localized: "合并结果", table: "Subscriptions")][$0]
                         }
                         .frame(maxWidth: 320)
-                        .onChange(of: mode) { revealed = false }
                     }
                     Spacer()
-                    Button(revealed ? String(localized: "隐藏原文", table: "Subscriptions") : String(localized: "显示原文", table: "Subscriptions"), systemImage: revealed ? "eye.slash" : "eye") {
-                        if revealed { revealed = false } else { confirming = true }
-                    }.buttonStyle(.waylineGhost).controlSize(.small)
-                    .disabled((mode == 1 && document.overrideYAML.isEmpty) || (mode == 2 && document.mergeBlocked))
-                    WaylineCopyButton(title: String(localized: "复制")) { yaml }.id(mode).id(revealed)
+                    WaylineCopyButton(title: String(localized: "复制")) { yaml }.id(mode)
                         .buttonStyle(.waylineGhost).controlSize(.small).disabled((mode == 1 && document.overrideYAML.isEmpty) || (mode == 2 && document.mergeBlocked))
                     if document.local && mode == 0 && !document.damagedOverrides { Button("编辑", action: edit).buttonStyle(.waylineGhost).controlSize(.small) }
                 }
@@ -538,17 +530,10 @@ struct RawSourceView: View {
                     WaylineEmptyState(title: String(localized: "暂无覆写配置", table: "Subscriptions"), symbol: "doc", detail: String(localized: "添加或移除资源后将在这里显示。", table: "Subscriptions"))
                 } else {
                     YAMLTextView(text: .constant(yaml), editable: false)
-                        .id("\(mode)-\(revealed)").frame(height: 440)
+                        .id(mode).frame(minHeight: 160, maxHeight: .infinity)
+                    Text("只读 · ⌘F 查找", tableName: "Subscriptions")
+                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 }
-                Text(revealed ? String(localized: "只读 · ⌘F 查找", table: "Subscriptions") : String(localized: "仅展示结构摘要，已隐藏凭据及其他字段。", table: "Subscriptions"))
-                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-            }
-        }
-        .sheet(isPresented: $confirming) {
-            FrostDialog(size: .small, title: String(localized: "显示完整 YAML？", table: "Subscriptions"), subtitle: "", symbol: "lock.shield",
-                        cancel: { confirming = false }, primary: String(localized: "显示原文", table: "Subscriptions"),
-                        submit: { confirming = false; revealed = true }) {
-                WaylineNotice(String(localized: "配置可能含密码、密钥和订阅链接。请避免共享屏幕。", table: "Subscriptions"))
             }
         }
     }

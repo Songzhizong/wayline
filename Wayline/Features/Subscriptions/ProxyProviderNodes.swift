@@ -22,7 +22,6 @@ struct ProxyProviderNodes: View {
         return !nodes.lazy.map(\.yaml).elementsEqual(originalNodes)
     }
     @ViewState private var bulk = false
-    @ViewState private var revealed = false
     @ViewState private var text = ""
     @ViewState private var bulkBaseline = ""
     @ViewState private var acceptedText: String?
@@ -57,21 +56,15 @@ struct ProxyProviderNodes: View {
                 FrostDialog(size: .large, title: inline ? String(localized: "内联节点", table: "Subscriptions") : String(localized: "备用节点", table: "Subscriptions"),
                             subtitle: readOnly ? String(localized: "原始集合 · 只读", table: "Subscriptions") : String(localized: "完成后返回集合草稿，保存集合后才会写入。", table: "Subscriptions"),
                             symbol: "server.rack", error: error, busy: working,
-                            enabled: readOnly || (bulk ? revealed : loaded), shortcut: readOnly ? .submit : .save,
+                            enabled: readOnly || bulk || loaded, shortcut: readOnly ? .submit : .save,
                             cancelTitle: readOnly ? nil : String(localized: "取消"), cancel: readOnly ? finish : cancel,
                             primary: String(localized: "完成"), submit: finish) {
                     if !readOnly {
                         DialogModes(code: Binding(get: { bulk }, set: { switchMode($0) })).disabled(!loaded && error == nil)
                     }
                     if bulk {
-                        if revealed {
-                            Text("填写 YAML 节点列表，不含 payload 键。", tableName: "Subscriptions")
-                            YAMLTextView(text: $text, editable: true).frame(height: 340)
-                        } else {
-                            WaylineNotice(String(localized: "节点 YAML 可能包含服务器地址、密码和私钥。", table: "Subscriptions"))
-                            Button(String(localized: "显示并编辑节点 YAML", table: "Subscriptions")) { revealed = true }
-                                .buttonStyle(.waylinePrimary).controlSize(.regular)
-                        }
+                        Text("填写 YAML 节点列表，不含 payload 键。", tableName: "Subscriptions")
+                        YAMLTextView(text: $text, editable: true).frame(height: 340)
                     } else if loaded { listing }
                     else if error == nil { WaylineLoadingState(String(localized: "正在读取集合节点…", table: "Subscriptions"), delayed: true) }
                 }
@@ -174,7 +167,7 @@ struct ProxyProviderNodes: View {
     }
 
     private func cancel() {
-        let changed = bulk && revealed && text != bulkBaseline ? text != yaml : dirty
+        let changed = bulk && text != bulkBaseline ? text != yaml : dirty
         if changed { discard = true } else { close(nil) }
     }
 
@@ -184,10 +177,8 @@ struct ProxyProviderNodes: View {
             text = acceptedText ?? (dirty ? ProxyProviderDraft.sequence(nodes.map(\.yaml)) : yaml)
             bulkBaseline = text
             source = false
-            revealed = false
             bulk = true
-        } else if revealed || !loaded { parse(finish: false) }
-        else { bulk = false }
+        } else { parse(finish: false) }
     }
 
     private func parse(finish: Bool) {
@@ -234,7 +225,6 @@ private struct PayloadNodeEditor: View {
     @ViewState private var generated = ""
     @ViewState private var editedYAML = false
     @ViewState private var code = false
-    @ViewState private var reveal = false
     @ViewState private var error: String?
     @ViewState private var discard = false
 
@@ -243,13 +233,12 @@ private struct PayloadNodeEditor: View {
     var body: some View {
         FrostDialog(size: .large, title: readOnly ? String(localized: "节点详情", table: "Subscriptions") : original == nil ? String(localized: "添加节点", table: "Subscriptions") : String(localized: "编辑节点", table: "Subscriptions"),
                     subtitle: String(localized: "仅用于当前代理集合", table: "Subscriptions"), symbol: "server.rack", error: error, busy: working,
-                    enabled: readOnly || !code || reveal, shortcut: readOnly ? .submit : .save,
+                    shortcut: readOnly ? .submit : .save,
                     cancelTitle: readOnly ? nil : String(localized: "取消"), cancel: readOnly ? submit : cancel,
                     primary: String(localized: "完成"), submit: submit) {
             DialogModes(code: Binding(get: { code }, set: { switchMode($0) }), readOnly: readOnly)
             if code {
-                if reveal { YAMLTextView(text: $yaml, editable: !readOnly).frame(height: 340) }
-                else { Button(String(localized: "显示可能含凭据的原文", table: "Subscriptions")) { reveal = true }.buttonStyle(.waylinePrimary).controlSize(.regular) }
+                YAMLTextView(text: $yaml, editable: !readOnly).frame(height: 340)
             } else {
                 NodeForm(document: document, index: nil, readOnly: readOnly, values: $values,
                          automaticPort: $automaticPort, options: $options, selectProtocol: select, embedded: true)
@@ -303,7 +292,6 @@ private struct PayloadNodeEditor: View {
             }
             error = nil
             code = next
-            reveal = false
         } catch { self.error = sourceMessage(error) }
     }
 

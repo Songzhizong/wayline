@@ -23,47 +23,42 @@ struct SubscriptionsView: View {
 
     var body: some View {
         let metrics = theme.metrics
-        GeometryReader { geo in
-            VStack(alignment: .leading, spacing: 0) {
-                if store.items.count > 1 && !store.loadFailed {
-                    ScrollView(.horizontal) {
-                        HStack {
-                            ForEach(store.items) { item in
-                                Button {
-                                    store.select(item.id)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        ProfileArtwork(local: item.isLocal, size: 20)
-                                        Text(store.displayLabel(for: item))
-                                        if model.profile == item.id.uuidString { WaylineTag(String(localized: "使用中"), kind: .highlighted) }
-                                    }
-                                    .padding(.horizontal, 10).padding(.vertical, 6)
-                                }.buttonStyle(.waylineRow)
-                                    .waylineListRow(.compact, selected: store.selectedID == item.id, radius: metrics.fieldRadius)
-                                    .accessibilityAddTraits(store.selectedID == item.id ? .isSelected : [])
-                            }
-                        }.padding(.horizontal, metrics.large)
-                    }.padding(.top, metrics.medium)
-                }
-                if store.loadFailed {
-                    WaylineErrorState(String(localized: "无法读取配置", table: "Subscriptions"), detail: store.errorMessage ?? String(localized: "请检查本地配置目录的访问权限后重试。", table: "Subscriptions"), actions: {
-                        Button("重新读取") { store.reload() }.buttonStyle(.waylineSecondary).controlSize(.regular)
-                    })
-                } else if let item = store.selected {
-                    WaylineScrollView {
-                        VStack(spacing: metrics.cardGap) {
-                            SubscriptionDetail(item: item, store: store,
-                                               compact: geo.size.width < 770) {
-                                chooseFile(replacing: item.id)
-                            }
+        VStack(alignment: .leading, spacing: 0) {
+            if store.items.count > 1 && !store.loadFailed {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(store.items) { item in
+                            Button {
+                                store.select(item.id)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    ProfileArtwork(local: item.isLocal, size: 20)
+                                    Text(store.displayLabel(for: item))
+                                    if model.profile == item.id.uuidString { WaylineTag(String(localized: "使用中"), kind: .highlighted) }
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                            }.buttonStyle(.waylineRow)
+                                .waylineListRow(.compact, selected: store.selectedID == item.id, radius: metrics.fieldRadius)
+                                .accessibilityAddTraits(store.selectedID == item.id ? .isSelected : [])
                         }
-                            .padding(.leading, metrics.large)
-                            .padding(.trailing, metrics.large).padding(.vertical, metrics.large)
+                    }.padding(.horizontal, metrics.large)
+                }.padding(.top, metrics.medium)
+            }
+            if store.loadFailed {
+                WaylineErrorState(String(localized: "无法读取配置", table: "Subscriptions"), detail: store.errorMessage ?? String(localized: "请检查本地配置目录的访问权限后重试。", table: "Subscriptions"), actions: {
+                    Button("重新读取") { store.reload() }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                })
+            } else if let item = store.selected {
+                GeometryReader { viewport in
+                    WaylineScrollView {
+                        SubscriptionDetail(item: item, store: store, viewport: viewport.size) {
+                            chooseFile(replacing: item.id)
+                        }
                     }
-                    .id(item.id)
-                } else {
-                    SubscriptionWelcome(store: store, chooseFile: { chooseFile() }, create: { title = ""; creating = true })
                 }
+                .id(item.id)
+            } else {
+                SubscriptionWelcome(store: store, chooseFile: { chooseFile() }, create: { title = ""; creating = true })
             }
         }
         .contentShape(Rectangle())

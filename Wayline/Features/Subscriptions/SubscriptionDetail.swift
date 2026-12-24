@@ -9,13 +9,12 @@ struct SubscriptionDetail: View {
     @ViewState private var confirmingReplace = false
     let item: Subscription
     let store: SubscriptionStore
-    let compact: Bool
+    let viewport: CGSize
     @ViewState private var tab = SourceTab.overview
     @ViewState private var collapsedRules: [SourceListing.Block.ID: Bool] = [:]
     @ViewState private var document: SourceDocument?
     @ViewState private var error: String?
     @ViewState private var editor: SourceEditorRequest?
-    @ViewState private var showRaw = false
     let reimport: () -> Void
     private var historyTitle: String { item.isLocal ? String(localized: "导入记录", table: "Subscriptions") : String(localized: "更新记录") }
     @ViewState private var clearing = false
@@ -116,7 +115,7 @@ struct SubscriptionDetail: View {
                     }
 
                 case .raw:
-                    RawSourceView(document: document, revealed: $showRaw) { open(.raw) }
+                    RawSourceView(document: document) { open(.raw) }
                 default:
                     if let kind = tab.kind {
                         ResourceList(document: document, kind: kind, open: open, apply: apply, collapsed: $collapsedRules)
@@ -138,10 +137,12 @@ struct SubscriptionDetail: View {
                 overview
                 DisclosureGroup(String(localized: "配置信息", table: "Subscriptions")) {
                     information
-                    if let document { ResourceOverview(document: document, compact: compact, tab: $tab) }
+                    if let document { ResourceOverview(document: document, compact: viewport.width < 770, tab: $tab) }
                 }.disclosureGroupStyle(WaylineDisclosureStyle())
             }
         }
+        .padding(theme.metrics.large)
+        .frame(idealHeight: tab == .raw ? viewport.height : nil, alignment: .top)
         .task(id: [item.cacheID?.uuidString ?? "", String(revision), String(retry)]) { await load() }
         .alert(String(localized: "从文件替换配置？", table: "Subscriptions"), isPresented: $confirmingReplace) {
             Button("取消", role: .cancel) {}
@@ -165,7 +166,6 @@ struct SubscriptionDetail: View {
                 Text(damaged ? String(localized: "保留损坏文件的副本并重新开始覆写。原始配置不受影响。", table: "Subscriptions") : String(localized: "将永久删除此配置的附加资源、移除记录及成员调整。原始配置不受影响。", table: "Subscriptions"))
             }
         }
-        .onChange(of: tab) { showRaw = false }
         .sheet(item: $editor, onDismiss: { store.endEditing(item.id) }) { request in
             SourceEditor(request: request, item: item, store: store)
         }
@@ -196,7 +196,6 @@ struct SubscriptionDetail: View {
     private func load() async {
         if document?.version != item.cacheID { document = nil }
         error = nil
-        showRaw = false
         reading = item.cacheID != nil
         guard reading else { return }
         defer { if !Task.isCancelled { reading = false } }

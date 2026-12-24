@@ -2515,23 +2515,6 @@
         }
       }
     },
-    "仅展示结构摘要，已隐藏凭据及其他字段。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only the structure summary is displayed, and the credentials and other fields have been hidden."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅展示结构摘要，已隐藏凭据及其他字段。"
-          }
-        }
-      }
-    },
     "仅影响 IP 匹配。若已有目标 IP，仍可能命中。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4416,23 +4399,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原始集合 · 只读"
-          }
-        }
-      }
-    },
-    "原文可能含密码、私钥或订阅链接，请避免共享屏幕。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The original text may contain passwords, private keys or subscription links. Please avoid sharing screens."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原文可能含密码、私钥或订阅链接，请避免共享屏幕。"
           }
         }
       }
@@ -8197,74 +8163,6 @@
         }
       }
     },
-    "显示原文" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the original text"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示原文"
-          }
-        }
-      }
-    },
-    "显示原文并编辑" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Display the original text and edit it"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示原文并编辑"
-          }
-        }
-      }
-    },
-    "显示可能含凭据的原文" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the original text that may contain credentials"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示可能含凭据的原文"
-          }
-        }
-      }
-    },
-    "显示完整 YAML？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the complete YAML?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示完整 YAML？"
-          }
-        }
-      }
-    },
     "显示完整规则" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8278,23 +8176,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示完整规则"
-          }
-        }
-      }
-    },
-    "显示并编辑节点 YAML" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Display and edit the node YAML"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示并编辑节点 YAML"
           }
         }
       }
@@ -11707,23 +11588,6 @@
         }
       }
     },
-    "节点 YAML 可能包含服务器地址、密码和私钥。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The node YAML may contain the server address, password and private key."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "节点 YAML 可能包含服务器地址、密码和私钥。"
-          }
-        }
-      }
-    },
     "节点参数覆写" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14105,23 +13969,6 @@
         }
       }
     },
-    "配置可能含密码、密钥和订阅链接。请避免共享屏幕。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The configuration may include password, key and subscription link. Please avoid sharing the screen."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置可能含密码、密钥和订阅链接。请避免共享屏幕。"
-          }
-        }
-      }
-    },
     "配置名称" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14441,23 +14288,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "限制下载大小"
-          }
-        }
-      }
-    },
-    "隐藏原文" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide the original text"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏原文"
           }
         }
       }

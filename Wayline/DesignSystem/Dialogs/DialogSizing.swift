@@ -12,14 +12,14 @@ extension EnvironmentValues {
 }
 
 enum DialogSize {
-    case small, standard, large, editor
+    case small, standard, large, editor, fullHeightEditor
 
     func width(_ m: WaylineTheme.Metrics) -> CGFloat {
         switch self {
         case .small: m.smallSheet
         case .standard: m.sheetWidth
         case .large: m.largeSheet
-        case .editor: m.editorSheet
+        case .editor, .fullHeightEditor: m.editorSheet
         }
     }
 }
@@ -56,8 +56,10 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
 
     var body: some View {
         let m = theme.metrics
-        let limit = m.dialogLimit(available)
+        let fullHeight = size == .fullHeightEditor
+        let limit = m.dialogLimit(available, fullHeight: fullHeight)
         let chrome = 2 * (m.section + m.large) + headingHeight + footerHeight
+        let bodyHeight = max(0, limit - chrome)
         VStack(alignment: .leading, spacing: m.large) {
             header()
                 .padding(.horizontal, m.section)
@@ -66,12 +68,13 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: m.large) { content() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: !fullHeight)
                     .padding(.horizontal, m.section)
                     .padding(.vertical, 3)
+                    .frame(idealHeight: fullHeight ? bodyHeight : nil)
                     .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { measured = $0 }
             }
-            .frame(idealHeight: min(measured, max(0, limit - chrome)))
+            .frame(idealHeight: fullHeight ? bodyHeight : min(measured, bodyHeight))
             footer()
                 .padding(.horizontal, m.section)
                 .fixedSize(horizontal: false, vertical: true)
@@ -80,7 +83,7 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
         .padding(.vertical, m.section)
         .frame(width: size.width(m))
         .frame(maxHeight: limit)
-        .background(DialogSizer(height: min(limit, chrome + measured)))
+        .background(DialogSizer(height: fullHeight ? limit : min(limit, chrome + measured)))
         .dialogSurface()
     }
 }
