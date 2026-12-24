@@ -388,7 +388,7 @@ private func server(_ name: String, index: Int? = nil) -> PersonalLibrary.Change
     #expect(throws: SourceIssue.self) { try plan.prefix { _ in "DIRECT" } }
     #expect(throws: SourceIssue.self) { try plan.prefix { _ in "Office,DIRECT" } }
     let digest = try files.save(library, expected: nil)
-    let url = root.appending(path: "personal.json")
+    let url = root.appending(path: "personal-rules.json")
     let original = try Data(contentsOf: url)
     for value in [one.name,"staff.example",a.uuidString] { #expect(original.range(of: Data(value.utf8)) != nil) }
     let restored = try files.load().0

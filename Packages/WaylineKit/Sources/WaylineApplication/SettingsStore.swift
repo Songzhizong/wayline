@@ -827,7 +827,7 @@ public final class SettingsStore {
     }
 
     @discardableResult
-    public func replaceSettings(_ value: AppSettings, login: ProxyLogin? = nil) -> Bool {
+    public func replaceSettings(_ value: AppSettings, login: ProxyLogin? = nil, clearLogin: Bool = false) -> Bool {
         if let issue = value.parameterIssues().first {
             errorMessage = issue.message
             return false
@@ -835,7 +835,7 @@ public final class SettingsStore {
         var next = value
         // Local registration and credential identifiers never come from a file.
         next.general.launchAtLogin = settings.general.launchAtLogin
-        next.proxy.credentialID = login == nil ? (canRecover ? nil : settings.proxy.credentialID) : UUID()
+        next.proxy.credentialID = login == nil ? (canRecover || clearLogin ? nil : settings.proxy.credentialID) : UUID()
         let blockedByLogin = startBlock?.issues.contains { $0.id == .auth } == true
         let saved = commit(next, login: login, recovering: canRecover)
         if saved {

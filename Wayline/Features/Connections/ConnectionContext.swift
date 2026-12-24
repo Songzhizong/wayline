@@ -10,7 +10,7 @@ extension OverviewModel {
         let group = mode == .global ? global.target.flatMap { $0.hasPrefix("group:") ? String($0.dropFirst(6)) : nil } : primaryID
         let primary = mode == .direct ? Connection.Exit.direct : connectionExit(exit(.primary), group: group)
         connections.update(ConnectionContext(start: started, capture: power.capturing ? capture : nil,
-            mode: mode, profile: profile, revision: personal.value.revision, rules: plan.personal,
+            mode: mode, profile: profile, revision: personal.snapshotRevision, rules: plan.personal,
             lan: settings.settings.bypass.bypassLAN, listeners: settings.settings.proxy,
             primary: primary, resolve: resolveConnection), at: date)
     }

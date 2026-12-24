@@ -85,9 +85,11 @@ final class PersonalModel {
     var invalidateDelays: (() -> Void)?
     private var refresh: Task<Void, Never>?
     private var observer = UUID()
-    private(set) var checkingNodes = Set<PersonalRule.Exit>()
-    private(set) var missingNodes = Set<PersonalRule.Exit>()
-    private(set) var coverage = [UUID: RuleCoverage.Warning]()
+    private(set) var snapshotRevision = UUID()
+    private let ruleModel = PersonalRuleModel()
+    var checkingNodes: Set<PersonalRule.Exit> { ruleModel.checkingNodes }
+    var missingNodes: Set<PersonalRule.Exit> { ruleModel.missingNodes }
+    var coverage: [UUID: RuleCoverage.Warning] { ruleModel.coverage }
     private(set) var paused = false
     private var confirmedPause = false
     var confirmPause = false
@@ -165,9 +167,8 @@ final class PersonalModel {
                 let files = files
                 let result = try await Task.detached {
                     let (value, digest) = try files?.load() ?? (preview(), nil)
-                    return (value, digest, try PersonalEditor.document(value), RuleCoverage.warnings(value.rules))
+                    return (value, digest, try PersonalEditor.document(value))
                 }.value
-                coverage = result.3
                 install(result.0, result.1, result.2)
             } catch {
                 failure = String(localized: "无法读取个人代理和规则，请检查本地文件和访问权限。", table: "Proxies")
@@ -180,6 +181,8 @@ final class PersonalModel {
         invalidateDelays?()
         self.digest = digest
         self.value = library
+        snapshotRevision = UUID()
+        ruleModel.install(library.ruleSet, sources: sources)
         if library.rules.isEmpty { paused = false }
         self.document = document
         if failure != nil { emit(.libraryRecovered, nil) }
@@ -208,15 +211,8 @@ final class PersonalModel {
             servers = details
             updateCountries()
         }
-        let pins = library.rules.compactMap { rule -> PersonalRule.Exit? in
-            if case .node = rule.exit { return rule.exit }
-            return nil
-        }
         var dependencies = Set(library.links.map(\.source) + library.groups.flatMap { $0.memberSources ?? [] })
         for case .node(let source, _) in library.chains.flatMap(\.hops) { dependencies.insert(source) }
-        for case .node(let source, _) in pins { dependencies.insert(source) }
-        checkingNodes = Set(pins)
-        missingNodes = []
         let items = withObservationTracking {
             _ = sources.revisions
             _ = sources.loadFailed
@@ -257,12 +253,6 @@ final class PersonalModel {
                 PersonalCatalog(library, document: document, sources: names, external: external)
             }.value
             guard let self, !Task.isCancelled, observer == token else { return }
-            checkingNodes = []
-            let namesBySource = external.mapValues { Set($0.map(\.title)) }
-            missingNodes = Set(pins.filter { pin in
-                guard case .node(let source, let name) = pin else { return false }
-                return namesBySource[source]?.contains(name) != true
-            })
             let proxySources = Set(library.groups.flatMap { $0.memberSources ?? [] })
             if !result.missing.isEmpty || !proxySources.isSubset(of: external.keys) {
                 warning = String(localized: "个人代理引用失效，请检查配置来源、服务器引用和代理链。", table: "Proxies")
@@ -289,44 +279,21 @@ final class PersonalModel {
     }
 
     private func persistRules(_ rows: [PersonalRule], revision: UUID) async throws {
-        guard !busy, revision == value.revision, failure == nil, document != nil else { throw SourceIssue.stale }
+        guard !busy, revision == value.ruleSet.revision, failure == nil, document != nil else { throw SourceIssue.stale }
         busy = true
         defer { busy = false }
-        let previous = Dictionary(uniqueKeysWithValues: value.rules.map { ($0.id, $0) })
-        var required = [UUID:Set<String>]()
-        for row in rows {
-            let old = previous[row.id]
-            guard row.exit != old?.exit || (row.enabled && row != old) else { continue }
-            if case .node(let id, let name) = row.exit { required[id, default: []].insert(name) }
-            if case .personal(let id) = row.exit, catalog?.missing.contains(id) == true {
-                throw SourceIssue.invalid(String(localized: "个人代理引用已失效，请先修复出口。", table: "Proxies"))
-            }
-        }
-        for (id, names) in required {
-            guard let sources, !sources.loadFailed, !sources.busy.contains(id),
-                  let item = sources.items.first(where: { $0.id == id }) else { throw SourceIssue.stale }
-            let source = try await sources.document(for: item, cacheForEditing: false)
-            guard !sources.busy.contains(id), !sources.loadFailed, names.isSubset(of: source.personalEndpoints.map(\.title))
-            else { throw SourceIssue.invalid(String(localized: "配置节点不可用，请重新选择。", table: "Proxies")) }
-        }
-        let files = files, old = value, expected = digest
-        let result = try await Task.detached {
-            let next = try old.replacingRules(rows)
-            let doc = try PersonalEditor.document(next)
-            return (next, try files?.save(next, expected: expected), doc, RuleCoverage.warnings(rows))
-        }.value
+        let old = value
+        let result = try await ruleModel.save(rows, in: old, files: files, expected: digest,
+                                              sources: sources, catalog: catalog)
         value = result.0
         digest = result.1
-        document = result.2
-        coverage = result.3
+        snapshotRevision = UUID()
+        ruleModel.install(value.ruleSet, sources: sources)
         let operation = UUID()
         for (event, id) in ApplicationEvent.ruleChanges(from: old.rules, to: rows) {
             emit(event, id, operation: operation)
         }
         if rows.isEmpty { paused = false }
-        // Rule-only edits also advance the library revision. The running
-        // composer must receive a matching catalog even for DIRECT and REJECT.
-        observeSources()
     }
 
     func save(_ change: PersonalLibrary.Change, revision: UUID) async throws {

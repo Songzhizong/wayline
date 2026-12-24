@@ -80,19 +80,48 @@ public struct PersonalLibrary: Codable, Sendable {
 
     public var version = 1
     public var revision = UUID()
-    // Missing in existing version-one vaults.
-    private var personalRules: [PersonalRule]?
-    public var rules: [PersonalRule] { personalRules ?? [] }
+    public private(set) var ruleSet = PersonalRuleSet()
+    public var rules: [PersonalRule] { ruleSet.rules }
+
+    // Backups and pre-split libraries share the original flat representation.
+    private enum Keys: String, CodingKey {
+        case version, revision, servers, links, chains, groups, personalRules, ruleRevision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        version = try fields.decode(Int.self, forKey: .version)
+        revision = try fields.decode(UUID.self, forKey: .revision)
+        servers = try fields.decode([Entry].self, forKey: .servers)
+        links = try fields.decode([Link].self, forKey: .links)
+        chains = try fields.decode([Chain].self, forKey: .chains)
+        groups = try fields.decode([Entry].self, forKey: .groups)
+        ruleSet = try PersonalRuleSet(revision: fields.decodeIfPresent(UUID.self, forKey: .ruleRevision) ?? revision,
+                                      rules: fields.decodeIfPresent([PersonalRule].self, forKey: .personalRules) ?? [])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: Keys.self)
+        try fields.encode(version, forKey: .version)
+        try fields.encode(revision, forKey: .revision)
+        try fields.encode(servers, forKey: .servers)
+        try fields.encode(links, forKey: .links)
+        try fields.encode(chains, forKey: .chains)
+        try fields.encode(groups, forKey: .groups)
+        if ruleSet.revision != revision { try fields.encode(ruleSet.revision, forKey: .ruleRevision) }
+        try fields.encode(rules, forKey: .personalRules)
+    }
+
+    package func attaching(_ set: PersonalRuleSet) throws -> Self {
+        guard set.version == 1 else { throw SourceIssue.stale }
+        var next = self
+        next.ruleSet = set
+        try next.validateRuleReferences()
+        return next
+    }
 
     public func replacingRules(_ rows: [PersonalRule]) throws -> Self {
-        var next = self
-        next.personalRules = rows
-        try next.validateRuleReferences()
-        for row in rows {
-            if let issue = row.issue { throw SourceIssue.invalid(issue) }
-        }
-        next.revision = UUID()
-        return next
+        try attaching(ruleSet.replacing(rows))
     }
 
     // Check local identity before constructing dictionaries or SwiftUI ForEach rows.

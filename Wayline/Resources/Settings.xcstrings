@@ -389,6 +389,23 @@
         }
       }
     },
+    "%lld 个订阅、%lld 个本地配置、%lld 个个人代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscriptions: %lld · Local configurations: %lld · Personal proxies: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个订阅、%lld 个本地配置、%lld 个个人代理"
+          }
+        }
+      }
+    },
     "%lld 个页面有未保存的更改" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -436,6 +453,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 小时"
+          }
+        }
+      }
+    },
+    "%lld 条代理链、%lld 个策略组、%lld 条个人规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chains: %lld · Groups: %lld · Personal rules: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条代理链、%lld 个策略组、%lld 条个人规则"
           }
         }
       }
@@ -756,23 +790,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "IPv6 接管已关闭，包含接管网段中仍有 IPv6 网段。请确认是否需要保留。"
-          }
-        }
-      }
-    },
-    "JSON 包含已保存的应用和网络偏好，可能含自定义域名和地址。不会导出认证凭据、配置来源和系统登录项状态。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON contains saved applications and network preferences, and may contain custom domain names and addresses. Authentication credentials, configuration sources and system login item status will not be exported."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON 包含已保存的应用和网络偏好，可能含自定义域名和地址。不会导出认证凭据、配置来源和系统登录项状态。"
           }
         }
       }
@@ -1744,6 +1761,23 @@
         }
       }
     },
+    "从备份恢复…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore from Backup…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从备份恢复…"
+          }
+        }
+      }
+    },
     "代理凭据尚未验证，请重试。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1808,23 +1842,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代理正在启动，请在启动完成后切换接管方式。"
-          }
-        }
-      }
-    },
-    "代理用户名和密码" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proxy user name and password"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理用户名和密码"
           }
         }
       }
@@ -1931,6 +1948,23 @@
         }
       }
     },
+    "使用密码加密" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypt with Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用密码加密"
+          }
+        }
+      }
+    },
     "使用建议端口 %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1944,6 +1978,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用建议端口 %@"
+          }
+        }
+      }
+    },
+    "使用当前填写的地址和超时时间，无需先保存。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test with the current URL and timeout without saving."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用当前填写的地址和超时时间，无需先保存。"
           }
         }
       }
@@ -2370,36 +2421,70 @@
         }
       }
     },
-    "全局设置" : {
+    "全局设置、DNS 和 Hosts" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Global settings"
+            "value" : "Global settings, DNS and hosts"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全局设置"
+            "value" : "全局设置、DNS 和 Hosts"
           }
         }
       }
     },
-    "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和加密备份。" : {
+    "全局设置、DNS、Hosts 和本地代理认证" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Global settings support startup, appearance, local proxy, system proxy, TUN and kernel preferences, and provide local diagnosis and encrypted backup."
+            "value" : "Global settings, DNS, hosts and local proxy credentials"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和加密备份。"
+            "value" : "全局设置、DNS、Hosts 和本地代理认证"
+          }
+        }
+      }
+    },
+    "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Global settings support startup, appearance, local proxy, system proxy, TUN and kernel preferences, and provide local diagnosis and data backup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。"
+          }
+        }
+      }
+    },
+    "全选" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选"
           }
         }
       }
@@ -2863,6 +2948,40 @@
         }
       }
     },
+    "创建备份" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Backup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建备份"
+          }
+        }
+      }
+    },
+    "创建备份…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Backup…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建备份…"
+          }
+        }
+      }
+    },
     "删除磁盘上的应用日志，保留本次会话记录和订阅更新历史。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2944,40 +3063,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往系统设置"
-          }
-        }
-      }
-    },
-    "加密备份" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encrypted backup"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密备份"
-          }
-        }
-      }
-    },
-    "加密备份已保存。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The encrypted backup has been saved."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密备份已保存。"
           }
         }
       }
@@ -3322,19 +3407,53 @@
         }
       }
     },
-    "可选择加入运行选择与收藏、配置来源及覆写、代理认证。使用密码加密，忘记密码将无法恢复。" : {
+    "合并后存在资源冲突或失效引用，未更改本机数据。请检查来源、代理链和策略组。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can choose to participate in running selection and collection, configuration source and overwriting, proxy authentication. If you use password encryption, you can't recover the forgotten password."
+            "value" : "Conflicts or broken references prevented merging. Check sources, chains and groups. Local data is unchanged."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可选择加入运行选择与收藏、配置来源及覆写、代理认证。使用密码加密，忘记密码将无法恢复。"
+            "value" : "合并后存在资源冲突或失效引用，未更改本机数据。请检查来源、代理链和策略组。"
+          }
+        }
+      }
+    },
+    "合并恢复" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并恢复"
+          }
+        }
+      }
+    },
+    "合并来源、个人资源和收藏，同 ID 保留本机项目。备份中的设置和运行选择将覆盖本机值。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merges sources, personal resources and favorites, keeping local items with matching IDs. Included settings and selections replace local values."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并来源、个人资源和收藏，同 ID 保留本机项目。备份中的设置和运行选择将覆盖本机值。"
           }
         }
       }
@@ -3985,6 +4104,40 @@
         }
       }
     },
+    "备份未加密，能打开文件的人可以查看订阅地址和密码。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone with access to this unencrypted backup can read subscription URLs and passwords."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份未加密，能打开文件的人可以查看订阅地址和密码。"
+          }
+        }
+      }
+    },
+    "备份校验通过" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup verified"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份校验通过"
+          }
+        }
+      }
+    },
     "备份超过 256 MB 或磁盘空间不足，请减少备份内容或检查可用空间。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4134,23 +4287,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "始终"
-          }
-        }
-      }
-    },
-    "始终包含已保存的全局设置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Always contain the saved global settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "始终包含已保存的全局设置。"
           }
         }
       }
@@ -4545,40 +4681,6 @@
         }
       }
     },
-    "导出已保存的设置？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export the saved settings?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导出已保存的设置？"
-          }
-        }
-      }
-    },
-    "导出已保存设置" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export saved settings"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导出已保存设置"
-          }
-        }
-      }
-    },
     "导出脱敏报告" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4592,23 +4694,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "导出脱敏报告"
-          }
-        }
-      }
-    },
-    "导出设置" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export settings"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导出设置"
           }
         }
       }
@@ -4660,6 +4745,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将恢复代理协议、网络服务和网络变化处理等参数。接管方式、共用绕过列表和 TUN 设置保持不变。"
+          }
+        }
+      }
+    },
+    "将恢复以下数据" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data to Restore"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将恢复以下数据"
           }
         }
       }
@@ -4796,6 +4898,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将清空包含和排除网段，并恢复路由、网卡、DNS、IPv6 和其他高级参数。接管方式、共用绕过列表和系统代理设置保持不变。"
+          }
+        }
+      }
+    },
+    "将移除本机代理认证。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local proxy credentials will be removed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将移除本机代理认证。"
+          }
+        }
+      }
+    },
+    "将设置、订阅、个人代理和规则等保存到一个文件，用于换机或恢复数据。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save settings, subscriptions, personal proxies and rules in one file to restore here or on another Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将设置、订阅、个人代理和规则等保存到一个文件，用于换机或恢复数据。"
           }
         }
       }
@@ -4952,19 +5088,19 @@
         }
       }
     },
-    "已保存的设置有 %lld 项参数错误，修复前暂停导出和备份。" : {
+    "已保存的设置有 %lld 项参数错误，修复前暂停创建备份。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The saved settings have %lld item parameter errors, and the export and backup are suspended before repair."
+            "value" : "Fix the saved settings errors (%lld) before creating a backup."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存的设置有 %lld 项参数错误，修复前暂停导出和备份。"
+            "value" : "已保存的设置有 %lld 项参数错误，修复前暂停创建备份。"
           }
         }
       }
@@ -5032,6 +5168,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已关闭保留本地服务，本次未恢复本地代理。"
+          }
+        }
+      }
+    },
+    "已加密" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加密"
           }
         }
       }
@@ -5137,23 +5290,6 @@
         }
       }
     },
-    "已恢复设置并添加 %lld 个来源。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The settings have been restored and %lld sources have been added."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已恢复设置并添加 %lld 个来源。"
-          }
-        }
-      }
-    },
     "已是最新版本。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5222,6 +5358,23 @@
         }
       }
     },
+    "已选 %lld 项" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld 项"
+          }
+        }
+      }
+    },
     "已选网络服务均不可用，请重新选择。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5269,6 +5422,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已验证服务连接。你可以随时从菜单栏开启系统代理。"
+          }
+        }
+      }
+    },
+    "应用与网络设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App and Network Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用与网络设置"
           }
         }
       }
@@ -5868,6 +6038,40 @@
         }
       }
     },
+    "当前配置、策略组选择和 %lld 个收藏节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active configuration, group selections and favorite nodes (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前配置、策略组选择和 %lld 个收藏节点"
+          }
+        }
+      }
+    },
+    "当前配置、策略组选择和收藏的节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active configuration, group selections and favorite nodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前配置、策略组选择和收藏的节点"
+          }
+        }
+      }
+    },
     "当前配置已选节点" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5902,69 +6106,70 @@
         }
       }
     },
-    "影响%@启动、设置导出和备份。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Affects %@ startup, settings export, and backups."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "影响%@启动、设置导出和备份。"
-          }
-        }
-      }
-    },
-    "影响代理启动，不影响导出和备份。" : {
+    "影响%@启动、数据备份。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Affect the start of the proxy, but do not affect the export and backup."
+            "value" : "Affects startup for %@ and data backups."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "影响代理启动，不影响导出和备份。"
+            "value" : "影响%@启动、数据备份。"
           }
         }
       }
     },
-    "影响系统代理启动，不影响导出和备份。" : {
+    "影响代理启动，不影响备份。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It affects the startup of the system proxy, but does not affect the export and backup."
+            "value" : "Affects proxy startup. Backups remain available."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "影响系统代理启动，不影响导出和备份。"
+            "value" : "影响代理启动，不影响备份。"
           }
         }
       }
     },
-    "影响设置导出和备份，不阻止当前代理启动。" : {
+    "影响数据备份，不阻止当前代理启动。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Affect the setting of export and backup, and do not prevent the current proxy from starting."
+            "value" : "Affects data backups. The current proxy can still start."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "影响设置导出和备份，不阻止当前代理启动。"
+            "value" : "影响数据备份，不阻止当前代理启动。"
+          }
+        }
+      }
+    },
+    "影响系统代理启动，不影响备份。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affects system proxy startup. Backups remain available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影响系统代理启动，不影响备份。"
           }
         }
       }
@@ -6122,6 +6327,23 @@
         }
       }
     },
+    "恢复上次保存前的全局设置，或将全局设置重置为默认值。订阅、个人代理和规则保持不变。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore the previous global settings or reset them to defaults. Subscriptions, personal proxies and rules stay unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复上次保存前的全局设置，或将全局设置重置为默认值。订阅、个人代理和规则保持不变。"
+          }
+        }
+      }
+    },
     "恢复上次正常退出时的状态，包括仅本地代理。异常退出后暂停恢复一次。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6173,23 +6395,6 @@
         }
       }
     },
-    "恢复会替换全局设置，只补回缺失的配置来源。恢复的来源默认暂停自动更新。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recovery will replace the global settings and only make up for the missing configuration sources. The source of recovery suspends automatic updates by default."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复会替换全局设置，只补回缺失的配置来源。恢复的来源默认暂停自动更新。"
-          }
-        }
-      }
-    },
     "恢复全部内核默认设置" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6220,6 +6425,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复全部默认设置"
+          }
+        }
+      }
+    },
+    "恢复后不会自动接管网络。请检查网卡、端口和应用路径。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network capture stays off after restore. Check interfaces, ports and app paths."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复后不会自动接管网络。请检查网卡、端口和应用路径。"
           }
         }
       }
@@ -6478,6 +6700,23 @@
         }
       }
     },
+    "所选范围内的本机数据将被替换，包括备份中没有的项目。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaces local data in the included categories, removing items absent from the backup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选范围内的本机数据将被替换，包括备份中没有的项目。"
+          }
+        }
+      }
+    },
     "手动查询 GitHub 正式版本" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6610,6 +6849,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指定进入 TUN 的范围。进入后先匹配个人规则。"
+          }
+        }
+      }
+    },
+    "换机时建议同时选择配置与个人资源，以保留节点和规则引用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For migration, include configurations and personal resources to preserve node and rule references."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换机时建议同时选择配置与个人资源，以保留节点和规则引用。"
           }
         }
       }
@@ -6813,6 +7069,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "数据占用"
+          }
+        }
+      }
+    },
+    "数据备份" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data Backup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据备份"
+          }
+        }
+      }
+    },
+    "数据备份已保存。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data backup saved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据备份已保存。"
+          }
+        }
+      }
+    },
+    "数据已恢复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data restored."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据已恢复。"
           }
         }
       }
@@ -7358,23 +7665,6 @@
         }
       }
     },
-    "无法读取代理认证，请检查凭据文件权限，或取消勾选代理认证。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unable to read the proxy authentication, please check the credentials file permissions or uncheck the proxy authentication."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法读取代理认证，请检查凭据文件权限，或取消勾选代理认证。"
-          }
-        }
-      }
-    },
     "无法读取网卡列表，请刷新后重试。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7510,23 +7800,6 @@
         }
       }
     },
-    "无法验证或写入设置，请检查参数并选择数据目录以外的可写位置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unable to verify or write settings, please check the parameters and select the writeable location outside the data directory."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法验证或写入设置，请检查参数并选择数据目录以外的可写位置。"
-          }
-        }
-      }
-    },
     "无法验证或备份当前应用。请检查签名和磁盘空间，原有备份已保留。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7625,6 +7898,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "旧版自定义地址"
+          }
+        }
+      }
+    },
+    "旧版设置文件仅包含全局设置，不会更改 DNS、订阅、个人资源或收藏。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This legacy file restores only global settings. DNS, subscriptions, personal resources and favorites stay unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧版设置文件仅包含全局设置，不会更改 DNS、订阅、个人资源或收藏。"
           }
         }
       }
@@ -7934,23 +8224,6 @@
         }
       }
     },
-    "有未保存的更改，本次导出不会包含这些更改。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There are unsaved changes, and this export will not contain these changes."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有未保存的更改，本次导出不会包含这些更改。"
-          }
-        }
-      }
-    },
     "服务已安装，系统尚未加载任务。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8121,19 +8394,53 @@
         }
       }
     },
-    "未写入备份。请修复代理凭据或取消勾选代理用户名和密码。" : {
+    "未写入备份。请修复本地代理认证或取消选择应用与网络设置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unwritten backup. Please repair the proxy credentials or uncheck the proxy username and password."
+            "value" : "Backup not saved. Repair local proxy credentials or deselect App and Network Settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未写入备份。请修复代理凭据或取消勾选代理用户名和密码。"
+            "value" : "未写入备份。请修复本地代理认证或取消选择应用与网络设置。"
+          }
+        }
+      }
+    },
+    "未写入备份。请检查配置来源、节点引用和个人资源是否完整。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup not saved. Check sources, node references and personal resources."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未写入备份。请检查配置来源、节点引用和个人资源是否完整。"
+          }
+        }
+      }
+    },
+    "未加密" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unencrypted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未加密"
           }
         }
       }
@@ -9209,23 +9516,6 @@
         }
       }
     },
-    "正在验证代理凭据…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verifying proxy credentials…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在验证代理凭据…"
-          }
-        }
-      }
-    },
     "正在验证本地代理凭据…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9498,6 +9788,23 @@
         }
       }
     },
+    "测速地址须为不含凭据和片段的 HTTP(S) 网址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an HTTP(S) test URL without credentials or a fragment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速地址须为不含凭据和片段的 HTTP(S) 网址。"
+          }
+        }
+      }
+    },
     "测速范围" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9683,6 +9990,23 @@
         }
       }
     },
+    "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave blank to use the default. Custom HTTP(S) URLs cannot include credentials or fragments."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。"
+          }
+        }
+      }
+    },
     "留空使用默认路由范围" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9842,7 +10166,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirm the recovery"
+            "value" : "Confirm Restore"
           }
         },
         "zh-Hans" : {
@@ -10700,6 +11024,23 @@
         }
       }
     },
+    "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic tests run only while the core is running and leave group health checks unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。"
+          }
+        }
+      }
+    },
     "自动清理过期日志" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10938,6 +11279,57 @@
         }
       }
     },
+    "覆盖恢复" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "覆盖恢复"
+          }
+        }
+      }
+    },
+    "解锁备份" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock Backup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁备份"
+          }
+        }
+      }
+    },
+    "订阅、本地配置、个人代理、代理链、策略组和个人规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscriptions, local configurations, personal proxies, chains, groups and rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅、本地配置、个人代理、代理链、策略组和个人规则"
+          }
+        }
+      }
+    },
     "记录连接历史" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11002,6 +11394,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置已恢复，损坏原件已保留。"
+          }
+        }
+      }
+    },
+    "设置恢复" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置恢复"
           }
         }
       }
@@ -11108,23 +11517,6 @@
         }
       }
     },
-    "设置超过 4 MB，请减少自定义列表内容后重试。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If the setting exceeds 4 MB, please reduce the content of the custom list and try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置超过 4 MB，请减少自定义列表内容后重试。"
-          }
-        }
-      }
-    },
     "该页未保存" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11226,6 +11618,23 @@
         }
       }
     },
+    "请先停止代理和 DNS。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the proxy and DNS before restoring."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止代理和 DNS。"
+          }
+        }
+      }
+    },
     "请先关闭系统代理。TUN 尚未开放。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11300,7 +11709,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please process the draft first, or wait for the data involved in the backup to be loaded."
+            "value" : "Resolve drafts or wait for data to finish loading."
           }
         },
         "zh-Hans" : {
@@ -11876,7 +12285,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run selection and collection"
+            "value" : "Selections and Favorites"
           }
         },
         "zh-Hans" : {
@@ -12057,19 +12466,19 @@
         }
       }
     },
-    "选择 Wayline 导出的 JSON 文件。文件不包含代理认证或配置来源。" : {
+    "选择 Wayline 备份文件或旧版全局设置 JSON 文件。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select the JSON file exported by Wayline. The file does not contain proxy authentication or configuration sources."
+            "value" : "Choose a Wayline backup or a legacy global settings JSON file."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择 Wayline 导出的 JSON 文件。文件不包含代理认证或配置来源。"
+            "value" : "选择 Wayline 备份文件或旧版全局设置 JSON 文件。"
           }
         }
       }
@@ -12097,13 +12506,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select the save location…"
+            "value" : "Choose Location…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择保存位置…"
+          }
+        }
+      }
+    },
+    "选择文件…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose File…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件…"
           }
         }
       }
@@ -12227,19 +12653,19 @@
         }
       }
     },
-    "配置、个人代理、个人规则及相关密钥" : {
+    "配置与个人资源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configuration, personal proxy, personal rules and related keys"
+            "value" : "Configurations and Personal Resources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置、个人代理、个人规则及相关密钥"
+            "value" : "配置与个人资源"
           }
         }
       }
@@ -12681,74 +13107,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（未确认）"
-          }
-        }
-      }
-    },
-    "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leave blank to use the default. Custom HTTP(S) URLs cannot include credentials or fragments."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。"
-          }
-        }
-      }
-    },
-    "使用当前填写的地址和超时时间，无需先保存。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Test with the current URL and timeout without saving."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用当前填写的地址和超时时间，无需先保存。"
-          }
-        }
-      }
-    },
-    "测速地址须为不含凭据和片段的 HTTP(S) 网址。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter an HTTP(S) test URL without credentials or a fragment."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测速地址须为不含凭据和片段的 HTTP(S) 网址。"
-          }
-        }
-      }
-    },
-    "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic tests run only while the core is running and leave group health checks unchanged."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。"
           }
         }
       }

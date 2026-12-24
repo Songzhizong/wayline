@@ -188,7 +188,7 @@ struct AboutSettingsView: View {
                 DialogSection(title: String(localized: "当前版本", table: "Settings")) {
                     Text("概览和菜单栏共享运行状态，可切换配置和默认代理模式。", tableName: "Settings")
                     Text("配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。", tableName: "Settings")
-                    Text("全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和加密备份。", tableName: "Settings")
+                    Text("全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。", tableName: "Settings")
                 }
                 WaylineNotice(String(localized: "系统代理仅影响遵循系统设置的应用。TUN 尚未开放。", table: "Settings"), kind: .info)
                 Link(String(localized: "在 GitHub 查看发布记录 ↗", table: "Settings"), destination: WaylineReleases.page)

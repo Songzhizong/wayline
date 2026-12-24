@@ -23,6 +23,6 @@ public enum SettingID: CaseIterable, Sendable {
     case service
     case appLevel, kernelLevel, disk, cleanup, retention, limit, records, diagnostics
     case storage, delays, traffic, logs, reset
-    case exportSettings, importSettings, previous, backup, restore
+    case previous, backup, restore
     case version, update, environment, changes, licenses
 }

@@ -1,188 +1,235 @@
 import CryptoKit
 import Foundation
 import WaylineDomain
-import Yams
 
+/// One lock protects the two files and the transition from the original inline format.
 public struct PersonalFiles: Sendable {
-    private let url: URL
-    public init(directory: URL) {
-        url = directory.appending(path: "personal.json")
+    private let directory: URL
+    private var proxies: URL { directory.appending(path: "personal.json") }
+    private var rules: URL { directory.appending(path: "personal-rules.json") }
+    private var journal: URL { directory.appending(path: ".personal-transaction.json") }
+
+    public init(directory: URL) { self.directory = directory }
+
+    private struct Resources: Codable {
+        var version = 2
+        let storeID: UUID
+        let revision: UUID
+        let servers: [PersonalLibrary.Entry]
+        let links: [PersonalLibrary.Link]
+        let chains: [PersonalLibrary.Chain]
+        let groups: [PersonalLibrary.Entry]
+
+        init(_ value: PersonalLibrary, id: UUID) {
+            storeID = id
+            revision = value.revision
+            servers = value.servers
+            links = value.links
+            chains = value.chains
+            groups = value.groups
+        }
+
+        func joined(_ file: PersonalRuleFile) throws -> PersonalLibrary {
+            guard version == 2, storeID == file.storeID, file.version == 1 else { throw SourceIssue.stale }
+            var library = PersonalLibrary()
+            library.revision = revision
+            library.servers = servers
+            library.links = links
+            library.groups = groups
+            library.chains = chains
+            return try library.attaching(PersonalRuleSet(revision: file.revision, rules: file.rules))
+        }
     }
 
-    private func read() throws -> Data? {
+    private struct PersonalRuleFile: Codable {
+        var version = 1
+        let storeID: UUID
+        let revision: UUID
+        let rules: [PersonalRule]
+
+        init(_ set: PersonalRuleSet, id: UUID) {
+            storeID = id
+            revision = set.revision
+            rules = set.rules
+        }
+    }
+
+    struct Snapshot: Codable {
+        let proxies: Data?
+        let rules: Data?
+
+        var digest: Data? {
+            guard proxies != nil || rules != nil else { return nil }
+            return [proxies, rules].reduce(into: Data()) { result, bytes in
+                result.append(bytes.map { Data(SHA256.hash(data: $0)) } ?? Data(count: 32))
+            }
+        }
+    }
+
+    private struct Header: Decodable {
+        let version: Int
+        let storeID: UUID?
+    }
+
+    private func read(_ url: URL) throws -> Data? {
         do { return try Data(contentsOf: url) }
         catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
+    func snapshotLocked() throws -> Snapshot {
+        try Snapshot(proxies: read(proxies), rules: read(rules))
+    }
+
     public func load() throws -> (PersonalLibrary, Data?) {
-        guard let data = try read() else { return (PersonalLibrary(), nil) }
-        let result = try JSONDecoder().decode(PersonalLibrary.self, from: data)
-        guard result.version == 1 else { throw SourceIssue.stale }
-        try result.validateRuleReferences()
-        return (result, Data(SHA256.hash(data: data)))
+        try withWriter { try loadLocked() }
+    }
+
+    static func legacy(_ bytes: Data) throws -> PersonalLibrary {
+        let library = try JSONDecoder().decode(PersonalLibrary.self, from: bytes)
+        guard library.version == 1 else { throw SourceIssue.stale }
+        try library.validateRuleReferences()
+        return library
+    }
+
+    func loadLocked() throws -> (PersonalLibrary, Data?) {
+        let snapshot = try snapshotLocked()
+        guard let bytes = snapshot.proxies else {
+            guard snapshot.rules == nil else { throw SourceIssue.stale }
+            return (PersonalLibrary(), nil)
+        }
+        let header = try JSONDecoder().decode(Header.self, from: bytes)
+        if header.version == 1 {
+            guard snapshot.rules == nil, header.storeID == nil else { throw SourceIssue.stale }
+            let library = try Self.legacy(bytes)
+            _ = try PersonalEditor.document(library)
+            let original = directory.deletingLastPathComponent()
+                .appending(path: "Recovery/BeforeRuleSplit/personal-\(UUID().uuidString).json")
+            try PrivateFiles.write(bytes, to: original, replace: false)
+            guard try read(original) == bytes else { throw SourceIssue.stale }
+            let next = try encoded(library, id: UUID())
+            try commitLocked(next, replacing: snapshot)
+            return (library, next.digest)
+        }
+        return (try decode(snapshot), snapshot.digest)
+    }
+
+    private func decode(_ snapshot: Snapshot) throws -> PersonalLibrary {
+        guard let a = snapshot.proxies, let b = snapshot.rules else { throw SourceIssue.stale }
+        let decoder = JSONDecoder()
+        let resources = try decoder.decode(Resources.self, from: a)
+        return try resources.joined(decoder.decode(PersonalRuleFile.self, from: b))
+    }
+
+    private func encoded(_ library: PersonalLibrary, id: UUID) throws -> Snapshot {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try Snapshot(proxies: encoder.encode(Resources(library, id: id)),
+                            rules: encoder.encode(PersonalRuleFile(library.ruleSet, id: id)))
     }
 
     public func save(_ library: PersonalLibrary, expected: Data?) throws -> Data {
+        try withWriter { try saveLocked(library, expected: expected) }
+    }
+
+    /// The caller has edited only rules. Never reparse YAML or rewrite the resource file.
+    public func saveRules(_ library: PersonalLibrary, expected: Data?) throws -> Data {
+        try withWriter {
+            guard expected != nil else { return try saveLocked(library, expected: nil) }
+            let old = try snapshotLocked()
+            guard old.digest == expected, let bytes = old.proxies, old.rules != nil else { throw SourceIssue.stale }
+            let resources = try JSONDecoder().decode(Resources.self, from: bytes)
+            guard resources.revision == library.revision else { throw SourceIssue.stale }
+            let file = PersonalRuleFile(library.ruleSet, id: resources.storeID)
+            _ = try resources.joined(file)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try encoder.encode(file)
+            try PrivateFiles.write(data, to: rules)
+            return Snapshot(proxies: bytes, rules: data).digest!
+        }
+    }
+
+    func saveLocked(_ library: PersonalLibrary, expected: Data?, newStore: Bool = false) throws -> Data {
         guard library.version == 1 else { throw SourceIssue.stale }
         try library.validateRuleReferences()
-        return try withWriter { try saveLocked(library, expected: expected) }
+        let old = try snapshotLocked()
+        guard old.digest == expected else { throw SourceIssue.stale }
+        var id = UUID()
+        if let bytes = old.proxies {
+            let header = try JSONDecoder().decode(Header.self, from: bytes)
+            guard header.version == 2, let storeID = header.storeID, old.rules != nil else { throw SourceIssue.stale }
+            if !newStore { id = storeID }
+        }
+        let next = try encoded(library, id: id)
+        try commitLocked(next, replacing: old)
+        return next.digest!
     }
 
     func withWriter<T>(_ body: () throws -> T) throws -> T {
-        let directory = url.deletingLastPathComponent()
         try PrivateFiles.directory(directory)
-        let fd = open(url.path + ".lock", O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+        let fd = open(proxies.path + ".lock", O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw SourceIssue.stale }
         defer { close(fd) }
+        try recoverLocked()
         return try body()
     }
 
-    func saveLocked(_ library: PersonalLibrary, expected: Data?) throws -> Data {
-        let existing = try read()
-        guard existing.map({ Data(SHA256.hash(data: $0)) }) == expected else { throw SourceIssue.stale }
-        let data = try JSONEncoder().encode(library)
-        try PrivateFiles.write(data, to: url)
-        return Data(SHA256.hash(data: data))
-    }
-}
-
-public enum PersonalEditor {
-    public static func draft(_ kind: ResourceKind, yaml: String, fields: [String:String]) throws -> SourceRow {
-        try SourceYAML.draft(kind, yaml: yaml, fields: fields)
+    private func install(_ bytes: Data?, at url: URL) throws {
+        if let bytes { try PrivateFiles.write(bytes, to: url) }
+        else if unlink(url.path) != 0 && errno != ENOENT { throw CocoaError(.fileWriteUnknown) }
     }
 
-    // A name-only symbol lets the existing picker and reference index see a chain/link.
-    // These symbols must never be handed to a runtime compiler as node definitions.
-    private static func symbol(_ name: String) throws -> String {
-        try SourceYAML.encoded(["name": Node(name, .implicit, .doubleQuoted), "type": "reference"])
+    // The presence of a journal means the previous pair is authoritative. Recovery
+    // is idempotent, even if the process exits while restoring the first file.
+    struct Undo: Codable {
+        let before: Snapshot
+        let after: Snapshot
+        let beforeDigest: Data
+        let afterDigest: Data
+
+        init(before: Snapshot, after: Snapshot) {
+            self.before = before
+            self.after = after
+            beforeDigest = before.digest ?? Data()
+            afterDigest = after.digest ?? Data()
+        }
     }
 
-    private static func adapter(_ value: PersonalLibrary) throws -> SourceOverrides {
-        let names = value.links.map(\.name) + value.chains.map(\.name)
-        return try SourceOverrides(editableNodes: value.servers.map(\.yaml) + names.map(symbol), groups: value.groups.map(\.yaml))
+    private func recoverLocked() throws {
+        guard let bytes = try read(journal) else { return }
+        let undo = try JSONDecoder().decode(Undo.self, from: bytes)
+        let current = try snapshotLocked()
+        guard undo.beforeDigest == (undo.before.digest ?? Data()),
+              undo.afterDigest == (undo.after.digest ?? Data()),
+              (current.proxies == undo.before.proxies || current.proxies == undo.after.proxies),
+              (current.rules == undo.before.rules || current.rules == undo.after.rules) else { throw SourceIssue.stale }
+        if current.proxies != undo.before.proxies { try install(undo.before.proxies, at: proxies) }
+        if current.rules != undo.before.rules { try install(undo.before.rules, at: rules) }
+        guard try snapshotLocked().digest == undo.before.digest else { throw SourceIssue.stale }
+        try FileManager.default.removeItem(at: journal)
     }
 
-    public static func document(_ value: PersonalLibrary) throws -> SourceDocument {
-        for entry in value.servers { try entry.preferences?.validate() }
-        for link in value.links { try link.preferences?.validate() }
-        let ids = value.outlets + value.groups.map(\.id)
-        guard Set(ids).count == ids.count else { throw SourceIssue.stale }
-        let empty = try SourceYAML.document("{}", id: value.revision, version: value.revision)
-        let doc = try adapter(value).merge(empty)
-        let rows = doc[.nodes] + doc[.groups]
-        guard !doc.mergeBlocked, rows.count == ids.count,
-              Set(rows.map(\.title)).count == ids.count,
-              rows.allSatisfy({ GroupSettings.validName($0.title) && $0.title != "••••" &&
-                  !SourcePrivacy.sensitive($0.title) && !SourceReferences.reserved.contains($0.title) }) else {
-            throw SourceIssue.invalid(String(localized: "请检查名称、重复资源、失效引用或循环依赖。", table: "Proxies"))
+    func commitLocked(_ next: Snapshot, replacing old: Snapshot) throws {
+        if next.proxies == old.proxies {
+            if next.rules != old.rules { try install(next.rules, at: rules) }
+            return
         }
-        let endpoints = Set(value.endpoints)
-        for chain in value.chains {
-            if let address = chain.testAddress, !ServiceTarget("测速", address).valid {
-                throw SourceIssue.invalid(String(localized: "请填写有效的 HTTP 或 HTTPS 测速地址，不含账号、密码或片段。"))
-            }
-            let valid = chain.hops.allSatisfy { hop in
-                switch hop {
-                case .personal(let id): endpoints.contains(id)
-                case .node(_, let name): GroupSettings.validName(name) && !SourcePrivacy.sensitive(name)
-                }
-            }
-            guard valid, value.resolvedHop(chain.relay) != value.resolvedHop(chain.exit) else {
-                throw SourceIssue.invalid(String(localized: "请为代理链选择两个不同且有效的服务器。", table: "Proxies"))
-            }
+        if next.rules == old.rules {
+            try install(next.proxies, at: proxies)
+            return
         }
-        return doc
-    }
-
-    public static func applying(_ change: PersonalLibrary.Change, to old: PersonalLibrary) throws -> PersonalLibrary {
-        var value = old
-        var edits = try adapter(old)
-        let doc = try document(old)
-        func checkDelete(_ index: Int, _ kind: ResourceKind) throws {
-            if let usage = doc.usages(of: kind, indices: [index], deleting: true).first {
-                throw SourceIssue.invalid(String(localized: "仍被引用，请先处理\(usage)。", table: "Proxies"))
-            }
+        let undo = try JSONEncoder().encode(Undo(before: old, after: next))
+        try PrivateFiles.write(undo, to: journal, replace: false)
+        do {
+            try install(next.rules, at: rules)
+            try install(next.proxies, at: proxies)
+            let actual = try snapshotLocked()
+            guard actual.digest == next.digest else { throw SourceIssue.stale }
+            if actual.rules != nil { _ = try decode(actual) }
+            try FileManager.default.removeItem(at: journal)
+        } catch {
+            try recoverLocked()
+            throw error
         }
-        switch change {
-        case .resource(let action, let sources, let preferences):
-            guard case .fragment(let kind, let index, let yaml) = action,
-                  kind == .nodes || kind == .groups else { throw SourceIssue.stale }
-            let draft = try SourceYAML.draft(kind, yaml: yaml, fields: [:])
-            if kind == .nodes {
-                guard index.map(value.servers.indices.contains) ?? true else { throw SourceIssue.stale }
-                guard draft.values["dialer-proxy", default: ""].isEmpty else {
-                    throw SourceIssue.invalid(String(localized: "请通过「代理链」设置前置中转。", table: "Proxies"))
-                }
-                if index == nil { value.servers.append(.init(yaml: yaml)) }
-                if let preferences { value.servers[index ?? (value.servers.count - 1)].preferences = preferences }
-            } else {
-                guard index.map(value.groups.indices.contains) ?? true else { throw SourceIssue.stale }
-                if index == nil { value.groups.append(.init(yaml: yaml)) }
-                let fields = draft.values
-                let builtin = Set(GroupSettings.builtins).subtracting(["DIRECT", "REJECT"])
-                guard !GroupSettings.includes("include-all-providers", fields), GroupSettings.list(fields["use"]).isEmpty,
-                      builtin.isDisjoint(with: GroupSettings.list(fields["proxies"])) else {
-                    throw SourceIssue.invalid(String(localized: "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。", table: "Proxies"))
-                }
-                let position = index ?? value.groups.count - 1
-                value.groups[position].memberSources = GroupSettings.includes("include-all-proxies", fields) ? sources : nil
-            }
-            try edits.apply(action, to: doc)
-        case .link(let link):
-            guard !value.links.contains(where: { $0.source == link.source && $0.original == link.original }) else {
-                throw SourceIssue.invalid(String(localized: "已引用此节点。", table: "Proxies"))
-            }
-            value.links.append(link)
-            edits = try adapter(value)
-        case .rebind(let link):
-            guard let i = value.links.firstIndex(where: { $0.id == link.id }), value.links[i].name == link.name else {
-                throw SourceIssue.stale
-            }
-            guard !value.links.contains(where: { $0.id != link.id && $0.source == link.source && $0.original == link.original }) else {
-                throw SourceIssue.invalid(String(localized: "该节点已被其他个人代理引用。", table: "Proxies"))
-            }
-            value.links[i] = link
-        case .chain(let chain):
-            if let index = value.chains.firstIndex(where: { $0.id == chain.id }) {
-                let slot = value.endpoints.count + index
-                if value.chains[index].name != chain.name {
-                    try edits.apply(.fragment(.nodes, slot, symbol(chain.name)), to: doc)
-                }
-                value.chains[index] = chain
-            } else {
-                value.chains.append(chain)
-                edits = try adapter(value)
-            }
-        case .remove(let id):
-            guard !value.rules.contains(where: { $0.exit == .personal(id) }) else {
-                throw SourceIssue.invalid(String(localized: "个人规则仍在使用此出口，请先更换规则出口或删除相关规则。", table: "Proxies"))
-            }
-            if let chain = value.chains.first(where: { $0.hops.contains(.personal(id)) }) {
-                throw SourceIssue.invalid(String(localized: "代理链「\(chain.name)」仍在使用此服务器。", table: "Proxies"))
-            }
-            if let index = value.outlets.firstIndex(of: id) { try checkDelete(index, .nodes) }
-            else if let index = value.groups.firstIndex(where: { $0.id == id }) { try checkDelete(index, .groups) }
-            else { throw SourceIssue.stale }
-            value.servers.removeAll { $0.id == id }
-            value.links.removeAll { $0.id == id }
-            value.chains.removeAll { $0.id == id }
-            value.groups.removeAll { $0.id == id }
-            edits = try adapter(value)
-        }
-        value.revision = UUID()
-        let next = try edits.merge(SourceYAML.document("{}", id: value.revision, version: value.revision))
-        guard !next.mergeBlocked, next[.nodes].count == value.outlets.count, next[.groups].count == value.groups.count else {
-            throw SourceIssue.invalid(String(localized: "名称冲突或引用失效，请检查后重试。", table: "Proxies"))
-        }
-        // The form adapter appends after virtual aliases and chains. Only owned
-        // records belong in servers; never persist an editor-only reference row.
-        for i in value.servers.indices {
-            let position = i < old.servers.count ? i : next[.nodes].count - 1
-            let row = next[.nodes][position]
-            value.servers[i].yaml = row.yaml
-        }
-        for i in value.groups.indices { value.groups[i].yaml = next[.groups][i].yaml }
-        _ = try document(value)
-        return value
     }
 }

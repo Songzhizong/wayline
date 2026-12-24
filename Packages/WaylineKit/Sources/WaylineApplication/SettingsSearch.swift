@@ -153,13 +153,11 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.delays, .advanced, "数据管理", "清除测速缓存", "测速记录"),
         .init(.traffic, .advanced, "数据管理", "清除流量图历史", "流量统计"),
         .init(.logs, .advanced, "数据管理", "清除应用日志", "清除日志"),
-        .init(.reset, .advanced, "数据管理", "重置全局设置", "重置应用偏好"),
 
-        .init(.exportSettings, .advanced, "备份与恢复", "导出设置", "JSON"),
-        .init(.importSettings, .advanced, "备份与恢复", "导入设置", "JSON 设置恢复"),
-        .init(.previous, .advanced, "备份与恢复", "恢复上一版"),
-        .init(.backup, .advanced, "备份与恢复", "创建加密备份"),
-        .init(.restore, .advanced, "备份与恢复", "从备份恢复", "加密备份恢复"),
+        .init(.backup, .advanced, "备份与恢复", "创建备份", "创建数据备份 导出设置"),
+        .init(.restore, .advanced, "备份与恢复", "从备份恢复", "数据备份恢复 导入设置 JSON 设置恢复"),
+        .init(.previous, .advanced, "备份与恢复", "恢复上一版", "设置恢复"),
+        .init(.reset, .advanced, "备份与恢复", "重置全局设置", "重置应用偏好 设置恢复"),
 
         .init(.version, .about, "Wayline", "应用版本", "构建号 复制版本信息"),
         .init(.update, .about, "Wayline", "检查更新", "GitHub 发布页"),

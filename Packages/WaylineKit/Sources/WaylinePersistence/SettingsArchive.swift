@@ -6,12 +6,28 @@ import WaylineApplication
 
 public struct SettingsArchive: Codable, Sendable {
     private static let legacyHeader = Data("WaylineBackup-1\n".utf8)
+    private static let compressedHeader = Data("WaylineBackup-3\n".utf8)
     private static let header = Data("WaylineBackup-2\n".utf8)
     public static let plainLimit = 4 * 1024 * 1024
     public static let limit = 256 * 1024 * 1024
     public private(set) var settings: AppSettings
     public private(set) var state: SessionState?
     public private(set) var login: ProxyLogin?
+    public internal(set) var dns: DNSSettings?
+    var format: Int?
+    public internal(set) var created: Date?
+    public internal(set) var includesSettings: Bool?
+    public var hasSettings: Bool { includesSettings ?? true }
+    public var hasResources: Bool { containsPersonal || !sources.isEmpty }
+    public var localCount: Int { sources.filter(\.item.isLocal).count }
+    public var proxyCount: Int { personal?.endpoints.count ?? 0 }
+    public var chainCount: Int { personal?.chains.count ?? 0 }
+    public var groupCount: Int { personal?.groups.count ?? 0 }
+    public var ruleCount: Int { personal?.rules.count ?? 0 }
+    public var favoriteCount: Int {
+        guard let favorites else { return 0 }
+        return (try? JSONDecoder().decode(Favorites.self, from: favorites).favorites.count) ?? 0
+    }
     var personal: PersonalLibrary?
     public var containsPersonal: Bool { personal != nil }
     var favorites: Data?
@@ -64,12 +80,52 @@ public struct SettingsArchive: Codable, Sendable {
         return SymmetricKey(data: key)
     }
 
+    public static func requiresPassword(_ bytes: Data) -> Bool {
+        [header, legacyHeader, compressedHeader].contains { bytes.starts(with: $0) }
+    }
+
+    public static func readBackupFile(_ url: URL) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let prefix = try handle.read(upToCount: header.count) ?? Data()
+        let maximum = requiresPassword(prefix) || prefix.starts(with: zipSignature) ? limit : plainLimit
+        try handle.seek(toOffset: 0)
+        guard let bytes = try handle.read(upToCount: maximum + 1), bytes.count <= maximum else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        return bytes
+    }
+
+    private static let zipSignature = Data([0x50, 0x4b, 0x03, 0x04])
+
+    public static func readBackup(_ bytes: Data, password: String? = nil) throws -> Self {
+        if let password { return try decrypt(bytes, password: password) }
+        if bytes.starts(with: zipSignature) {
+            return try decode(BackupZIP.unpack(bytes), legacy: false, portable: true)
+        }
+        // Session state also carries schemaVersion. Never import it as default settings.
+        guard bytes.count <= plainLimit else { throw CocoaError(.fileReadTooLarge) }
+        guard let object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              object["general"] is [String: Any], object["proxy"] is [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return try readSettings(bytes)
+    }
+
+    public func backup(password: String?) throws -> Data {
+        if let password { return try encrypted(password: password) }
+        let bytes = try BackupZIP.pack(JSONEncoder().encode(self))
+        _ = try Self.readBackup(bytes)
+        return bytes
+    }
+
     public func encrypted(password: String) throws -> Data {
         _ = try settings.validatedImport()
         let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
         let key = try Self.key(password, salt: salt)
-        let data = try JSONEncoder().encode(self)
-        let prefix = Self.header + salt
+        let json = try JSONEncoder().encode(self)
+        let data = try format == nil ? json : BackupZIP.pack(json)
+        let prefix = (format == nil ? Self.header : Self.compressedHeader) + salt
         guard data.count + prefix.count + 28 <= Self.limit,
               let sealed = try AES.GCM.seal(data, using: key, authenticating: prefix).combined
         else { throw CocoaError(.fileWriteOutOfSpace) }
@@ -80,7 +136,7 @@ public struct SettingsArchive: Codable, Sendable {
 
     public static func decrypt(_ data: Data, password: String) throws -> Self {
         let length = header.count + 16
-        guard data.count <= limit, data.count >= length + 28, data.starts(with: header) || data.starts(with: legacyHeader)
+        guard data.count <= limit, data.count >= length + 28, requiresPassword(data)
         else { throw CocoaError(.fileReadCorruptFile) }
         let prefix = data.prefix(length)
         let key = try key(password, salt: prefix.suffix(16))
@@ -92,7 +148,22 @@ public struct SettingsArchive: Codable, Sendable {
         let prefix = data.prefix(length)
         let box = try AES.GCM.SealedBox(combined: data.dropFirst(length))
         let clear = try AES.GCM.open(box, using: key, authenticating: prefix)
+        let portable = prefix.starts(with: compressedHeader)
+        return try decode(portable ? BackupZIP.unpack(clear) : clear, legacy: prefix.starts(with: legacyHeader), portable: portable)
+    }
+
+    private static func decode(_ clear: Data, legacy: Bool, portable: Bool) throws -> Self {
         var value = try JSONDecoder().decode(Self.self, from: clear)
+        if portable {
+            guard value.format == 3, value.created != nil, value.includesSettings != nil,
+                  value.hasSettings == (value.dns != nil), value.hasSettings || value.login == nil,
+                  value.hasSettings || value.hasResources || value.state != nil,
+                  value.sources.isEmpty || value.containsPersonal,
+                  (value.state != nil) == value.containsFavorites else { throw CocoaError(.fileReadCorruptFile) }
+            try value.dns?.validate()
+        } else if value.format != nil || value.dns != nil || value.includesSettings != nil {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         value.settings = try value.settings.validatedImport()
         if let login = value.login {
             value.login = try ProxyLogin(username: login.username, password: login.password)
@@ -107,15 +178,19 @@ public struct SettingsArchive: Codable, Sendable {
         }
         if let favorites = value.favorites { try validateFavorites(favorites) }
         guard Set(value.sources.map(\.item.id)).count == value.sources.count else { throw CocoaError(.fileReadCorruptFile) }
-        if prefix.starts(with: legacyHeader) {
+        if legacy {
             value.sources = try value.sources.map { try $0.convertingLegacy() }
         }
-        for source in value.sources { try source.validate() }
+        for source in value.sources {
+            try source.validate()
+            if !portable && source.providers != nil { throw SourceIssue.stale }
+        }
+        if portable { try value.validateResources() }
         return value
     }
 
+    struct Favorites: Codable { let version: Int; let favorites: [String] }
     static func validateFavorites(_ data: Data) throws {
-        struct Favorites: Decodable { let version: Int; let favorites: [String] }
         guard try JSONDecoder().decode(Favorites.self, from: data).version == 1 else { throw CocoaError(.fileReadCorruptFile) }
     }
 }
@@ -126,6 +201,7 @@ struct ArchivedSource: Codable, Sendable {
     let cache: Data?
     let overrides: Data?
     let baseline: Data?
+    var providers: [String: Data]?
 
     func convertingLegacy() throws -> Self {
         struct Secret: Decodable { let url: URL?; let key: Data }

@@ -70,7 +70,7 @@ private func failure(_ candidate: MihomoCompilation, section: String = "rules", 
     personal.exit = .node(source: doc.id, name: "A")
     let library = try PersonalLibrary().replacingRules([personal])
     let other = try MihomoCompiler.compile(compilationInput(doc, library: library, mode: .direct))
-    #expect(failure(other, index: 1).location == RuleLocation(.personal(personal.id), version: library.revision, protection: true))
+    #expect(failure(other, index: 1).location == RuleLocation(.personal(personal.id), version: library.ruleSet.revision, protection: true))
 }
 
 private func nestedRuleCandidates() throws -> [(MihomoCompilation, RuleLocation)] {

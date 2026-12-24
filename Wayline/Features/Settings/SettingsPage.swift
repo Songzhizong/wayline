@@ -96,7 +96,7 @@ struct SettingsPage: View {
             HStack {
                 if editor.store.canRecover {
                     Button(String(localized: "恢复设置…", table: "Settings")) {
-                        session.navigation.show(.importSettings)
+                        session.navigation.show(.restore)
                     }.buttonStyle(.waylinePrimary).controlSize(.regular)
                 }
                 Button("重新读取") {

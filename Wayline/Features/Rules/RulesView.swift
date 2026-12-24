@@ -91,12 +91,12 @@ struct RulesView: View {
                 selected = rows.first?.id
             }
         }
-        .task(id: phase == .active ? personal.value.revision : nil) {
+        .task(id: phase == .active ? personal.value.ruleSet.revision : nil) {
             guard phase == .active else { return }
             let missing = await Self.unavailableBundles(in: rows)
             if !Task.isCancelled && missingBundles != missing { missingBundles = missing }
         }
-        .onChange(of: personal.value.revision) { _, _ in dragScope = UUID(); drop = nil; dragging = nil }
+        .onChange(of: personal.value.ruleSet.revision) { _, _ in dragScope = UUID(); drop = nil; dragging = nil }
     }
 
     var body: some View {
@@ -145,7 +145,7 @@ struct RulesView: View {
 
     private func clearFilter() { query = ""; filter = .all }
     private func edit(_ rule: PersonalRule, after: UUID? = nil, ports: Bool = false) {
-        sheet = RuleSheet(rule: rule, revision: personal.value.revision, after: after, editingPorts: ports)
+        sheet = RuleSheet(rule: rule, revision: personal.value.ruleSet.revision, after: after, editingPorts: ports)
     }
 
     private var heading: some View {
@@ -220,7 +220,7 @@ struct RulesView: View {
                           edit: { edit(row) }, ports: { edit(row, ports: true) },
                           change: { condition in
             do {
-                conditionSheet = try RuleConditionRequest(rule: row, revision: personal.value.revision,
+                conditionSheet = try RuleConditionRequest(rule: row, revision: personal.value.ruleSet.revision,
                                                           condition: condition, draft: condition.draft(in: row))
             } catch { diagnostics = sourceMessage(error) }
         }, remove: { condition, name in
@@ -472,7 +472,7 @@ struct RulesView: View {
     }
 
     private func save(_ rows: [PersonalRule]) {
-        let revision = personal.value.revision
+        let revision = personal.value.ruleSet.revision
         Task {
             do { try await personal.saveRules(rows, revision: revision); error = nil }
             catch { self.error = sourceMessage(error) }

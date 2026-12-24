@@ -103,7 +103,7 @@ actor RuntimeProviders {
         return data
     }
 
-    private static func read(root: URL, id: UUID, path: String) throws -> Data {
+    static func read(root: URL, id: UUID, path: String) throws -> Data {
         let directory = open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard directory >= 0 else { throw Subscription.Failure.storage }
         defer { close(directory) }

@@ -117,6 +117,7 @@ public struct EffectiveConfiguration: Sendable {
     public let pending: Set<String>
     public let versions: [UUID: SourceVersion]
     public let libraryRevision: UUID
+    public let ruleRevision: UUID
 
     public struct SourceVersion: Sendable, Equatable {
         public let version: UUID
@@ -378,6 +379,6 @@ public enum ConfigurationComposer {
                                       pools: pools.filter { selected[$0.key] != nil },
                                       excludedNames: excludedNames.filter { selected[$0.key] != nil },
                                       compatible: compatible.filter { selected[$0.key] != nil }, healthOnly: healthOnly,
-                                      pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision)
+                                      pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision)
     }
 }

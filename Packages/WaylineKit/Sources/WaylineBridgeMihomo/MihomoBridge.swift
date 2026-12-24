@@ -193,6 +193,7 @@ public struct MihomoBridge: CoreBridge {
                    old.candidate.output.revision.sources == next.output.revision.sources,
                    old.candidate.output.revision.providers == next.output.revision.providers,
                    old.candidate.output.revision.library == next.output.revision.library,
+                   old.candidate.output.revision.rules == next.output.revision.rules,
                    old.candidate.profile == next.profile, old.candidate.labels == next.labels,
                    old.candidate.outletRegions == next.outletRegions {
                     return .verified(old)
@@ -280,7 +281,7 @@ public struct MihomoBridge: CoreBridge {
         let current = failed.output.revision
         guard previous.candidate.networkRevision == failed.networkRevision,
               previous.candidate.kernel.interfaceName == failed.kernel.interfaceName,
-              old.revision.library == current.library,
+              old.revision.library == current.library, old.revision.rules == current.rules,
               old.revision.sources.allSatisfy({ current.sources[$0.key] == $0.value }),
               old.revision.providers.allSatisfy({ current.providers[$0.key] == $0.value }) else {
             throw RuntimeFailure.failed

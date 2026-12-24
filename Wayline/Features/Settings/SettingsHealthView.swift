@@ -36,7 +36,7 @@ struct SettingsHealthView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(String(localized: "已保存的设置有 \(store.issues.count) 项参数错误，修复前暂停导出和备份。", table: "Settings"), systemImage: "exclamationmark.triangle")
+            Label(String(localized: "已保存的设置有 \(store.issues.count) 项参数错误，修复前暂停创建备份。", table: "Settings"), systemImage: "exclamationmark.triangle")
                 .foregroundStyle(theme.colors.warning)
             HStack {
                 Button(String(localized: "查看问题", table: "Settings"), action: review).buttonStyle(.waylinePrimary).controlSize(.regular)
@@ -45,7 +45,7 @@ struct SettingsHealthView: View {
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
                         .help(session.restoreDraftNotice ?? String(localized: "恢复上一版已保存的设置。", table: "Settings"))
                 }
-                Button(String(localized: "更多恢复选项…", table: "Settings")) { session.navigation.show(.importSettings) }
+                Button(String(localized: "更多恢复选项…", table: "Settings")) { session.navigation.show(.restore) }
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
                 Spacer(minLength: 0)
                 switch previous {

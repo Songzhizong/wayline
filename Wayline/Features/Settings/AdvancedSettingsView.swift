@@ -30,7 +30,6 @@ struct AdvancedSettingsView: View {
     @ViewState private var result: WaylineStatus?
     @ViewState private var usage: Int64?
     @ViewState private var previous = MaintenanceFiles.Previous.missing
-    @ViewState private var confirmExport = false
     @ViewState private var uninstall = false
     @ViewState private var updatingApp = false
     private var hasBackup: Bool {
@@ -88,12 +87,6 @@ struct AdvancedSettingsView: View {
             if let files {
                 SettingsTransferView(session: session, files: files, mode: mode)
             }
-        }
-        .alert(String(localized: "导出已保存的设置？", table: "Settings"), isPresented: $confirmExport) {
-            Button("取消", role: .cancel) {}
-            Button(String(localized: "导出已保存设置", table: "Settings")) { exportSettings() }
-        } message: {
-            Text(session.drafts.changed.map(\.localizedTitle).joined(separator: "、") + String(localized: "有未保存的更改，本次导出不会包含这些更改。", table: "Settings"))
         }
         .alert((action?.localizedTitle ?? "") + "？",
                isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }),
@@ -263,13 +256,6 @@ struct AdvancedSettingsView: View {
                 }
                 note(String(localized: "没有持久化的 DNS 缓存或连接记录。清理不会删除配置来源、覆写、收藏或凭据。", table: "Settings"))
             }
-            WaylineSettingsSection("重置", symbol: "arrow.counterclockwise", spacing: theme.metrics.small) {
-                Button("重置全局设置", role: .destructive) { action = .reset }
-                    .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    .disabled(session.blocksRestore).setting(.reset)
-                if let notice = session.restoreDraftNotice { note(notice) }
-                else { note(resetDetail) }
-            }
         }.onAppear { refresh() }
     }
 
@@ -316,59 +302,35 @@ struct AdvancedSettingsView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try files.checkExport(url)
         try bytes.write(to: url, options: .atomic)
-        session.log(type == .json ? .settingsExported : .reportExported)
+        session.log(.reportExported)
         self.result = .init(String(localized: "文件已导出。", table: "Settings"), .success)
-    }
-
-    private func exportSettings() {
-        guard store.loadError == nil, store.issues.isEmpty else { return }
-        do {
-            let bytes = try SettingsArchive(settings: store.settings).plainSettings()
-            try export(bytes, name: "Wayline-settings.json", type: .json)
-        } catch CocoaError.fileReadTooLarge {
-            session.log(.exportFailed)
-            self.result = .init(String(localized: "设置超过 4 MB，请减少自定义列表内容后重试。", table: "Settings"), .error)
-        } catch {
-            session.log(.exportFailed)
-            self.result = .init(String(localized: "无法验证或写入设置，请检查参数并选择数据目录以外的可写位置。", table: "Settings"), .error)
-        }
     }
 
     private var backup: some View {
         Group {
-            WaylineSettingsSection(String(localized: "全局设置", table: "Settings"), symbol: "slider.horizontal.3", spacing: theme.metrics.small) {
-                note(String(localized: "JSON 包含已保存的应用和网络偏好，可能含自定义域名和地址。不会导出认证凭据、配置来源和系统登录项状态。", table: "Settings"))
+            WaylineSettingsSection(String(localized: "数据备份", table: "Settings"), symbol: "archivebox", spacing: theme.metrics.small) {
+                note(String(localized: "将设置、订阅、个人代理和规则等保存到一个文件，用于换机或恢复数据。", table: "Settings"))
                 HStack {
-                    Button(String(localized: "导出设置", table: "Settings")) {
-                        if session.drafts.changed.isEmpty { exportSettings() } else { confirmExport = true }
-                    }.disabled(store.loadError != nil || !store.issues.isEmpty).setting(.exportSettings)
+                    Button(String(localized: "创建备份…", table: "Settings")) { transfer = .create }.disabled(store.loadError != nil || !store.issues.isEmpty).setting(.backup)
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    Button("导入设置") { transfer = .plain }.disabled(session.blocksRestore).setting(.importSettings)
+                    Button(String(localized: "从备份恢复…", table: "Settings")) { transfer = .restore }.disabled(session.blocksRestore).setting(.restore)
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    Button("恢复上一版") { transfer = .previous }.buttonStyle(.waylineSecondary).controlSize(.regular)
-                        .disabled(session.blocksRestore || !hasBackup).setting(.previous)
                 }
+            }
+            WaylineSettingsSection(String(localized: "设置恢复", table: "Settings"), symbol: "arrow.counterclockwise", spacing: theme.metrics.small) {
+                note(String(localized: "恢复上次保存前的全局设置，或将全局设置重置为默认值。订阅、个人代理和规则保持不变。", table: "Settings"))
+                HStack {
+                    Button("恢复上一版") { transfer = .previous }
+                        .disabled(session.blocksRestore || !hasBackup).setting(.previous)
+                    Button("重置全局设置", role: .destructive) { action = .reset }
+                        .disabled(session.blocksRestore).setting(.reset)
+                }.buttonStyle(.waylineSecondary).controlSize(.regular)
                 switch previous {
                 case .missing: note(String(localized: "暂无上一版设置。", table: "Settings"))
                 case .invalid: note(String(localized: "上一版设置无法读取或未通过校验，请选择其他恢复方式。", table: "Settings"))
                 case .valid(let date):
                     note(String(localized: "上一版有效设置 · ", table: "Settings") + date.formatted(date: .abbreviated, time: .shortened))
                 }
-                if store.canRecover {
-                    Button("重置全局设置", role: .destructive) { action = .reset }
-                        .buttonStyle(.waylineSecondary).controlSize(.regular)
-                        .disabled(session.blocksRestore)
-                }
-            }
-            WaylineSettingsSection(String(localized: "加密备份", table: "Settings"), symbol: "lock.shield", spacing: theme.metrics.small) {
-                note(String(localized: "可选择加入运行选择与收藏、配置来源及覆写、代理认证。使用密码加密，忘记密码将无法恢复。", table: "Settings"))
-                HStack {
-                    Button("创建加密备份") { transfer = .create }.disabled(store.loadError != nil || !store.issues.isEmpty).setting(.backup)
-                        .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    Button("从备份恢复") { transfer = .restore }.disabled(session.blocksRestore).setting(.restore)
-                        .buttonStyle(.waylineSecondary).controlSize(.regular)
-                }
-                note(String(localized: "恢复会替换全局设置，只补回缺失的配置来源。恢复的来源默认暂停自动更新。", table: "Settings"))
             }
             if let notice = session.restoreDraftNotice { note(notice) }
         }

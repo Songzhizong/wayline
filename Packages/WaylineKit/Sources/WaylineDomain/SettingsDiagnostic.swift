@@ -36,7 +36,7 @@ public struct SettingsDiagnostic: Identifiable, Equatable, Sendable {
             case .sniffing: .sniffer
             case .testing: .url
             case .geography: .geoUpdate
-            case .recovery: .importSettings
+            case .recovery: .restore
             }
         }
 

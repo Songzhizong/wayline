@@ -258,13 +258,36 @@ public enum RuleCoverage {
     public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
         let scopes = rules.filter(\.enabled).map(Scope.init)
         var result = [UUID:Warning]()
+        // Different single exact domains cannot overlap. Keep the other scopes
+        // in a separate ordered list and merge by position to retain precedence.
+        var exact = [String: [Int]]()
+        var general = [Int]()
         for (i, current) in scopes.enumerated() {
-            for previous in scopes[..<i] {
-                guard let full = previous.covers(current) else { continue }
+            if Task.isCancelled { return [:] }
+            func check(_ index: Int) -> Bool {
+                let previous = scopes[index]
+                guard let full = previous.covers(current) else { return false }
                 if full || result[current.rule.id] == nil {
                     result[current.rule.id] = Warning(earlier: previous.rule.id, complete: full)
                 }
-                if full { break }
+                return full
+            }
+            if current.hosts.count == 1, case .domain(let name) = current.hosts[0], !name.hasPrefix("*.") {
+                let matches = exact[name] ?? []
+                var a = 0, b = 0
+                while a < matches.count || b < general.count {
+                    if b == general.count || (a < matches.count && matches[a] < general[b]) {
+                        if check(matches[a]) { break }
+                        a += 1
+                    } else {
+                        if check(general[b]) { break }
+                        b += 1
+                    }
+                }
+                exact[name, default: []].append(i)
+            } else {
+                for index in 0..<i { if check(index) { break } }
+                general.append(i)
             }
         }
         return result

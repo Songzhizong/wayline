@@ -732,19 +732,19 @@
         }
       }
     },
-    "创建加密备份失败" : {
+    "创建数据备份失败" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to create encrypted backup"
+            "value" : "Failed to create data backup"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建加密备份失败"
+            "value" : "创建数据备份失败"
           }
         }
       }
@@ -762,23 +762,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刷新磁盘历史"
-          }
-        }
-      }
-    },
-    "加密备份恢复完成" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encrypted backup recovery is completed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密备份恢复完成"
           }
         }
       }
@@ -1191,23 +1174,6 @@
         }
       }
     },
-    "已保存加密备份" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved encrypted backup"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已保存加密备份"
-          }
-        }
-      }
-    },
     "已保存外观设置" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1221,6 +1187,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已保存外观设置"
+          }
+        }
+      }
+    },
+    "已保存数据备份" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved data backup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存数据备份"
           }
         }
       }
@@ -2431,19 +2414,19 @@
         }
       }
     },
-    "开始恢复加密备份" : {
+    "开始恢复数据备份" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start to restore encrypted backups"
+            "value" : "Start to restore data backups"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开始恢复加密备份"
+            "value" : "开始恢复数据备份"
           }
         }
       }
@@ -2580,6 +2563,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索日志"
+          }
+        }
+      }
+    },
+    "数据备份恢复完成" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data backup recovery is completed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据备份恢复完成"
           }
         }
       }

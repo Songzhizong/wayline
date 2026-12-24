@@ -30,8 +30,29 @@ public struct MaintenanceFiles: Sendable {
         catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
+    public func dataBackup(settings: AppSettings?, state: SessionState?, login: ProxyLogin?,
+                           includeSources: Bool) throws -> SettingsArchive {
+        guard (settings?.proxy.credentialID != nil) == (login != nil) else { throw CredentialFailure.missing }
+        var archive = try snapshot(settings ?? AppSettings(), state: state, login: login,
+                                   includeSources: includeSources, portable: true)
+        archive.format = 3
+        archive.created = Date()
+        archive.includesSettings = settings != nil
+        if settings != nil { archive.dns = try DNSFiles(root: root).read() }
+        if state != nil, archive.favorites == nil {
+            archive.favorites = try JSONEncoder().encode(SettingsArchive.Favorites(version: 1, favorites: []))
+        }
+        return archive
+    }
+
+    public func writeBackup(_ archive: SettingsArchive, password: String?, to url: URL) throws {
+        try checkExport(url)
+        let bytes = try archive.backup(password: password)
+        try PrivateFiles.write(bytes, to: url, createParent: false)
+    }
+
     public func snapshot(_ settings: AppSettings, state: SessionState?, login: ProxyLogin?,
-                         includeSources: Bool) throws -> SettingsArchive {
+                         includeSources: Bool, portable: Bool = false) throws -> SettingsArchive {
         var archive = SettingsArchive(settings: settings, state: state, login: login)
         if state != nil, let bytes = try optional(favorites) {
             try SettingsArchive.validateFavorites(bytes)
@@ -39,38 +60,51 @@ public struct MaintenanceFiles: Sendable {
         }
         if includeSources {
             // Capture the manifest and its files in one revision.
-            // YAML validation and archive encryption run after releasing the lock.
+            // Provider files belong to this revision too.
             try sources.withWriter {
                 let (library, digest) = try personal.load()
-                if digest != nil { archive.personal = library }
+                if portable || digest != nil { archive.personal = library }
                 for item in try sources.load() {
-                    let folder = directory.appending(path: item.id.uuidString)
-                    let cache = try item.cacheID.map { try Data(contentsOf: sources.cache(item.id, $0, local: item.isLocal)) }
-                    let source = try ArchivedSource(item: item, secret: secrets.read(item.id), cache: cache,
-                        overrides: optional(folder.appending(path: "overrides.json")),
-                        baseline: optional(folder.appending(path: item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml")))
-                    archive.sources.append(source)
+                    archive.sources.append(try capture(item, portable: portable))
                 }
             }
         }
         return archive
     }
 
-    public enum RestoreFailure: Error { case incompleteRollback }
-
-    // Only stage new IDs. A failed settings commit must not remove any existing source or secret.
-    @MainActor public func restore(_ archive: SettingsArchive, store: SettingsStore) throws -> Int {
-        if archive.containsPersonal {
-            return try sources.withWriter { try personal.withWriter { try restoreLocked(archive, store: store) } }
+    private func capture(_ item: Subscription, portable: Bool) throws -> ArchivedSource {
+        let folder = directory.appending(path: item.id.uuidString)
+        let cache = try item.cacheID.map { try Data(contentsOf: sources.cache(item.id, $0, local: item.isLocal)) }
+        var source = try ArchivedSource(item: item, secret: secrets.read(item.id), cache: cache,
+            overrides: optional(folder.appending(path: "overrides.json")),
+            baseline: optional(folder.appending(path: item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml")))
+        if portable, let document = try source.backupDocument() {
+            for path in try ArchivedSource.filePaths(document) {
+                if source.providers == nil { source.providers = [:] }
+                source.providers?[path] = try RuntimeProviders.read(root: directory, id: item.id, path: path)
+            }
         }
-        if archive.sources.isEmpty { return try restoreLocked(archive, store: store) }
-        return try sources.withWriter { try restoreLocked(archive, store: store) }
+        return source
     }
 
-    @MainActor private func restoreLocked(_ archive: SettingsArchive, store: SettingsStore) throws -> Int {
-        let existing = archive.sources.isEmpty ? [] : try sources.load()
+    public enum RestoreFailure: Error { case incompleteRollback, incompatibleResources }
+
+    public enum RestoreMode: Sendable { case merge, replace }
+    @MainActor public func restore(_ archive: SettingsArchive, store: SettingsStore, mode: RestoreMode = .merge) throws -> Int {
+        if archive.containsPersonal {
+            return try sources.withWriter { try personal.withWriter { try restoreLocked(archive, store: store, mode: mode) } }
+        }
+        if archive.sources.isEmpty { return try restoreLocked(archive, store: store, mode: mode) }
+        return try sources.withWriter { try restoreLocked(archive, store: store, mode: mode) }
+    }
+
+    @MainActor private func restoreLocked(_ archive: SettingsArchive, store: SettingsStore, mode: RestoreMode) throws -> Int {
+        let replacing = mode == .replace && archive.hasResources && archive.format == 3
+        let existing = archive.hasResources ? try sources.load() : []
         let ids = Set(existing.map(\.id))
-        let missing = archive.sources.filter { !ids.contains($0.item.id) }
+        let missing = replacing ? archive.sources : archive.sources.filter { !ids.contains($0.item.id) }
+        var previousPersonal: PersonalFiles.Snapshot?
+        var moved = [(URL, URL)]()
         var inserted = [UUID]()
         // Keep rollback copies on the same volume. Restoring them by rename needs no second data write.
         let rollback = root.appending(path: "Recovery/restore-" + UUID().uuidString)
@@ -93,6 +127,17 @@ public struct MaintenanceFiles: Sendable {
             previous.append((url, copy))
         }
         do {
+            if replacing && !existing.isEmpty {
+                guard secrets is SourceFiles else { throw SourceIssue.stale }
+                try PrivateFiles.directory(rollback)
+                createdRollback = true
+                for item in existing {
+                    let folder = directory.appending(path: item.id.uuidString)
+                    let copy = rollback.appending(path: item.id.uuidString)
+                    try fm.moveItem(at: folder, to: copy)
+                    moved.append((folder, copy))
+                }
+            }
             for source in missing {
                 let id = source.item.id
                 let folder = directory.appending(path: id.uuidString)
@@ -103,41 +148,80 @@ public struct MaintenanceFiles: Sendable {
                 if let version = source.item.cacheID, let cache = source.cache {
                     try sources.writeCache(cache, for: id, version: version)
                 }
+                for (path, bytes) in source.providers ?? [:] {
+                    guard RuleProviderSettings.normalizedPath(path) == path else { throw SourceIssue.stale }
+                    let target = folder.appending(path: "Providers").appending(path: path)
+                    try PrivateFiles.write(bytes, to: target, replace: false)
+                }
                 if let bytes = source.overrides { try PrivateFiles.write(bytes, to: folder.appending(path: "overrides.json")) }
                 if let bytes = source.baseline {
                     try PrivateFiles.write(bytes, to: folder.appending(path: source.item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml"))
                 }
             }
-            if !missing.isEmpty {
+            if replacing || !missing.isEmpty {
                 let url = data.appending(path: "subscriptions.json")
                 let copy = try preserve(url)
                 var additions = missing.map(\.item)
-                // Restoring a file must not initiate downloads.
-                for index in additions.indices { additions[index].automatic = false }
-                try sources.save(existing + additions)
+                // Legacy backups did not opt in to transferring automatic refresh.
+                if archive.format == nil {
+                    for index in additions.indices { additions[index].automatic = false }
+                }
+                try sources.save(replacing ? additions : existing + additions)
                 previous.append((url, copy))
             }
-            if let library = archive.personal {
-                let url = data.appending(path: "personal.json")
-                let copy = try preserve(url)
-                let (_, digest) = try personal.load()
+            if var library = archive.personal {
+                let (current, digest) = try personal.loadLocked()
+                let before = try personal.snapshotLocked()
+                if !replacing && archive.format == 3 && (digest != nil || !existing.isEmpty) {
+                    // Matching source IDs can point at different revisions on the two Macs.
+                    // Validate against the resources that will actually remain after merging.
+                    do {
+                        if digest != nil { library = try current.addingMissing(library) }
+                        var merged = archive
+                        merged.personal = library
+                        merged.sources = try existing.map { try capture($0, portable: true) } + missing
+                        try merged.validateResources()
+                        _ = try PersonalEditor.document(library)
+                    } catch { throw RestoreFailure.incompatibleResources }
+                }
                 try library.validateRuleReferences()
                 _ = try PersonalEditor.document(library)
-                _ = try personal.saveLocked(library, expected: digest)
-                previous.append((url, copy))
+                // Keep both originals on disk until the settings commit succeeds.
+                // Even if the undo write runs out of space, recovery retains the pair.
+                _ = try preserve(data.appending(path: "personal.json"))
+                _ = try preserve(data.appending(path: "personal-rules.json"))
+                _ = try personal.saveLocked(library, expected: digest, newStore: replacing)
+                previousPersonal = before
             }
-            if let bytes = archive.favorites { try replace(favorites, with: bytes) }
+            if let dns = archive.dns {
+                try replace(root.appending(path: "DNS/settings.json"), with: JSONEncoder().encode(dns))
+            }
+            if var bytes = archive.favorites {
+                if mode == .merge, archive.format == 3, let current = try optional(favorites) {
+                    try SettingsArchive.validateFavorites(current)
+                    let merged = try [current, bytes].flatMap {
+                        try JSONDecoder().decode(SettingsArchive.Favorites.self, from: $0).favorites
+                    }
+                    bytes = try JSONEncoder().encode(SettingsArchive.Favorites(version: 1, favorites: Set(merged).sorted()))
+                }
+                try replace(favorites, with: bytes)
+            }
             if var state = archive.state {
                 state.lastProxyState = store.state.lastProxyState
                 state.cleanExit = store.state.cleanExit
                 try replace(root.appending(path: "state.json"), with: JSONEncoder().encode(state))
                 try store.reloadState()
             }
-            guard store.replaceSettings(archive.settings, login: archive.login) else {
+            if archive.hasSettings && !store.replaceSettings(archive.settings, login: archive.login,
+                                                            clearLogin: mode == .replace && archive.format == 3) {
                 throw CocoaError(.fileWriteUnknown)
             }
             return inserted.count
         } catch {
+            if let previousPersonal {
+                do { try personal.commitLocked(previousPersonal, replacing: personal.snapshotLocked()) }
+                catch { keepCopies = true }
+            }
             var manifestRestored = true
             for (url, copy) in previous.reversed() {
                 let restored: Bool
@@ -155,12 +239,15 @@ public struct MaintenanceFiles: Sendable {
                 for id in inserted {
                     do { try sources.discard(id) } catch { keepCopies = true }
                 }
+                for (folder, copy) in moved {
+                    do { try fm.moveItem(at: copy, to: folder) } catch { keepCopies = true }
+                }
             }
             if archive.state != nil {
                 do { try store.reloadState() } catch { keepCopies = true }
             }
             if keepCopies { throw RestoreFailure.incompleteRollback }
-            if !previous.isEmpty || !inserted.isEmpty { store.logEvent?(.restoreRolledBack) }
+            if previousPersonal != nil || !previous.isEmpty || !inserted.isEmpty { store.logEvent?(.restoreRolledBack) }
             throw error
         }
     }

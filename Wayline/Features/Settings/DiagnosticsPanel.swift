@@ -11,10 +11,10 @@ struct DiagnosticsPanel: View {
 
     private func impact(_ item: SettingsDiagnostic) -> String? {
         guard item.level == .error else { return nil }
-        if item.id == .binding { return String(localized: "影响代理启动，不影响导出和备份。", table: "Settings") }
+        if item.id == .binding { return String(localized: "影响代理启动，不影响备份。", table: "Settings") }
         let fields = item.targets.map { item.field(for: $0) }
         guard let issue = feedback.report?.parameterIssues.first(where: { fields.contains($0.id) }) else {
-            return item.id == .services ? String(localized: "影响系统代理启动，不影响导出和备份。", table: "Settings") : nil
+            return item.id == .services ? String(localized: "影响系统代理启动，不影响备份。", table: "Settings") : nil
         }
         let target: String
         switch issue.scope {
@@ -22,9 +22,9 @@ struct DiagnosticsPanel: View {
         case .system: target = String(localized: "系统代理")
         case .tun: target = "TUN"
         case .capture: target = String(localized: "系统代理和 TUN", table: "Settings")
-        case .preferences: return String(localized: "影响设置导出和备份，不阻止当前代理启动。", table: "Settings")
+        case .preferences: return String(localized: "影响数据备份，不阻止当前代理启动。", table: "Settings")
         }
-        return String(localized: "影响\(target)启动、设置导出和备份。", table: "Settings")
+        return String(localized: "影响\(target)启动、数据备份。", table: "Settings")
     }
 
     var body: some View {

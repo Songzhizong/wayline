@@ -139,7 +139,7 @@ struct ConnectionsView: View {
     private func detail(_ row: ConnectionRow) -> some View {
         let item = row.item
         return ConnectionInspector(row: row,
-            outdated: item.revision != (model.local?.status?.revision ?? model.personal.value.revision) || item.profile != model.profile,
+            outdated: item.revision != (model.local?.status?.revision ?? model.personal.snapshotRevision) || item.profile != model.profile,
             dismiss: { inspector = false }, create: { create(item) }, disconnect: { requestClose([item]) },
             rule: locateRule(item), proxy: locateProxy(item))
     }
@@ -324,6 +324,6 @@ struct ConnectionsView: View {
             return
         }
         inspector = false
-        editor = RuleSheet(rule: rule, revision: model.personal.value.revision, fromConnection: true)
+        editor = RuleSheet(rule: rule, revision: model.personal.value.ruleSet.revision, fromConnection: true)
     }
 }

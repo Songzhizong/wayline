@@ -2038,19 +2038,19 @@
         }
       }
     },
-    "创建加密备份" : {
+    "创建数据备份" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create an encrypted backup"
+            "value" : "Create Data Backup"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建加密备份"
+            "value" : "创建数据备份"
           }
         }
       }
@@ -3377,23 +3377,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "导入中"
-          }
-        }
-      }
-    },
-    "导入设置" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import settings"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导入设置"
           }
         }
       }
@@ -9224,23 +9207,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重测失败节点"
-          }
-        }
-      }
-    },
-    "重置" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replace"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重置"
           }
         }
       }

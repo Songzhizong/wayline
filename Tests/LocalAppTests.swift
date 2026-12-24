@@ -124,7 +124,7 @@ private extension MenuSessionTests {
         rule.addresses = ["127.0.0.1"]
         rule.exit = .reject
         let editTime = ContinuousClock.now
-        try await model.personal.saveRules([rule], revision: model.personal.value.revision)
+        try await model.personal.saveRules([rule], revision: model.personal.value.ruleSet.revision)
         try await waitFor("未应用新规则") {
             model.local?.status?.revision != initial.revision || model.local?.message != nil
         }

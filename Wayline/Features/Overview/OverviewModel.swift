@@ -241,6 +241,7 @@ final class OverviewModel {
         let selections, shared: [String: String]?
         let personal: UUID?
         let library: UUID
+        let ruleRevision: UUID
         let paused, failed, inaccessible: Bool
     }
     @ObservationIgnored private var lastInput: CompositionInput?
@@ -290,6 +291,7 @@ final class OverviewModel {
                                 mode: state.mockMode, pin: state.globalExits?[profile],
                                 selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
                                 personal: personal.catalog?.snapshotID, library: personal.value.revision,
+                                ruleRevision: personal.value.ruleSet.revision,
                                 paused: personal.paused, failed: store.loadFailed, inaccessible: personal.failure != nil)
     }
 

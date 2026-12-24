@@ -80,7 +80,7 @@ private struct MenuSessionTests {
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 540),
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
-        let request = RuleSheet(rule: rule, revision: model.personal.value.revision)
+        let request = RuleSheet(rule: rule, revision: model.personal.value.ruleSet.revision)
         sheet.contentView = NSHostingView(rootView: PersonalRuleEditor(model: model, request: request) { _ in })
         panel.beginSheet(sheet, completionHandler: nil)
         defer { panel.endSheet(sheet) }
@@ -712,7 +712,7 @@ private struct MenuSessionTests {
         second.enabled = false
         try await checkCorePresentation(session, rule: first)
         let rows = [first, second]
-        try await personal.saveRules(rows, revision: personal.value.revision)
+        try await personal.saveRules(rows, revision: personal.value.ruleSet.revision)
         personal.pauseRules()
 
         // A preselection in the window must not mark the menu as capturing.

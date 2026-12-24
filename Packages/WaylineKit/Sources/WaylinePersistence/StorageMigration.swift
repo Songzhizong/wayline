@@ -34,6 +34,7 @@ public enum StorageMigration {
                     // repair an existing file store, even if individual files are missing.
                     if !fm.fileExists(atPath: pending.path) {
                         let hasFiles = fm.fileExists(atPath: data.appending(path: "personal.json").path)
+                            || fm.fileExists(atPath: data.appending(path: "personal-rules.json").path)
                             || fm.fileExists(atPath: root.appending(path: "Credentials").path)
                             || fm.fileExists(atPath: root.appending(path: "Recovery/BeforeFileStorage").path)
                             || (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
@@ -132,7 +133,7 @@ public enum StorageMigration {
             let clear = try AES.GCM.open(.init(combined: library), using: SymmetricKey(data: key),
                                          authenticating: Data(personalID.uuidString.utf8))
             try publish(clear, to: root.appending(path: "Data/personal.json"))
-            _ = try personal.load()
+            _ = try PersonalFiles.legacy(clear)
         }
         if let id = credential {
             try publish(readLegacy(".proxy", id), to: ProxyFiles(root: root).file(id))

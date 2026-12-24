@@ -76,8 +76,8 @@ xcodebuild -project Wayline.xcodeproj -scheme Wayline -configuration Debug -dest
 ## 业务数据与迁移
 
 - 命令行与 Xcode Debug 使用工程内已忽略的 `Local/`，Release 使用 `~/Library/Application Support/Wayline/`。旧 Demo 收藏不自动迁移。
-- 开发版与正式版均使用本地明文文件。目录权限为 `0700`，业务文件为 `0600`。同一账户下有读取权限的程序可看到订阅链接及凭据，请勿上传数据目录。迁移设备请优先使用密码加密备份，新版本可读取第 1、2 版备份。
-- `Data/subscriptions.json` 保存来源清单，`Data/favorites.json` 保存收藏，`Data/personal.json` 保存个人代理及规则，`Credentials/<UUID>.json` 保存代理认证。每个 `Subscriptions/<来源 UUID>/` 下的 `source.json` 保存地址，远程原文为 `<版本 UUID>.yaml`，本地副本为含 YAML 字符串及资源关联的 `<版本 UUID>.json`，覆写为 `overrides.json`。更新失败保留上次成功版本。
+- 开发版与正式版均使用本地明文文件。目录权限为 `0700`，业务文件为 `0600`。同一账户下有读取权限的程序可看到订阅链接及凭据，请勿上传数据目录。迁移设备建议全选并启用密码加密。第 3 版数据备份支持 ZIP 和加密包，兼容读取第 1、2 版加密备份。
+- `Data/subscriptions.json` 保存来源清单，`Data/favorites.json` 保存收藏，`Data/personal.json` 保存个人服务器、链接、代理链和策略组，`Data/personal-rules.json` 保存有序个人规则（见[迁移与一致性](configuration-and-proxies.md#个人规则与默认分流)），`Credentials/<UUID>.json` 保存代理认证。每个 `Subscriptions/<来源 UUID>/` 下的 `source.json` 保存地址，远程原文为 `<版本 UUID>.yaml`，本地副本为含 YAML 字符串及资源关联的 `<版本 UUID>.json`，覆写为 `overrides.json`。更新失败保留上次成功版本。
 - 首次启动由签名主应用在加载会话前执行[迁移](../Packages/WaylineKit/Sources/WaylinePersistence/StorageMigration.swift)。旧版链接、来源密钥、个人库密钥和当前代理认证按需逐项读取，系统可能要求授权。旧索引可重建。迁移验证原文、覆写和认证，回读新文件，最后写入 `Data/storage-v2`。保留此标记，后续启动跳过旧版读取。遇到数据冲突或读取失败会停止启动并允许重试。
 - 原钥匙串条目保持不变。迁移时在 `Recovery/BeforeFileStorage/` 保留当时的清单、设置、状态及原始加密数据。此副本仍依赖原钥匙串，删除来源不会清理该历史副本。需要回退时退出应用，另存当前数据，再用该副本在独立目录恢复旧版。勿让新旧应用同时写入同一目录。
 
