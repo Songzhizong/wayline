@@ -10,7 +10,7 @@ trap 'rm -r "$work"' EXIT
     cd WaylineCore
     ./build.sh
     cp .build/WaylineCore "$work/WaylineCore"
-    go test -mod=readonly -c -o "$work/check.test" .
+    go test -mod=vendor -c -o "$work/check.test" .
     # Exercise real local sockets under the same policy as the runtime suite.
     # Keep the parser and the offline process guard completely network-free.
     loopback='^Test(DNS|Service|ChainTiming|DelayCustom|DelayUses|DelayRespects|LocalTCPPeer)'

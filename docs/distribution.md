@@ -2,7 +2,7 @@
 
 ## 安装
 
-适用于 macOS 15 及更高版本。若发布附件中有 ZIP，可直接选择对应芯片的 ZIP，核对 SHA-256 后双击解压，阅读安装说明，再将 Wayline 拖入「应用程序」。ZIP 与 DMG 包含同一份已签名应用。接收者选择和自己电脑匹配的 Apple-Silicon 或 Intel 镜像，无需开发工具、构建证书或私钥。请通过独立可信渠道核对 SHA-256。安装说明在 DMG 和同版本的外置文本中，内容由[安装模板](../Configuration/DiskImage/Install.txt)生成。
+适用于 macOS 15 及更高版本。下载对应芯片的 Apple-Silicon 或 Intel DMG，核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。安装无需开发工具、构建证书或私钥。请通过独立可信渠道核对 SHA-256。安装说明在 DMG 和同版本的外置文本中，内容由[安装模板](../Configuration/DiskImage/Install.txt)生成。
 
 Wayline 使用本地自签名，未获 Apple Developer ID 签名或公证。系统可能拦截从网上下载的应用或后台服务。确认来源、文件完整性及警告原因后，按 [Apple 的单应用放行说明](https://support.apple.com/zh-cn/102445)操作。请勿关闭 Gatekeeper、移除隔离属性或安装信任根。若明确报告损坏、恶意软件、签名不匹配或管理策略禁止，请停止安装。主应用放行不代表后台服务获准运行。详见[授权与恢复](system-proxy.md#首次安装正式版)。
 
@@ -12,7 +12,7 @@ Wayline 使用本地自签名，未获 Apple Developer ID 签名或公证。系�
 
 在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`。两份应用的版本、内核源码和许可必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明与数据库。两份镜像均通过后再写入 `dist/`。
 
-分享对应架构的 ZIP、DMG、各自的 .sha256 及安装说明。GitHub Actions 创建的发布草稿在正文开头链接本标签的安装指南。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
+分享对应架构的 DMG、各自的 .sha256 及安装说明。GitHub Actions 创建的发布草稿在正文开头链接本标签的安装指南。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
 
 ```sh
 cd dist
@@ -43,7 +43,7 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 ## 源码验证
 
-正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
+正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，核对 v1.19.35 队列源码摘要后应用[健康检查并发修复](../WaylineCore/mihomo-health-queue.patch)，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
 
 ```sh
 export GOWORK=off GOPROXY=off
@@ -79,12 +79,18 @@ go test -count=1 -mod=vendor .
 
 ## GitHub Release 与在线升级
 
-公开仓库可直接在签名 Mac 上从干净的发布标签构建，运行下方命令创建同样的发布草稿。示例对应 0.1.3（Build 15），远程标签应已指向当前提交。
+公开仓库可直接在签名 Mac 上从干净的发布标签构建，运行下方命令创建同样的发布草稿。以下 Bash 命令从版本配置读取当前版本和构建号，远程标签应已指向当前提交。
 
-```sh
+```bash
+set -euo pipefail
 ./Scripts/dmg.sh
-./Scripts/test-update-image.sh dist/Wayline-0.1.3-15-*.dmg
-gh release create v0.1.3 dist/Wayline-0.1.3-15-* --verify-tag --draft --generate-notes
+version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
+build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
+base="dist/Wayline-$version-$build"
+./Scripts/test-update-image.sh "$base"-{Apple-Silicon,Intel}.dmg
+gh release create "v$version" --verify-tag --draft --generate-notes \
+  "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
+  "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS}
 ```
 
 采用 Actions 构建时，在隔离的正式签名 Mac 上以持有原证书的用户安装自托管 macOS Actions runner，添加标签 `wayline-signing`。运行环境需具备本地打包所用的 Swift、Go、Python 和可用的代码签名身份。为仓库配置 `release-signing` Environment，变量 `WAYLINE_RELEASE_FINGERPRINT` 填已有 DMG 对应的证书指纹。限制发布标签的创建者和环境的可部署标签，并确保签名 runner 仅接受可信工作流；runner 标签本身只负责调度。公开仓库的签名机隔离要求见 [GitHub Actions 安全说明](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)。该私钥不可导出。

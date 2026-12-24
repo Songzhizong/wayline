@@ -1,10 +1,49 @@
 """Prepare the exact, offline-buildable Go tree used for a release slice."""
+import fcntl
 import gzip
+import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+
+
+PATCH = Path(__file__).resolve().with_name("mihomo-health-queue.patch")
+
+
+def vendor(root, dest):
+    subprocess.run(["go", "mod", "verify"], cwd=root, check=True)
+    subprocess.run(["go", "mod", "vendor", "-o", dest], cwd=root, check=True)
+    upstream = dest / "github.com/metacubex/mihomo"
+    original = upstream / "common/queue/queue.go"
+    if hashlib.sha256(original.read_bytes()).hexdigest() != "dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de":
+        sys.exit("Mihomo queue source changed; review the health queue patch.")
+    subprocess.run(["/usr/bin/patch", "-p1", "-i", PATCH], cwd=upstream, check=True)
+
+
+def development_vendor():
+    root = Path(__file__).resolve().parent
+    cache = root / ".build" / "dependencies"
+    cache.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(subprocess.check_output(["go", "env", "GOVERSION"], cwd=root))
+    for path in [root / "go.mod", root / "go.sum", PATCH, Path(__file__), *sorted(root.glob("*.go"))]:
+        key.update(hashlib.sha256(path.read_bytes()).digest())
+    target = cache / key.hexdigest()
+    with (cache / "lock").open("a") as lock, tempfile.TemporaryDirectory(dir=cache) as scratch:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        link = root / "vendor"
+        if link.is_symlink() and link.resolve() == target and target.is_dir():
+            return
+        staged = Path(scratch) / "vendor"
+        if not target.is_dir():
+            vendor(root, staged)
+            staged.rename(target)
+        # Publish a complete dependency tree without disrupting concurrent Go builds.
+        staged.symlink_to(os.path.relpath(target, root))
+        staged.replace(link)
 
 
 def prepare(work):
@@ -19,8 +58,7 @@ def prepare(work):
             sys.exit(f"拒绝打包符号链接 {name}")
         shutil.copyfile(name, root / name)
     (root / "compile.sh").chmod(0o755)
-    subprocess.run(["go", "mod", "verify"], cwd=root, check=True)
-    subprocess.run(["go", "mod", "vendor"], cwd=root, check=True)
+    vendor(root, root / "vendor")
     shutil.copyfile(root / "vendor/github.com/metacubex/mihomo/LICENSE", root / "COPYING")
     # The offline country test uses the same database as the packaged app.
     geo = work / "Configuration/GeoIP"
@@ -43,4 +81,7 @@ def prepare(work):
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]).resolve())
+    if sys.argv[1:] == ["--vendor"]:
+        development_vendor()
+    else:
+        prepare(Path(sys.argv[1]).resolve())

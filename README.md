@@ -21,7 +21,7 @@ Wayline is a native macOS proxy client powered by [Mihomo](https://github.com/Me
 
 Wayline follows your macOS language preference and supports English and Simplified Chinese. To choose a language for Wayline, open System Settings → General → Language & Region → Applications, then relaunch the app.
 
-1. Check [Releases](https://github.com/Songzhizong/wayline/releases) for a ZIP or DMG matching your Mac. If available, the ZIP lets you extract the app and read the installation instructions without opening a disk image. Verify the SHA-256 checksum, extract the ZIP or open the DMG, and drag Wayline into Applications. Builds are self-signed and have not been notarized by Apple. See the [installation guide](docs/distribution.md) for Gatekeeper prompts, or [build from source](#build-from-source).
+1. Check [Releases](https://github.com/Songzhizong/wayline/releases) for the Apple Silicon or Intel DMG matching your Mac. Verify the SHA-256 checksum, open the DMG, and drag Wayline into Applications. Builds are self-signed and have not been notarized by Apple. See the [installation guide](docs/distribution.md) for Gatekeeper prompts, or [build from source](#build-from-source).
 2. Open **Profiles**. Choose **Add Subscription** to add a subscription or press **⌘O** to import a local YAML file. Select the profile and choose **Use This Profile** to make it active.
 3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, set the proxy host to `127.0.0.1` and use the corresponding port from Wayline’s settings. You can skip helper installation for this setup.
 4. Open a site in that app, then inspect the connection in Wayline. To use macOS system proxy settings, install and authorize WaylineHelper and enable the system proxy in Wayline.

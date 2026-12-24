@@ -9,12 +9,14 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/common/queue"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/miekg/dns"
@@ -395,5 +397,28 @@ func TestDelayUsesOnlyInstalledGeneration(t *testing.T) {
 	}
 	if measureDelay(t.Context(), rt, "DIRECT", target.URL) != 503 || heads.Load() != 1 {
 		t.Error("queued old generation reached replacement")
+	}
+}
+
+// Native health checks can update, inspect and trim the same delay history.
+func TestHealthHistoryConcurrentAccess(t *testing.T) {
+	history := queue.New[int](1)
+	start := make(chan struct{})
+	var workers sync.WaitGroup
+	var popped atomic.Int64
+	for range 4 {
+		workers.Go(func() {
+			<-start
+			for range 1000 {
+				history.Put(1)
+				_ = history.Last()
+				popped.Add(int64(history.Pop()))
+			}
+		})
+	}
+	close(start)
+	workers.Wait()
+	if popped.Load() != 4000 || history.Len() != 0 || history.Pop() != 0 || history.Last() != 0 {
+		t.Fatal("lost history entry or unexpected empty queue result")
 	}
 }

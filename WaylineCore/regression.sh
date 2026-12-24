@@ -22,7 +22,7 @@ for fixture in "$@"; do
     i=$((i+1))
     cp "$fixture" "$work/compiled-$i"
 done
-(cd "$project" && GOWORK=off go build -mod=readonly -o "$work/WaylineCore" .)
+(cd "$project" && export GOWORK=off && python3 -I source.py --vendor && go build -mod=vendor -o "$work/WaylineCore" .)
 cd "$work"
 offline=(/usr/bin/env -i HOME="$work" TMPDIR="$work" /usr/bin/sandbox-exec -D "WORK=$work" -D "USERHOME=$HOME"
          -p '(version 1)(allow default)(deny network*)(deny file-write*)(deny file-read* (subpath (param "USERHOME")))(allow file-read* file-write* (subpath (param "WORK")) (literal "/dev/null"))')

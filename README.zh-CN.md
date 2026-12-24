@@ -21,7 +21,7 @@ Wayline 是基于 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 macOS 原生
 
 Wayline 支持简体中文和英文，默认跟随 macOS 的语言偏好。要为 Wayline 单独指定语言，可在「系统设置 → 通用 → 语言与地区 → 应用程序」中选择，随后重新打开应用。
 
-1. 前往[发布页](https://github.com/Songzhizong/wayline/releases)选择适合本机芯片的安装包。若有 ZIP，可核对 SHA-256 后直接解压并阅读说明；使用 DMG 时核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。安装包使用自签名，尚未经过 Apple 公证。遇到系统拦截时请参阅[安装说明](docs/distribution.md)，也可以[从源码构建](#从源码构建)。
+1. 前往[发布页](https://github.com/Songzhizong/wayline/releases)选择适合本机芯片的 Apple Silicon 或 Intel DMG。核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。安装包使用自签名，尚未经过 Apple 公证。遇到系统拦截时请参阅[安装说明](docs/distribution.md)，也可以[从源码构建](#从源码构建)。
 2. 打开「配置来源」，点「添加订阅」粘贴订阅地址，或按 **⌘O** 导入本地 YAML 文件。选中要使用的配置，点「设为当前配置」。
 3. 在菜单栏选择「启动本地代理」。打开支持手动设置代理的应用，将代理地址设为 `127.0.0.1`，端口填写 Wayline 设置中对应协议的监听端口。这种用法可以跳过服务安装。
 4. 在刚配置的应用里访问一个网站，回到 Wayline 查看这条连接。需要使用 macOS 系统代理时，再安装并授权 WaylineHelper，然后在 Wayline 中启用系统代理。

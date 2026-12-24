@@ -15,6 +15,7 @@ DerivedData/
 
 # SwiftPM 和命令行构建。保留 Package.swift 和 Package.resolved。
 .build/
+/WaylineCore/vendor
 .swiftpm/
 build/
 ModuleCache.noindex/

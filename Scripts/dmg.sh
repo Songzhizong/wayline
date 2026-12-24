@@ -95,7 +95,6 @@ verify_app "$work/mount/Wayline.app"
 }
 hdiutil detach -quiet "$work/mount"
 mounted=false
-./Scripts/package-install-zip.sh "$app" "$stage/$base-Install.txt" "$stage/$name.zip" "$leaf" "$slice"
 mv "$work/$name.dmg" "$stage/"
 )
 package_slice arm64
@@ -103,12 +102,14 @@ package_slice x86_64
 [[ ! -e "$stage/helper-change" ]] || exit 1
 (
     cd "$stage"
-    for item in *.dmg *.zip *.tar.gz; do
+    for item in *.dmg *.tar.gz; do
         shasum -a 256 "$item" > "$item.sha256"
     done
-    shasum -a 256 *.dmg *.zip *.tar.gz *.txt > "$base-SHA256SUMS"
+    shasum -a 256 *.dmg *.tar.gz *.txt > "$base-SHA256SUMS"
     shasum -a 256 -c "$base-SHA256SUMS"
 )
 # Keep prior artifacts untouched until both images pass the read-only checks.
-mv "$stage/$base"-* dist/
-printf '%s\n' dist/"$base"-*
+for asset in "$stage/$base"-*; do
+    mv "$asset" dist/
+    printf 'dist/%s\n' "${asset##*/}"
+done

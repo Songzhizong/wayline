@@ -33,16 +33,25 @@ jobs:
           version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Test and build both disk images
+        id: package
+        shell: bash
         env:
           WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
         run: |
           ./Scripts/test.sh
           WAYLINE_ALLOW_HELPER_CHANGE="${{ inputs.allow_helper_change }}" ./Scripts/dmg.sh
-          ./Scripts/test-update-image.sh dist/*.dmg
+          version="$(plutil -extract CFBundleShortVersionString raw Configuration/CommandLineInfo.plist)"
+          build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
+          base="dist/Wayline-$version-$build"
+          ./Scripts/test-update-image.sh "$base-Apple-Silicon.dmg" "$base-Intel.dmg"
+          assets="$(mktemp -d "$RUNNER_TEMP/wayline-release.XXXXXXXX")"
+          cp "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
+            "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS} "$assets/"
+          echo "assets=$assets" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wayline-release
-          path: dist/Wayline-*
+          path: ${{ steps.package.outputs.assets }}
           if-no-files-found: error
           retention-days: 3
 
@@ -64,5 +73,5 @@ jobs:
           cd dist
           sha256sum -c Wayline-*-SHA256SUMS
           guide="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/distribution.md"
-          printf '首次安装可下载对应芯片的 ZIP，解压后将 Wayline 拖入「应用程序」。本版使用自签名，首次打开应用时 macOS 可能提示无法验证。\n\n[在线阅读安装说明（无需打开 DMG）](%s)\n' "$guide" > "$RUNNER_TEMP/wayline-notes.md"
+          printf '请选择与本机芯片匹配的 Apple Silicon 或 Intel DMG，核对 SHA-256 后打开镜像，将 Wayline 拖入「应用程序」。本版使用自签名，首次打开应用时 macOS 可能提示无法验证。\n\n[在线阅读安装说明（无需打开 DMG）](%s)\n' "$guide" > "$RUNNER_TEMP/wayline-notes.md"
           gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${GITHUB_REF_NAME#v}"

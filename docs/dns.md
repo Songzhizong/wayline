@@ -44,4 +44,4 @@
 
 ## 隔离验证
 
-`./Scripts/test.sh` 检查配置、文件权限、后缀边界、系统分域快照和代理切换时的 DNS 续租条件。在 WaylineCore 中执行 `go test -mod=readonly ./...` 使用回环上游验证五种协议、出口版本、取消、转发、私有域隔离、缓存、数字节点地址、HTTP/2 连接复用和并发查询。`./Scripts/test-runtime.sh` 另验运行与临时出口、同名切换和失效拒绝。详见[第一轮协议与切换对照](research/mihomo-round-one.md)及[第二轮测速与自动组对照](research/mihomo-round-two.md)。开发版可用 `-MockSubscriptionCount 0 -OpenDNS` 打开隔离预览。预览不读取真实配置、启动服务或修改系统网络。
+`./Scripts/test.sh` 检查配置、文件权限、后缀边界、系统分域快照和代理切换时的 DNS 续租条件。在 WaylineCore 中先运行 `python3 -I source.py --vendor` 准备带健康队列修复的依赖，再执行 `go test -mod=vendor ./...` 使用回环上游验证五种协议、出口版本、取消、转发、私有域隔离、缓存、数字节点地址、HTTP/2 连接复用和并发查询。`./Scripts/test-runtime.sh` 另验运行与临时出口、同名切换和失效拒绝。详见[第一轮协议与切换对照](research/mihomo-round-one.md)及[第二轮测速与自动组对照](research/mihomo-round-two.md)。开发版可用 `-MockSubscriptionCount 0 -OpenDNS` 打开隔离预览。预览不读取真实配置、启动服务或修改系统网络。

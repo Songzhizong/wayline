@@ -1,0 +1,20 @@
+--- a/common/queue/queue.go
++++ b/common/queue/queue.go
+@@ -5,0 +6,3 @@
++
++// WaylineHealthQueueRevision identifies the synchronized empty checks (Wayline, 2026-12-24).
++const WaylineHealthQueueRevision = 1
+@@ -25,0 +29,2 @@
++	q.lock.Lock()
++	defer q.lock.Unlock()
+@@ -30 +34,0 @@
+-	q.lock.Lock()
+@@ -33 +36,0 @@
+-	q.lock.Unlock()
+@@ -38,0 +42,2 @@
++	q.lock.RLock()
++	defer q.lock.RUnlock()
+@@ -43 +47,0 @@
+-	q.lock.RLock()
+@@ -45 +48,0 @@
+-	q.lock.RUnlock()

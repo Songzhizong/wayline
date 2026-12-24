@@ -10,10 +10,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/metacubex/mihomo/common/queue"
 	"github.com/metacubex/mihomo/component/mmdb"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 )
+
+// Reject builds that resolve the unpatched upstream dependency.
+const _ = queue.WaylineHealthQueueRevision
 
 type diagnostic struct {
 	Code    string `json:"code"`
