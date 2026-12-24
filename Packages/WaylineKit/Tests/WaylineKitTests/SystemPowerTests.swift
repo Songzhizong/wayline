@@ -137,7 +137,7 @@ import WaylineSystemProxy
 }
 
 @Test @MainActor func firstSetupSuppressesSavedAutomaticCapture() {
-    for preference in [AppSettings().general.proxyStartup, .automatic, .restorePrevious] {
+    for preference in [AppSettings.General.ProxyStartup.stopped, .automatic, .restorePrevious] {
         let power = PowerSession {}
         let store = SettingsStore()
         power.connectLocal {} stop: {}

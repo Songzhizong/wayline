@@ -184,8 +184,10 @@ import WaylineDomain
 }
 
 @Test func startupPolicyMigration() throws {
+    #expect(AppSettings().general.proxyStartup == .restorePrevious)
     for (input, expected): (String, AppSettings.General.ProxyStartup) in [
-        ("{}", .stopped),
+        ("{}", .restorePrevious),
+        (#"{"proxyStartup":"stopped"}"#, .stopped),
         (#"{"autoStartProxy":false}"#, .stopped),
         (#"{"autoStartProxy":true}"#, .automatic),
         (#"{"autoStartProxy":true,"proxyStartup":"localOnly"}"#, .localOnly),

@@ -72,7 +72,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
             case stopped, automatic, localOnly, restorePrevious
         }
 
-        public var proxyStartup: ProxyStartup = .stopped
+        public var proxyStartup: ProxyStartup = .restorePrevious
 
         // Preserve source compatibility with the original two-state preference.
         public var autoStartProxy: Bool {
@@ -95,7 +95,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 proxyStartup = try fields.decode(ProxyStartup.self, forKey: .proxyStartup)
             } else {
                 let legacy = try decoder.container(keyedBy: Legacy.self)
-                proxyStartup = try legacy.decodeIfPresent(Bool.self, forKey: .autoStartProxy) == true ? .automatic : .stopped
+                if let automatic = try legacy.decodeIfPresent(Bool.self, forKey: .autoStartProxy) {
+                    autoStartProxy = automatic
+                }
             }
         }
     }
