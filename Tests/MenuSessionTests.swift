@@ -649,6 +649,26 @@ private struct MenuSessionTests {
         }
     }
 
+    static func connectionGroupChecks() throws {
+        let now = Date()
+        func row(_ app: String, down: Int) -> ConnectionRow {
+            var flow = Connection(session: now, started: now, process: .init(app: app, name: app),
+                host: "example.org", ip: nil, port: 443, transport: "TCP", inbound: "HTTPS",
+                capture: "", domainSource: nil, origin: .configuration, rule: "DomainKeyword",
+                exit: .direct, revision: UUID(), profile: "fixture")
+            flow.down = down
+            return ConnectionRow(flow, date: now)
+        }
+        let rows = [row("A", down: 1), row("B", down: 2)]
+        let updated = [row("B", down: 4)] + rows
+        let before = ConnectionRow.groups(rows, preservingOrder: false)
+        let after = ConnectionRow.groups(updated, preservingOrder: false)
+        guard before.map(\.id) == after.map(\.id), after.last?.down == 6,
+              after.last?.children?.map(\.id) == [updated[0].id, rows[1].id],
+              ConnectionRow.groups(updated, preservingOrder: true).first?.app == "B"
+        else { throw Failure("新连接改变了默认分组顺序、汇总或手动排序") }
+    }
+
     static func connectionExitMenuChecks() throws {
         let name = "🇯🇵 东京 01"
         let exits: [Connection.Exit] = [.direct, .init(.proxy, name), .init(.proxy, name),
@@ -744,6 +764,7 @@ private struct MenuSessionTests {
     static func run() async throws {
         _ = NSApplication.shared
         try trafficChecks()
+        try connectionGroupChecks()
         try connectionExitMenuChecks()
         try await componentChecks()
         try await toggleLayouts()

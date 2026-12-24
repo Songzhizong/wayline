@@ -1,5 +1,6 @@
 import SwiftUI
 import WaylineDomain
+import WaylineApplication
 
 struct ConnectionRow: Identifiable {
     let item: Connection
@@ -23,15 +24,21 @@ struct ConnectionRow: Identifiable {
         elapsed = max(0, Int((item.ended ?? date).timeIntervalSince(item.started)))
     }
 
-    static func groups(_ rows: [Self]) -> [Self] {
+    static func groups(_ rows: [Self], preservingOrder: Bool) -> [Self] {
         let buckets = Dictionary(grouping: rows, by: { $0.item.process.key })
         var seen = Set<String>()
-        return rows.compactMap { row in
+        let groups: [Self] = rows.compactMap { row in
             let key = row.item.process.key
             guard seen.insert(key).inserted else { return nil }
             var group = row
             group.children = buckets[key]
             return group
+        }
+        // New flows arrive first. Keep other apps in place unless the user chose a sort.
+        if preservingOrder { return groups }
+        return groups.sorted {
+            let comparison = $0.app.localizedStandardCompare($1.app)
+            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
         }
     }
 
@@ -48,27 +55,27 @@ struct ConnectionRow: Identifiable {
 struct ConnectionIcon: View {
     let process: Connection.Process
     let size: CGFloat
-    private static let icons: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
+    private static let icons: NSCache<NSString, ApplicationIconArtwork> = {
+        let cache = NSCache<NSString, ApplicationIconArtwork>()
         cache.countLimit = 128
         return cache
     }()
 
-    private var icon: NSImage? {
+    private var icon: ApplicationIconArtwork? {
         guard let key = process.bundle ?? process.bundleID else { return nil }
         if let cached = Self.icons.object(forKey: key as NSString) { return cached }
         // Prefer the exact installation that owned the connection, including nonstandard paths.
         let path = process.bundle.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
             ?? process.bundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path }
         guard let path else { return nil }
-        let image = NSWorkspace.shared.icon(forFile: path)
+        let image = ApplicationIconArtwork(NSWorkspace.shared.icon(forFile: path))
         Self.icons.setObject(image, forKey: key as NSString)
         return image
     }
 
     var body: some View {
         Group {
-            if let icon { Image(nsImage: icon).resizable() }
+            if let icon { icon.view(size: size) }
             else if process.isCore {
                 Image(systemName: "cpu").resizable().scaledToFit().padding(3).foregroundStyle(.secondary)
             } else {
@@ -120,11 +127,14 @@ struct ConnectionTable: View {
     @Environment(\.wayline) private var theme
     let rows: [ConnectionRow]
     let grouped: Bool
+    let detailed: Bool
+    let history: Bool
     let layout: ConnectionTableLayout
     let split: Bool
     @Binding var selection: Set<String>
     @Binding var order: [KeyPathComparator<ConnectionRow>]
     @SceneStorage("Wayline.connections.columns") private var columns = TableColumnCustomization<ConnectionRow>()
+    @ViewState private var expanded = Set<String>()
     private typealias Row = ConnectionRow
 
     // The native table changes the selection background as keyboard focus moves.
@@ -134,47 +144,177 @@ struct ConnectionTable: View {
         else { cell().foregroundStyle(color) }
     }
 
-    var body: some View {
-        Table(grouped ? Row.groups(rows) : rows, children: \.children, selection: $selection,
-              sortOrder: $order, columnCustomization: $columns) {
-            TableColumn("应用", value: \.app) { row in
+    private var trafficTitle: String {
+        guard detailed else { return String(localized: "下载") }
+        return history ? String(localized: "流量", table: "Connections") : String(localized: "速率", table: "Connections")
+    }
+
+    private func caption(_ row: Row, _ text: String) -> some View {
+        tinted(row, theme.colors.muted) {
+            Text(verbatim: text).font(theme.fonts.caption).truncationMode(.middle)
+        }
+    }
+
+    private func application(_ row: Row) -> some View {
+        let group = row.children != nil
+        return HStack(spacing: detailed ? 8 : 6) {
+            ConnectionIcon(process: row.item.process, size: detailed ? 26 : 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.app).fontWeight(group && detailed ? .semibold : .medium).truncationMode(.middle)
+                if detailed, !group, let name = row.item.process.name, !name.isEmpty, name != row.app {
+                    caption(row, name)
+                }
+            }
+        }
+        .frame(minHeight: detailed ? 42 : 22)
+        .help(row.item.process.path ?? row.app)
+        .background {
+            ConnectionTableAnchor(layout: layout, groupTint: detailed && group && !selection.contains(row.id)
+                                  ? theme.colors.indigo.opacity(0.04) : nil)
+        }
+    }
+
+    @ViewBuilder private func target(_ row: Row) -> some View {
+        if let children = row.children {
+            Text("\(children.count) 个连接", tableName: "Connections").foregroundStyle(detailed ? .primary : .secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.item.target).truncationMode(.middle)
+                if detailed { caption(row, row.item.inbound + " · " + row.item.transport) }
+            }.help(row.item.target)
+        }
+    }
+
+    @ViewBuilder private func rule(_ row: Row) -> some View {
+        if let children = row.children {
+            if detailed {
+                let count = children.count { $0.item.origin == .personal }
+                if count > 0 { Text("个人规则 \(count)", tableName: "Connections") }
+            }
+        } else {
+            let item = row.item
+            let personal = item.origin == .personal
+            VStack(alignment: .leading, spacing: 2) {
+                tinted(row, personal ? theme.colors.indigo : theme.colors.ink) {
+                    HStack(spacing: 4) {
+                        if personal { Image(systemName: "person").accessibilityHidden(true) }
+                        Text(verbatim: detailed ? item.ruleTitle : item.rule).truncationMode(.middle)
+                    }
+                }
+                if detailed {
+                    let detail = item.ruleValue ?? item.origin.localizedTitle
+                    if detail != item.ruleTitle { caption(row, detail) }
+                }
+            }.help([item.origin.localizedTitle, item.rule, item.ruleValue].compactMap { $0 }.joined(separator: " · "))
+        }
+    }
+
+    @ViewBuilder private func outlet(_ row: Row) -> some View {
+        if let children = row.children {
+            if detailed {
+                let counts = children.reduce(into: [Connection.Result:Int]()) { $0[$1.item.exit.result, default: 0] += 1 }
+                let parts = Connection.Result.allCases.compactMap { result in
+                    counts[result].map { result.localizedTitle + " " + String($0) }
+                }
+                let summary = parts.joined(separator: " · ")
+                ViewThatFits(in: .horizontal) {
+                    Text(summary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(parts.first ?? "")
+                        if parts.count > 1 { caption(row, parts.dropFirst().joined(separator: " · ")) }
+                    }
+                }.help(summary)
+            }
+        } else {
+            let item = row.item
+            let exit = item.exit
+            let label = exit.result == .unknown ? exit.result.localizedTitle : exit.name
+            let subtitle = exit.group ?? (item.relayPaths.count == 1 ? item.relayPaths.first?.chain : nil)
+                ?? (item.origin == .personal ? String(localized: "指定出口", table: "Connections") : nil)
+            if detailed && (exit.result == .direct || exit.result == .reject) {
                 HStack(spacing: 6) {
-                    ConnectionIcon(process: row.item.process, size: 22)
-                    Text(row.app).fontWeight(.medium)
-                }.help(row.item.process.path ?? row.app)
-                    .background { ConnectionTableAnchor(layout: layout) }
-            }.width(min: 102, ideal: 124).customizationID("application")
-            TableColumn("目标地址", value: \.item.target) { row in
-                if let children = row.children { Text("\(children.count) 个连接", tableName: "Connections").foregroundStyle(.secondary) }
-                else { Text(row.item.target).truncationMode(.middle).help(row.item.target) }
-            }.width(min: 142, ideal: 216).customizationID("target")
-            TableColumn("命中规则", value: \.item.rule) { row in
-                if row.children == nil {
-                    let personal = row.item.origin == .personal
-                    tinted(row, personal ? theme.colors.indigo : theme.colors.ink) {
-                        HStack(spacing: 4) {
-                            if personal { Image(systemName: "person") }
-                            Text(row.item.rule)
-                        }
-                    }.help(row.item.origin.localizedTitle + " · " + row.item.rule)
+                    tinted(row, exit.result.color(theme)) {
+                        Text(label).font(theme.fonts.caption.weight(.medium))
+                            .padding(.horizontal, 4).padding(.vertical, 2)
+                            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(lineWidth: 0.75) }
+                    }.fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        caption(row, exit.result.localizedTitle)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
-            }.width(min: 76, ideal: 96).customizationID("rule")
-            TableColumn("出口", value: \.item.exit.name) { row in
-                if row.children == nil {
-                    tinted(row, row.item.exit.result.color(theme)) {
-                        MemberLabel(row.item.exit.name, region: row.item.exit.region)
-                    }.help(row.item.exit.name)
-                }
-            }.width(min: 72, ideal: 94).customizationID("exit")
-            TableColumn("下载", value: \.downloadValue) { row in
-                Text(row.item.ended == nil ? Row.rate(row.down) : Row.bytes(row.received)).waylineNumberColumn()
-            }.width(min: 75, ideal: 86).customizationID("download")
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    tinted(row, exit.result.color(theme)) {
+                        MemberLabel(label, region: exit.region)
+                    }
+                    if detailed, exit.result == .proxy, let subtitle, subtitle != label {
+                        caption(row, subtitle).padding(.leading, exit.region == nil ? 0 : 21)
+                    }
+                }.help([label, subtitle].compactMap { $0 }.joined(separator: " · "))
+            }
+        }
+    }
+
+    @ViewBuilder private func traffic(_ row: Row) -> some View {
+        let download = history ? Row.bytes(row.received) : Row.rate(row.down)
+        if detailed {
+            let upload = history ? Row.bytes(row.sent) : Row.rate(row.up)
+            VStack(alignment: .trailing, spacing: 2) {
+                tinted(row, theme.colors.accent) { Text("↓ " + download) }
+                tinted(row, theme.colors.success) { Text("↑ " + upload) }
+            }.waylineNumberColumn()
+        } else {
+            Text(download).waylineNumberColumn()
+        }
+    }
+
+    private func expansion(_ id: String) -> Binding<Bool> {
+        Binding(get: { expanded.contains(id) }, set: { open in
+            if open { expanded.insert(id) } else { expanded.remove(id) }
+        })
+    }
+
+    var body: some View {
+        Table(of: Row.self, selection: $selection, sortOrder: $order, columnCustomization: $columns) {
+            TableColumn("应用", value: \.app, content: application)
+                .width(min: 102, ideal: 124).customizationID("application")
+            TableColumn("目标地址", value: \.item.target, content: target)
+                .width(min: 142, ideal: 216).customizationID("target")
+            TableColumn("命中规则", value: \.item.rule, content: rule)
+                .width(min: 76, ideal: 96).customizationID("rule")
+            TableColumn("出口", value: \.item.exit.name, content: outlet)
+                .width(min: 72, ideal: 94).customizationID("exit")
+            TableColumn(trafficTitle, value: \.downloadValue, content: traffic)
+                .width(min: 75, ideal: 86).customizationID("download")
             TableColumn(String(localized: "时长", table: "Connections"), value: \.elapsed) { row in
-                if row.children == nil { Text(row.duration).waylineNumberColumn() }
+                if row.children == nil {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(row.duration)
+                        if detailed {
+                            caption(row, row.item.started.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
+                        }
+                    }.waylineNumberColumn()
+                }
             }.width(min: 54, ideal: 60).customizationID("duration")
             extra
+        } rows: {
+            if grouped {
+                ForEach(Row.groups(rows, preservingOrder: !order.isEmpty)) { group in
+                    DisclosureTableRow(group, isExpanded: expansion(group.id)) {
+                        ForEach(group.children ?? []) { TableRow($0) }
+                    }
+                }
+            } else {
+                ForEach(rows) { TableRow($0) }
+            }
         }
-        .onChange(of: split, initial: true) { layout.setSplit(split) }
+        // The outline caches measured heights, including rows currently offscreen.
+        // Recreate it only on density changes, keeping disclosure and selection above it.
+        .id(detailed)
+        .onChange(of: ConnectionTableLayout.Mode(split: split, detailed: detailed), initial: true) { _, mode in
+            layout.setMode(mode)
+        }
         .scrollContentBackground(.hidden)
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .font(theme.fonts.compactBody.monospacedDigit()).lineLimit(1)

@@ -67,6 +67,100 @@ rules:
     #expect(try MihomoCompiler.compile(tcp).rules == [.personal(rule.id), .fallback])
 }
 
+private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, payload: String, indices: [Int],
+                          chain: [String] = ["DIRECT"], specialRules: String? = "", age: TimeInterval = 0) -> Connection {
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    let rules = indices.map { MihomoController.Rule(index: $0, type: type, payload: payload, proxy: "DIRECT") }
+    let live = MihomoBridge.Active(candidate: candidate, controller: .init(socketPath: "", pid: 0),
+        status: .init(session: UUID(), revision: UUID(), mode: .rule, listeners: .init(),
+                      udp: false, profile: "test", since: date, sessionStarted: date),
+        generation: 1, dnsVersion: nil, rules: [payload: rules])
+    let meta = MihomoController.Metadata(network: "tcp", type: "HTTPS", sourceIP: "", destinationIP: "",
+        sourcePort: "0", destinationPort: "443", inboundPort: "0", inboundName: "", host: "a.example.org",
+        process: "", processPath: "", sniffHost: "", specialRules: specialRules)
+    let item = MihomoController.Connection(id: UUID(), start: date.addingTimeInterval(age).ISO8601Format(), rule: type,
+        rulePayload: payload, chains: chain, upload: 0, download: 0, metadata: meta)
+    return MihomoBridge.observe(item, live, date: date, processes: .init(listeners: .init()))
+}
+
+@Test func connectionUsesInstalledPersonalRuleNameForLogicalMatch() throws {
+    var rule = PersonalRule()
+    rule.name = "DomainKeyword"
+    rule.addresses = ["a.example.org", "b.example.org"]
+    rule.exit = .direct
+    let library = try PersonalLibrary().replacingRules([rule])
+    let input = try compilationInput(compilationDocument(routingProfile), library: library)
+    let candidate = try MihomoBridge.Candidate(input, profile: "test", labels: [:])
+    let payload = "((Domain,a.example.org) || (Domain,b.example.org))"
+    let hit = observedRule(candidate, type: "OR", payload: payload, indices: [0])
+    #expect(hit.origin == .personal && hit.ruleID == rule.id)
+    #expect(hit.rule == rule.name)
+    #expect(hit.ruleTitle == rule.name && hit.ruleValue == nil)
+    #expect(hit.ruleDetail == payload)
+    let older = observedRule(candidate, type: "OR", payload: payload, indices: [0], age: -1)
+    #expect(older.origin == .unknown && older.ruleID == nil && older.rule == "OR")
+}
+
+@Test func domainKeywordKeepsConfigurationOriginAcrossDuplicateRules() throws {
+    let doc = try compilationDocument("""
+    rules: ['DOMAIN-KEYWORD,example,DIRECT', 'DOMAIN-KEYWORD,example,DIRECT', 'MATCH,REJECT']
+    """)
+    let candidate = try MihomoBridge.Candidate(compilationInput(doc), profile: "test", labels: [:])
+    let hit = observedRule(candidate, type: "DomainKeyword", payload: "example", indices: [0, 1])
+    #expect(hit.origin == .configuration && hit.ruleID == nil)
+    #expect(hit.rule == "DomainKeyword" && hit.ruleDetail == "example")
+    #expect(hit.ruleTitle == "域名关键词" && hit.ruleValue == "example")
+    var filter = ConnectionFilter()
+    filter.query = "域名关键词"
+    #expect(filter.matches(hit))
+    #expect(hit.candidates.count == 2)
+    let mismatch = observedRule(candidate, type: "DomainKeyword", payload: "example", indices: [0, 1], chain: ["REJECT"])
+    #expect(mismatch.origin == .unknown && mismatch.candidates.isEmpty)
+}
+
+@Test func domainKeywordUsesMainTableOnlyWhenConfirmedWithSubrules() throws {
+    let doc = try compilationDocument("""
+    rules: ['SUB-RULE,(NETWORK,UDP),Other', 'DOMAIN-KEYWORD,example,DIRECT', 'MATCH,REJECT']
+    sub-rules:
+      Other: ['DOMAIN-KEYWORD,example,DIRECT']
+    """)
+    let candidate = try MihomoBridge.Candidate(compilationInput(doc), profile: "test", labels: [:])
+    let sub = try candidate.output.names.resolve("sub:Other")
+    let hit = observedRule(candidate, type: "DomainKeyword", payload: "example", indices: [1])
+    #expect(hit.origin == .configuration && hit.candidates.isEmpty)
+    for table in [sub, nil] {
+        let row = observedRule(candidate, type: "DomainKeyword", payload: "example", indices: [1], specialRules: table)
+        #expect(row.origin == .unknown && row.candidates.isEmpty)
+    }
+}
+
+@Test func ambiguousPersonalAndConfigurationRulesStayUnknown() throws {
+    var rule = PersonalRule()
+    rule.name = "示例规则"
+    rule.addresses = ["a.example.org"]
+    rule.exit = .direct
+    let doc = try compilationDocument("rules: ['DOMAIN,a.example.org,DIRECT', 'MATCH,REJECT']")
+    let input = try compilationInput(doc, library: PersonalLibrary().replacingRules([rule]))
+    let candidate = try MihomoBridge.Candidate(input, profile: "test", labels: [:])
+    let hit = observedRule(candidate, type: "Domain", payload: "a.example.org", indices: [0, 1])
+    #expect(hit.origin == .unknown && hit.ruleID == nil && hit.candidates.count == 2)
+}
+
+@Test func connectionResolvesReportedRuleSetFromInstalledDocument() throws {
+    let doc = try compilationDocument("""
+    rule-providers:
+      Sites: {type: inline, behavior: domain, payload: [a.example.org]}
+    rules: ['RULE-SET,Sites,DIRECT', 'MATCH,REJECT']
+    """)
+    let candidate = try MihomoBridge.Candidate(compilationInput(doc), profile: "test", labels: [:])
+    let id = ConfigurationCatalog.identity(doc, doc[.ruleProviders][0], .ruleProviders)
+    let payload = try candidate.output.names.resolve(id)
+    let hit = observedRule(candidate, type: "RuleSet", payload: payload, indices: [0])
+    #expect(hit.ruleValue == "Sites" && hit.ruleTitle == "规则集")
+    let old = observedRule(candidate, type: "RuleSet", payload: payload, indices: [0], age: -1)
+    #expect(old.ruleValue == nil && old.origin == .unknown)
+}
+
 @Test func compiledNestedRulesAndRepeatedProviderNames() throws {
     let doc = try compilationDocument("""
     rule-providers:

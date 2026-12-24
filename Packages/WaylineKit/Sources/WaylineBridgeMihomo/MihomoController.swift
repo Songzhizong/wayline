@@ -41,6 +41,7 @@ struct MihomoController: Sendable {
     struct Metadata: Decodable, Sendable {
         let network, type, sourceIP, destinationIP, sourcePort, destinationPort: String
         let inboundPort, inboundName, host, process, processPath, sniffHost: String
+        var specialRules: String?
     }
 
     struct Connection: Decodable, Sendable {

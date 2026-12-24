@@ -120,7 +120,7 @@ import WaylineDomain
             Request(xcode, "github.com", "开发工具", 78),
             Request(music, "music.apple.com", "Apple", 96),
             Request(browser, "www.wikipedia.org", "MATCH", 86),
-            Request(browser, "cdn.example.org", "MATCH", 19, udp: true),
+            Request(browser, "cdn.example.org", "DomainKeyword", 19, udp: true),
             Request(chrome, "www.youtube.com", "YouTube", 821, udp: true),
             Request(chrome, "tracker.example.org", "MATCH", 0),
             Request(chrome, "accounts.google.com", "Google", 9),
@@ -226,7 +226,7 @@ import WaylineDomain
             case "MATCH": origin = .fallback
             default: break
             }
-            detail = "示例配置 · " + request.rule
+            detail = request.rule == "DomainKeyword" ? "example" : "示例配置 · " + request.rule
         }
         let source = inbound == "TUN" ? String(localized: "Fake-IP 映射", table: "Connections") : String(localized: "代理请求", table: "Connections")
         var row = Connection(session: context.start, started: date, process: request.owner, host: numeric ? nil : request.host,

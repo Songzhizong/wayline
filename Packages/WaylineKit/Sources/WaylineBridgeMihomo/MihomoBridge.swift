@@ -41,6 +41,7 @@ public struct MihomoBridge: CoreBridge {
         let labels: [String:String]
         let outletRegions: [String: ServerRegion]
         let personalNames: [UUID:String]
+        private let ruleSetNames: [String:String]
         var pins: [String:String] { output.pins }
         let fallback: String
 
@@ -74,6 +75,14 @@ public struct MihomoBridge: CoreBridge {
             self.labels = labels
             self.outletRegions = input.outletRegions
             personalNames = Dictionary(input.library.rules.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            var sets = [String:String]()
+            for doc in input.documents.values {
+                for row in doc[.ruleProviders] {
+                    let id = ConfigurationCatalog.identity(doc, row, .ruleProviders)
+                    if let name = result.names.forward[id] { sets[name] = row.title }
+                }
+            }
+            ruleSetNames = sets
             fallback = try result.names.resolve(input.configuration.fallback)
             // Index the exact dialer names and endpoints installed in this generation.
             // Keep collisions, including source nodes that also use dialer-proxy.
@@ -98,7 +107,12 @@ public struct MihomoBridge: CoreBridge {
             return paths[Dial(dialer, host, port)] ?? []
         }
 
-        // Mihomo reports the actual outlet first. Later entries may be selectors, not physical hops.
+        func ruleDetail(_ item: MihomoController.Connection, known: Bool) -> String {
+            guard known, item.rule == "RuleSet" else { return item.rulePayload }
+            return ruleSetNames[item.rulePayload] ?? item.rulePayload
+        }
+
+        // Mihomo appends selectors as dialing unwinds, outermost last.
         func connectionExit(_ chain: [String], known: Bool) -> Connection.Exit {
             switch chain.first {
             case "DIRECT": return .direct
@@ -113,7 +127,10 @@ public struct MihomoBridge: CoreBridge {
             // A subscription node can have several aliases. Never borrow a conflicting alias's flag.
             let regions = ids.compactMap { outletRegions[$0] }
             let region = regions.allSatisfy { $0 == regions.first } ? regions.first : .unknown
-            return .init(.proxy, name, hops: hops, region: id.hasPrefix("group:") ? .unknown : region)
+            let group = chain.dropFirst().last.flatMap { output.names.reverse[$0]?.first }
+                .flatMap { $0.hasPrefix("group:") && labels[$0] != nil ? $0 : nil }
+            return .init(.proxy, name, groupID: group.map { String($0.dropFirst("group:".count)) },
+                         group: group.flatMap { labels[$0] }, hops: hops, region: id.hasPrefix("group:") ? .unknown : region)
         }
 
         // Only change a live selector when the exact bytes differ solely in its default.
@@ -451,8 +468,11 @@ public struct MihomoBridge: CoreBridge {
         }
     }
 
-    private static func matchingRules(_ live: Active, type: String, payload: String, chain: [String]) -> [MihomoController.Rule] {
-        guard live.candidate.output.subrules.isEmpty else { return [] }
+    private static func matchingRules(_ live: Active, type: String, payload: String, chain: [String],
+                                      specialRules: String? = nil) -> [MihomoController.Rule] {
+        // /rules indexes the main table only. An empty specialRules selects that table
+        // even when the configuration also declares named sub-rules.
+        guard live.candidate.output.subrules.isEmpty || specialRules == "" else { return [] }
         return (live.rules[payload] ?? []).filter { $0.type == type && chain.contains($0.proxy) }
     }
 
@@ -511,7 +531,8 @@ public struct MihomoBridge: CoreBridge {
         let chain = item.chains ?? []
         let internalFlow = meta.type == "Inner"
         let paths = known ? c.relayPaths(item) : []
-        let matches = known && !item.rule.isEmpty ? matchingRules(live, type: item.rule, payload: item.rulePayload, chain: chain) : []
+        let matches = known && !item.rule.isEmpty ? matchingRules(live, type: item.rule, payload: item.rulePayload,
+                                                                 chain: chain, specialRules: meta.specialRules) : []
         var origin = Connection.Origin.unknown
         var ruleID: UUID?
         if matches.count == 1, let index = matches.first?.index {
@@ -522,9 +543,19 @@ public struct MihomoBridge: CoreBridge {
             case .tunPreference: origin = .preference
             case .subRule: break
             }
+        } else if matches.count > 1, matches.allSatisfy({ match in
+            switch c.output.rules[match.index] {
+            case .configuration, .configurationProtection: true
+            default: false
+            }
+        }) {
+            origin = .configuration
         }
         var rule = item.rule
-        if rule.isEmpty {
+        if let ruleID {
+            let name = c.personalNames[ruleID] ?? ""
+            rule = name.isEmpty ? String(localized: "个人规则") : name
+        } else if rule.isEmpty {
             if internalFlow { origin = .kernel }
             rule = internalFlow ? (paths.isEmpty ? String(localized: "内部连接", table: "Connections") : String(localized: "代理链中转", table: "Connections")) : String(localized: "未知")
         }
@@ -534,7 +565,7 @@ public struct MihomoBridge: CoreBridge {
             host: meta.host.isEmpty ? nil : meta.host, ip: meta.destinationIP.isEmpty ? nil : meta.destinationIP,
             port: Int(meta.destinationPort) ?? 0, transport: meta.network.uppercased(), inbound: meta.type,
             capture: internalFlow ? "内核内部" : "仅本地代理", domainSource: nil, origin: origin,
-            rule: rule, ruleID: ruleID, ruleDetail: item.rulePayload,
+            rule: rule, ruleID: ruleID, ruleDetail: c.ruleDetail(item, known: known),
             exit: exit, revision: known ? live.status.revision : UUID(), profile: known ? live.status.profile : "",
             relayPaths: paths)
         if matches.count > 1 { row.candidates = matches.prefix(32).map { String(localized: "运行规则 #\($0.index + 1)", table: "Connections") } }

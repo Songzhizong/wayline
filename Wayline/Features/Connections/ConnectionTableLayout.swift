@@ -6,15 +6,19 @@ import SwiftUI
 @MainActor
 final class ConnectionTableLayout: NSObject {
     private weak var table: NSTableView?
-    private var split = false
-    private var overrides = [Bool: [String: CGFloat]]()
+    struct Mode: Hashable {
+        let split: Bool
+        let detailed: Bool
+    }
+    private var mode = Mode(split: false, detailed: true)
+    private var overrides = [Mode: [String: CGFloat]]()
     private var scheduled = false
     private var applying = false
     private var scrollerObservation: NSKeyValueObservation?
     private var columnObservations = [NSKeyValueObservation]()
 
-    func setSplit(_ value: Bool) {
-        split = value
+    func setMode(_ value: Mode) {
+        mode = value
         schedule()
     }
 
@@ -47,7 +51,10 @@ final class ConnectionTableLayout: NSObject {
 
     private func columnResized(_ column: NSTableColumn) {
         guard !applying, !column.isHidden else { return }
-        overrides[split, default: [:]][column.title] = column.width
+        // Only a header gesture should take the column out of automatic sizing.
+        guard let event = NSApp.currentEvent, event.window === table?.window,
+              [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type) else { return }
+        overrides[mode, default: [:]][column.title] = column.width
         schedule()
     }
 
@@ -73,16 +80,24 @@ final class ConnectionTableLayout: NSObject {
         let padding = visible.reduce(2 * table.rect(ofColumn: first).minX) {
             $0 + table.rect(ofColumn: $1).width - table.tableColumns[$1].width
         }
-        let compact = split || viewport < 820
+        let compact = mode.split || viewport < 820
+        // Scale the secondary columns gradually, leaving the rest for the address.
+        let space = min(1, max(0, (viewport - 680) / 360))
+        let speed: CGFloat = 86 + floor(18 * space)
         let defaults: [String: CGFloat] = [
-            String(localized: "应用"): compact ? 104 : 136, String(localized: "命中规则"): compact ? 78 : 115,
-            String(localized: "出口"): compact ? 77 : 114, String(localized: "下载"): compact ? 79 : 94, String(localized: "时长", table: "Connections"): compact ? 54 : 68
+            String(localized: "应用"): mode.detailed ? 116 + floor(56 * space) : compact ? 104 : 136,
+            String(localized: "命中规则"): mode.detailed ? 88 + floor(64 * space) : compact ? 78 : 115,
+            String(localized: "出口"): mode.detailed ? 94 + floor(62 * space) : compact ? 77 : 114,
+            String(localized: "下载"): compact ? 79 : 94,
+            String(localized: "速率", table: "Connections"): speed,
+            String(localized: "流量", table: "Connections"): speed,
+            String(localized: "时长", table: "Connections"): mode.detailed ? 60 + floor(12 * space) : compact ? 54 : 68
         ]
         var remaining = viewport - padding
         var address: NSTableColumn?
         for index in visible {
             let column = table.tableColumns[index]
-            let custom = overrides[split]?[column.title]
+            let custom = overrides[mode]?[column.title]
             if column.title == String(localized: "目标地址"), custom == nil {
                 address = column
                 continue
@@ -101,22 +116,52 @@ final class ConnectionTableLayout: NSObject {
 /// Resolve the actual enclosing table from a cell without traversing SwiftUI's private window hierarchy.
 struct ConnectionTableAnchor: NSViewRepresentable {
     let layout: ConnectionTableLayout
+    let groupTint: Color?
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ view: Anchor, context: Context) {
         view.layoutOwner = layout
+        if view.groupTint != groupTint {
+            view.groupTint = groupTint
+            view.needsLayout = true
+        }
         view.connect()
     }
 
     final class Anchor: NSView {
         weak var layoutOwner: ConnectionTableLayout?
+        var groupTint: Color?
+        private var stripe: CALayer?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            stripe?.removeFromSuperlayer()
             connect()
+            needsLayout = true
         }
 
         func connect() {
             if let table = enclosingScrollView?.documentView as? NSTableView { layoutOwner?.attach(table) }
+        }
+
+        override func layout() {
+            super.layout()
+            guard let groupTint, let table = enclosingScrollView?.documentView as? NSTableView else {
+                stripe?.removeFromSuperlayer()
+                stripe = nil
+                return
+            }
+            let index = table.row(for: self)
+            guard index >= 0, let row = table.rowView(atRow: index, makeIfNecessary: false),
+                  let layer = row.layer else { return }
+            let background = stripe ?? CALayer()
+            if background.superlayer !== layer {
+                background.frame = layer.bounds.insetBy(dx: 0, dy: 1)
+                background.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+                background.cornerRadius = 6
+                layer.insertSublayer(background, at: 0)
+                stripe = background
+            }
+            background.backgroundColor = NSColor(groupTint).cgColor
         }
     }
 }

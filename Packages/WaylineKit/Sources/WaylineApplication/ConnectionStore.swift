@@ -2,6 +2,34 @@ import Foundation
 import Observation
 import WaylineDomain
 
+extension Connection {
+    // Mihomo reports DomainKeyword for DOMAIN-KEYWORD, RuleSet for RULE-SET, etc.
+    private static let ruleLabels = Dictionary(uniqueKeysWithValues: RuleSettings.labels.map {
+        ($0.key.replacingOccurrences(of: "-", with: ""), $0.value)
+    })
+
+    public var ruleTitle: String {
+        guard origin == .configuration || origin == .fallback || origin == .unknown else { return rule }
+        switch rule {
+        case "Match", "MATCH": return String(localized: "默认兜底")
+        case "IPCIDR": return String(localized: "IP 地址段", table: "Connections")
+        case "SubRules": return RuleSettings.labels["SUB-RULE"] ?? rule
+        default: return Self.ruleLabels[rule.uppercased()] ?? rule
+        }
+    }
+
+    public var ruleValue: String? {
+        guard origin == .configuration || origin == .unknown, !ruleDetail.isEmpty else { return nil }
+        switch rule {
+        case "Domain", "DomainKeyword", "DomainSuffix", "DomainWildcard", "GeoIP", "GeoSite",
+             "IPCIDR", "IPASN", "IPSuffix", "DstPort", "SrcPort", "Network", "InPort", "InType",
+             "ProcessName", "ProcessNameWildcard", "DSCP": return ruleDetail
+        case "RuleSet" where !ruleDetail.hasPrefix("wl_rp_"): return ruleDetail
+        default: return nil
+        }
+    }
+}
+
 public struct ConnectionFilter: Equatable, Sendable {
     public var query = ""
     public var result: Connection.Result?
@@ -45,7 +73,7 @@ public struct ConnectionFilter: Equatable, Sendable {
         else { return false }
         guard !query.isEmpty else { return true }
         let fields = [process.label, process.name, process.bundleID, process.path, process.pid.map(String.init), row.target,
-                      row.ip, row.rule, row.ruleDetail, row.origin.rawValue, row.exit.name, row.exit.group,
+                      row.ip, row.rule, row.ruleTitle, row.ruleDetail, row.origin.rawValue, row.exit.name, row.exit.group,
                       row.transport, row.inbound, row.failure]
         if row.relayPaths.contains(where: {
             $0.chain?.localizedCaseInsensitiveContains(query) == true || $0.finalNode?.localizedCaseInsensitiveContains(query) == true

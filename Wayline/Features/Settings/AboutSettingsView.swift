@@ -57,6 +57,7 @@ private struct BuildInfo {
 }
 
 struct AboutSettingsView: View {
+    private static let appIcon = ApplicationIconArtwork(NSApp.applicationIconImage)
     @Environment(\.wayline) private var theme
     let session: AppSession
     private var info: BuildInfo { BuildInfo(core: session.overview.core.descriptor) }
@@ -98,9 +99,7 @@ struct AboutSettingsView: View {
         WaylineCard {
             VStack(alignment: .leading, spacing: theme.metrics.medium) {
                 HStack(spacing: theme.metrics.large) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable().interpolation(.high).scaledToFit()
-                        .frame(width: 88, height: 88).accessibilityHidden(true)
+                    Self.appIcon.view(size: 88).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: theme.metrics.small) {
                         Text("Wayline").font(theme.fonts.pageTitle)
                         Text("macOS 代理与应用分流客户端", tableName: "Settings").foregroundStyle(theme.colors.muted)

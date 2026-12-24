@@ -68,6 +68,23 @@
         }
       }
     },
+    "IP 地址段" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP range"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP 地址段"
+          }
+        }
+      }
+    },
     "Wayline 内核" : {
       "localizations" : {
         "en" : {
@@ -182,6 +199,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拒绝"
+          }
+        }
+      }
+    },
+    "个人规则 %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则 %lld"
           }
         }
       }
@@ -455,6 +489,23 @@
         }
       }
     },
+    "列表显示" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List View"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表显示"
+          }
+        }
+      }
+    },
     "创建个人规则" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -722,6 +773,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所属应用"
+          }
+        }
+      }
+    },
+    "指定出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned outbound"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定出口"
           }
         }
       }
@@ -1004,7 +1072,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recently finished %lld"
+            "value" : "Recent %lld"
           }
         },
         "zh-Hans" : {
@@ -1139,13 +1207,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Active connection %lld"
+            "value" : "Active %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "活跃连接 %lld"
+          }
+        }
+      }
+    },
+    "流量" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traffic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流量"
           }
         }
       }
@@ -1180,6 +1265,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "筛选连接"
+          }
+        }
+      }
+    },
+    "紧凑模式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧凑模式"
           }
         }
       }
@@ -1299,6 +1401,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "识别依据"
+          }
+        }
+      }
+    },
+    "详细模式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detailed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "详细模式"
           }
         }
       }
@@ -1502,6 +1621,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接详情"
+          }
+        }
+      }
+    },
+    "速率" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "速率"
           }
         }
       }

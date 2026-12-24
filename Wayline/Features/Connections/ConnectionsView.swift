@@ -9,6 +9,7 @@ struct ConnectionsView: View {
     private var model: OverviewModel { session.overview }
     private var store: ConnectionStore { model.connections }
     @AppStorage("Wayline.connections.group") private var grouped = false
+    @AppStorage("Wayline.connections.detailed") private var detailed = true
     @ViewState private var history = false
     @ViewState private var filter = ConnectionFilter()
     @ViewState private var date = Date()
@@ -45,7 +46,7 @@ struct ConnectionsView: View {
                     Divider()
                     if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else {
-                        ConnectionTable(rows: rows, grouped: grouped, layout: tableLayout,
+                        ConnectionTable(rows: rows, grouped: grouped, detailed: detailed, history: history, layout: tableLayout,
                                         split: wide && inspector && current != nil, selection: $selection, order: $order)
                             .contextMenu(forSelectionType: String.self) { ids in
                                 menu(rows.filter { ids.contains($0.id) || ids.contains("app:" + $0.item.process.key) })
@@ -86,6 +87,11 @@ struct ConnectionsView: View {
                 Button(String(localized: "连接详情", table: "Connections"), systemImage: "sidebar.right") { inspector.toggle() }.disabled(current == nil)
                     .buttonStyle(.waylineIcon).controlSize(.regular).help(String(localized: "连接详情", table: "Connections"))
                 Menu(String(localized: "连接操作", table: "Connections"), systemImage: "ellipsis.circle") {
+                    Picker(String(localized: "列表显示", table: "Connections"), selection: $detailed) {
+                        Text("详细模式", tableName: "Connections").tag(true)
+                        Text("紧凑模式", tableName: "Connections").tag(false)
+                    }.pickerStyle(.inline)
+                    Divider()
                     Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
                     Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(recentCount == 0)
                     Divider()
@@ -153,7 +159,7 @@ struct ConnectionsView: View {
 
     private func controls(_ matching: [Connection], compact: Bool) -> some View {
         WaylineFilterBar {
-            resultFilter(matching)
+            resultFilter(matching, compact: compact)
             WaylineSearchField(title: String(localized: "搜索应用、地址、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
                 .frame(maxWidth: compact ? 216 : 340).waylineFilterSearch()
             ConnectionFilterMenu(filter: $filter, history: $history, source: source)
@@ -169,26 +175,33 @@ struct ConnectionsView: View {
             if filter != ConnectionFilter() {
                 WaylineClearFilters { filter = ConnectionFilter() }
             }
-            Toggle(String(localized: "隐藏内部连接", table: "Connections"), isOn: Binding(
-                get: { filter.hideInternal }, set: { filter.setHideInternal($0, in: source) }
-            ))
-                .waylineCheckbox(.compact).fixedSize()
-            Button { grouped.toggle() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: grouped ? "checkmark" : "point.3.connected.trianglepath.dotted")
-                    if !compact { Text("按应用分组", tableName: "Connections") }
-                }
-                    .accessibilityLabel(String(localized: "按应用分组", table: "Connections"))
-                    .padding(.horizontal, 8).frame(height: 28)
-                    .foregroundStyle(grouped ? theme.colors.accent : theme.colors.ink)
-                    .background(grouped ? theme.materials.accentWash : theme.materials.control,
-                                in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
-            }.buttonStyle(.plain).fixedSize().help(String(localized: "按应用分组", table: "Connections"))
-                .accessibilityAddTraits(grouped ? .isSelected : [])
+            filterButton(String(localized: "隐藏内部连接", table: "Connections"), icon: "eye.slash",
+                         active: filter.hideInternal, compact: compact) {
+                filter.setHideInternal(!filter.hideInternal, in: source)
+            }
+            filterButton(String(localized: "按应用分组", table: "Connections"), icon: "point.3.connected.trianglepath.dotted",
+                         active: grouped, compact: compact) {
+                grouped.toggle()
+            }
         }
     }
 
-    private func resultFilter(_ matching: [Connection]) -> some View {
+    private func filterButton(_ title: String, icon: String, active: Bool, compact: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: active && !compact ? "checkmark" : icon).frame(width: 16)
+                if !compact { Text(title) }
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+            .foregroundStyle(active ? theme.colors.accent : theme.colors.ink)
+            .background(active ? theme.materials.accentWash : theme.materials.control,
+                        in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+        }
+        .buttonStyle(.plain).fixedSize().help(title)
+        .accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func resultFilter(_ matching: [Connection], compact: Bool) -> some View {
         let counts = matching.reduce(into: [Connection.Result: Int]()) { counts, item in
             counts[item.exit.result, default: 0] += 1
         }
@@ -209,7 +222,8 @@ struct ConnectionsView: View {
             }
         }
         .controlSize(.small)
-        .frame(maxWidth: CGFloat(choices.count) * 96)
+        // Counts change on every snapshot. Keep the search field and buttons in place.
+        .frame(width: compact ? 304 : 348)
     }
 
     private func footer(_ rows: [ConnectionRow], recentCount: Int) -> some View {
