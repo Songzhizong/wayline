@@ -100,6 +100,10 @@ jobs:
           assets="$(mktemp -d "$RUNNER_TEMP/wayline-release.XXXXXXXX")"
           cp "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
             "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS} "$assets/"
+          notes="docs/releases/${TAG#v}.md"
+          if [[ -s "$notes" ]]; then
+            cp "$notes" "$assets/release-notes.md"
+          fi
           echo "assets=$assets" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -138,6 +142,28 @@ jobs:
               echo '系统代理用户请做好重新授权的准备。'
               echo
             fi
-            printf '请选择与本机芯片匹配的 DMG 并核对 SHA-256。本版使用自签名，首次打开时 macOS 可能提示无法验证。\n\n[在线阅读安装说明](%s)\n' "$guide"
+            if [[ -s release-notes.md ]]; then
+              cat release-notes.md
+              printf '\n\n'
+            fi
+            echo '### 安装与首次打开'
+            echo
+            echo 'Wayline 使用自签名，未经 Apple 公证。下载与你的 Mac 芯片匹配的 DMG 和同名的 `.dmg.sha256` 文件，放在同一目录。确认来源可信，在该目录运行对应的一行，核对镜像名称和 `OK` 结果。'
+            echo
+            echo '```sh'
+            for checksum in Wayline-*.dmg.sha256; do
+              [[ "$checksum" =~ ^Wayline-[0-9.]+-[0-9]+-(Apple-Silicon|Intel)\.dmg\.sha256$ ]]
+              printf 'shasum -a 256 -c %s\n' "$checksum"
+            done
+            echo '```'
+            echo
+            echo '打开 DMG，将 Wayline 拖入「应用程序」。若 macOS 仅提示无法验证镜像或应用，点「完成」，再到「系统设置 → 隐私与安全性」查看该文件是否有[「仍要打开」](https://support.apple.com/zh-cn/102445)。镜像和应用可能分别提示。'
+            echo
+            echo '校验失败、文件损坏、恶意软件警告或设备策略限制时，请停止安装。没有「仍要打开」时，请联系发布者或设备管理员。'
+            printf '\n[完整安装说明](%s)\n' "$guide"
           } > "$RUNNER_TEMP/wayline-notes.md"
-          gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${TAG#v}"
+          options=(--verify-tag --draft)
+          if [[ ! -s release-notes.md ]]; then
+            options+=(--generate-notes)
+          fi
+          gh release create "$TAG" ./Wayline-* --repo "$GITHUB_REPOSITORY" "${options[@]}" --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${TAG#v}"

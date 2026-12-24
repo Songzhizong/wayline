@@ -55,6 +55,7 @@
 - [code-review](.agents/skills/code-review/SKILL.md) 用于代码评审、专项缺陷排查和修复复查。
 - [wayline-ui](.agents/skills/wayline-ui/SKILL.md) 用于原生界面设计、实现、排查和验收，以及采纳或维护设计稿。纯业务逻辑、数据或普通文档无需加载。
 - [git-delivery](.agents/skills/git-delivery/SKILL.md) 用于检查交付范围、拟提交消息、提交或推送。按实际授权执行，拟稿不提交，仅提交不推送。询问推送方法、引用命令、维护 Skill 和业务通知不授权 Git 写入。
+- [wayline-release](.agents/skills/wayline-release/SKILL.md) 在用户直接下达「发布 x.x.x」时执行完整发布流程，也可按要求单独准备版本、编写发布说明或核验草稿。普通分支推送不创建版本标签，单独拟稿不执行发布。
 
 ## 规则维护
 

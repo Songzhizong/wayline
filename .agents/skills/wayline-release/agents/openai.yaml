@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wayline 版本发布"
+  short_description: "准备版本与发布说明，推送指定标签触发 GitHub Actions 并核验发布草稿"
+  default_prompt: "使用 $wayline-release 检查当前版本的发布准备情况，列出尚未完成的步骤。"

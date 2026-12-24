@@ -12,7 +12,7 @@ Wayline 使用自签名，未获 Apple Developer ID 签名或公证。系统可�
 
 在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`。两份应用的版本、内核源码和许可必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明与数据库。两份镜像均通过后再写入 `dist/`。
 
-分享对应架构的 DMG、各自的 .sha256 及安装说明。GitHub Actions 创建的发布草稿在正文开头链接本标签的安装指南。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
+分享对应架构的 DMG、各自的 .sha256 及安装说明。GitHub Actions 在每份发布草稿中自动列出两种芯片对应的校验命令、首次打开受阻时的处理步骤和本标签的安装指南。手动编辑草稿时请保留这些内容。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
 
 ```sh
 cd dist
@@ -112,6 +112,8 @@ pbcopy < /dev/null
 使用已登录且确认目标仓库的 GitHub CLI 时，也可用 `/usr/bin/base64 < "$dir/official/Wayline-Release.p12" | gh secret set WAYLINE_SIGNING_P12 --env release-signing` 直接传入加密包。密码用 `gh secret set WAYLINE_SIGNING_PASSWORD --env release-signing` 交互输入。
 
 ### 运行发布
+
+使用 [Wayline 发布 Skill](../.agents/skills/wayline-release/SKILL.md) 或按下列步骤操作。打标签前把面向用户的变更写入 `docs/releases/<版本号>.md`（如 `docs/releases/0.1.7.md`），随发布提交交付。流水线读取标签对应的正文，保留升级提示和安装说明。缺少正文时回退到 GitHub 自动生成的说明。已创建的草稿需单独编辑，修改文稿无需移动旧标签。
 
 1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
 2. **仅 v0.1.6 自动换证**。自动触发与手动重试都允许本次 Helper 变更，要求上一正式版为 0.1.5 Build 17。旧 DMG 和旧 Helper 必须符合旧指纹，新包必须符合不同的新指纹。后续版本忽略旧指纹，默认阻止未预期的 Helper 变化。失败时可直接重跑原工作流，无需重推标签。需要明确批准其他版本的 Helper 变化时，打开 Actions → Build Wayline Release → Run workflow，选默认分支（其当前提交必须有对应标签）并勾选 `allow_helper_change`。也可执行 `gh workflow run release.yml --ref v0.1.7 -f allow_helper_change=true` 指定已合并的对应标签。
