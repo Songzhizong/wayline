@@ -161,6 +161,7 @@ import WaylineSystemProxy
     power.connectLocal { events.append("local") } stop: { events.append("shutdown") }
     power.acquire = { events.append("system") }
     power.launchTUN = { events.append("tun") }
+    power.releaseTUN = { events.append("detach") }
     store.attach(power)
     store.selectCapture(.tun)
     store.update { $0.general.proxyStartup = .automatic }
@@ -181,7 +182,7 @@ import WaylineSystemProxy
     #expect(store.activeCapture == .tun)
     power.stop()
     await power.waitUntilStopped()
-    #expect(events == ["tun", "shutdown", "local", "shutdown", "tun", "shutdown"])
+    #expect(events == ["tun", "detach", "tun", "detach", "shutdown"])
 }
 
 @Test @MainActor func tunRejectsUnsupportedOptionsAndNeverFallsBackToSystemProxy() async throws {
@@ -205,7 +206,7 @@ import WaylineSystemProxy
     #expect(store.activeCapture == nil && store.settings.captureMode == CaptureMode.system.rawValue)
 }
 
-@Test @MainActor func failedWarmTUNRestoresOnlyTheLocalListener() async throws {
+@Test @MainActor func failedWarmTUNKeepsTheLocalListener() async throws {
     let store = SettingsStore()
     let power = PowerSession {}
     var events = [String]()
@@ -218,7 +219,7 @@ import WaylineSystemProxy
     store.startCapture(.tun)
     for _ in 0..<100 where power.phase != .localOnly { try await Task.sleep(for: .milliseconds(5)) }
     #expect(power.phase == .localOnly && !power.usingTUN)
-    #expect(events == ["listen", "stop", "tun", "listen"])
+    #expect(events == ["listen", "tun"])
     power.stop()
     await power.waitUntilStopped()
 }
@@ -241,4 +242,47 @@ import WaylineSystemProxy
     #expect(launches == 2 && power.usingTUN && store.activeCapture == .tun)
     power.stop()
     await power.waitUntilStopped()
+}
+
+@Test @MainActor func independentCaptureLeases() async throws {
+    for first in [CaptureMode.system, .tun] {
+        let second: CaptureMode = first == .tun ? .system : .tun
+        let store = SettingsStore()
+        let power = PowerSession {}
+        var events = [String]()
+        var fail = false
+        power.connectLocal { events.append("listen") } stop: { events.append("shutdown") }
+        power.acquire = {
+            if fail { throw HelperFailure.busy }
+            events.append("system")
+        }
+        power.release = { events.append("restore") }
+        power.launchTUN = {
+            if fail { throw HelperFailure.tunConflict }
+            events.append("tun")
+        }
+        power.releaseTUN = { events.append("detach") }
+        store.attach(power)
+        store.update { $0.proxy.keepRunningWhenDisabled = false }
+        store.startCapture(first)
+        for _ in 0..<100 where !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
+        let started = power.started
+        fail = true
+        store.startCapture(second)
+        for _ in 0..<100 where power.addingCapture { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.isActive(first) && !store.isActive(second))
+        fail = false
+        store.startCapture(second)
+        for _ in 0..<100 where !power.bothActive { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.isActive(.system) && store.isActive(.tun))
+        #expect(store.proxyStateAtExit == .running)
+        store.stopCapture(first)
+        await power.waitUntilStopped()
+        #expect(store.isActive(second) && !store.isActive(first))
+        #expect(power.started == started && !events.contains("shutdown"))
+        #expect(events.last == (first == .system ? "restore" : "detach"))
+        store.stopCapture(second)
+        await power.waitUntilStopped()
+        #expect(power.phase == .stopped && events.last == "shutdown")
+    }
 }

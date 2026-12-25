@@ -36,6 +36,7 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
     public let library: PersonalLibrary
     public let settings: AppSettings
     public let target: CompilationTarget
+    package let dynamicTUN: Bool
     /// Binds recovery to the network observed by the host, never emitted in YAML.
     package let networkRevision: UUID?
     /// Stable identity, resolved against this candidate's authorized outlets.
@@ -46,7 +47,8 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
 
     public init(configuration: EffectiveConfiguration, documents: [UUID: SourceDocument],
                 library: PersonalLibrary, settings: AppSettings, target: CompilationTarget, login: (id: UUID, value: ProxyLogin)? = nil,
-                outletRegions: [String: ServerRegion] = [:], networkRevision: UUID? = nil, dnsPrimary: String? = nil) {
+                outletRegions: [String: ServerRegion] = [:], networkRevision: UUID? = nil, dnsPrimary: String? = nil, dynamicTUN: Bool = false) {
+        self.dynamicTUN = dynamicTUN
         self.configuration = configuration
         self.documents = documents
         self.library = library

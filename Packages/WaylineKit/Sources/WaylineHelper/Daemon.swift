@@ -43,7 +43,7 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
               let decoded = try? JSONDecoder().decode(ProxyPlan.self, from: plan) else {
             return reply(HelperFailure.invalid.rawValue)
         }
-        reply(supervisor.whenIdle { lease.start(id, plan: decoded) })
+        reply(supervisor.whenIdle(proxyOwner: pid) { lease.start(id, plan: decoded, pid: pid) })
     }
 
     func verify(_ session: String, reply: @escaping @Sendable (Int) -> Void) {
@@ -66,7 +66,7 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
         guard consume(tun: true), let id = UUID(uuidString: session), let operation = TUNOperation(rawValue: operation)
         else { return reply(HelperFailure.invalid.rawValue) }
         reply(supervisor.request(id, pid: pid, operation: operation) {
-            dnsLease.idle && lease.health(drain: false) == 0
+            dnsLease.idle && lease.permitsTUN(pid: pid)
         })
     }
 
@@ -198,8 +198,9 @@ private final class Service: NSObject, NSXPCListenerDelegate {
             directory: URL(fileURLWithPath: root + "/Recovery", isDirectory: true))
         if args.dropFirst() == ["--recover"] {
             do {
-                guard wayline_tun_recover_daily(core) == 0 else { throw HelperFailure.tunRecovery }
+                let tunResult = wayline_tun_recover_daily(core)
                 try transaction.recover()
+                guard tunResult == 0 else { throw HelperFailure.tunRecovery }
                 print(String(localized: "Wayline 恢复检查完成。", table: "Runtime"))
                 exit(0)
             } catch {
@@ -239,8 +240,8 @@ private final class Service: NSObject, NSXPCListenerDelegate {
         signal(SIGTERM, SIG_IGN)
         let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
         terminate.setEventHandler { @Sendable in
-            supervisor.terminate()
             _ = lease.terminate()
+            supervisor.terminate()
             exit(0)
         }
         terminate.resume()

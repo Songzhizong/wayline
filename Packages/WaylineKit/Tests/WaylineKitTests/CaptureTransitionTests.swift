@@ -109,7 +109,7 @@ struct CaptureTransitionTests {
             let saved = store.settings
             store.startCapture(target)
             try await settle(store, power)
-            #expect(store.portBlock?.target == .switchTo(target))
+            #expect(store.portBlock?.target == .activate(target))
             #expect(store.settings == saved && store.activeCapture == mode)
             #expect(power.started == .distantPast)
             store.recordNormalExit()
@@ -128,7 +128,7 @@ struct CaptureTransitionTests {
         store.attach(power)
         let saved = store.settings
         store.startCapture(.system)
-        #expect(store.portRequest == .selectSystem)
+        #expect(store.portRequest == .startSystem)
         store.portRequest = nil
         #expect(store.activeCapture == .tun && store.settings == saved)
         store.stopCapture()

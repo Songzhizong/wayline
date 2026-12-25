@@ -161,7 +161,7 @@ func (cfg *runtimePlan) guardDNS(version string) {
 
 func (g dnsGuard) admission() (string, bool) {
 	if _, err := os.Stat(linkPath("rule")); os.IsNotExist(err) {
-		return "", os.Getenv("WAYLINE_TUN_SESSION") == ""
+		return "", dailyResolver.current.Load() == nil && os.Getenv("WAYLINE_TUN_SESSION") == ""
 	}
 	token, err := os.Readlink(linkPath("dns-ready"))
 	return token, err == nil && strings.HasPrefix(token, g.version+":") && currentDNSVersion(g.version)

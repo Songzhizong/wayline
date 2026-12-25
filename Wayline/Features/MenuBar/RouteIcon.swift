@@ -29,7 +29,7 @@ struct RouteIcon: Sendable, Equatable {
         statusTitle = model.statusTitle
         waiting = model.settings.awaitingStart
         phase = model.power.phase
-        capture = model.capture
+        capture = model.tunEnabled ? .tun : .system
         self.reduceMotion = reduceMotion
         let appearance = model.settings.settings.appearance
         singleLine = appearance.singleLine

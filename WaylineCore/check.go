@@ -463,7 +463,7 @@ func allowed(key string, n *yaml.Node) bool {
 		return keys(n, "enable stack device mtu auto-route auto-detect-interface strict-route route-address route-exclude-address dns-hijack inet6-address") &&
 			(field(n, "enable").Value == "false" && hijack.Kind == 0 || hijack.Kind == yaml.SequenceNode && len(hijack.Content) == 0)
 	case "sniffer":
-		return keys(n, "enable override-destination force-domain skip-domain sniff") && noGeodata(n)
+		return keys(n, "enable override-destination force-domain skip-domain skip-src-address sniff") && noGeodata(n)
 	case "rules":
 		_, valid := countryRules(n)
 		return valid

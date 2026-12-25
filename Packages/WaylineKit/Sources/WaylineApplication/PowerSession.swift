@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WaylineDomain
 
 @MainActor @Observable
 public final class PowerSession {
@@ -44,13 +45,29 @@ public final class PowerSession {
     @ObservationIgnored public var acquire: (@MainActor () async throws -> Void)?
     @ObservationIgnored public var release: (@MainActor () async -> Void)?
     @ObservationIgnored public var launchTUN: (@MainActor () async throws -> Void)?
-    public private(set) var restoringLocalAfterTUN = false
+    @ObservationIgnored public var releaseTUN: (@MainActor () async -> Void)?
+    public private(set) var addingCapture = false
+    public private(set) var bothActive = false
+    public var usingSystem: Bool { capturing && (!usingTUN || bothActive) }
     public var supportsTUN: Bool { launchTUN != nil }
     public private(set) var usingTUN = false
     public var supportsSystem: Bool { acquire != nil }
 
+    func previewCapture(_ mode: CaptureMode) {
+        if !localRuntime && capturing && !bothActive { usingTUN = mode == .tun }
+    }
+
     public func lostCapture() {
-        if capturing && !stopping { phase = .localOnly }
+        guard capturing else { return }
+        if usingTUN { bothActive = false }
+        else { phase = .localOnly }
+    }
+
+    public func lostTUN() {
+        guard usingTUN else { return }
+        usingTUN = false
+        if !bothActive && capturing { phase = .localOnly }
+        bothActive = false
     }
 
     public func terminated() {
@@ -59,15 +76,14 @@ public final class PowerSession {
         // A TUN failure must retry the selected capture, not silently
         // start just the local listener on the next power action.
         failedLocalStart = !usingTUN
+        bothActive = false
         usingTUN = false
         phase = .failed
     }
 
     public var capturing: Bool { phase == .running }
 
-    public func stop() { stop(retainLocal: false) }
-
-    private func stop(retainLocal: Bool) {
+    public func stop() {
         guard !stopping else { return }
         if let shutdown {
             guard phase != .stopped else { return }
@@ -77,7 +93,9 @@ public final class PowerSession {
             pending = Task {
                 await previous?.value
                 await release?()
+                if usingTUN { await releaseTUN?() }
                 await shutdown()
+                bothActive = false
                 usingTUN = false
                 startingTarget = nil
                 started = nil
@@ -85,11 +103,12 @@ public final class PowerSession {
                 pending = nil
                 stopping = false
                 phase = .stopped
-                if retainLocal { startLocal() }
             }
             return
         }
         failedLocalStart = false
+        bothActive = false
+        usingTUN = false
         pending?.cancel()
         pending = nil
         startingTarget = nil
@@ -110,24 +129,38 @@ public final class PowerSession {
         guard started != nil else { return }
         if localRuntime { restartLocal?(); return }
         let target = phase
+        let tun = usingTUN
         stop()
-        begin(target)
+        begin(target, tun: tun)
+    }
+
+    func disable(_ mode: CaptureMode?, keepLocal: Bool) {
+        guard capturing, !stopping, !addingCapture else { return }
+        let keepOther = bothActive && mode != nil
+        if !keepOther && !keepLocal { stop(); return }
+        if !localRuntime {
+            usingTUN = keepOther && mode == .system
+            bothActive = false
+            if !keepOther { phase = .localOnly }
+            return
+        }
+        let removeSystem = mode != .tun && usingSystem
+        let removeTUN = mode != .system && usingTUN
+        stopping = true
+        pending = Task {
+            if removeSystem { await release?(); lostCapture() }
+            if removeTUN { await releaseTUN?(); lostTUN() }
+            pending = nil
+            stopping = false
+            if !keepOther { phase = .localOnly }
+        }
     }
 
     public func toggle(keepLocal: Bool = false) {
         if supportsSystem {
             guard !stopping else { return }
-            if capturing && usingTUN {
-                stop(retainLocal: keepLocal)
-            } else if capturing && keepLocal {
-                stopping = true
-                pending = Task {
-                    await release?()
-                    phase = .localOnly
-                    pending = nil
-                    stopping = false
-                }
-            } else if capturing || startingTarget != nil { stop() }
+            if capturing { disable(nil, keepLocal: keepLocal) }
+            else if startingTarget != nil { stop() }
             else { activate { true } }
             return
         }
@@ -145,6 +178,35 @@ public final class PowerSession {
 
     // Preference changes are committed after the requested mode is verified.
     func activate(tun: Bool = false, commit: @escaping @MainActor () -> Bool) {
+        if capturing {
+            guard !stopping, !addingCapture, !bothActive, tun != usingTUN,
+                  !localRuntime || (supportsTUN && supportsSystem) else { return }
+            if !localRuntime {
+                if commit() { usingTUN = true; bothActive = true }
+                return
+            }
+            addingCapture = true
+            pending = Task {
+                defer {
+                    addingCapture = false
+                    if !stopping { pending = nil }
+                }
+                do {
+                    try Task.checkCancellation()
+                    if tun { try await launchTUN?() } else { try await acquire?() }
+                    guard !Task.isCancelled, capturing, commit() else {
+                        if tun { await releaseTUN?() } else { await release?() }
+                        return
+                    }
+                    usingTUN = true
+                    bothActive = true
+                } catch {
+                    // The existing listener and the other lease are still owned.
+                    return
+                }
+            }
+            return
+        }
         if supportsSystem {
             guard phase == .stopped || phase == .failed || phase == .localOnly else { return }
             guard !tun || supportsTUN else { return }
@@ -153,9 +215,9 @@ public final class PowerSession {
         }
         guard !localRuntime else { return }
         switch phase {
-        case .stopped, .failed: begin(.running, commit: commit)
+        case .stopped, .failed: begin(.running, tun: tun, commit: commit)
         case .localOnly, .running:
-            if commit() { phase = .running }
+            if commit() { usingTUN = tun; phase = .running }
         case .starting: break
         }
     }
@@ -170,13 +232,6 @@ public final class PowerSession {
             var ready = alreadyLocal
             do {
                 if tun, let launchTUN {
-                    // A grant owns its core and DNS child. Never attach it to
-                    // an existing proxy or publish the system proxy in parallel.
-                    if alreadyLocal {
-                        await shutdown?()
-                        started = nil
-                    }
-                    ready = false
                     try Task.checkCancellation()
                     try await launchTUN()
                     usingTUN = true
@@ -195,24 +250,17 @@ public final class PowerSession {
                 }
                 try Task.checkCancellation()
                 guard commit() else { throw CancellationError() }
-                if !alreadyLocal || tun { started = Date() }
+                usingTUN = tun
+                if !alreadyLocal { started = Date() }
                 phase = target
             } catch {
                 guard !Task.isCancelled else { return }
                 if tun {
-                    if usingTUN { await shutdown?() }
+                    if usingTUN { await releaseTUN?() }
                     usingTUN = false
+                    if !alreadyLocal { await shutdown?() }
                     guard !Task.isCancelled else { return }
-                    started = nil
-                    restoringLocalAfterTUN = alreadyLocal
-                    defer { restoringLocalAfterTUN = false }
-                    if alreadyLocal, let launch, (try? await launch()) != nil {
-                        guard !Task.isCancelled else { return }
-                        started = Date()
-                        phase = .localOnly
-                    } else {
-                        phase = .failed
-                    }
+                    phase = alreadyLocal ? .localOnly : .failed
                 } else if ready && supportsSystem {
                     await release?()
                     guard !Task.isCancelled else { return }

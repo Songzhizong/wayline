@@ -54,11 +54,13 @@ enum MihomoSettings {
             }
             fields["interface-name"] = YAML.string(kernel.interfaceName)
         }
-        if input.target.dailyTUN && !kernel.sniffer.enabled {
+        if (input.target.dailyTUN || input.dynamicTUN) && !kernel.sniffer.enabled {
             // Local-subnet resolvers and cached answers can bypass the TUN.
             // Supply rule evidence on common web ports without rewriting IPs.
             fields["sniffer"] = YAML.map([
                 "enable": boolean(true), "override-destination": boolean(false),
+                // The persistent listener must not sniff explicit loopback proxy clients.
+                "skip-src-address": strings(["127.0.0.0/8", "::1/128"]),
                 "sniff": YAML.map(["HTTP": YAML.map(["ports": strings(["80", "8080"])]),
                                    "TLS": YAML.map(["ports": strings(["443", "8443"])]),
                                    "QUIC": YAML.map(["ports": strings(["443"])])])

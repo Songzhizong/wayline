@@ -34,10 +34,10 @@ final class TUNSupervisor: @unchecked Sendable {
 
     func tick() { gate.withLock { reap() } }
 
-    func whenIdle(drain: Bool = false, _ body: () -> Int) -> Int {
+    func whenIdle(proxyOwner: pid_t? = nil, drain: Bool = false, _ body: () -> Int) -> Int {
         gate.withLock {
             reap()
-            guard active == nil else { return HelperFailure.busy.rawValue }
+            guard active == nil || active?.pid == proxyOwner else { return HelperFailure.busy.rawValue }
             let result = recover()
             guard result == 0 else { return result }
             let code = body()

@@ -8,7 +8,7 @@ public final class HelperLease: @unchecked Sendable {
     private let owns: (ProxyPlan) -> Bool
     private let now: () -> ContinuousClock.Instant
     private let log = Logger(subsystem: HelperIdentity.label, category: "lease")
-    private var active: (id: UUID, plan: ProxyPlan, until: ContinuousClock.Instant)?
+    private var active: (id: UUID, pid: Int32, plan: ProxyPlan, until: ContinuousClock.Instant)?
     private var drainedUntil: ContinuousClock.Instant?
     private var previous: (UUID, HelperFailure)?
     private var retryAfter: ContinuousClock.Instant?
@@ -68,7 +68,19 @@ public final class HelperLease: @unchecked Sendable {
         }
     }
 
-    public func start(_ id: UUID, plan: ProxyPlan) -> Int {
+    /// A live proxy is compatible only with the same authenticated application.
+    public func permitsTUN(pid: Int32) -> Bool {
+        perform {
+            if let active {
+                guard active.pid == pid else { throw HelperFailure.busy }
+                try check(renew: false, network: false)
+            } else {
+                try recover()
+            }
+        } == 0
+    }
+
+    public func start(_ id: UUID, plan: ProxyPlan, pid: Int32 = 0) -> Int {
         perform {
             guard active == nil, previous?.0 != id, drainedUntil.map({ now() >= $0 }) ?? true
             else { throw HelperFailure.busy }
@@ -77,7 +89,7 @@ public final class HelperLease: @unchecked Sendable {
             guard owns(plan) else { throw HelperFailure.identity }
             log.notice("Signed listeners verified, starting proxy transaction")
             try transaction.start(plan, session: id)
-            active = (id, plan, now() + .seconds(12))
+            active = (id, pid, plan, now() + .seconds(12))
             log.notice("Proxy transaction persisted, applied and verified")
         }
     }

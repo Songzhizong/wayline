@@ -65,7 +65,7 @@ Wayline.app（用户意图、授权提示、故障处理）
 - AppEnvironment 注入服务管理和 XPC 实现。领域及应用模块只依赖小型协议，不引入 SwiftUI、AppKit 或具体系统服务对象。预览和测试使用隔离替身，不访问真实注册或用户配置。
 - 保留无 Helper 的 HTTP、SOCKS5、Mixed 回环代理路径。订阅、凭据、规则编译、代理连接、Controller、内核更新与普通子进程管理在用户侧完成。数据流量不穿过 GUI 或控制 XPC。
 - 系统代理、DNS 和路由的常规读取尽量留在用户侧。持久修改代理或 DNS 涉及授权，具体取决于接口和策略。路由写入和创建原生 utun 按特权资源处理，参考 Apple 公开的 [路由实现](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/net/rtsock.c) 和 [utun 实现](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/net/if_utun.c)。不把公开源码当作当前机器已完成网络实验的证据。
-- Helper 只持有必须跨 GUI 生命周期存在的系统资源和恢复责任。系统代理与 TUN 接管互斥，同一时刻只允许一个活动所有者。普通进程归属可能无法解析，未知时不猜测，也不按进程名称或 PID 清理。
+- Helper 只持有必须跨 GUI 生命周期存在的系统资源和恢复责任。同一已验证应用进程可以同时持有系统代理与 TUN 会话，两项各自只允许一个活动所有者。普通进程归属可能无法解析，未知时不猜测，也不按进程名称或 PID 清理。
 - **TUN 仍待验证。** [Go 依赖](../../WaylineCore/go.mod) 中 mihomo v1.19.35 的 `listener/sing_tun/server.go` 与 sing-tun v0.4.30 的 `tun_darwin.go` 有外部文件描述符路径。可评估 Helper 建立受控接口后向已核验的普通用户 Core 交付描述符。需分别验证 socket 选项、自动路由、DNS 所有权、复制描述符的关闭及失联回收。不要直接把用户配置中的整数视为有效权限，也不默认将整个 Core 提升为 root。
 
 ## 5. 包结构、签名与授权边界

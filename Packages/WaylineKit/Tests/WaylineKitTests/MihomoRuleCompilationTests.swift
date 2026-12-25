@@ -263,6 +263,12 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     #expect(rows.first?.contains("login.example.org") == true)
     #expect(rows[1].contains("IN-TYPE,TUN"))
     #expect(rows.lastIndex(where: { $0.contains("IN-TYPE,TUN") })! < rows.firstIndex(where: { $0.contains("example.invalid") })!)
+    let shared = RuntimeConfiguration(configuration: input.configuration, documents: input.documents,
+                                      library: library, settings: input.settings, target: .localOnly, dynamicTUN: true)
+    let live = try YAML.parse(String(decoding: try MihomoCompiler.compile(shared).yaml, as: UTF8.self))
+    #expect(live["tun"]?["enable"]?.bool == false)
+    #expect(live["rules"]?.array(of: String.self) == rows)
+    #expect(live["sniffer"]?["skip-src-address"]?.array(of: String.self) == ["127.0.0.0/8", "::1/128"])
     var unsupported = AppSettings()
     unsupported.tun.strictRoute = true
     #expect(throws: CompilationDiagnostic.self) {

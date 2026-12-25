@@ -299,6 +299,33 @@ public struct MihomoBridge: CoreBridge {
         DNSChannel.publish(state.candidate.dnsNames, version: state.dnsVersion, owner: dnsOwner)
     }
 
+    /// Use the existing child and verified DNS generation. Only the signed
+    /// Helper socket can supply a device, never a controller request.
+    public func attachTUN(_ grant: TUNGrant, dns: DNSProcess, settings: DNSSettings,
+                          network: DNSNetwork) async throws {
+        guard publishesDNS, tunGrant == nil, grant.scope == .dailyIPv4 else { throw RuntimeFailure.scope }
+        let api = try await process.liveController()
+        let routes = DNSChannel.snapshot()
+        guard let version = routes.version, try await api.configs().dnsVersion == version else {
+            throw RuntimeFailure.mismatch
+        }
+        try await api.setTUN(grant.id, enabled: true)
+        var request = DNSRequest("start", config: settings, network: network, routes: routes)
+        request.canary = "canary.example.org"
+        let response = try await dns.send(request, tunGrant: grant)
+        guard response.ok, response.port > 0 else { throw RuntimeFailure.failed }
+        try await verifyTUN(grant.id)
+    }
+
+    public func verifyTUN(_ id: UUID) async throws {
+        let config = try await process.liveController().configs()
+        guard config.tun.enable, config.tun.session == id.uuidString else { throw RuntimeFailure.mismatch }
+    }
+
+    public func detachTUN(_ id: UUID) async {
+        try? await process.liveController().setTUN(id, enabled: false)
+    }
+
     public func stop() async {
         await stopForReplacement()
         DNSChannel.withdraw(owner: dnsOwner)

@@ -22,7 +22,9 @@ import (
 // tunnel metadata preprocessing, rules, and both TCP endpoints are real.
 func TestDailyTUNDNSRouting(t *testing.T) {
 	dnsTestDirectory(t)
-	t.Setenv("WAYLINE_TUN_SESSION", "active")
+	t.Setenv("WAYLINE_TUN_SESSION", "")
+	dailyResolver.begin(linkedResolver{resolver.SystemResolver, "rule"})
+	defer dailyResolver.current.Store(nil)
 	oldService, oldMapper := resolver.DefaultService, resolver.DefaultHostMapper
 	defer func() { resolver.DefaultService, resolver.DefaultHostMapper = oldService, oldMapper }()
 	if _, ok := (dnsGuard{}).admission(); ok {
@@ -38,7 +40,7 @@ func TestDailyTUNDNSRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer link.Close()
-	installTUNDNS(linkedResolver{resolver.SystemResolver, "rule"})
+	resolver.DefaultService, resolver.DefaultHostMapper = &dailyResolver, &dailyResolver
 	var direct, proxy atomic.Int32
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		direct.Add(1)

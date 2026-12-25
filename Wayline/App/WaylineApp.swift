@@ -80,8 +80,8 @@ final class AppSession {
         if let engine = environment.runtime {
             let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
             overview.local = local
-            if let make = environment.makeTUN {
-                local.connectTUN(make, dns: dns)
+            if let bridge = environment.tunBridge {
+                local.connectTUN(bridge, dns: dns)
             }
             let makeMeasurement = environment.makeMeasurement
             overview.nodes.prepare = { [weak local] nodes, test in

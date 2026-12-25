@@ -76,6 +76,11 @@ struct MihomoController: Sendable {
 
     func configs() async throws -> Config { try await get("/configs", Config.self) }
 
+    func setTUN(_ id: UUID, enabled: Bool) async throws {
+        _ = try await request(enabled ? "/wayline/tun" : "/wayline/tun/stop", method: "PUT",
+                              body: JSONEncoder().encode(["payload": id.uuidString]), timeout: 12000)
+    }
+
     func proxies() async throws -> [String: Proxy] {
         struct Proxies: Decodable { let proxies: [String: Proxy] }
         return try await get("/proxies", Proxies.self).proxies

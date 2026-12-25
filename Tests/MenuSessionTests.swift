@@ -202,7 +202,9 @@ private struct MenuSessionTests {
             if width == 620 {
                 model.tunEnabled = true
                 try await waitFor("TUN 开关未独立打开") { model.tunEnabled }
-                guard !model.systemProxyEnabled && !model.canToggle(.system) else { throw Failure("系统代理没有互斥") }
+                guard !model.systemProxyEnabled && model.canToggle(.system) else { throw Failure("系统代理不能独立打开") }
+                model.systemProxyEnabled = true
+                try await waitFor("两个开关没有同时打开") { model.systemProxyEnabled && model.tunEnabled }
             }
             window.selectNextKeyView(nil)
             host.layoutSubtreeIfNeeded()
@@ -1089,7 +1091,7 @@ private extension WaylineMenu {
         }
         for (title, mode) in [("系统代理", CaptureMode.system), ("TUN 模式", .tun)] {
             guard let item = menu.item(withTitle: title), item.state == (active == mode ? .on : .off),
-                  item.isEnabled == (active == nil || active == mode) else {
+                  item.isEnabled else {
                 throw MenuSessionTests.Failure("「\(title)」勾选有误")
             }
         }

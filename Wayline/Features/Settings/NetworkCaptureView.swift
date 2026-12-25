@@ -13,7 +13,7 @@ struct NetworkCaptureView: View {
 
     private func sectionHeader(_ mode: CaptureMode) -> some View {
         WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
-            if model.settings.activeCapture == mode {
+            if model.settings.isActive(mode) {
                 WaylineTag(String(localized: "使用中"), kind: .highlighted)
             }
         } actions: {

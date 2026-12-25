@@ -27,6 +27,30 @@ type tunHealth struct {
 	socket    *net.UDPConn
 	source    netip.AddrPort
 	challenge atomic.Pointer[[16]byte]
+	udp       *tunUDPScope
+}
+
+// A mounted grant has a fixed graph. Its packet callbacks must not take
+// rt.gate: mount and teardown hold that lock while operating the stack.
+type tunUDPScope struct {
+	id      string
+	epoch   uint64
+	retired atomic.Bool
+}
+
+type tunPacket struct {
+	C.UDPPacket
+	addr  scopedAddr
+	scope *tunUDPScope
+}
+
+func (p tunPacket) LocalAddr() net.Addr { return p.addr }
+
+func (p tunPacket) WriteBack(data []byte, addr net.Addr) (int, error) {
+	if p.scope.retired.Load() {
+		return 0, net.ErrClosed
+	}
+	return p.UDPPacket.WriteBack(data, addr)
 }
 
 var healthDestination = netip.MustParseAddrPort("198.51.100.12:7444")
@@ -58,6 +82,15 @@ func openHealth(native C.Tunnel, name string) (*tunHealth, error) {
 
 func (h *tunHealth) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
 	if m.Type != C.TUN || m.SourceAddrPort() != h.source || m.DstIP.Unmap() != healthDestination.Addr() || m.DstPort != healthDestination.Port() {
+		if scope := h.udp; scope != nil && m.Type == C.TUN {
+			if scope.retired.Load() {
+				p.Drop()
+				return
+			}
+			addr := packetAddr(p, m, scope.epoch)
+			addr.key = scope.id + "/" + addr.key
+			p = tunPacket{p, addr, scope}
+		}
 		h.nativeTunnel.HandleUDPPacket(p, m)
 		return
 	}

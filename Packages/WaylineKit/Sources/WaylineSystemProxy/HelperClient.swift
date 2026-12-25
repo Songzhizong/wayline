@@ -132,7 +132,7 @@ public actor HelperClient {
     }
 
     public func tun(_ id: UUID, operation: TUNOperation) async throws {
-        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        guard transition != .maintenance else { throw HelperFailure.busy }
         try await request(.tun(id, operation))
     }
 

@@ -97,6 +97,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/config"
 	lc "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
@@ -150,7 +151,10 @@ type singleTarget struct {
 }
 
 func (t *singleTarget) close() {
-	// Keep the retired finder installed until this one-shot core exits.
+	if t.health != nil && t.health.udp != nil {
+		t.health.udp.retired.Store(true)
+	}
+	// Keep binding guarded until the stack has released its device.
 	if t.guard != nil {
 		t.guard.retired.Store(true)
 	}
@@ -163,6 +167,9 @@ func (t *singleTarget) close() {
 	}
 	if t.stack != nil {
 		t.stack.Close()
+	}
+	if t.guard != nil {
+		dialer.DefaultInterfaceFinder.CompareAndSwap(t.guard, nil)
 	}
 	if t.lease >= 0 {
 		unix.Close(t.lease)
@@ -193,6 +200,9 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 		return nil
 	}
 	protocol, journal := tunProtocol(os.Args[1])
+	if rt.dynamic {
+		protocol, journal = tunProtocol("run-daily-ipv4-v1")
+	}
 	if protocol == "" {
 		return nil
 	}
@@ -239,11 +249,22 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 			unix.Close(fd)
 			return nil
 		}
+		if rt.dynamic {
+			t.health.udp = &tunUDPScope{id: id, epoch: rt.generation}
+		}
 		inbound = t.health
 	}
-	// From here sing-tun owns the fd. A failed initialization terminates this child.
+	// sing-tun takes ownership when it constructs the device.
 	t.stack, err = sing_tun.New(opts, inbound)
-	if err != nil || t.stack.Config().FileDescriptor != fd ||
+	if err != nil {
+		// Initialization may fail before sing-tun takes ownership. Never
+		// close a recycled descriptor after the library has already closed it.
+		if C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) != 0 {
+			unix.Close(fd)
+		}
+		return nil
+	}
+	if t.stack.Config().FileDescriptor != fd ||
 		!strings.HasPrefix(t.stack.Address(), fmt.Sprintf("%s(fd=%d)(", C.GoString(&name[0]), fd)) ||
 		C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) == 0 {
 		return nil

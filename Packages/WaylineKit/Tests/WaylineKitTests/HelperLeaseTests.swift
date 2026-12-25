@@ -36,7 +36,9 @@ func helperLease(_ event: String) {
     #expect(lease.start(id, plan: plan) == HelperFailure.identity.rawValue)
     #expect(backend.writes == 0)
     ready = true
-    #expect(lease.start(id, plan: plan) == 0)
+    #expect(lease.start(id, plan: plan, pid: 41) == 0)
+    #expect(!lease.permitsTUN(pid: 42))
+    #expect(lease.permitsTUN(pid: 41))
     #expect(lease.stop(UUID()) == HelperFailure.busy.rawValue)
     #expect(lease.verify(UUID()) == HelperFailure.expired.rawValue)
     #expect(lease.health(drain: true) == HelperFailure.busy.rawValue)

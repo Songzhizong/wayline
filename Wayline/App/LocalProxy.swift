@@ -4,16 +4,18 @@ import WaylineApplication
 import WaylineDomain
 import WaylineRuntimeAPI
 import WaylineSystemProxy
+import WaylineBridgeMihomo
 
 @MainActor @Observable
 final class LocalProxy {
     let capture: SystemCapture?
-    private let localEngine: any RuntimeService
-    private var tunEngine: (any RuntimeService)?
-    var engine: any RuntimeService { tunEngine ?? localEngine }
-    private(set) var usingTUN = false
+    let engine: any RuntimeService
+    private var tunBridge: MihomoBridge?
+    private weak var dns: DNSModel?
+    private var tunID: UUID?
     private var tunNetwork: DNSNetwork?
-    private var makeTUN: (@MainActor (TUNGrant) throws -> any RuntimeService)?
+    private let tunDNS = DNSProcess()
+    var usingTUN: Bool { tunID != nil }
     private weak var model: OverviewModel?
     private let sources: SubscriptionStore
     private let logs: LogJournal
@@ -49,14 +51,19 @@ final class LocalProxy {
 
     init(_ engine: any RuntimeService, _ model: OverviewModel, _ sources: SubscriptionStore, _ logs: LogJournal, capture: SystemCapture? = nil) {
         self.capture = capture
-        self.localEngine = engine
+        self.engine = engine
         self.model = model
         self.sources = sources
         self.logs = logs
         model.power.connectLocal { [weak self] in
             guard let self else { throw CancellationError() }
             try await start()
-        } stop: { [weak self] in await self?.stop() }
+        } stop: { [weak self] in
+            guard let self else { return }
+            let failure = self.model?.power.stopping == true ? nil : message
+            await stop()
+            message = failure
+        }
         if let capture {
             capture.connect(model, logs: logs)
             model.power.acquire = { [weak self, weak model] in
@@ -67,7 +74,8 @@ final class LocalProxy {
                 }
                 try await capture.start(status.listeners)
             }
-            model.power.release = { await capture.stop() }
+            model.power.release = { await capture.stopProxy() }
+            model.power.releaseTUN = { [weak self] in await self?.detachTUN() }
         }
         model.settings.credentialsChanged = { [weak self] in self?.revokeCredentials() }
         observePower(model)
@@ -80,25 +88,64 @@ final class LocalProxy {
         }
     }
 
-    func connectTUN(_ make: @escaping AppEnvironment.TUNFactory, dns: DNSModel) {
+    func connectTUN(_ bridge: MihomoBridge, dns: DNSModel) {
         guard capture != nil else { return }
-        makeTUN = { [weak self, weak dns] grant in
-            guard let self, let dns else { throw CancellationError() }
-            let (settings, network) = try dns.tunSnapshot()
-            tunNetwork = network
-            return make(grant, settings, network)
-        }
+        tunBridge = bridge
+        self.dns = dns
         model?.power.launchTUN = { [weak self] in
             guard let self else { throw CancellationError() }
-            usingTUN = true
-            try await start()
+            do {
+                if status == nil { try await start() }
+                guard !tearingDown, !applying || model?.power.usingTUN == true, status != nil,
+                      appliedGeneration == model?.generation else { throw RuntimeFailure.unavailable }
+                try await attachTUN()
+                message = nil
+            } catch {
+                if !Task.isCancelled { message = reason(error) }
+                throw error
+            }
         }
+    }
+
+    private func attachTUN() async throws {
+        guard let tunBridge, let dns, let capture, tunID == nil, !capture.uncertain else {
+            throw HelperFailure.tunRecovery
+        }
+        let (settings, network) = try dns.tunSnapshot()
+        let grant = TUNGrant(id: UUID(), scope: .dailyIPv4)
+        tunID = grant.id
+        tunNetwork = network
+        do {
+            try await capture.prepareTUN(grant.id)
+            try Task.checkCancellation()
+            try await tunBridge.attachTUN(grant, dns: tunDNS, settings: settings, network: network)
+            try verifyTUNNetwork()
+            try await capture.verifyTUN(grant.id)
+            try Task.checkCancellation()
+            guard tunID == grant.id, !tearingDown else { throw CancellationError() }
+        } catch {
+            await detachTUN()
+            throw error
+        }
+    }
+
+    private func detachTUN() async {
+        guard let id = tunID else {
+            await capture?.endTUN()
+            return
+        }
+        // Keep independent DNS disabled until all sockets have been released.
+        await tunBridge?.detachTUN(id)
+        await tunDNS.stop()
+        await capture?.endTUN()
+        tunNetwork = nil
+        tunID = nil
     }
 
     private func observePower(_ model: OverviewModel) {
         let ready = withObservationTracking {
             let phase = model.power.phase
-            return !model.power.stopping && (phase == .localOnly || phase == .running)
+            return !model.power.stopping && !model.power.addingCapture && (phase == .localOnly || phase == .running)
         } onChange: { [weak self, weak model] in
             Task { @MainActor in
                 if let self, let model { self.observePower(model) }
@@ -209,10 +256,8 @@ final class LocalProxy {
 
     private func start() async throws {
         guard capture?.uncertain != true || capture?.lastFailure != .tunRecovery else {
-            usingTUN = false
             throw HelperFailure.tunRecovery
         }
-        let previousFailure = !usingTUN && model?.power.restoringLocalAfterTUN == true ? message : nil
         applying = true
         defer { applying = false }
         message = nil
@@ -229,7 +274,6 @@ final class LocalProxy {
                 }
             }
             try Task.checkCancellation()
-            if let previousFailure { message = previousFailure }
             monitor = Task { [weak self] in await self?.watch() }
         } catch {
             await stop()
@@ -278,7 +322,7 @@ final class LocalProxy {
 
     @discardableResult
     func schedule(restart: Bool = false, generation requested: UUID? = nil) -> Task<Void, Never>? {
-        guard !tearingDown, let model, model.power.phase == .localOnly || model.power.capturing, !model.power.stopping else { return nil }
+        guard !tearingDown, let model, model.power.phase == .localOnly || model.power.capturing, !model.power.stopping, !model.power.addingCapture else { return nil }
         let generation = requested ?? model.generation
         if !restart, updateGeneration == generation, let update { return update }
         if requested != nil, appliedGeneration == generation, status != nil {
@@ -313,7 +357,9 @@ final class LocalProxy {
                 await revocation?.value
                 guard !Task.isCancelled, generation == model.generation else { return }
                 let current = await engine.status
-                guard !Task.isCancelled, model.isCurrent(generation, store: sources) else { return }
+                guard !Task.isCancelled, token == next, model.isCurrent(generation, store: sources) else { return }
+                // Only a failure of the latest update can retire the requested capture.
+                if !usingTUN && !model.power.stopping { model.power.lostTUN() }
                 if let current, current.listeners.credentialID == model.settings.settings.proxy.credentialID {
                     status = current
                     await capture?.reconcile(current.listeners, rollback: true)
@@ -395,33 +441,21 @@ final class LocalProxy {
         // An issued write must finish verification. If only the network
         // changed, revalidate the same input on the new network before
         // accepting it. Never repeat a requested restart after it succeeded.
-        if usingTUN {
-            guard let makeTUN, let capture, !capture.uncertain else { throw HelperFailure.tunRecovery }
-            let grant = TUNGrant(id: UUID(), scope: .dailyIPv4)
-            let next = try makeTUN(grant)
-            // Full graph changes retire the previous DNS mapping and lease.
-            // Never replay a grant or reuse the old core after a restart.
-            if let previous = tunEngine {
-                await capture.stop()
-                await previous.stop()
-                status = nil
-                model.settings.runningListeners = nil
-                guard !capture.uncertain else { throw HelperFailure.tunRecovery }
-            }
+        // A superseded update may already have released the old grant.
+        // PowerSession retains the user's intent until stop or a confirmed failure.
+        let reattach = model.power.usingTUN
+        if reattach {
+            await detachTUN()
             try Task.checkCancellation()
-            guard usingTUN, !tearingDown else { throw CancellationError() }
-            tunEngine = next
-            model.exitIP.fetch = AppEnvironment.exitFetch(next)
-            try await capture.prepareTUN(grant.id)
-            try Task.checkCancellation()
+            guard !tearingDown, capture?.uncertain == false else { throw HelperFailure.tunRecovery }
         }
         var needsRestart = restart
         let result: RuntimeStatus
         while true {
             let network = networkRevision
             let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-                settings: saved, target: engine.tunGrant.map(CompilationTarget.tun) ?? .localOnly, login: login, outletRegions: outletRegions,
-                networkRevision: network, dnsPrimary: primary)
+                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
+                networkRevision: network, dnsPrimary: primary, dynamicTUN: tunBridge != nil)
             let verified: RuntimeStatus
             do {
                 verified = try await engine.apply(input, profile: profile, labels: labels, restart: needsRestart) { @MainActor [weak self] in
@@ -436,13 +470,6 @@ final class LocalProxy {
             try Task.checkCancellation()
             guard !tearingDown, !model.power.stopping,
                   saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
-            if let id = tunEngine?.tunGrant?.id {
-                guard verified.session == id, let capture else { throw RuntimeFailure.mismatch }
-                try verifyTUNNetwork()
-                try await capture.verifyTUN(id)
-                try Task.checkCancellation()
-                guard await engine.status?.session == id else { throw RuntimeFailure.unavailable }
-            }
             if usingTUN || network == networkRevision || !model.isCurrent(stamp, store: sources) {
                 result = verified
                 break
@@ -460,7 +487,14 @@ final class LocalProxy {
         }
         self.outletRegions = outletRegions
         status = result
-        if model.power.capturing && !usingTUN { await capture?.reconcile(result.listeners) }
+        if model.power.usingSystem { await capture?.reconcile(result.listeners) }
+        if reattach {
+            try Task.checkCancellation()
+            guard !tearingDown, model.power.usingTUN, !model.power.stopping,
+                  model.isCurrent(stamp, store: sources) else { throw CancellationError() }
+            guard let launch = model.power.launchTUN else { throw RuntimeFailure.unavailable }
+            try await launch()
+        }
         try Task.checkCancellation()
         message = nil
         model.settings.runningListeners = ListenerPorts(result.listeners)
@@ -515,18 +549,28 @@ final class LocalProxy {
         var retryAfter = ContinuousClock.now
         var eventID: UInt64 = 0
         while !Task.isCancelled, let model {
+            if model.power.addingCapture || model.power.stopping || model.power.phase == .starting(1) {
+                try? await Task.sleep(for: .milliseconds(200))
+                continue
+            }
             do {
                 let sample = try await engine.sample()
                 guard !Task.isCancelled else { return }
                 if model.power.capturing, !applying, ContinuousClock.now >= nextCheck {
                     nextCheck = .now.advanced(by: .seconds(3))
-                    if let id = tunEngine?.tunGrant?.id {
-                        guard sample.status.session == id, let capture else { throw RuntimeFailure.mismatch }
-                        try verifyTUNNetwork()
-                        try await capture.verifyTUN(id)
-                    } else {
-                        await capture?.reconcile(sample.status.listeners)
-                        await capture?.verify()
+                    if model.power.usingSystem { await capture?.reconcile(sample.status.listeners) }
+                    if let id = tunID, model.power.usingTUN, !model.power.stopping, let capture {
+                        do {
+                            try verifyTUNNetwork()
+                            try await tunBridge?.verifyTUN(id)
+                            try await capture.verifyTUN(id)
+                        } catch {
+                            guard !Task.isCancelled, tunID == id, !applying, !model.power.stopping else { continue }
+                            await detachTUN()
+                            model.power.lostTUN()
+                            message = String(localized: "TUN 已中断，请检查网络和系统服务后重新开启。", table: "Runtime")
+                            model.installation?.notifyFailure()
+                        }
                     }
                     guard !Task.isCancelled else { return }
                 }
@@ -535,7 +579,7 @@ final class LocalProxy {
                     baseline = (0, 0)
                 }
                 totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
-                if engine.tunGrant == nil, sample.status.revision == status?.revision {
+                if !usingTUN, sample.status.revision == status?.revision {
                     model.checks.refresh(model)
                     checkMeasurements(model)
                 }
@@ -570,7 +614,7 @@ final class LocalProxy {
                 if Task.isCancelled { return }
             } catch {
                 guard !Task.isCancelled else { return }
-                if applying {
+                if applying || model.power.addingCapture || model.power.stopping {
                     try? await Task.sleep(for: .seconds(1))
                     continue
                 }
@@ -617,16 +661,11 @@ final class LocalProxy {
         update?.cancel()
         update = nil
         applying = false
-        await capture?.stop()
+        await capture?.stopProxy()
+        await detachTUN()
         await revocation?.value
         await engine.stop()
         guard token == stopID else { return }
-        if usingTUN {
-            usingTUN = false
-            tunEngine = nil
-            tunNetwork = nil
-            model?.exitIP.fetch = AppEnvironment.exitFetch(localEngine)
-        }
         tearingDown = false
         model?.connections.publish([])
         model?.settings.runningListeners = nil

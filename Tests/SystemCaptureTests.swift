@@ -72,6 +72,7 @@ private extension MenuSessionTests {
         }
 
         try await tunMenuControls()
+        try await tunConfigurationBurst()
 
         let tunClient = IsolatedCaptureClient()
         let tunCapture = SystemCapture(client: tunClient)
@@ -132,6 +133,59 @@ private extension MenuSessionTests {
         }
     }
 
+    static func tunConfigurationBurst() async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        let probe = BurstRuntime(RuntimeSession(bridge: MockBridge()))
+        environment.runtime = probe
+        environment.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        model.power.launchTUN = {
+            let id = UUID()
+            try await capture.prepareTUN(id)
+            try await capture.verifyTUN(id)
+        }
+        model.settings.update { $0.proxy.keepRunningWhenDisabled = false }
+        try await waitFor("双开测试配置未就绪") {
+            model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions)
+        }
+        model.systemProxyEnabled = true
+        try await waitFor("模拟系统代理未就绪") { model.systemProxyEnabled && model.canToggle(.tun) }
+        model.tunEnabled = true
+        try await waitFor("模拟 TUN 未就绪") { model.tunEnabled && capture.tunActive }
+        let installed = probe.installs
+        probe.boundary = .beforeInstall
+        defer { probe.resume(); model.power.stop() }
+        model.settings.update { $0.kernel.tcpConcurrent.toggle() }
+        try await waitFor("首次配置未到达安装前检查") { probe.release != nil }
+        let generation = model.generation
+        let detached = !capture.tunActive
+        model.settings.update { $0.kernel.unifiedDelay.toggle() }
+        try await waitFor("第二次配置未取代第一次") { model.generation != generation }
+        probe.resume()
+        try await waitFor("最终配置未应用") { probe.installs > installed && model.local?.applying == false }
+        let operations = await client.tunOperations
+        guard detached, model.power.bothActive, capture.tunActive, probe.installs == installed + 1,
+              operations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
+              operations[0].0 != operations[3].0, await client.operations.count == 1 else {
+            throw Failure("过期配置丢失了 TUN 意图或重复切换系统代理")
+        }
+
+        // An explicit stop during the next update must win over remount.
+        probe.boundary = .beforeInstall
+        model.settings.update { $0.kernel.tcpConcurrent.toggle() }
+        try await waitFor("停止测试未到达安装前检查") { probe.release != nil }
+        model.power.stop()
+        probe.resume()
+        await model.power.waitUntilStopped()
+        guard !capture.hasLease, model.power.phase == .stopped,
+              await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew, .stop] else {
+            throw Failure("停止后错误恢复了 TUN")
+        }
+    }
+
     static func tunMenuControls() async throws {
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
@@ -141,6 +195,8 @@ private extension MenuSessionTests {
         let model = session.overview
         let menu = WaylineMenu(session: session)
         model.settings.update { $0.proxy.keepRunningWhenDisabled = false }
+        let proxy = model.settings.settings.proxy
+        model.power.acquire = { try await capture.start(proxy) }
         model.power.launchTUN = {
             let id = UUID()
             try await capture.prepareTUN(id)
@@ -152,25 +208,27 @@ private extension MenuSessionTests {
         }
         try menu.pressCapture("TUN 模式")
         try await waitFor("菜单未独立启动 TUN") { model.power.usingTUN && model.tunEnabled }
-        guard !model.systemProxyEnabled, !model.canToggle(.system), model.canToggle(.tun),
+        guard !model.systemProxyEnabled, model.canToggle(.system), model.canToggle(.tun),
               capture.tunActive, model.runtimeNotice == capture.notice else {
             throw Failure("TUN 运行状态未同步")
         }
         model.systemProxyEnabled = true
+        try await waitFor("系统代理未与 TUN 同时开启") { model.systemProxyEnabled && model.tunEnabled }
         model.systemProxyEnabled = false
+        await model.power.waitUntilStopped()
         guard model.tunEnabled && !model.power.stopping else { throw Failure("系统代理开关干扰了 TUN") }
         try menu.pressCapture("TUN 模式")
         await model.power.waitUntilStopped()
         guard model.power.phase == .stopped, !model.tunEnabled, !model.systemProxyEnabled,
               model.canToggle(.system), model.canToggle(.tun), !capture.hasLease,
-              await client.operations.isEmpty, await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop] else {
+              await client.operations == [proxy.mixedPort.port, 0], await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop] else {
             throw Failure("菜单关闭 TUN 未恢复或触发了系统代理")
         }
         model.power.launchTUN = { throw HelperFailure.tunConflict }
         model.tunEnabled = true
         try await waitFor("未报告 TUN 启动失败") { model.power.phase == .failed }
         guard !model.tunEnabled, !model.systemProxyEnabled, model.canToggle(.system), model.canToggle(.tun),
-              await client.operations.isEmpty else { throw Failure("TUN 失败后开关状态错误") }
+              await client.operations.count == 2 else { throw Failure("TUN 失败后开关状态错误") }
     }
 
     static func systemCapture(port: Int) async throws {

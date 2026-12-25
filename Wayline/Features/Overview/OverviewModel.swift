@@ -53,29 +53,28 @@ final class OverviewModel {
     // The saved mode is the next power-button target. Checkmarks reflect
     // only the session whose startup and verification have completed.
     var systemProxyEnabled: Bool {
-        get { settings.activeCapture == .system }
+        get { settings.isActive(.system) }
         set { setCapture(.system, enabled: newValue) }
     }
 
     var tunEnabled: Bool {
-        get { settings.activeCapture == .tun }
+        get { settings.isActive(.tun) }
         set { setCapture(.tun, enabled: newValue) }
     }
 
     private func setCapture(_ mode: CaptureMode, enabled: Bool) {
-        guard canToggle(mode), enabled != (settings.activeCapture == mode) else { return }
+        guard canToggle(mode), enabled != settings.isActive(mode) else { return }
         if enabled { settings.startCapture(mode) }
-        else { settings.stopCapture() }
+        else { settings.stopCapture(mode) }
     }
 
     var canChangeCapture: Bool {
         if case .starting = power.phase { return false }
-        return !power.stopping && !settings.checkingPorts && settings.portRequest == nil && settings.loadError == nil
+        return !power.stopping && !power.addingCapture && !settings.checkingPorts && settings.portRequest == nil && settings.loadError == nil
     }
 
     func canToggle(_ mode: CaptureMode) -> Bool {
-        guard canChangeCapture else { return false }
-        if power.capturing { return settings.activeCapture == mode }
+        guard canChangeCapture, local?.applying != true else { return false }
         return !power.localRuntime || (power.supportsSystem && (mode == .system || power.supportsTUN))
     }
 
@@ -83,10 +82,7 @@ final class OverviewModel {
         if power.localRuntime && !power.supportsTUN {
             return String(localized: "当前版本不支持 TUN。", table: "Overview")
         }
-        if power.capturing {
-            return String(localized: "请先停止接管，再切换接管方式。", table: "Settings")
-        }
-        return String(localized: "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。", table: "Overview")
+        return String(localized: "系统代理和 TUN 可同时开启，关闭其中一项不会关闭另一项。", table: "Overview")
     }
     private(set) var configurations = [ConfigurationCatalog]()
     private var loading: Task<Void, Never>?
@@ -111,7 +107,11 @@ final class OverviewModel {
         }
     }
 
-    var runtimeNotice: String { local?.capture?.notice ?? (local == nil ? String(localized: "模拟 · 未接管网络", table: "Overview") : String(localized: "未接管系统网络")) }
+    var runtimeNotice: String {
+        guard let local else { return String(localized: "模拟 · 未接管网络", table: "Overview") }
+        guard let capture = local.capture else { return String(localized: "未接管系统网络") }
+        return capture.activeNotice
+    }
     func traffic(_ tick: Int) -> (down: Double, up: Double) {
         local?.rate(tick) ?? data.traffic(tick)
     }

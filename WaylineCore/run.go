@@ -47,6 +47,8 @@ type localRuntime struct {
 	C.Tunnel
 	delayOnly    bool
 	tunSession   string
+	dynamic      bool
+	daily        *dailyAttachment
 	gate         sync.RWMutex
 	ready        atomic.Bool
 	delays       chan struct{}
@@ -211,10 +213,13 @@ func (rt *localRuntime) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
 }
 
 func (rt *localRuntime) scopePacket(p C.UDPPacket, m *C.Metadata) scopedPacket {
-	epoch := rt.generation
+	return scopedPacket{p, packetAddr(p, m, rt.generation), rt, rt.generation}
+}
+
+func packetAddr(p C.UDPPacket, m *C.Metadata, epoch uint64) scopedAddr {
 	src := p.LocalAddr()
 	key := fmt.Sprintf("%d/%d/%s/%s/%d/%q", epoch, m.InPort, src, m.DstIP, m.DstPort, m.Host)
-	return scopedPacket{p, scopedAddr{src, key}, rt, epoch}
+	return scopedAddr{src, key}
 }
 
 func (rt *localRuntime) bind() bool {
@@ -439,6 +444,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if !delayOnly {
 		rt.events.record("listeners_ready")
 	}
+	rt.dynamic = linked && grant == "" && len(os.Args) == 2 && os.Args[1] == "run"
 	rt.tunSession = grant
 	controller, err := rt.controller(parent)
 	if err != nil {
@@ -449,6 +455,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		_ = controller.Close()
 		// Close interrupts sockets but does not join a running ApplyConfig.
 		rt.gate.Lock()
+		rt.unmountDaily()
 		rt.gate.Unlock()
 	}()
 	select {

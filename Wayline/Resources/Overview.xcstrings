@@ -2544,19 +2544,36 @@
         }
       }
     },
-    "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。" : {
+    "系统代理和 TUN 可同时开启，关闭其中一项不会关闭另一项。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TUN captures system-wide IPv4 traffic on its own. Use either System Proxy or TUN, one at a time."
+            "value" : "System Proxy and TUN can run together. Turning one off keeps the other on."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。"
+            "value" : "系统代理和 TUN 可同时开启，关闭其中一项不会关闭另一项。"
+          }
+        }
+      }
+    },
+    "系统代理 + TUN" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Proxy + TUN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理 + TUN"
           }
         }
       }

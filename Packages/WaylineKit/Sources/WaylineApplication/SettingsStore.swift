@@ -278,6 +278,7 @@ public final class SettingsStore {
 
     public func attach(_ session: PowerSession) {
         power = session
+        if let mode = CaptureMode(rawValue: settings.captureMode) { session.previewCapture(mode) }
     }
 
     public enum StartupTiming: Sendable { case immediate, afterAuthorization, disabled }
@@ -331,7 +332,10 @@ public final class SettingsStore {
             guard previous.cleanExit == true else { return }
             switch previous.lastProxyState {
             case .running where power?.localRuntime == true && power?.supportsSystem != true: break
-            case .running: logEvent?(.startupRestore); togglePower()
+            case .running:
+                logEvent?(.startupRestore)
+                if power?.supportsSystem == true { preflight(.activate(.system)) }
+                else { togglePower() }
             case .localOnly:
                 if !settings.proxy.hasListener { startupNotice = .missingListener }
                 else { logEvent?(.startupRestore); startLocal() }
@@ -342,7 +346,7 @@ public final class SettingsStore {
 
     // Capture before teardown. A clean exit is committed only after network recovery.
     public var proxyStateAtExit: SessionState.ProxyState {
-        guard let power, !power.stopping, !power.usingTUN, portRequest != .start else { return .stopped }
+        guard let power, !power.stopping, (!power.localRuntime || !power.usingTUN || power.usingSystem), portRequest != .start else { return .stopped }
         if power.phase == .stopped, let history = deferredStartup, history.cleanExit == true, history.marked {
             return history.lastProxyState ?? .stopped
         }
@@ -365,7 +369,13 @@ public final class SettingsStore {
     public func dismissStartupNotice() { startupNotice = nil }
 
     public var activeCapture: CaptureMode? {
-        power?.capturing == true ? CaptureMode(rawValue: settings.captureMode) : nil
+        guard let power, power.capturing else { return nil }
+        if power.bothActive { return .system }
+        return power.usingTUN ? .tun : .system
+    }
+
+    public func isActive(_ mode: CaptureMode) -> Bool {
+        power?.bothActive == true || activeCapture == mode
     }
 
     /// Unlike selectCapture, this explicitly requests immediate capture from the menu.
@@ -373,22 +383,23 @@ public final class SettingsStore {
         guard power?.localRuntime != true || power?.supportsSystem == true else { errorMessage = String(localized: "当前仅支持本地代理。", table: "Settings"); return }
         guard let power, loadError == nil else { return }
         if case .starting = power.phase { return }
-        guard activeCapture != mode else {
+        guard !isActive(mode) else {
             // A newer request to stay in the current mode supersedes an in-flight switch.
             if checkingPorts { cancelPortCheck() }
             return
         }
         startupNotice = nil
         portRequest = nil
-        preflight(power.capturing ? .switchTo(mode) : .activate(mode))
+        preflight(.activate(mode))
     }
 
-    public func stopCapture() {
+    public func stopCapture(_ mode: CaptureMode? = nil) {
         cancelPortCheck()
         startBlock = nil
         portRequest = nil
         guard let power, power.capturing else { return }
-        power.toggle(keepLocal: settings.proxy.keepRunningWhenDisabled && settings.proxy.hasListener)
+        if let mode, !isActive(mode) { return }
+        power.disable(mode, keepLocal: settings.proxy.keepRunningWhenDisabled && settings.proxy.hasListener)
     }
 
     public func startLocal() {
@@ -468,7 +479,7 @@ public final class SettingsStore {
         let listeners = ListenerPorts(settings.proxy)
         // A warm takeover does not bind anything. The runtime revision and the
         // signed listener owner are still checked before changing system settings.
-        if power.supportsSystem, power.phase == .localOnly, !power.stopping,
+        if power.supportsSystem, power.phase == .localOnly || power.capturing, !power.stopping,
            target == .activate(.system) || target == .activate(.tun) || target == .capture,
            !listeners.allowLan, !listeners.enabled.isEmpty, runningListeners == listeners {
             performStart(target)
@@ -503,20 +514,22 @@ public final class SettingsStore {
         switch target {
         case .activate(let mode):
             let listeners = ListenerPorts(settings.proxy)
-            power?.activate(tun: mode == .tun && power?.supportsTUN == true) { [weak self] in
+            power?.activate(tun: mode == .tun) { [weak self] in
                 guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
                       permits(target), mode != .system || !settings.requiresMixedPort else { return false }
+                if power?.capturing == true { return true }
                 var next = settings
                 next.captureMode = mode.rawValue
                 return commit(next, login: nil)
             }
         case .capture:
-            if power?.supportsTUN == true, captureMode(for: target) == .tun {
+            if (power?.supportsTUN == true || power?.localRuntime == false), captureMode(for: target) == .tun {
                 performStart(.activate(.tun))
             } else { power?.toggle() }
         case .local: power?.startLocal()
         case .restart: power?.restart()
-        case .switchTo(let mode): update { $0.captureMode = mode.rawValue }
+        case .switchTo(let mode):
+            if update({ $0.captureMode = mode.rawValue }) { power?.previewCapture(mode) }
         }
     }
 
@@ -747,7 +760,8 @@ public final class SettingsStore {
     public var needsSystemListeners: Bool {
         guard let power, !power.retainingLocal else { return false }
         switch power.phase {
-        case .running, .starting: return settings.captureMode == CaptureMode.system.rawValue
+        case .running: return isActive(.system)
+        case .starting: return settings.captureMode == CaptureMode.system.rawValue
         default: return false
         }
     }
@@ -772,10 +786,10 @@ public final class SettingsStore {
         if power?.supportsSystem == true, power?.capturing == true, next.captureMode != settings.captureMode {
             return ParameterIssue(.capture, String(localized: "请先停止接管，再切换接管方式。", table: "Settings"), .capture)
         }
-        if power?.usingTUN == true, next.tun != settings.tun || next.kernel.interfaceName != settings.kernel.interfaceName || !next.proxy.hasListener {
+        if power?.localRuntime == true, power?.usingTUN == true, next.tun != settings.tun || next.kernel.interfaceName != settings.kernel.interfaceName || !next.proxy.hasListener {
             return ParameterIssue(.capture, String(localized: "请先停止 TUN，再更改接管参数、出站网卡或关闭全部端口。", table: "Settings"), .tun)
         }
-        guard let power, !power.retainingLocal, next.captureMode == CaptureMode.system.rawValue,
+        guard let power, !power.retainingLocal, (power.capturing ? isActive(.system) : next.captureMode == CaptureMode.system.rawValue),
               next.requiresMixedPort else { return nil }
         switch power.phase {
         case .running, .starting:

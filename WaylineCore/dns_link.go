@@ -224,7 +224,7 @@ type linkedResolver struct {
 func (l linkedResolver) Invalid() bool {
 	// In this API true selects the linked resolver. A missing TUN sibling
 	// must fail lookup rather than fall through to the system resolver.
-	if os.Getenv("WAYLINE_TUN_SESSION") != "" {
+	if dailyResolver.current.Load() != nil || os.Getenv("WAYLINE_TUN_SESSION") != "" {
 		return true
 	}
 	_, err := os.Stat(linkPath(l.role))
@@ -311,6 +311,9 @@ func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	resolver.DirectHostResolver = linkedResolver{resolver.SystemResolver, "direct"}
 	if len(os.Args) == 2 && os.Args[1] == "run-daily-ipv4-v1" {
 		installTUNDNS(resolver.DefaultResolver)
+	} else if len(os.Args) == 2 && os.Args[1] == "run" {
+		resolver.DefaultHostMapper = &dailyResolver
+		resolver.DefaultService = &dailyResolver
 	}
 	return s, nil
 }

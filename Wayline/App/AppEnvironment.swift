@@ -14,8 +14,7 @@ struct AppEnvironment: Sendable {
     var installation: AppInstallation?
     var capture: SystemCapture?
     var runtime: (any RuntimeService)?
-    typealias TUNFactory = @Sendable (TUNGrant, DNSSettings, DNSNetwork) -> any RuntimeService
-    var makeTUN: TUNFactory?
+    var tunBridge: MihomoBridge?
     var inspectExit: ExitFetch = sampleExit
     var exitPath: @Sendable () -> Int? = { nil }
     var makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement = {
@@ -105,10 +104,7 @@ struct AppEnvironment: Sendable {
                     showDockIcon: MacPanel.setDockVisible,
                     makeLanguage: { LanguagePreferences(defaults: .standard) },
                     makeLoginItem: { MacLoginItem() })
-        environment.makeTUN = { grant, settings, network in
-            RuntimeSession(bridge: bundledBridge(root: paths.root, tunGrant: (grant, DNSProcess(), settings, network),
-                                                loadCountry: { country.snapshot() }))
-        }
+        environment.tunBridge = bridge
         return environment
     }
 

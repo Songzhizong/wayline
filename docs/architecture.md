@@ -42,7 +42,7 @@ Wayline 将 Clash 的订阅、策略组和默认分流与 Proxifier 的精细分
 
 **已实现离线校验和普通用户回环代理转发。** 正式应用只使用独立 Go 可执行文件 `WaylineCore`。即使所有增强均关闭，也由它运行固定版本的 mihomo Go Module。
 
-Wayline 使用[本地代码签名](development.md#本地代码签名)，不依赖付费 Apple Developer Program，不采用 Network Extension。主应用负责用户意图、配置编译和网络环境观察，Helper 按需执行特权操作并负责恢复。「系统代理」和「TUN 模式」分别请求对应的接管方式，互斥启用。开关显示已生效的会话，停止后两项均关闭，本地监听可独立保留。所有进入 Wayline 的业务流量由同一个 mihomo 实例执行[两层分流](#两层分流)。
+Wayline 使用[本地代码签名](development.md#本地代码签名)，不依赖付费 Apple Developer Program，不采用 Network Extension。主应用负责用户意图、配置编译和网络环境观察，Helper 按需执行特权操作并负责恢复。「系统代理」和「TUN 模式」可独立启停或同时开启。开关显示已生效的会话，停止后两项均关闭，本地监听可独立保留。所有进入 Wayline 的业务流量由同一个 mihomo 实例执行[两层分流](#两层分流)。
 
 **Swift 内核边界。** AppEnvironment 将 MihomoBridge 注入 RuntimeSession。应用通过 [RuntimeService](../Packages/WaylineKit/Sources/WaylineRuntimeAPI/RuntimeService.swift) 提交 RuntimeConfiguration，沿用版本绑定的组合结果和原始来源文档。订阅编辑保留 Clash/Mihomo 格式语义。个人规则在领域层校验条件，由 [内核适配器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift) 统一生成预览和运行表达式。运行时通过 [CoreBridge](../Packages/WaylineKit/Sources/WaylineCoreSPI/CoreBridge.swift) 操作候选和已验证状态，仅具体实现解释编译产物、控制句柄及事件码。RuntimeSession 只在首次观察连接时解析归属，同一会话的后续采样更新流量计数和速率。应用只接收固定运行错误、编译诊断和取消信号。RuntimeSession 串行应用变更，认证变化时先撤销旧监听。只有确认旧状态完整才能报告拒绝，写入结果不明时停止实例，再由会话决定是否恢复上次有效配置。
 
@@ -154,7 +154,7 @@ rules:
 
 当前[独立 DNS](dns.md)默认关闭，可只服务 Wayline 或通过 Helper 接管系统 DNS。系统代理开关与 DNS 保护相互独立。[开发版单目标验证](research/README.md#tun-独立-dns-与节点拨号)使用同一应用启动的独立 DNS 子进程，不发布系统 DNS。解析进程通过私有连接领取会话与解析版本对应的出口。直连和引导解析绑定原 IPv4 接口，回环服务绑定 lo0。版本、接口、默认网关或授权连接失效即停用该授权，禁止复用缓存或改用系统解析。任一子进程退出会结束另一端的会话。
 
-应用将一次性 TUN 授权的 UUID 和范围传给 RuntimeSession 与 MihomoBridge。日常接管仅使用 WLTA。仅 Debug 提供额外的实验入口，按 WLT3（单目标）、WLT6（双目标）、WLT7（整机 IPv4 默认接管）、WLT8（仅预检）或 WLT9（接口作用域 IPv4 默认路由）核验声明，预检不交付描述符。接收方的审计令牌与会话一起保存在 root 拥有的租约文件扩展属性中。撤销后持有者仍无响应时，原 Helper 或同一签名的独立恢复进程重新验证会话、签名与实际持有的租约文件，按审计令牌终止本次内核。仅在租约锁、接口、地址与路由核验都通过后清除记录。见[无响应恢复验证](research/README.md#tun-无响应持有者的独立恢复)。
+日常接管由 MihomoBridge 通过已有内核的私有控制连接传递一次性授权 UUID，使用 WLTA 动态挂载和卸载 TUN。仅 Helper 可交付设备描述符。停止 TUN 会结束会话 DNS 并丢弃域名映射，保留仍在使用的本地监听与系统代理。仅 Debug 提供额外的实验入口，按 WLT3（单目标）、WLT6（双目标）、WLT7（整机 IPv4 默认接管）、WLT8（仅预检）或 WLT9（接口作用域 IPv4 默认路由）核验声明，预检不交付描述符。接收方的审计令牌与会话一起保存在 root 拥有的租约文件扩展属性中。撤销后持有者仍无响应时，原 Helper 或同一签名的独立恢复进程重新验证会话、签名与实际持有的租约文件，按审计令牌终止本次内核。仅在租约锁、接口、地址与路由核验都通过后清除记录。见[无响应恢复验证](research/README.md#tun-无响应持有者的独立恢复)。
 
 [双目标实机验证](research/README.md#tun-双目标实机验证)仅允许两条固定 IPv4 主机路由。版本 3 租约通过扩展属性保存原始路径和整组意图，旧版单目标恢复程序无法接受。Helper 保持本次 utun 描述符到启用流程结束，避免按名称切换被复用的接口。写入前停用该接口，每次新增前后核验停用状态、全组路由与实际选路。整组通过且接收方仍持有租约才一次启用，随后再次核验。系统路由表仍逐行变化，已写入的目标在此期间可能短暂不可用，尚未写入的目标仍走原路径。任一步失败均撤销会话，通过关闭本次 utun 回收关联路由。若外部路由仍占用目标或原始路径已改变，保留待恢复记录。
 

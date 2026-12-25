@@ -299,6 +299,8 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		limit := int64(6*maxConfig + 64)
 		if proxyPath.MatchString(path) {
 			dst, limit = &selection, 4096
+		} else if path == "/wayline/tun" || path == "/wayline/tun/stop" {
+			limit = 64
 		} else if path != "/configs" {
 			w.WriteHeader(403)
 			return
@@ -335,6 +337,17 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			"wayline-dns-version": rt.dnsLinks.version,
 			"wayline-udp":         len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
 		})
+		return
+	case "PUT /wayline/tun":
+		w.WriteHeader(rt.mountDaily(input.Payload))
+		return
+	case "PUT /wayline/tun/stop":
+		if !rt.dynamic || !singleTargetID.MatchString(input.Payload) || (rt.tunSession != "" && input.Payload != rt.tunSession) {
+			w.WriteHeader(409)
+			return
+		}
+		rt.unmountDaily()
+		w.WriteHeader(204)
 		return
 	case "PUT /configs":
 		cfg, status := rt.prepare([]byte(input.Payload))

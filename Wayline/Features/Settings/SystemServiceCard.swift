@@ -34,7 +34,7 @@ struct ServiceCardStatus {
             }
         }
         if capture.uncertain {
-            return Self(String(localized: "恢复待核实", table: "Settings"), capture.lastFailure == .tunRecovery ? capture.notice : String(localized: "无法确认系统代理设置是否已恢复。", table: "Settings"), .error, .diagnose)
+            return Self(String(localized: "恢复待核实", table: "Settings"), capture.lastFailure == .tunRecovery ? capture.activeNotice : String(localized: "无法确认系统代理设置是否已恢复。", table: "Settings"), .error, .diagnose)
         }
         if stopping || capture.acquiring {
             return Self(String(localized: "正在切换", table: "Settings"), capture.notice, .progress)
@@ -55,7 +55,7 @@ struct ServiceCardStatus {
         }
         if capture.connected {
             if capture.hasLease {
-                return Self(String(localized: "使用中"), capture.tunActive ? capture.notice : String(localized: "Wayline 正在接管系统代理。", table: "Settings"), .success)
+                return Self(String(localized: "使用中"), capture.tunActive ? capture.activeNotice : String(localized: "Wayline 正在接管系统代理。", table: "Settings"), .success)
             }
             if case .unconfirmed = registration {
                 return Self(String(localized: "权限待确认", table: "Settings"), String(localized: "服务已连接，系统尚未确认后台权限。", table: "Settings"), .warning, .retry)

@@ -29,14 +29,27 @@ final class SystemCapture {
     private(set) var service = String(localized: "正在检查")
     private(set) var notice = String(localized: "未接管系统网络")
     private(set) var warning: String?
-    private(set) var uncertain = false
+    private var proxyUncertain = false
+    private var tunUncertain = false
+    var uncertain: Bool { proxyUncertain || tunUncertain }
+    var activeNotice: String {
+        if tunUncertain { return HelperFailure.tunRecovery.localizedDescription }
+        if proxyUncertain { return String(localized: "系统代理待核实", table: "Runtime") }
+        if tunActive && active != nil { return String(localized: "系统代理 + TUN", table: "Overview") }
+        if tunActive { return String(localized: "TUN 已接管 IPv4", table: "Runtime") }
+        if active != nil { return String(localized: "系统代理已接管", table: "Runtime") }
+        return notice
+    }
     private(set) var management: Action?
     var managing: Bool { management != nil }
     var registration: ServiceRegistration { get async { await client.registration } }
     private var tunID: UUID?
-    private(set) var tunActive = false
+    private(set) var tunActive = false {
+        didSet { if oldValue != tunActive { model?.exitIP.invalidatePath() } }
+    }
+    private var proxyHeartbeat: Task<Void, Never>?
     var hasLease: Bool { active != nil || tunActive }
-    var acquiring: Bool { requested && !hasLease }
+    var acquiring: Bool { requested && active == nil }
     private(set) var connected = false
     private(set) var needsApproval = false
     private(set) var lastFailure: HelperFailure?
@@ -152,7 +165,8 @@ final class SystemCapture {
                 log(action == .unregister ? "特权服务已注销" : "特权服务身份、协议与恢复状态核验通过")
                 if !requested {
                     warning = nil
-                    uncertain = false
+                    proxyUncertain = false
+                    tunUncertain = false
                     notice = String(localized: "未接管系统网络")
                 }
             } catch {
@@ -175,7 +189,7 @@ final class SystemCapture {
                     warning = error.localizedDescription
                     log("特权服务未通过检查，请核对授权和恢复状态", error: true)
                     if lastFailure == .recovery { markUncertain() }
-                    if lastFailure == .tunRecovery { uncertain = true; notice = HelperFailure.tunRecovery.localizedDescription }
+                    if lastFailure == .tunRecovery { tunUncertain = true; notice = HelperFailure.tunRecovery.localizedDescription }
                 }
             }
         }
@@ -183,7 +197,7 @@ final class SystemCapture {
 
     func prepareTUN(_ id: UUID) async throws {
         await serialized { [self] in
-            guard !requested, !hasLease, tunID == nil, !uncertain else { return }
+            guard tunID == nil, !uncertain else { return }
             notice = String(localized: "正在启动 TUN", table: "Runtime")
             warning = nil
             do {
@@ -203,7 +217,7 @@ final class SystemCapture {
                     tunID = id
                     await endTUN()
                 } else if failure == .tunRecovery {
-                    uncertain = true
+                    tunUncertain = true
                     notice = HelperFailure.tunRecovery.localizedDescription
                 }
             }
@@ -220,16 +234,17 @@ final class SystemCapture {
         service = String(localized: "已连接 · 协议 v\(HelperIdentity.tunVersion)", table: "Runtime")
     }
 
-    private func endTUN() async {
+    func endTUN() async {
         guard let id = tunID else { return }
         tunActive = false
         notice = String(localized: "正在恢复 TUN 路由", table: "Runtime")
-        defer { tunID = nil }
+        // Invalidate pending renewals before waiting for route recovery.
+        tunID = nil
         do {
             try await client.tun(id, operation: .stop)
             notice = String(localized: "未接管系统网络")
         } catch {
-            uncertain = true
+            tunUncertain = true
             connected = false
             lastFailure = .tunRecovery
             notice = HelperFailure.tunRecovery.localizedDescription
@@ -274,7 +289,16 @@ final class SystemCapture {
                 connected = true
                 verified = plan
                 active = plan
-                uncertain = false
+                // Route recovery can exceed the 12-second proxy lease.
+                // Keep its heartbeat independent of TUN and core sampling.
+                proxyHeartbeat = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        guard self?.active != nil else { return }
+                        await self?.verify()
+                    }
+                }
+                proxyUncertain = false
                 model.installation?.verifiedSystemService()
                 warning = nil
                 service = String(localized: "已连接 · 协议 v\(HelperIdentity.version)", table: "Runtime")
@@ -293,7 +317,7 @@ final class SystemCapture {
     }
 
     private func markUncertain() {
-        uncertain = true
+        proxyUncertain = true
         notice = String(localized: "系统代理待核实", table: "Runtime")
         log("无法确认恢复结果，请检查系统代理残留", error: true)
     }
@@ -327,10 +351,12 @@ final class SystemCapture {
         guard active != nil else { return }
         notice = String(localized: "正在恢复系统代理", table: "Runtime")
         log("正在恢复原系统代理")
+        proxyHeartbeat?.cancel()
+        proxyHeartbeat = nil
         defer { active = nil }
         do {
             try await client.stop()
-            uncertain = false
+            proxyUncertain = false
             notice = String(localized: "未接管系统网络")
             log("系统代理恢复完成")
         } catch {
@@ -346,12 +372,13 @@ final class SystemCapture {
         }
     }
 
-    func stop() async {
+    func stopProxy() async {
         requested = false
-        await serialized { [self] in
-            await endTUN()
-            do { try await detach() }
-            catch { await fail(error) }
-        }
+        await suspend()
+    }
+
+    func stop() async {
+        await stopProxy()
+        await endTUN()
     }
 }

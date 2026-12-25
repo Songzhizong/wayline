@@ -23,6 +23,13 @@ actor CoreProcess {
         self.lockDirectory = lockDirectory
     }
 
+    func liveController() throws -> MihomoController {
+        guard lockDirectory != nil, let child, child.process.isRunning, !child.stopping else {
+            throw RuntimeFailure.unavailable
+        }
+        return MihomoController(socketPath: child.socketPath, pid: child.process.processIdentifier)
+    }
+
     var termination: Task<Void, Never>? { child?.exit }
     var isRunning: Bool { child?.process.isRunning == true }
 
@@ -202,7 +209,7 @@ final class Child {
                 // this live core's socket, before releasing the exclusive lock.
                 if (lock != nil || tunGrant != nil) && !dns && !delayOnly, let path = Child.linkDirectory {
                     _ = unlink(path + "/dial")
-                    if tunGrant != nil { _ = unlink(path + "/egress") }
+                    _ = unlink(path + "/egress")
                     _ = unlink(path + "/dns-version")
                 }
                 release(lock)
