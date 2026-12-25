@@ -12,9 +12,7 @@ struct ChainTarget {
         google.icon = "google"
         var cloudflare = ServiceTarget("Cloudflare", "https://cp.cloudflare.com/generate_204")
         cloudflare.icon = "cloud"
-        var claude = ServiceTarget.presets[4]
-        claude.icon = "claude"
-        return [google, cloudflare] + ServiceTarget.defaults.dropFirst() + [claude]
+        return [google, cloudflare] + ServiceTarget.presets[1...4]
     }()
 
     init(choice: Choice) { self.choice = choice }

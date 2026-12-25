@@ -42,7 +42,7 @@ public struct ServiceTarget: Codable, Sendable, Equatable, Identifiable {
         Self("淘宝", "https://www.taobao.com/")
     ]
 
-    public static let defaults = Array(presets.prefix(4))
+    public static let defaults = Array(presets.prefix(3)) + [presets[4]]
 }
 
 public struct ServiceSample: Decodable, Sendable, Equatable {

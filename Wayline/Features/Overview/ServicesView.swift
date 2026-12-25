@@ -289,7 +289,7 @@ struct ServiceIcon: View {
     })
 
     var body: some View {
-        let preset = ServiceTarget.defaults.firstIndex { $0.address == item.address }
+        let preset = ServiceTarget.presets.prefix(Self.brands.count).firstIndex { $0.address == item.address }
         let brand = item.icon ?? preset.map { Self.brands[$0] } ?? ""
         Group {
             if let icon = Self.images[brand] {
