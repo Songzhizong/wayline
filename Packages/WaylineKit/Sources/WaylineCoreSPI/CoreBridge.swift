@@ -31,7 +31,13 @@ public struct CoreSnapshot: Sendable {
 
 public protocol CoreState: Sendable {
     var status: RuntimeStatus { get }
+    /// A privileged grant ends when its specific child exits, even without another sample.
+    var grantTermination: Task<Void, Never>? { get }
     func sameAuthentication(_ input: RuntimeConfiguration) -> Bool
+}
+
+public extension CoreState {
+    var grantTermination: Task<Void, Never>? { nil }
 }
 
 public enum Preparation<Candidate: Sendable, State: CoreState>: Sendable {
@@ -49,6 +55,7 @@ public struct CoreRejection: Error {
 /// One bridge per session. Preparation must leave the running service intact.
 /// Candidate and State keep compiled secrets and control handles private to the implementation.
 public protocol CoreBridge: CoreDefinition {
+    nonisolated var tunGrant: TUNGrant? { get }
     associatedtype Candidate: Sendable
     associatedtype State: CoreState
 
@@ -70,6 +77,7 @@ public protocol CoreBridge: CoreDefinition {
 }
 
 public extension CoreBridge {
+    var tunGrant: TUNGrant? { nil }
     func didActivate(_ state: State) {}
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

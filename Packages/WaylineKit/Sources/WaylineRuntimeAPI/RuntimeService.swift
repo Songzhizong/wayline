@@ -99,6 +99,7 @@ public struct RuntimeSample: Sendable {
 }
 
 public protocol RuntimeService: ProxyEngine {
+    var tunGrant: TUNGrant? { get }
     var core: any CoreDefinition.Type { get }
     var status: RuntimeStatus? { get async }
     func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
@@ -111,6 +112,7 @@ public protocol RuntimeService: ProxyEngine {
 }
 
 public extension RuntimeService {
+    var tunGrant: TUNGrant? { nil }
     func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String], restart: Bool) async throws -> RuntimeStatus {
         try await apply(input, profile: profile, labels: labels, restart: restart, isCurrent: { true })
     }

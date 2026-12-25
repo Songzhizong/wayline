@@ -329,7 +329,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 	case "GET /configs":
 		g := executor.GetGeneral()
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"mode": g.Mode, "allow-lan": false, "bind-address": loopback, "tun": map[string]bool{"enable": g.Tun.Enable},
+			"mode": g.Mode, "allow-lan": false, "bind-address": loopback, "tun": map[string]any{"enable": g.Tun.Enable || rt.tunSession != "", "session": rt.tunSession},
 			"port": rt.ports.HTTP, "socks-port": rt.ports.SOCKS, "mixed-port": rt.ports.Mixed,
 			"wayline-generation":  rt.generation,
 			"wayline-dns-version": rt.dnsLinks.version,

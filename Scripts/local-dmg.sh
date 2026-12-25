@@ -52,7 +52,7 @@ export WAYLINE_LOCAL_BASE="$app"
 WAYLINE_LOCAL_ORIGINAL="$(stat -f '%d:%i' "$app")"
 # Preserve the signed Helper across toolchain differences only for unchanged inputs.
 export WAYLINE_LOCAL_REUSE_HELPER=0
-inputs=(Packages/WaylineKit/{Package.swift,Package.resolved,Sources/{WaylineHelper,WaylineProxyService,WaylineNetworkValues}}
+inputs=(Packages/WaylineKit/{Package.swift,Package.resolved,Sources/{WaylineHelper,WaylineProxyService,WaylineNetworkValues,CWaylineTUN}}
         Configuration/local.wayline.helper.plist Scripts/embed-helper.sh)
 if ! plutil -extract WaylineLocalHelper raw "$info" >/dev/null 2>&1 &&
    git rev-parse --verify -q "refs/tags/v$version^{commit}" >/dev/null &&

@@ -545,7 +545,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**TUN** After entering TUN, match the personal rules first. IF IT IS NOT HIT, THE TARGET MATCHED BELOW IS DIRECTLY CONNECTED BY THE KERELE (DIRECT), AND THE REST IS HANDLED ACCORDING TO THE DEFAULT PROXY MODE."
+            "value" : "**TUN** Personal rules apply first. Of the remaining connections, those on this list go directly to their destination (DIRECT). All others follow the default proxy mode."
           }
         },
         "zh-Hans" : {
@@ -562,7 +562,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**System proxy** The matching connection follows the original path of macOS. If you do not enter Wayline from other entrances, your personal rules will not be enforced."
+            "value" : "**System Proxy** Matching connections follow the macOS route. Personal rules apply only if the connection reaches Wayline another way."
           }
         },
         "zh-Hans" : {
@@ -977,23 +977,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TUN 参数无效，暂时无法检查网段关系。"
-          }
-        }
-      }
-    },
-    "TUN 尚未开放，请选择系统代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN is not open yet, please select the system proxy."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN 尚未开放，请选择系统代理。"
           }
         }
       }
@@ -3900,40 +3883,6 @@
         }
       }
     },
-    "在已授权且上次正常退出时启动预选的系统代理。TUN 尚未开放。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start the pre-selected system proxy when it has been authorized and exited normally for the last time. TUN is not open yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在已授权且上次正常退出时启动预选的系统代理。TUN 尚未开放。"
-          }
-        }
-      }
-    },
-    "在概览或菜单栏勾选「系统代理」开始接管，取消勾选时保留 TUN 偏好。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check \"System proxy\" in the overview or menu bar to start taking over, and keep TUN preferences when unchecking."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在概览或菜单栏勾选「系统代理」开始接管，取消勾选时保留 TUN 偏好。"
-          }
-        }
-      }
-    },
     "在线更新 · MetaCubeX" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5766,23 +5715,6 @@
         }
       }
     },
-    "当前仅保存 TUN 参数，不创建虚拟网卡，也不修改系统路由或 DNS。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "currently, only the TUN parameter is saved, the virtual network interface is not created, and the system routing or DNS is not modified."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前仅保存 TUN 参数，不创建虚拟网卡，也不修改系统路由或 DNS。"
-          }
-        }
-      }
-    },
     "当前仅保存连接参数，尚未应用到实际代理连接。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6323,23 +6255,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复上次保存前的全局设置，或将全局设置重置为默认值。订阅、个人代理和规则保持不变。"
-          }
-        }
-      }
-    },
-    "恢复上次正常退出时的状态，包括仅本地代理。异常退出后暂停恢复一次。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore the state of the last normal exit, including only the local proxy. After abnormal exit, pause and resume once."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复上次正常退出时的状态，包括仅本地代理。异常退出后暂停恢复一次。"
           }
         }
       }
@@ -9193,23 +9108,6 @@
         }
       }
     },
-    "模拟运行，未接管网络。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simulated operation, did not take over the network."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模拟运行，未接管网络。"
-          }
-        }
-      }
-    },
     "正在下载 %@ · %lld%%" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10551,23 +10449,6 @@
         }
       }
     },
-    "系统代理仅影响遵循系统设置的应用。TUN 尚未开放。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The system proxy only affects the applications that follow the system settings. TUN is not open yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理仅影响遵循系统设置的应用。TUN 尚未开放。"
-          }
-        }
-      }
-    },
     "系统代理分组尚未保存的修改将被覆盖。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10860,7 +10741,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bypass the local area network"
+            "value" : "Bypass the local network"
           }
         },
         "zh-Hans" : {
@@ -11652,23 +11533,6 @@
         }
       }
     },
-    "请先关闭系统代理。TUN 尚未开放。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please turn off the system proxy first. TUN is not open yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先关闭系统代理。TUN 尚未开放。"
-          }
-        }
-      }
-    },
     "请先在“登录项与扩展”允许 Wayline 完成恢复检查，卸载后再关闭授权。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12455,7 +12319,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Printers, NAS and other devices applicable to the current LAN, excluding all private addresses."
+            "value" : "Applies to devices on the current LAN, such as printers and NAS devices. Other private networks are excluded."
           }
         },
         "zh-Hans" : {
@@ -13158,6 +13022,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（未确认）"
+          }
+        }
+      }
+    },
+    "在已授权且上次正常退出时启动预选的系统代理。TUN 需要手动开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the selected system proxy after a clean exit if authorized. Start TUN manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在已授权且上次正常退出时启动预选的系统代理。TUN 需要手动开启。"
+          }
+        }
+      }
+    },
+    "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic TUN requires default TUN settings and automatic outbound interface selection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。"
+          }
+        }
+      }
+    },
+    "基础 TUN 仅支持手动开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic TUN must be started manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 TUN 仅支持手动开启。"
+          }
+        }
+      }
+    },
+    "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic TUN supports IPv4 with default settings. It resolves captured port 53 queries within the session and sniffs domains on common web ports. System DNS stays unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。"
+          }
+        }
+      }
+    },
+    "恢复上次正常退出时的系统代理或本地代理。TUN 需要手动开启。异常退出后暂停恢复一次。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore the system or local proxy after a clean exit. Start TUN manually. Skip restoration once after an unexpected exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复上次正常退出时的系统代理或本地代理。TUN 需要手动开启。异常退出后暂停恢复一次。"
+          }
+        }
+      }
+    },
+    "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 流量。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Proxy affects apps that use the system settings. TUN can capture IPv4 traffic."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 流量。"
+          }
+        }
+      }
+    },
+    "请先停止 TUN，再更改接管参数、出站网卡或关闭全部端口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop TUN before changing capture settings, selecting an outbound interface, or disabling all ports."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止 TUN，再更改接管参数、出站网卡或关闭全部端口。"
+          }
+        }
+      }
+    },
+    "请先停止接管，再切换接管方式。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop network capture before switching modes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止接管，再切换接管方式。"
           }
         }
       }

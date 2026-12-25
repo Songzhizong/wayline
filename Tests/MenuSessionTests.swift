@@ -28,6 +28,12 @@ private struct MenuSessionTests {
                 try await localApp()
                 return
             }
+            if CommandLine.arguments.contains("--capture-controls"),
+               let folder = ProcessInfo.processInfo.environment["WAYLINE_CAPTURE_PREVIEW"] {
+                _ = NSApplication.shared
+                try await captureControls(folder)
+                return
+            }
             if CommandLine.arguments.contains("--server-checks") {
                 _ = NSApplication.shared
                 try await serverChecks()
@@ -170,6 +176,40 @@ private struct MenuSessionTests {
             host.cacheDisplay(in: host.bounds, to: rep)
             try rep.representation(using: .png, properties: [:])?.write(
                 to: URL(fileURLWithPath: folder).appendingPathComponent("components-\(Int(width)).png"))
+        }
+    }
+
+    static func captureControls(_ folder: String) async throws {
+        let session = AppSession(environment: .subscriptionPreview(0))
+        let model = session.overview
+        model.power.stop()
+        model.capture = .tun
+        guard !model.tunEnabled, !model.systemProxyEnabled else { throw Failure("已保存方式不能显示为运行中") }
+        let content = NetworkCaptureView(model: model, editor: session.captureEditor, openPorts: {})
+            .environment(session.feedback).waylineTheme(.standard)
+            .background(Color(nsColor: .windowBackgroundColor))
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        for (appearance, width) in [(NSAppearance.Name.aqua, 780.0), (.darkAqua, 620.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 540))
+            try await Task.sleep(for: .milliseconds(350))
+            if width == 620 {
+                model.tunEnabled = true
+                try await waitFor("TUN 开关未独立打开") { model.tunEnabled }
+                guard !model.systemProxyEnabled && !model.canToggle(.system) else { throw Failure("系统代理没有互斥") }
+            }
+            window.selectNextKeyView(nil)
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获网络接管控件") }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("capture-\(Int(width)).png"))
         }
     }
 
@@ -830,7 +870,7 @@ private struct MenuSessionTests {
         let (first, second) = ruleExamples()
         try await personal.saveRules([first, second], revision: personal.value.ruleSet.revision)
         personal.pauseRules()
-        try bar.verifySelection(capturing: false, tun: false, paused: true)
+        try bar.verifySelection(active: nil, paused: true)
         guard model.ruleStatus == "已暂停 1/2", let paused = bar.rulesMenu,
               let checked = paused.item(withTitle: first.name), checked.state == .on, !checked.isEnabled,
               let view = checked.view as? MenuCommandView, !view.accessibilityPerformPress(),
@@ -883,7 +923,7 @@ private struct MenuSessionTests {
 
         // A preselection in the window must not mark the menu as capturing.
         model.capture = .tun
-        try bar.verifySelection(capturing: false, tun: true, paused: true)
+        try bar.verifySelection(active: nil, paused: true)
         let activity = session.panel.activity
         guard activity.retainedPage == nil else { throw Failure("首次打开不应预加载其他页面") }
         window.orderBack(nil)
@@ -920,12 +960,12 @@ private struct MenuSessionTests {
         try await waitFor("再次关闭窗口未暂停") { activity.closed }
         try await bar.verifyMeasurements()
         let steps: [(String, CaptureMode, PowerSession.Phase)] = [
-            ("系统代理", .tun, .running), ("系统代理", .tun, .localOnly),
-            ("系统代理", .tun, .running), ("TUN 模式", .system, .running),
-            ("TUN 模式", .tun, .running), ("系统代理", .tun, .localOnly),
-            ("TUN 模式", .system, .localOnly), ("系统代理", .system, .running),
-            ("系统代理", .system, .localOnly), ("停止本地代理", .system, .stopped),
-            ("TUN 模式", .tun, .stopped), ("TUN 模式", .system, .stopped)
+            ("系统代理", .system, .running), ("系统代理", .system, .localOnly),
+            ("TUN 模式", .tun, .running), ("TUN 模式", .tun, .localOnly),
+            ("停止本地代理", .tun, .stopped),
+            ("TUN 模式", .tun, .running), ("TUN 模式", .tun, .localOnly),
+            ("系统代理", .system, .running), ("系统代理", .system, .localOnly),
+            ("停止本地代理", .system, .stopped)
         ]
         for (title, mode, phase) in steps {
             if title == "系统代理" || title == "TUN 模式" {
@@ -959,14 +999,14 @@ private struct MenuSessionTests {
             guard session.panel.activity.closed, personal.value.rules == rows, personal.paused else {
                 throw Failure("\(title) 后窗口被打开或个人规则发生变化")
             }
-            try bar.verifySelection(capturing: phase == .running, tun: mode == .tun, paused: true)
+            try bar.verifySelection(active: phase == .running ? mode : nil, paused: true)
         }
 
         try bar.invoke("启用个人规则", inRules: true)
         guard !personal.paused, personal.value.rules == rows else {
             throw Failure("菜单恢复个人规则后，主窗口的暂停状态或逐条设置有误")
         }
-        try bar.verifySelection(capturing: false, tun: false, paused: false)
+        try bar.verifySelection(active: nil, paused: false)
     }
 }
 
@@ -1042,13 +1082,14 @@ private extension WaylineMenu {
         guard view.accessibilityPerformPress() else { throw MenuSessionTests.Failure("接管动作未执行") }
     }
 
-    func verifySelection(capturing: Bool, tun: Bool, paused: Bool) throws {
+    func verifySelection(active: CaptureMode?, paused: Bool) throws {
         menuNeedsUpdate(menu)
         guard menu.item(withTitle: "关闭接管") == nil else {
             throw MenuSessionTests.Failure("仍有多余的关闭接管命令")
         }
-        for (title, checked) in [("系统代理", capturing), ("TUN 模式", tun)] {
-            guard menu.item(withTitle: title)?.state == (checked ? .on : .off) else {
+        for (title, mode) in [("系统代理", CaptureMode.system), ("TUN 模式", .tun)] {
+            guard let item = menu.item(withTitle: title), item.state == (active == mode ? .on : .off),
+                  item.isEnabled == (active == nil || active == mode) else {
                 throw MenuSessionTests.Failure("「\(title)」勾选有误")
             }
         }

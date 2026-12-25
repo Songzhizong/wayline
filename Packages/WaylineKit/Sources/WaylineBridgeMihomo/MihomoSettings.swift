@@ -7,9 +7,15 @@ enum MihomoSettings {
     static func compile(_ input: RuntimeConfiguration) throws -> [String: Node] {
         let settings = input.settings
         let proxy = settings.proxy
-        let kernel = settings.kernel
+        var kernel = settings.kernel
+        if input.target.dailyTUN {
+            guard settings.tun == TUNSettings(), kernel.interfaceName.isEmpty else {
+                throw CompilationDiagnostic("tun_options", String(localized: "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。", table: "Settings"))
+            }
+            kernel.ipv6 = false
+        }
         let capture: CaptureMode? = switch input.target {
-        case .localOnly: nil
+        case .localOnly, .tun: nil // TUN authority is never compiled into YAML.
         case .capture(let mode): mode
         }
         if let issue = settings.parameterIssues().first(where: { $0.blocks(capture) }) {
@@ -48,7 +54,16 @@ enum MihomoSettings {
             }
             fields["interface-name"] = YAML.string(kernel.interfaceName)
         }
-        if kernel.sniffer.enabled {
+        if input.target.dailyTUN && !kernel.sniffer.enabled {
+            // Local-subnet resolvers and cached answers can bypass the TUN.
+            // Supply rule evidence on common web ports without rewriting IPs.
+            fields["sniffer"] = YAML.map([
+                "enable": boolean(true), "override-destination": boolean(false),
+                "sniff": YAML.map(["HTTP": YAML.map(["ports": strings(["80", "8080"])]),
+                                   "TLS": YAML.map(["ports": strings(["443", "8443"])]),
+                                   "QUIC": YAML.map(["ports": strings(["443"])])])
+            ])
+        } else if kernel.sniffer.enabled {
             let options = try kernel.validated(force: kernel.sniffer.forceDomains.joined(separator: "\n"),
                                                skip: kernel.sniffer.skipDomains.joined(separator: "\n"),
                                                preserving: kernel).sniffer

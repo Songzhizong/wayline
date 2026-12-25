@@ -48,6 +48,7 @@ final class DNSLease: @unchecked Sendable {
             if deadline <= .now || !owner.ownsDNS(pid, port: port) { active = nil }
         }
     }
+    var idle: Bool { gate.withLock { active == nil } }
     func drain() -> Bool {
         gate.withLock {
             if active != nil { return false }

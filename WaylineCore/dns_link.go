@@ -13,6 +13,7 @@ import (
 
 	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
+	mdns "github.com/metacubex/mihomo/dns"
 	"github.com/miekg/dns"
 	"golang.org/x/sys/unix"
 )
@@ -221,6 +222,11 @@ type linkedResolver struct {
 }
 
 func (l linkedResolver) Invalid() bool {
+	// In this API true selects the linked resolver. A missing TUN sibling
+	// must fail lookup rather than fall through to the system resolver.
+	if os.Getenv("WAYLINE_TUN_SESSION") != "" {
+		return true
+	}
 	_, err := os.Stat(linkPath(l.role))
 	return !os.IsNotExist(err)
 }
@@ -286,6 +292,15 @@ func (l linkedResolver) ResolveECH(ctx context.Context, name string) ([]byte, er
 	}
 	return nil, resolver.ErrIPNotFound
 }
+
+// Keep DNS policy and egress in the session-bound sibling. Mihomo owns
+// packet relay, TTL-aware real-IP mapping and inbound domain matching.
+func installTUNDNS(r resolver.Resolver) {
+	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping})
+	resolver.DefaultHostMapper = mapper
+	resolver.DefaultService = mdns.NewService(r, mapper)
+}
+
 func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	s, err := serveLink("dial", rt.dnsDial)
 	if err != nil {
@@ -294,6 +309,9 @@ func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	resolver.DefaultResolver = linkedResolver{resolver.SystemResolver, "rule"}
 	resolver.ProxyServerHostResolver = linkedResolver{resolver.SystemResolver, "node"}
 	resolver.DirectHostResolver = linkedResolver{resolver.SystemResolver, "direct"}
+	if len(os.Args) == 2 && os.Args[1] == "run-daily-ipv4-v1" {
+		installTUNDNS(resolver.DefaultResolver)
+	}
 	return s, nil
 }
 func (e *dnsEngine) handleCore(role string) func(*net.UnixConn) {

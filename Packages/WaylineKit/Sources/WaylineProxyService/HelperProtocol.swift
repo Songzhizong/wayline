@@ -5,6 +5,7 @@ import CryptoKit
 public enum HelperIdentity {
     #if DEBUG
     public static let label = "local.wayline.helper.dev"
+    public static let tunDirectory = "/private/var/run/local.wayline.tun.dev"
     public static let root = "/Library/WaylineDev"
     public static let name = "WaylineDevSvc"
     public static let clientID = "local.wayline.app.dev"
@@ -12,6 +13,7 @@ public enum HelperIdentity {
     public static let app = Bundle.main.bundleURL.resolvingSymlinksInPath().path
     #else
     public static let label = "local.wayline.helper"
+    public static let tunDirectory = "/private/var/run/local.wayline.tun.release"
     public static let root = "/Library/Wayline"
     public static let name = "WaylineHelper"
     public static let clientID = "local.wayline.app"
@@ -21,6 +23,7 @@ public enum HelperIdentity {
     public static let mach = label + ".proxy"
     public static let version = 2
     public static let dnsVersion = 3
+    public static let tunVersion = 4
     public static let executable = root + "/" + name
     public static let plist = "/Library/LaunchDaemons/" + label + ".plist"
 
@@ -56,15 +59,20 @@ public enum HelperIdentity {
     func verify(_ session: String, reply: @escaping @Sendable (Int) -> Void)
     func stop(_ session: String, reply: @escaping @Sendable (Int) -> Void)
     func dns(_ session: String, pid: Int32, port: Int, reply: @escaping @Sendable (Int) -> Void)
+    func tun(_ session: String, operation: Int, reply: @escaping @Sendable (Int) -> Void)
     func health(reply: @escaping @Sendable (Int) -> Void)
     func drain(reply: @escaping @Sendable (Int) -> Void)
 }
 
+public enum TUNOperation: Int, Sendable { case start = 1, renew, stop }
+
 public enum HelperFailure: Int, LocalizedError {
     case identity = 1, version, unavailable, timeout, installation, approval, conflict, busy, recovery, changed, invalid, expired, service
-    case incomplete, publication, permissionUnknown, incompatibleProtocol
+    case incomplete, publication, permissionUnknown, incompatibleProtocol, tunConflict, tunRecovery
     public var errorDescription: String? {
         switch self {
+        case .tunConflict: String(localized: "无法开启 TUN。请确认没有其他 Wayline 实例、VPN 或可用的 IPv6 默认出口。", table: "Runtime")
+        case .tunRecovery: String(localized: "TUN 恢复待核实。请在系统服务中重新检查，保留恢复记录。", table: "Runtime")
         case .permissionUnknown: String(localized: "暂时无法确认 \(HelperIdentity.name) 的后台权限，未开启系统代理。请检查登录项与扩展。", table: "Runtime")
         case .incomplete: String(localized: "服务文件不完整或属于其他安装。请核对安装来源，保留恢复记录。", table: "Runtime")
         case .publication: String(localized: "服务文件已安装，但系统未加载任务。请检查后台活动，允许后可点“启动服务”。", table: "Runtime")

@@ -14,6 +14,8 @@ struct AppEnvironment: Sendable {
     var installation: AppInstallation?
     var capture: SystemCapture?
     var runtime: (any RuntimeService)?
+    typealias TUNFactory = @Sendable (TUNGrant, DNSSettings, DNSNetwork) -> any RuntimeService
+    var makeTUN: TUNFactory?
     var inspectExit: ExitFetch = sampleExit
     var exitPath: @Sendable () -> Int? = { nil }
     var makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement = {
@@ -75,7 +77,7 @@ struct AppEnvironment: Sendable {
         var bridge = bundledBridge(root: paths.root, loadCountry: { country.snapshot() })
         bridge.beforeListenerStop = { await capture.suspend() }
         let runtime = RuntimeSession(bridge: bridge)
-        return Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
+        var environment = Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
                     exitPath: MacLANAddresses.exitPath, service: NodeService(nodes: [],
                                          repository: JSONFavorites(directory: paths.data),
                                          engine: runtime),
@@ -103,6 +105,11 @@ struct AppEnvironment: Sendable {
                     showDockIcon: MacPanel.setDockVisible,
                     makeLanguage: { LanguagePreferences(defaults: .standard) },
                     makeLoginItem: { MacLoginItem() })
+        environment.makeTUN = { grant, settings, network in
+            RuntimeSession(bridge: bundledBridge(root: paths.root, tunGrant: (grant, DNSProcess(), settings, network),
+                                                loadCountry: { country.snapshot() }))
+        }
+        return environment
     }
 
     @MainActor func makeSubscriptions() -> SubscriptionStore {
@@ -181,10 +188,169 @@ extension AppEnvironment {
         RuntimeSession(bridge: bundledBridge(root: root))
     }
 
-    private static func bundledBridge(root: URL?, loadCountry: @escaping @Sendable () -> Data? = { nil }) -> MihomoBridge {
+    private static func bundledBridge(root: URL?, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil, loadCountry: @escaping @Sendable () -> Data? = { nil }) -> MihomoBridge {
         let contents = Bundle.main.bundleURL.appending(path: "Contents")
         let digest = (try? Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))) ?? Data()
         return MihomoBridge(executable: contents.appending(path: "Helpers/WaylineCore"),
-                                  expectedSHA256: digest, lockDirectory: root, loadCountry: loadCountry)
+                                  expectedSHA256: digest, lockDirectory: root, tunGrant: tunGrant, loadCountry: loadCountry)
     }
 }
+
+#if DEBUG
+extension AppEnvironment {
+    // Only a signed, disposable bundle with a sibling profile snapshot may
+    // exercise the saved-selection path. No installed XPC service or updates.
+    @MainActor static func verifyProfileTUN() async -> Never {
+        let paths = AppPaths.current
+        let snapshot = Bundle.main.bundleURL.deletingLastPathComponent().appending(path: "snapshot")
+        guard getuid() != 0, getuid() == geteuid(),
+              paths.root.standardizedFileURL.path == snapshot.standardizedFileURL.path,
+              let line = readLine() else { exit(64) }
+        let fields = line.split(separator: " ")
+        guard fields.count == 2, let id = UUID(uuidString: String(fields[1])) else { exit(64) }
+        let scope: TUNGrant.Scope
+        switch fields[0] {
+        case "check": scope = .checkDefault
+        case "dual": scope = .dualTarget
+        case "scoped": scope = .scopedIPv4
+        case "ipv4": scope = .defaultIPv4
+        default: exit(64)
+        }
+        let grant = TUNGrant(id: id, scope: scope)
+        let files = SettingsFiles(directory: paths.root)
+        let dns = DNSFiles(root: paths.root)
+        guard let state = try? files.loadState(), let saved = try? files.loadSettings(),
+              !saved.proxy.allowLan, saved.proxy.hasListener, let config = try? dns.read(),
+              config.scope != "off", let network = try? MacDNS.current(), !network.conflict else { exit(65) }
+        let country = CountryDatabase(root: paths.root, resources: Bundle.main.resourceURL,
+                                      validate: bundledBridge(root: nil).validateCountry)
+        let worker = DNSProcess()
+        let bridge = bundledBridge(root: nil, tunGrant: (grant, worker, config, network),
+                                   loadCountry: { country.snapshot() })
+        let runtime = RuntimeSession(bridge: bridge)
+        var environment = Self(runtime: runtime, service: NodeService(nodes: [], repository: MemoryFavorites(), engine: runtime),
+                               portChecker: MacPortAvailabilityChecker(), countryDatabase: country,
+                               personalFiles: PersonalFiles(directory: paths.data), settingsRepository: files,
+                               subscriptions: [], repository: SubscriptionFiles(data: paths.data, subscriptions: paths.subscriptions))
+        environment.dnsFiles = dns
+        let session = AppSession(environment: environment)
+        session.pauseUpdates()
+        let model = session.overview
+        func unchanged() -> Bool {
+            let current = model.settings.state
+            return model.profile == state.mockProfile && current.mockMode == state.mockMode &&
+                   current.mockSelections == state.mockSelections && current.globalExits == state.globalExits
+        }
+        let deadline = ContinuousClock.now + .seconds(12)
+        while model.effective == nil || !model.isCurrent(model.generation, store: session.subscriptions) {
+            guard ContinuousClock.now < deadline else { exit(66) }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard unchanged(), model.power.phase == .stopped else { exit(67) }
+        model.settings.startLocal()
+        let startup = ContinuousClock.now + .seconds(20)
+        while model.power.phase != .localOnly && model.power.phase != .failed && ContinuousClock.now < startup {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard model.power.phase == .localOnly, scope != .checkDefault, unchanged(),
+              model.local?.status?.profile == state.mockProfile, await runtime.status?.session == id else {
+            await runtime.stop()
+            exit(1)
+        }
+        do {
+            try FileHandle.standardOutput.write(contentsOf: Data("profile-ready\n".utf8))
+            let command = await Task.detached { readLine() }.value
+            if command == "revoked" {
+                let deadline = ContinuousClock.now + .seconds(3)
+                while await runtime.status != nil, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard await runtime.status == nil else { throw RuntimeFailure.mismatch }
+            } else {
+                guard command == "stop", try await runtime.sample().status.session == id else {
+                    throw RuntimeFailure.mismatch
+                }
+            }
+            await runtime.stop()
+            exit(unchanged() ? 0 : 67)
+        } catch {
+            await runtime.stop()
+            exit(1)
+        }
+    }
+
+    // Headless acceptance entry in the signed app. No disk profile, system
+    // proxy, DNS publication, or user-supplied YAML enters this runtime.
+    static func verifySingleTarget() async -> Never {
+        guard getuid() != 0, let line = readLine() else { exit(64) }
+        let args = line.split(separator: " ")
+        guard args.count == 5, let grant = UUID(uuidString: String(args[0])),
+              let port = Int(args[1]), let proxy = Int(args[2]),
+              let resolver = Int(args[3]), let direct = Int(args[4]),
+              Set([port, proxy, resolver, direct]).count == 4,
+              [port, proxy, resolver, direct].allSatisfy({ (1024...65535).contains($0) }) else { exit(64) }
+        let dns = DNSProcess()
+        var upstream = DNSServer("fixture", "Loopback", "127.0.0.1:\(resolver)")
+        upstream.transport = "UDP"
+        var config = DNSSettings()
+        config.servers = [upstream]
+        config.scope = "core"
+        config.strategy = "custom"
+        config.primary = [upstream.id]
+        config.direct = upstream.id
+        config.node = upstream.id
+        config.foreign = ""
+        config.domestic = []
+        config.bootstrap = ""
+        config.plaintext = true
+        config.ipv6 = false
+        let authority = TUNGrant(id: grant, scope: CommandLine.arguments.dropFirst() == ["-DualTargetTUN"] ? .dualTarget : .singleTarget)
+        let runtime = RuntimeSession(bridge: bundledBridge(root: nil, tunGrant: (authority, dns, config, DNSNetwork())))
+        do {
+            var library = PersonalLibrary()
+            library.servers = [.init(yaml: "{name: Loopback, type: socks5, server: node.example.org, port: \(proxy), udp: true}")]
+            var rule = PersonalRule()
+            rule.name = "Local"
+            rule.addresses = ["127.0.0.1"]
+            rule.ports = String(direct)
+            rule.transport = .tcp
+            rule.exit = .direct
+            library = try library.replacingRules([rule])
+            let catalog = try PersonalCatalog(library, document: PersonalEditor.document(library))
+            let selection = ProxySelection(profile: "", groups: [], state: .init())
+            let route = GlobalRoute(selection: selection, sources: [], library: catalog,
+                                    primary: nil, pin: catalog.servers.first?.id)
+            let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil,
+                library: library, personal: catalog, paused: false, mode: .global)
+            var settings = AppSettings()
+            settings.kernel.ipv6 = false
+            settings.proxy.mixedPort = .init(enabled: true, port: port)
+            let input = RuntimeConfiguration(configuration: plan, documents: [:], library: library,
+                                             settings: settings, target: .tun(authority))
+            let status = try await runtime.apply(input)
+            guard status.session == grant else { throw RuntimeFailure.mismatch }
+            try FileHandle.standardOutput.write(contentsOf: Data("routed-v3\n".utf8))
+            let command = readLine()
+            if command == "drop-dns" { await dns.stop() }
+            if command == "revoked" || command == "drop-dns" {
+                // Kernel detach can precede delivery of Process.terminationHandler.
+                let deadline = ContinuousClock.now + .seconds(2)
+                while await runtime.status != nil, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                guard await runtime.status == nil else { throw RuntimeFailure.mismatch }
+                await runtime.stop()
+                exit(0)
+            }
+            guard command == "stop", try await runtime.sample().status.session == grant else {
+                throw RuntimeFailure.failed
+            }
+            await runtime.stop()
+            exit(0)
+        } catch {
+            await runtime.stop()
+            exit(1)
+        }
+    }
+}
+#endif

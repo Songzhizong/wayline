@@ -130,7 +130,7 @@ extension DNSEditor {
         }
     }
     @ViewBuilder private var tun: some View {
-        WaylineNotice(String(localized: "当前使用真实 IP。TUN 数据面尚未接入，以下预设只保存，不会向系统返回 Fake-IP。", table: "DNS"), kind: .info)
+        WaylineNotice(String(localized: "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。", table: "DNS"), kind: .info)
         DialogSection {
             Toggle(String(localized: "在 TUN 中使用 Fake-IP", table: "DNS"),isOn:$draft.fake).waylineSwitch(fillsWidth: true)
             let pool = String(localized: "IPv4 地址池", table: "DNS")

@@ -153,10 +153,13 @@ public struct MihomoBridge: CoreBridge {
         let candidate: Candidate
         let controller: MihomoController
         public let status: RuntimeStatus
+        public let grantTermination: Task<Void, Never>?
         let generation: Int
         let dnsVersion: String?
         let rules: [String: [MihomoController.Rule]]
     }
+    private let tunContext: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)?
+    public var tunGrant: TUNGrant? { tunContext?.grant }
     private let process: CoreProcess
     private let dnsOwner = UUID()
     private let publishesDNS: Bool
@@ -182,8 +185,9 @@ public struct MihomoBridge: CoreBridge {
         try await checker.validateCountry(data)
     }
 
-    public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil,
+    public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil,
                 loadCountry: @escaping @Sendable () throws -> Data? = { nil }) {
+        self.tunContext = tunGrant
         publishesDNS = lockDirectory != nil
         self.loadCountry = loadCountry
         process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory)
@@ -193,6 +197,9 @@ public struct MihomoBridge: CoreBridge {
     public func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
                         reusing active: Active?) async throws -> Preparation<Candidate, Active> {
         do {
+            guard input.target == (tunGrant.map(CompilationTarget.tun) ?? .localOnly) else {
+                throw RuntimeFailure.scope
+            }
             let next = try Candidate(input, profile: profile, labels: labels) {
                 if let current = active?.candidate.output.country { return current.data }
                 return try loadCountry()
@@ -251,18 +258,27 @@ public struct MihomoBridge: CoreBridge {
                     // The host cannot replace this graph safely while traffic is active.
                     try Task.checkCancellation()
                     await stopForReplacement()
-                    api = try await process.start(yaml: next.output.yaml, country: next.output.country)
-                    session = UUID()
+                    api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
+                    session = tunGrant?.id ?? UUID()
                     generation = 1
                 }
             } else {
                 if old != nil { await stopForReplacement() }
                 try Task.checkCancellation()
-                api = try await process.start(yaml: next.output.yaml, country: next.output.country)
-                session = UUID()
+                api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
+                session = tunGrant?.id ?? UUID()
                 generation = 1
             }
-            return try await verify(next, api, session, generation, previous: old)
+            let verified = try await verify(next, api, session, generation, previous: old)
+            if let target = tunContext {
+                guard let version = verified.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
+                let routes = DNSRoutes(names: verified.candidate.dnsNames, version: version)
+                var request = DNSRequest("start", config: target.settings, network: target.network, routes: routes)
+                request.canary = "canary.example.org"
+                let response = try await target.dns.send(request, tunGrant: target.grant)
+                guard response.ok, response.port > 0, await process.isRunning else { throw RuntimeFailure.failed }
+            }
+            return verified
         } catch {
             if let old, case ControllerError.rejected(let code) = error,
                [400, 409, 422].contains(code),
@@ -290,13 +306,14 @@ public struct MihomoBridge: CoreBridge {
     private func stopForReplacement() async {
         await beforeListenerStop?()
         await process.stop()
+        await tunContext?.dns.stop()
     }
 
     public func restore(_ previous: Active, after failed: Candidate,
                         isCurrent: @Sendable () async -> Bool) async throws -> Active {
         let old = previous.candidate.output
         let current = failed.output.revision
-        guard previous.candidate.networkRevision == failed.networkRevision,
+        guard tunGrant == nil, previous.candidate.networkRevision == failed.networkRevision,
               previous.candidate.kernel.interfaceName == failed.kernel.interfaceName,
               old.revision.library == current.library, old.revision.rules == current.rules,
               old.revision.sources.allSatisfy({ current.sources[$0.key] == $0.value }),
@@ -321,7 +338,8 @@ public struct MihomoBridge: CoreBridge {
         let config = try await api.configs()
         let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
         guard (!publishesDNS || config.dnsVersion?.isEmpty == false),
-              config.mode.lowercased() == "rule", !config.allowLan, !config.tun.enable,
+              config.mode.lowercased() == "rule", !config.allowLan,
+              config.tun.enable == (tunGrant != nil), (config.tun.session ?? "") == (tunGrant?.id.uuidString ?? ""),
               config.bindAddress == "127.0.0.1", config.generation == generation, config.udp == expectedUDP,
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
@@ -337,7 +355,10 @@ public struct MihomoBridge: CoreBridge {
         let status = RuntimeStatus(session: session, revision: UUID(), mode: candidate.output.revision.mode,
             listeners: listener, udp: config.udp, profile: candidate.profile, since: .now,
             sessionStarted: previous.flatMap { $0.status.session == session ? $0.status.sessionStarted : nil } ?? .now)
-        return Active(candidate: candidate, controller: api, status: status, generation: generation,
+        let termination = tunGrant == nil ? nil : await process.termination
+        guard tunGrant == nil || termination != nil else { throw RuntimeFailure.mismatch }
+        return Active(candidate: candidate, controller: api, status: status,
+                      grantTermination: termination, generation: generation,
                       dnsVersion: config.dnsVersion, rules: Dictionary(grouping: rules, by: \.payload))
     }
 

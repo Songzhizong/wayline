@@ -2645,23 +2645,6 @@
         }
       }
     },
-    "当前使用真实 IP。TUN 数据面尚未接入，以下预设只保存，不会向系统返回 Fake-IP。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Real IPs are in use. TUN is unavailable. These presets are saved only and have no effect on DNS answers."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前使用真实 IP。TUN 数据面尚未接入，以下预设只保存，不会向系统返回 Fake-IP。"
-          }
-        }
-      }
-    },
     "当前策略" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5036,6 +5019,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "DNS 服务器"
+          }
+        }
+      }
+    },
+    "TUN 正在使用会话 DNS，请先停止 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN is using its own DNS session. Stop TUN first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 正在使用会话 DNS，请先停止 TUN。"
+          }
+        }
+      }
+    },
+    "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic TUN uses real IP addresses. These presets are saved only. Disable Fake-IP before starting TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。"
+          }
+        }
+      }
+    },
+    "请先停止独立 DNS 保护，选择有效的 DNS 范围并关闭 Fake-IP，再开启 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before starting TUN, stop standalone DNS protection, select a DNS scope, and disable Fake-IP."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止独立 DNS 保护，选择有效的 DNS 范围并关闭 Fake-IP，再开启 TUN。"
           }
         }
       }

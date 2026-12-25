@@ -14,7 +14,8 @@ let package = Package(
         .target(name: "WaylineDomain", dependencies: ["WaylineNetworkValues"]),
         .target(name: "WaylineProxyService", dependencies: ["WaylineNetworkValues"]),
         .target(name: "WaylineSystemProxy", dependencies: ["WaylineDomain", "WaylineProxyService"]),
-        .executableTarget(name: "WaylineHelper", dependencies: ["WaylineProxyService"]),
+        .executableTarget(name: "WaylineHelper", dependencies: ["WaylineProxyService", "CWaylineTUN"]),
+        .target(name: "CWaylineTUN", linkerSettings: [.linkedLibrary("bsm"), .linkedFramework("Security")]),
         .target(name: "CWaylineHTTP", linkerSettings: [.linkedLibrary("curl")]),
         .target(name: "WaylineRuntime", dependencies: ["WaylineDomain", "WaylineApplication", "WaylineRuntimeAPI", "WaylineCoreSPI"]),
         .target(name: "WaylineBridgeMihomo", dependencies: [

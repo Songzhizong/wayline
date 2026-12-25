@@ -3891,23 +3891,6 @@
         }
       }
     },
-    "已选择" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selected"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选择"
-          }
-        }
-      }
-    },
     "已通过" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7528,23 +7511,6 @@
         }
       }
     },
-    "系统代理需要批准特权服务，TUN 尚未开放。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The system proxy needs to approve the privileged service, and TUN has not been opened yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理需要批准特权服务，TUN 尚未开放。"
-          }
-        }
-      }
-    },
     "系统服务" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9496,6 +9462,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认排序"
+          }
+        }
+      }
+    },
+    "接管网络需要批准系统服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network capture requires approval for the system service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管网络需要批准系统服务。"
           }
         }
       }

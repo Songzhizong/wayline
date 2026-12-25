@@ -30,7 +30,42 @@ import Synchronization
     await #expect(throws: RuntimeFailure.unavailable) { try await service.close([]) }
 }
 
+@Test func localRuntimeRejectsUnboundTUNGrant() async throws {
+    let session = RuntimeSession(bridge: MockBridge())
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .tun(TUNGrant(id: UUID(), scope: .dailyIPv4)))
+    await #expect(throws: RuntimeFailure.scope) { try await session.apply(input) }
+    #expect(await session.status == nil)
+}
+
+@Test func tunGrantRequiresExactScopeAndCannotBeReplayed() async throws {
+    let id = UUID()
+    let grant = TUNGrant(id: id, scope: .dailyIPv4)
+    let bridge = ProbeBridge(grant)
+    let runtime = RuntimeSession(bridge: bridge)
+    let plan = try combine(mode: .direct)
+    func input(_ target: CompilationTarget) -> RuntimeConfiguration {
+        RuntimeConfiguration(configuration: plan, documents: [:], library: .init(), settings: .init(), target: target)
+    }
+    var otherTargets = [CompilationTarget.localOnly, .capture(.tun), .tun(.init(id: UUID(), scope: .dailyIPv4))]
+    #if DEBUG
+    otherTargets += [.tun(.init(id: id, scope: .dualTarget)), .tun(.init(id: id, scope: .checkDefault)),
+                     .tun(.init(id: id, scope: .defaultIPv4))]
+    #endif
+    for target in otherTargets {
+        await #expect(throws: RuntimeFailure.scope) { try await runtime.apply(input(target)) }
+    }
+    #expect(await bridge.stops == 0)
+    // A local-only result cannot establish the grant, even on the correct request.
+    await #expect(throws: RuntimeFailure.failed) { try await runtime.apply(input(.tun(grant))) }
+    #expect(await bridge.stops == 1)
+    #expect(await runtime.status == nil)
+    await #expect(throws: RuntimeFailure.scope) { try await runtime.apply(input(.tun(grant))) }
+}
+
 private actor ProbeBridge: CoreBridge {
+    nonisolated let tunGrant: TUNGrant?
+    init(_ grant: TUNGrant? = nil) { tunGrant = grant }
     enum VendorError: Error { case unexpected }
     static let descriptor = CoreDescriptor(name: "Probe", version: "test")
     static func preview(_ rule: PersonalRule, target: String) -> String? { nil }

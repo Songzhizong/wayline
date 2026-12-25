@@ -1,32 +1,39 @@
+import CWaylineTUN
 import Foundation
 import WaylineProxyService
 
 private final class Endpoint: NSObject, WaylineHelperProtocol {
     let lease: HelperLease
     let dnsLease: DNSLease
+    let supervisor: TUNSupervisor
     let instance: String
     private let lock = NSLock()
+    private let pid: pid_t
+    private var handshakeVersion = 0
     private var deadline: ContinuousClock.Instant?
 
-    init(lease: HelperLease, dnsLease: DNSLease, instance: String) {
+    init(lease: HelperLease, dnsLease: DNSLease, supervisor: TUNSupervisor, pid: pid_t, instance: String) {
         self.lease = lease
         self.dnsLease = dnsLease
+        self.supervisor = supervisor
         self.instance = instance
+        self.pid = pid
     }
 
     func handshake(_ nonce: String, version: Int, reply: @escaping @Sendable (String, Int, Int32, String) -> Void) {
         guard nonce.utf8.count == 36, UUID(uuidString: nonce) != nil,
-              (version == HelperIdentity.version || version == HelperIdentity.dnsVersion) else {
+              (version == HelperIdentity.version || version == HelperIdentity.dnsVersion || version == HelperIdentity.tunVersion) else {
             reply("", HelperIdentity.version, 0, "")
             return
         }
-        lock.withLock { deadline = .now + .seconds(5) }
+        lock.withLock { handshakeVersion = version; deadline = .now + .seconds(5) }
         reply(nonce, version, getpid(), instance)
     }
 
-    private func consume() -> Bool {
+    private func consume(tun: Bool = false) -> Bool {
         lock.withLock {
             defer { deadline = nil }
+            guard tun == (handshakeVersion == HelperIdentity.tunVersion) else { return false }
             return deadline.map { .now < $0 } ?? false
         }
     }
@@ -36,7 +43,7 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
               let decoded = try? JSONDecoder().decode(ProxyPlan.self, from: plan) else {
             return reply(HelperFailure.invalid.rawValue)
         }
-        reply(lease.start(id, plan: decoded))
+        reply(supervisor.whenIdle { lease.start(id, plan: decoded) })
     }
 
     func verify(_ session: String, reply: @escaping @Sendable (Int) -> Void) {
@@ -51,15 +58,26 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
 
     func dns(_ session: String, pid: Int32, port: Int, reply: @escaping @Sendable (Int) -> Void) {
         guard consume(), let id = UUID(uuidString: session) else { return reply(HelperFailure.invalid.rawValue) }
-        reply(dnsLease.update(id: id, pid: pid, port: port))
+        if port == 0 { reply(dnsLease.update(id: id, pid: pid, port: port)) }
+        else { reply(supervisor.whenIdle { dnsLease.update(id: id, pid: pid, port: port) }) }
+    }
+
+    func tun(_ session: String, operation: Int, reply: @escaping @Sendable (Int) -> Void) {
+        guard consume(tun: true), let id = UUID(uuidString: session), let operation = TUNOperation(rawValue: operation)
+        else { return reply(HelperFailure.invalid.rawValue) }
+        reply(supervisor.request(id, pid: pid, operation: operation) {
+            dnsLease.idle && lease.health(drain: false) == 0
+        })
     }
 
     func health(reply: @escaping @Sendable (Int) -> Void) {
-        reply(consume() ? lease.health(drain: false) : HelperFailure.invalid.rawValue)
+        reply(consume() ? supervisor.whenIdle { lease.health(drain: false) } : HelperFailure.invalid.rawValue)
     }
 
     func drain(reply: @escaping @Sendable (Int) -> Void) {
-        reply(consume() && dnsLease.drain() ? lease.health(drain: true) : HelperFailure.busy.rawValue)
+        reply(consume() ? supervisor.whenIdle(drain: true) {
+            dnsLease.drain() ? lease.health(drain: true) : HelperFailure.busy.rawValue
+        } : HelperFailure.invalid.rawValue)
     }
 }
 
@@ -69,13 +87,15 @@ private final class Service: NSObject, NSXPCListenerDelegate {
     let requirement: String
     let lease: HelperLease
     let dnsLease: DNSLease
+    let supervisor: TUNSupervisor
 
-    init(owner: uid_t, requirement: String, lease: HelperLease, dnsLease: DNSLease, installation: UUID) {
+    init(owner: uid_t, requirement: String, lease: HelperLease, dnsLease: DNSLease, supervisor: TUNSupervisor, installation: UUID) {
         instance = installation.uuidString
         self.owner = owner
         self.requirement = requirement
         self.lease = lease
         self.dnsLease = dnsLease
+        self.supervisor = supervisor
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
@@ -89,14 +109,77 @@ private final class Service: NSObject, NSXPCListenerDelegate {
         #endif
         connection.setCodeSigningRequirement(requirement)
         connection.exportedInterface = NSXPCInterface(with: WaylineHelperProtocol.self)
-        connection.exportedObject = Endpoint(lease: lease, dnsLease: dnsLease, instance: instance)
+        connection.exportedObject = Endpoint(lease: lease, dnsLease: dnsLease, supervisor: supervisor, pid: connection.processIdentifier, instance: instance)
         connection.resume()
         return true
     }
 }
 
 @main enum Daemon {
+    #if DEBUG
+    // Keep the recovery process outside the worker that owns the control
+    // socket and directory lock. Never re-execute argv[0] or a client path.
+    private static func supervise(_ session: UUID, uid: uid_t, pid: pid_t, core: String, workerMode: String) -> Int32 {
+        var path = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(getpid(), &path, 4096) > 0 else { return 1 }
+        let binary = URL(fileURLWithPath: path.withUnsafeBufferPointer { String(cString: $0.baseAddress!) })
+        let stage = binary.deletingLastPathComponent()
+        var folder = stat(), file = stat()
+        guard stage.deletingLastPathComponent().path == "/private/var/run",
+              stage.lastPathComponent.hasPrefix("wayline."),
+              lstat(stage.path, &folder) == 0, folder.st_uid == 0,
+              folder.st_mode & S_IFMT == S_IFDIR, folder.st_mode & 0o022 == 0,
+              lstat(binary.path, &file) == 0, file.st_uid == 0,
+              file.st_mode & S_IFMT == S_IFREG, file.st_mode & 0o022 == 0, file.st_nlink == 1
+        else { return 1 }
+        let worker = Process()
+        worker.executableURL = binary
+        worker.arguments = [workerMode, session.uuidString, String(uid), String(pid)]
+        worker.environment = [:]
+        do { try worker.run() } catch { return 1 }
+        worker.waitUntilExit()
+        if worker.terminationReason == .exit && (0...3).contains(worker.terminationStatus) {
+            return worker.terminationStatus
+        }
+        // A crash cannot execute the worker's normal cleanup. Preserve an
+        // unsuccessful start result even when independent recovery succeeds.
+        return wayline_tun_recover(session.uuidString, core) == 0 ? 4 : 3
+    }
+    #endif
+
     static func main() {
+        let args = CommandLine.arguments
+        #if DEBUG
+        // Explicit root grant for the signed development app. Never exposed over
+        // the installed proxy/DNS XPC protocol.
+        if args.count >= 3, let session = UUID(uuidString: args[2]), getuid() == 0, geteuid() == 0 {
+            umask(0o077)
+            if args.count == 3, args[1] == "--recover-tun",
+               let core = try? HelperIdentity.requirement(client: false, core: true) {
+                exit(wayline_tun_recover(session.uuidString, core))
+            }
+            if args.count == 5, ["--single-target", "--dual-target", "--dual-worker", "--default-ipv4", "--default-worker", "--check-default",
+                                 "--scoped-ipv4", "--scoped-worker"].contains(args[1]), let uid = uid_t(args[3]),
+               let pid = pid_t(args[4]), let app = try? HelperIdentity.requirement(client: true),
+               let core = try? HelperIdentity.requirement(client: false, core: true) {
+                let workers = ["--dual-target": "--dual-worker", "--default-ipv4": "--default-worker",
+                               "--scoped-ipv4": "--scoped-worker"]
+                if let worker = workers[args[1]] {
+                    exit(supervise(session, uid: uid, pid: pid, core: core, workerMode: worker))
+                }
+                let scope: TUNScope
+                switch args[1] {
+                case "--single-target": scope = TUN_SINGLE
+                case "--dual-worker": scope = TUN_DUAL
+                case "--scoped-worker": scope = TUN_SCOPED_IPV4
+                case "--default-worker": scope = TUN_DEFAULT_IPV4
+                case "--check-default": scope = TUN_CHECK_DEFAULT
+                default: exit(1)
+                }
+                exit(wayline_tun_start(session.uuidString, uid, pid, app, core, scope))
+            }
+        }
+        #endif
         let root = HelperIdentity.root
         var path = [CChar](repeating: 0, count: 4096)
         guard getuid() == 0, geteuid() == 0, proc_pidpath(getpid(), &path, 4096) > 0,
@@ -104,10 +187,18 @@ private final class Service: NSObject, NSXPCListenerDelegate {
                   HelperIdentity.executable
         else { exit(77) }
         umask(0o077)
+        guard let core = try? HelperIdentity.requirement(client: false, core: true) else { exit(77) }
+        if args.count == 5, args[1] == "--daily-worker", let id = UUID(uuidString: args[2]),
+           let uid = uid_t(args[3]), let pid = pid_t(args[4]), ServiceFiles.installation(owner: uid) != nil,
+           let app = try? HelperIdentity.requirement(client: true) {
+            signal(SIGTERM, SIG_DFL)
+            exit(wayline_tun_start(id.uuidString, uid, pid, app, core, TUN_DAILY_IPV4))
+        }
         let transaction = ProxyTransaction(backend: MacProxyBackend(),
             directory: URL(fileURLWithPath: root + "/Recovery", isDirectory: true))
-        if CommandLine.arguments.dropFirst() == ["--recover"] {
+        if args.dropFirst() == ["--recover"] {
             do {
+                guard wayline_tun_recover_daily(core) == 0 else { throw HelperFailure.tunRecovery }
                 try transaction.recover()
                 print(String(localized: "Wayline 恢复检查完成。", table: "Runtime"))
                 exit(0)
@@ -126,7 +217,8 @@ private final class Service: NSObject, NSXPCListenerDelegate {
         let lease = HelperLease(transaction: transaction, owns: owner.owns)
         lease.tick()
         let dns = DNSLease(owner: owner)
-        let service = Service(owner: uid, requirement: requirement, lease: lease, dnsLease: dns, installation: installation)
+        let supervisor = TUNSupervisor(owner: uid, core: core)
+        let service = Service(owner: uid, requirement: requirement, lease: lease, dnsLease: dns, supervisor: supervisor, installation: installation)
         let listener = NSXPCListener(machServiceName: HelperIdentity.mach)
         listener.setConnectionCodeSigningRequirement(requirement)
         listener.delegate = service
@@ -135,9 +227,11 @@ private final class Service: NSObject, NSXPCListenerDelegate {
         let watch = InstalledFile(path: HelperIdentity.executable)
         let timer = LeaseTimer.start {
             dns.tick()
+            supervisor.tick()
             if watch.isOriginal {
                 lease.tick()
             } else if lease.terminate() == 0 {
+                supervisor.terminate()
                 // SuccessfulExit=false prevents launchd from respawning a removed service.
                 exit(0)
             }
@@ -145,6 +239,7 @@ private final class Service: NSObject, NSXPCListenerDelegate {
         signal(SIGTERM, SIG_IGN)
         let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
         terminate.setEventHandler { @Sendable in
+            supervisor.terminate()
             _ = lease.terminate()
             exit(0)
         }

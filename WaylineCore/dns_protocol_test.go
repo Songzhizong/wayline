@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter/outbound"
 	"github.com/metacubex/mihomo/component/ca"
 	native "github.com/metacubex/mihomo/dns"
 	quic "github.com/metacubex/quic-go"
@@ -87,6 +88,26 @@ func TestDNSProtocolsPlain(t *testing.T) {
 		if truncated.Load() != 3 {
 			t.Fatal("unexpected UDP traffic", truncated.Load())
 		}
+	}
+
+	// Exercise real UDP and TCP sockets on both paths, with the same
+	// truncated answer. No external resolver or system DNS is involved.
+	answers.Store(0)
+	truncated.Store(0)
+	q := new(dns.Msg).SetQuestion("egress.example.org.", dns.TypeA)
+	rs := native.NewResolver(native.Config{Main: []native.NameServer{{Net: "udp", Addr: address, ProxyAdapter: outbound.NewDirect()}}})
+	defer rs.ResetConnection()
+	reply, err := rs.ExchangeContext(t.Context(), q.Copy())
+	if err != nil || len(answerIPs(reply)) != 1 || truncated.Load() != 1 || answers.Load() != 1 {
+		t.Fatal("native DIRECT did not complete UDP to TCP fallback")
+	}
+	loopback, err := net.InterfaceByName("lo0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err = exchangePlain(t.Context(), q, address, dnsInterfaceDialer(loopback.Index, false), nil)
+	if err != nil || len(answerIPs(reply)) != 1 || truncated.Load() != 2 || answers.Load() != 2 {
+		t.Fatal("interface-bound DNS did not complete UDP to TCP fallback")
 	}
 }
 

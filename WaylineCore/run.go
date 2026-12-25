@@ -46,6 +46,7 @@ type runtimePlan struct {
 type localRuntime struct {
 	C.Tunnel
 	delayOnly    bool
+	tunSession   string
 	gate         sync.RWMutex
 	ready        atomic.Bool
 	delays       chan struct{}
@@ -117,7 +118,7 @@ func closeProviders(cfg *runtimePlan) {
 // By-name dialers consult the live proxy map outside the match lock, so a
 // graph containing one must be retired by stopping the entire process.
 func (rt *localRuntime) replace(cfg *runtimePlan) int {
-	if rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
+	if rt.tunSession != "" || rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
 		return 409
 	}
 	// Only inline and compatible providers pass admission. Initialize before
@@ -259,7 +260,10 @@ func (rt *localRuntime) bind() bool {
 	return true
 }
 
-var swiftWorkspace = regexp.MustCompile(`^/private/tmp/wl-[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`)
+const workspaceID = `[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`
+
+var swiftWorkspace = regexp.MustCompile(`^/private/tmp/wl-` + workspaceID)
+var swiftLinks = regexp.MustCompile(`^/private/tmp/wld-` + workspaceID)
 
 // Normally the supervisor owns cleanup. If it died, remove only the known
 // disposable cache under the same private directory and then try rmdir.
@@ -280,6 +284,30 @@ func removeOrphan(dir string, info, copyInfo os.FileInfo, parent int) {
 		}
 	}
 	_ = syscall.Rmdir(dir)
+}
+
+func orphanCleanup(dir string, info os.FileInfo, parent int) func() {
+	var copyInfo os.FileInfo
+	if exe, err := os.Executable(); err == nil {
+		if canonical, err := filepath.EvalSymlinks(exe); err == nil && canonical == filepath.Join(dir, "WaylineCore") {
+			copyInfo, _ = os.Lstat(canonical)
+		}
+	}
+	links := os.Getenv("WAYLINE_DNS_DIR")
+	var original os.FileInfo
+	if os.Getenv("WAYLINE_TUN_SESSION") != "" && swiftLinks.MatchString(links) {
+		original, _ = os.Lstat(links)
+	}
+	return func() {
+		removeOrphan(dir, info, copyInfo, parent)
+		// Both children try after closing their own sockets. Only the last
+		// can remove the empty, per-app directory after a parent crash.
+		if original != nil && os.Getppid() != parent {
+			if now, err := os.Lstat(links); err == nil && os.SameFile(original, now) {
+				_ = syscall.Rmdir(links)
+			}
+		}
+	}
 }
 
 func serveCore(out *json.Encoder, delayOnly bool) string {
@@ -304,13 +332,18 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if _, err := os.Lstat("cache.db"); !os.IsNotExist(err) {
 		return "workspace_failed"
 	}
-	var copyInfo os.FileInfo
-	if exe, err := os.Executable(); err == nil {
-		if canonical, err := filepath.EvalSymlinks(exe); err == nil && canonical == filepath.Join(dir, "WaylineCore") {
-			copyInfo, _ = os.Lstat(canonical)
+	defer orphanCleanup(dir, info, parent)()
+	var grant string
+	if len(os.Args) == 2 && isTUNCommand(os.Args[1]) {
+		var id [36]byte
+		if _, err := io.ReadFull(os.Stdin, id[:]); err != nil || delayOnly || !singleTargetID.Match(id[:]) {
+			return "invalid_input"
 		}
+		grant = string(id[:])
 	}
-	defer removeOrphan(dir, info, copyInfo, parent)
+	if grant != os.Getenv("WAYLINE_TUN_SESSION") {
+		return "invalid_input"
+	}
 	var n uint32
 	if binary.Read(os.Stdin, binary.BigEndian, &n) != nil || n == 0 || n > maxConfig {
 		return "invalid_input"
@@ -406,6 +439,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if !delayOnly {
 		rt.events.record("listeners_ready")
 	}
+	rt.tunSession = grant
 	controller, err := rt.controller(parent)
 	if err != nil {
 		return "controller_failed"
@@ -424,16 +458,34 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		return ""
 	default:
 	}
-	rt.ready.Store(true)
 	ready := map[string]string{"event": "ready", "version": C.Version}
+	var lost, dnsLost <-chan struct{}
+	if grant != "" {
+		target := rt.attach(grant)
+		if target == nil {
+			return "tun_failed"
+		}
+		defer target.close()
+		lost = target.lost
+		listener, closed, err := rt.grantDNS(target)
+		if err != nil {
+			return "dns_grant_failed"
+		}
+		defer listener.Close()
+		dnsLost = closed
+		ready["tunSession"] = grant
+	}
 	if cfg.country {
 		ready["countrySHA256"] = os.Getenv("WAYLINE_COUNTRY_SHA256")
 	}
+	rt.ready.Store(true)
 	if out.Encode(ready) != nil {
 		return "output_failed"
 	}
 	select {
 	case <-sig:
+	case <-lost:
+	case <-dnsLost:
 	case <-done:
 	}
 	return ""

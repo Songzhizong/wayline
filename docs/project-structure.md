@@ -29,7 +29,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Packages/WaylineKit/Sources/WaylineSystemProxy | 应用侧系统代理客户端，负责设置转换、服务管理、升级核验和 DNS 探测 |
 | Packages/WaylineKit/Sources/WaylineNetworkValues | 系统代理和领域层共用的绕过列表解析与 DNS 值类型 |
 | Packages/WaylineKit/Sources/WaylineProxyService | 依赖 WaylineNetworkValues，包含原生网络配置、恢复事务、租约、XPC 和安装记录校验 |
-| Packages/WaylineKit/Sources/WaylineHelper | SwiftPM 可执行目标，依赖 WaylineProxyService，负责签名监听归属核对和独立恢复。由 Scripts/embed-helper.sh 打包，授权后正式版复制到 /Library/Wayline，开发版独立安装到 /Library/WaylineDev |
+| Packages/WaylineKit/Sources/WaylineHelper | SwiftPM 可执行目标，依赖 WaylineProxyService 和 CWaylineTUN，负责签名监听归属核对和独立恢复。TUNSupervisor 管理常驻服务的会话准入、工作进程和恢复。固定目标和 IPv4 默认接管由 CWaylineTUN 执行 utun 交付、路由核验及撤销。由 Scripts/embed-helper.sh 打包，授权后正式版复制到 /Library/Wayline，开发版独立安装到 /Library/WaylineDev |
 | WaylineCore | 固定版本的 mihomo Go Module、离线校验与回环运行入口、开发回归脚本。命令行开发构建默认使用本机架构，可显式构建双架构；正式内核跟随发布包架构，签名后嵌入 Contents/Helpers |
 | Configuration | Xcode 基础、调试、发布配置与命令行应用元数据 |
 | Scripts、Fixtures | 本地开发命令及跨模块样例约定，含独立的[规则校验](development.md#规则校验) |
@@ -49,7 +49,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | NetworkValues | 无包内依赖 |
 | Domain、ProxyService | 各自仅依赖 NetworkValues |
 | SystemProxy | Domain、ProxyService |
-| Helper | ProxyService |
+| Helper | ProxyService、CWaylineTUN |
 | Application | Domain |
 | Persistence | Domain、Application、Yams |
 | RuntimeAPI | Domain、Application |
@@ -57,7 +57,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Runtime、Mock | 各自依赖 Domain、Application、RuntimeAPI、CoreSPI |
 | BridgeMihomo | Domain、Application、RuntimeAPI、CoreSPI、CWaylineHTTP、Yams |
 
-Helper 与主应用通过 XPC 通信。Go 内核作为独立进程由 BridgeMihomo 管理。签名与打包见[分发说明](distribution.md)。
+系统代理、DNS 和基础 TUN 共用签名 XPC 服务。日常 TUN 的启停和续租经 XPC，工作进程通过单次 Unix 套接字向已验证的 WaylineCore 交付描述符。仅 Debug 提供的[单目标验证](../Experiments/TUN/README.md#1d-签名应用单目标验证)、[双目标验证](../Experiments/TUN/README.md#1d-双目标实机验证)和[现有方案验收](../Experiments/TUN/README.md#1d-开发版现有方案验收)由临时 Helper 通过独立的 Unix 套接字向 WaylineCore 交付描述符。Go 内核作为独立进程由 BridgeMihomo 管理。签名与打包见[分发说明](distribution.md)。
 
 ## 应用装配与数据流
 

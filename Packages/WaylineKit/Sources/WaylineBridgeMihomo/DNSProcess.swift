@@ -1,3 +1,4 @@
+import WaylineRuntimeAPI
 import Darwin
 import Foundation
 import os
@@ -142,13 +143,17 @@ public actor DNSProcess {
     public var pid: Int32 { child?.process.processIdentifier ?? 0 }
 
     public func send(_ request: DNSRequest) async throws -> DNSResponse {
+        try await send(request, tunGrant: nil)
+    }
+
+    func send(_ request: DNSRequest, tunGrant: TUNGrant?) async throws -> DNSResponse {
         try Task.checkCancellation()
         if request.op == "start" || request.op == "probe" || (request.op == "measure" && child == nil) {
             guard child == nil else { throw DNSIssue(String(localized: "已有 DNS 服务运行。", table: "DNS")) }
             let contents = Bundle.main.bundleURL.appending(path: "Contents")
             let hash = try Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))
             child = try Child.launch(contents.appending(path: "Helpers/WaylineCore"), digest: hash,
-                                     lockDirectory: nil, country: nil, delayOnly: false, dns: true, probeDirectory: probeDirectory)
+                                     lockDirectory: nil, country: nil, delayOnly: false, tunGrant: tunGrant, dns: true, probeDirectory: probeDirectory)
             ownsListeners = request.op == "start"
         }
         guard let child else { throw DNSIssue(String(localized: "DNS 服务未启动。", table: "DNS")) }

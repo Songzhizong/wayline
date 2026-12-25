@@ -119,6 +119,7 @@ func helperLease(_ event: String) {
     #expect(HelperIdentity.coreID == "local.wayline.core.dev")
     #expect(HelperIdentity.mach == "local.wayline.helper.dev.proxy")
     #expect(HelperIdentity.executable == "/Library/WaylineDev/WaylineDevSvc")
+    #expect(HelperIdentity.tunDirectory == "/private/var/run/local.wayline.tun.dev")
     #expect(HelperIdentity.plist == "/Library/LaunchDaemons/local.wayline.helper.dev.plist")
     #expect(!HelperFailure.installation.localizedDescription.contains("应用程序"))
     #else
@@ -127,6 +128,7 @@ func helperLease(_ event: String) {
     #expect(HelperIdentity.coreID == "local.wayline.core")
     #expect(HelperIdentity.mach == "local.wayline.helper.proxy")
     #expect(HelperIdentity.executable == "/Library/Wayline/WaylineHelper")
+    #expect(HelperIdentity.tunDirectory == "/private/var/run/local.wayline.tun.release")
     #expect(HelperIdentity.plist == "/Library/LaunchDaemons/local.wayline.helper.plist")
     #endif
 }

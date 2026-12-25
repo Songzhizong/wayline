@@ -254,40 +254,6 @@
         }
       }
     },
-    "TUN 尚未开放。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN is not open yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN 尚未开放。"
-          }
-        }
-      }
-    },
-    "TUN 尚未开放。取消勾选后可使用系统代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN is not open yet. After unchecking, you can use the system proxy."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN 尚未开放。取消勾选后可使用系统代理。"
-          }
-        }
-      }
-    },
     "exitInspection.flag.proxy" : {
       "comment" : "Column showing whether a data provider classifies the IP address as a proxy.",
       "localizations" : {
@@ -624,23 +590,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭接管"
-          }
-        }
-      }
-    },
-    "关闭系统代理时保留此选择，下次开启时恢复 TUN 模式。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep this option when closing the system proxy, and restore the TUN mode the next time it is turned on."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭系统代理时保留此选择，下次开启时恢复 TUN 模式。"
           }
         }
       }
@@ -1403,23 +1352,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "期望 HTTP 状态码"
-          }
-        }
-      }
-    },
-    "未接管 · " : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inactive · "
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未接管 · "
           }
         }
       }
@@ -2222,23 +2154,6 @@
         }
       }
     },
-    "请先关闭系统代理" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please turn off the system proxy first"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先关闭系统代理"
-          }
-        }
-      }
-    },
     "请先切换或清除当前配置。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2591,6 +2506,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "，当前会话保持运行"
+          }
+        }
+      }
+    },
+    "请先停止网络接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop network capture first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止网络接管"
+          }
+        }
+      }
+    },
+    "当前版本不支持 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN is unavailable in this build."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前版本不支持 TUN。"
+          }
+        }
+      }
+    },
+    "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN captures system-wide IPv4 traffic on its own. Use either System Proxy or TUN, one at a time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。"
           }
         }
       }

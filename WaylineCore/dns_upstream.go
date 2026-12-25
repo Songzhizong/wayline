@@ -110,6 +110,17 @@ func validReply(m, reply *dns.Msg) bool {
 		strings.EqualFold(reply.Question[0].Name, m.Question[0].Name) && reply.Question[0].Qtype == m.Question[0].Qtype && reply.Question[0].Qclass == m.Question[0].Qclass
 }
 
+func (c *dnsConfig) plain(ctx context.Context, m *dns.Msg, addr string, current func() bool) (*dns.Msg, error) {
+	if c.egress == nil {
+		return exchangePlain(ctx, m, addr, nil, current)
+	}
+	d, err := c.egress.dialer(addr)
+	if err != nil {
+		return nil, err
+	}
+	return exchangePlain(ctx, m, addr, d, func() bool { return c.egress.current() && (current == nil || current()) })
+}
+
 func plainDNS(ctx context.Context, m *dns.Msg, addr string) (*dns.Msg, error) {
 	return exchangePlain(ctx, m, addr, nil, nil)
 }
@@ -211,7 +222,7 @@ func (c *dnsConfig) serverIPs(ctx context.Context, host, pins string, current fu
 	query := c.bootstrapQuery
 	if query == nil {
 		query = func(ctx context.Context, q *dns.Msg, addr string) (*dns.Msg, error) {
-			return exchangePlain(ctx, q, addr, nil, current)
+			return c.plain(ctx, q, addr, current)
 		}
 	}
 	servers := words(c.Bootstrap)
@@ -226,6 +237,9 @@ func (c *dnsConfig) serverIPs(ctx context.Context, host, pins string, current fu
 		var reply *dns.Msg
 		var err error
 		if strings.HasPrefix(ip, "vpn:") {
+			if c.egress != nil {
+				continue
+			}
 			reply, err = vpnDNS(ctx, msg, ip[4:])
 		} else if net.ParseIP(ip) != nil {
 			reply, err = query(ctx, msg, net.JoinHostPort(ip, "53"))
@@ -258,6 +272,10 @@ func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, repor
 func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServer, report *dnsReport, current func() bool) (*dns.Msg, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if c.egress != nil {
+		policy := current
+		current = func() bool { return c.egress.current() && policy() }
 	}
 	if !current() || (s.Route != "direct" && (s.Transport == "UDP" || s.Transport == "DoQ")) {
 		report.finish(report.begin(s, "proxy"), dnsFailure{kind: "route"})
@@ -358,14 +376,18 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 		}
 		if s.Transport == "UDP" {
 			trace.stage("response")
-			return exchangePlain(ctx, m, address, nil, current)
+			return c.plain(ctx, m, address, current)
 		}
 		trace.stage("quic")
-		return queryQUIC(ctx, m, host, address, trace, s.roots, current)
+		return c.queryQUIC(ctx, m, host, address, trace, s.roots, current)
 	}
 	dial := func(ctx context.Context, probe *dnsTrace) (net.Conn, error) {
 		if s.Route == "direct" {
-			conn, err := new(net.Dialer).DialContext(ctx, "tcp", address)
+			d, err := c.egress.dialer(address)
+			if err != nil {
+				return nil, err
+			}
+			conn, err := d.DialContext(ctx, "tcp", address)
 			if err == nil {
 				probe.connected(nil)
 			}
@@ -446,8 +468,32 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 	r, _, err := (&dns.Client{Net: "tcp", Timeout: dnsAttempt}).ExchangeWithConnContext(ctx, m, &dns.Conn{Conn: conn})
 	return r, err
 }
-func queryQUIC(ctx context.Context, m *dns.Msg, host, address string, trace *dnsTrace, roots *x509.CertPool, current func() bool) (*dns.Msg, error) {
-	session, err := quic.DialAddr(ctx, address, &qtls.Config{ServerName: host, RootCAs: roots, NextProtos: []string{"doq"}}, nil)
+func (c *dnsConfig) queryQUIC(ctx context.Context, m *dns.Msg, host, address string, trace *dnsTrace, roots *x509.CertPool, current func() bool) (*dns.Msg, error) {
+	tlsConfig := &qtls.Config{ServerName: host, RootCAs: roots, NextProtos: []string{"doq"}}
+	var session *quic.Conn
+	var err error
+	if c.egress == nil {
+		session, err = quic.DialAddr(ctx, address, tlsConfig, nil)
+	} else {
+		d, err := c.egress.dialer(address)
+		if err != nil {
+			return nil, err
+		}
+		remote, err := net.ResolveUDPAddr("udp4", address)
+		if err != nil {
+			return nil, err
+		}
+		lc := net.ListenConfig{Control: d.Control}
+		pc, err := lc.ListenPacket(ctx, "udp4", ":0")
+		if err != nil {
+			return nil, err
+		}
+		defer pc.Close()
+		session, err = quic.Dial(ctx, pc, remote, tlsConfig, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

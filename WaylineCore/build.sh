@@ -22,10 +22,16 @@ case "${1:-}" in
     *) exit 64 ;;
 esac
 identity="$(python3 -I ../Scripts/signing.py --initialize)"
+tags=
+coreID=local.wayline.core
+if [[ -n "$debug_slice" || ( $# == 0 && "${CONFIGURATION:-Debug}" != Release && "${WAYLINE_CONFIGURATION:-debug}" == debug ) ]]; then
+    tags=wayline_debug
+    coreID=local.wayline.core.dev
+fi
 if [[ $# == 0 || -n "$debug_slice" ]]; then
     python3 -I source.py --vendor
     for arch in "${slices[@]}"; do
-        GOARCH="$arch" go build -mod=vendor -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
+        GOARCH="$arch" go build -tags="$tags" -mod=vendor -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
     done
     if [[ -n "$debug_slice" ]]; then
         mv "$work/WaylineCore-${slices[0]}" "$work/WaylineCore"
@@ -37,11 +43,6 @@ else
     python3 -I source.py "$work/source"
     "$work/source/WaylineCore/compile.sh" "$1"
     mv "$work/source/WaylineCore/WaylineCore" "$work/WaylineCore"
-fi
-
-coreID=local.wayline.core
-if [[ -n "$debug_slice" || ( $# == 0 && "${CONFIGURATION:-Debug}" != Release && "${WAYLINE_CONFIGURATION:-debug}" == debug ) ]]; then
-    coreID=local.wayline.core.dev
 fi
 codesign --force -i "$coreID" --timestamp=none --sign "$identity" "$work/WaylineCore"
 codesign --verify --strict --all-architectures -R="certificate leaf = H\"$identity\"" "$work/WaylineCore"

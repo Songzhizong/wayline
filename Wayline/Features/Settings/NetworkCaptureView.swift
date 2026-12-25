@@ -13,8 +13,8 @@ struct NetworkCaptureView: View {
 
     private func sectionHeader(_ mode: CaptureMode) -> some View {
         WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
-            if model.capture == mode {
-                WaylineTag(String(localized: "已选择"), kind: .highlighted)
+            if model.settings.activeCapture == mode {
+                WaylineTag(String(localized: "使用中"), kind: .highlighted)
             }
         } actions: {
             if mode == .system {
@@ -39,10 +39,14 @@ struct NetworkCaptureView: View {
                 VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
                     Text("网络接管").font(theme.fonts.pageTitle).padding(.bottom, 5)
                     WaylineSettingsSection("接管方式", symbol: "network", spacing: theme.metrics.small, actions: {
-                        Toggle("TUN 模式", isOn: $model.prefersTUN).waylineSwitch(.compact)
-                            .disabled(!model.canToggleTUN)
-                            .help(model.tunHelp)
-                            .setting(.capture)
+                        HStack(spacing: theme.metrics.cardGap) {
+                            Toggle("系统代理", isOn: $model.systemProxyEnabled).waylineSwitch(.compact)
+                                .disabled(!model.canToggle(.system))
+                            Toggle("TUN 模式", isOn: $model.tunEnabled).waylineSwitch(.compact)
+                                .disabled(!model.canToggle(.tun))
+                                .help(model.captureHelp)
+                                .setting(.capture)
+                        }
                     }) {
                         if model.settings.issues.contains(where: { $0.id == .capture }) {
                             HStack {
@@ -50,12 +54,16 @@ struct NetworkCaptureView: View {
                                 Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
                                     .buttonStyle(.waylineSecondary).controlSize(.regular)
                             }
-                        } else if model.installation?.mode == .local {
+                        } else if !model.power.capturing && (model.installation?.mode == .local ||
+                                  model.power.localRuntime && !model.power.supportsTUN && model.capture == .tun) {
                             Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
                                 .buttonStyle(.waylineSecondary).controlSize(.regular)
                         }
-                        Text(String(localized: "在概览或菜单栏勾选「系统代理」开始接管，取消勾选时保留 TUN 偏好。", table: "Settings") + (model.power.localRuntime ? SimulationNotice.network : String(localized: "模拟运行，未接管网络。", table: "Settings")))
-                            .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                        Text(model.runtimeNotice).font(theme.fonts.label)
+                        if let issue = model.local?.message ?? model.local?.capture?.warning, issue != model.runtimeNotice {
+                            Text(issue).font(theme.fonts.compactBody).foregroundStyle(theme.colors.error)
+                        }
+                        Text(model.captureHelp).font(theme.fonts.compactBody).foregroundStyle(.secondary)
                     }
                     BypassCard(editor: editor)
                     sectionHeader(.system)

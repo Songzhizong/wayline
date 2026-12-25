@@ -3,11 +3,17 @@ import Observation
 import WaylineApplication
 import WaylineDomain
 import WaylineRuntimeAPI
+import WaylineSystemProxy
 
 @MainActor @Observable
 final class LocalProxy {
     let capture: SystemCapture?
-    let engine: any RuntimeService
+    private let localEngine: any RuntimeService
+    private var tunEngine: (any RuntimeService)?
+    var engine: any RuntimeService { tunEngine ?? localEngine }
+    private(set) var usingTUN = false
+    private var tunNetwork: DNSNetwork?
+    private var makeTUN: (@MainActor (TUNGrant) throws -> any RuntimeService)?
     private weak var model: OverviewModel?
     private let sources: SubscriptionStore
     private let logs: LogJournal
@@ -43,7 +49,7 @@ final class LocalProxy {
 
     init(_ engine: any RuntimeService, _ model: OverviewModel, _ sources: SubscriptionStore, _ logs: LogJournal, capture: SystemCapture? = nil) {
         self.capture = capture
-        self.engine = engine
+        self.localEngine = engine
         self.model = model
         self.sources = sources
         self.logs = logs
@@ -68,9 +74,24 @@ final class LocalProxy {
         model.power.restartLocal = { [weak self] in self?.schedule(restart: true) }
         model.connections.requestClose = { [weak self] ids in
             Task {
-                do { try await engine.close(ids) }
+                do { try await self?.engine.close(ids) }
                 catch { self?.message = String(localized: "断开连接失败，请刷新后重试。", table: "Runtime") }
             }
+        }
+    }
+
+    func connectTUN(_ make: @escaping AppEnvironment.TUNFactory, dns: DNSModel) {
+        guard capture != nil else { return }
+        makeTUN = { [weak self, weak dns] grant in
+            guard let self, let dns else { throw CancellationError() }
+            let (settings, network) = try dns.tunSnapshot()
+            tunNetwork = network
+            return make(grant, settings, network)
+        }
+        model?.power.launchTUN = { [weak self] in
+            guard let self else { throw CancellationError() }
+            usingTUN = true
+            try await start()
         }
     }
 
@@ -187,6 +208,11 @@ final class LocalProxy {
     }
 
     private func start() async throws {
+        guard capture?.uncertain != true || capture?.lastFailure != .tunRecovery else {
+            usingTUN = false
+            throw HelperFailure.tunRecovery
+        }
+        let previousFailure = !usingTUN && model?.power.restoringLocalAfterTUN == true ? message : nil
         applying = true
         defer { applying = false }
         message = nil
@@ -203,6 +229,7 @@ final class LocalProxy {
                 }
             }
             try Task.checkCancellation()
+            if let previousFailure { message = previousFailure }
             monitor = Task { [weak self] in await self?.watch() }
         } catch {
             await stop()
@@ -215,6 +242,8 @@ final class LocalProxy {
 
     private func reason(_ error: Error) -> String {
         switch error {
+        case let e as DNSIssue: e.localizedDescription
+        case let e as HelperFailure: e.localizedDescription
         case ResourceFailure.unavailable: String(localized: "无法加载配置所需的集合或规则集，请检查来源、权限和格式。", table: "Runtime")
         case let e as CompilationDiagnostic: e.message
         case let e as RuntimeFailure: e.localizedDescription
@@ -361,32 +390,60 @@ final class LocalProxy {
         let login = try await model.settings.runtimeLogin()
         try Task.checkCancellation()
         guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
+              (!usingTUN || saved.tun == model.settings.settings.tun),
               saved.kernel == model.settings.settings.kernel else { throw RuntimeFailure.invalid }
         // An issued write must finish verification. If only the network
         // changed, revalidate the same input on the new network before
         // accepting it. Never repeat a requested restart after it succeeded.
+        if usingTUN {
+            guard let makeTUN, let capture, !capture.uncertain else { throw HelperFailure.tunRecovery }
+            let grant = TUNGrant(id: UUID(), scope: .dailyIPv4)
+            let next = try makeTUN(grant)
+            // Full graph changes retire the previous DNS mapping and lease.
+            // Never replay a grant or reuse the old core after a restart.
+            if let previous = tunEngine {
+                await capture.stop()
+                await previous.stop()
+                status = nil
+                model.settings.runningListeners = nil
+                guard !capture.uncertain else { throw HelperFailure.tunRecovery }
+            }
+            try Task.checkCancellation()
+            guard usingTUN, !tearingDown else { throw CancellationError() }
+            tunEngine = next
+            model.exitIP.fetch = AppEnvironment.exitFetch(next)
+            try await capture.prepareTUN(grant.id)
+            try Task.checkCancellation()
+        }
         var needsRestart = restart
         let result: RuntimeStatus
         while true {
             let network = networkRevision
             let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
+                settings: saved, target: engine.tunGrant.map(CompilationTarget.tun) ?? .localOnly, login: login, outletRegions: outletRegions,
                 networkRevision: network, dnsPrimary: primary)
             let verified: RuntimeStatus
             do {
                 verified = try await engine.apply(input, profile: profile, labels: labels, restart: needsRestart) { @MainActor [weak self] in
                     guard let self else { return false }
-                    return networkRevision == network && model.isCurrent(stamp, store: sources) &&
+                    return (usingTUN || networkRevision == network) && model.isCurrent(stamp, store: sources) &&
                         !tearingDown && !model.power.stopping
                 }
-            } catch is CancellationError where network != networkRevision && !Task.isCancelled &&
+            } catch is CancellationError where !usingTUN && network != networkRevision && !Task.isCancelled &&
                 !tearingDown && !model.power.stopping && model.isCurrent(stamp, store: sources) {
                 continue
             }
             try Task.checkCancellation()
             guard !tearingDown, !model.power.stopping,
                   saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
-            if network == networkRevision || !model.isCurrent(stamp, store: sources) {
+            if let id = tunEngine?.tunGrant?.id {
+                guard verified.session == id, let capture else { throw RuntimeFailure.mismatch }
+                try verifyTUNNetwork()
+                try await capture.verifyTUN(id)
+                try Task.checkCancellation()
+                guard await engine.status?.session == id else { throw RuntimeFailure.unavailable }
+            }
+            if usingTUN || network == networkRevision || !model.isCurrent(stamp, store: sources) {
                 result = verified
                 break
             }
@@ -403,7 +460,7 @@ final class LocalProxy {
         }
         self.outletRegions = outletRegions
         status = result
-        if model.power.capturing { await capture?.reconcile(result.listeners) }
+        if model.power.capturing && !usingTUN { await capture?.reconcile(result.listeners) }
         try Task.checkCancellation()
         message = nil
         model.settings.runningListeners = ListenerPorts(result.listeners)
@@ -415,6 +472,16 @@ final class LocalProxy {
     @ObservationIgnored private var automaticTest: Task<Void, Never>?
 
     private(set) var networkRevision = UUID()
+
+    // Adding our own utun changes the path revision. Recheck the actual
+    // resolver bindings instead of replaying a single-use grant. The worker
+    // independently checks physical interfaces and route ownership.
+    private func verifyTUNNetwork() throws {
+        guard let tunNetwork else { throw RuntimeFailure.unavailable }
+        var current = try MacDNS.current()
+        current.tunnels = tunNetwork.tunnels
+        guard current == tunNetwork else { throw RuntimeFailure.unavailable }
+    }
 
     func networkChanged() {
         networkRevision = UUID()
@@ -453,8 +520,14 @@ final class LocalProxy {
                 guard !Task.isCancelled else { return }
                 if model.power.capturing, !applying, ContinuousClock.now >= nextCheck {
                     nextCheck = .now.advanced(by: .seconds(3))
-                    await capture?.reconcile(sample.status.listeners)
-                    await capture?.verify()
+                    if let id = tunEngine?.tunGrant?.id {
+                        guard sample.status.session == id, let capture else { throw RuntimeFailure.mismatch }
+                        try verifyTUNNetwork()
+                        try await capture.verifyTUN(id)
+                    } else {
+                        await capture?.reconcile(sample.status.listeners)
+                        await capture?.verify()
+                    }
                     guard !Task.isCancelled else { return }
                 }
                 if previous?.0 != sample.status.session {
@@ -462,7 +535,7 @@ final class LocalProxy {
                     baseline = (0, 0)
                 }
                 totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
-                if sample.status.revision == status?.revision {
+                if engine.tunGrant == nil, sample.status.revision == status?.revision {
                     model.checks.refresh(model)
                     checkMeasurements(model)
                 }
@@ -504,6 +577,13 @@ final class LocalProxy {
                 failures += 1
                 message = String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime")
                 if failures >= 3 || error as? RuntimeFailure == .unavailable {
+                    if usingTUN {
+                        await stop()
+                        model.power.terminated()
+                        message = String(localized: "TUN 已中断，请检查网络和系统服务后重新开启。", table: "Runtime")
+                        model.installation?.notifyFailure()
+                        return
+                    }
                     if model.power.capturing, ContinuousClock.now >= retryAfter {
                         retryAfter = .now.advanced(by: .seconds(60))
                         await capture?.suspend()
@@ -541,6 +621,12 @@ final class LocalProxy {
         await revocation?.value
         await engine.stop()
         guard token == stopID else { return }
+        if usingTUN {
+            usingTUN = false
+            tunEngine = nil
+            tunNetwork = nil
+            model?.exitIP.fetch = AppEnvironment.exitFetch(localEngine)
+        }
         tearingDown = false
         model?.connections.publish([])
         model?.settings.runningListeners = nil

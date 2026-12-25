@@ -39,6 +39,7 @@ stopped() {
     local job=0 proc=0
     launchctl print "$label" >/dev/null 2>&1 || job=$?
     pgrep -U 0 -x WaylineHelper >/dev/null 2>&1 || proc=$?
+    absent /private/var/run/local.wayline.tun.release/session || die 'TUN 恢复记录仍在，请完成恢复后重试。'
     [[ "$job:$proc" == 113:1 ]] || die '请先恢复网络，在「登录项与扩展」停用旧 WaylineHelper，确认任务及进程均已退出。'
 }
 protected() {

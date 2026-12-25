@@ -172,7 +172,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             }
         }
         let state = menu.note("")
-        state.isHidden = model.local != nil && model.power.phase != .failed
+        state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled
         if let warning = model.local?.capture?.warning { menu.note(warning) }
         if let message = model.local?.message { menu.note(message) }
         notices()
@@ -228,12 +228,12 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         }
         let proxy = menu.captureCommand(String(localized: "系统代理")) { [weak self] in
             guard let self else { return }
-            model.captureEnabled.toggle()
+            model.systemProxyEnabled.toggle()
             presentIfNeeded()
         }
         let tun = menu.captureCommand(String(localized: "TUN 模式")) { [weak self] in
             guard let self else { return }
-            model.prefersTUN.toggle()
+            model.tunEnabled.toggle()
             presentIfNeeded()
         }
         let line = NSMenuItem.separator()
@@ -250,16 +250,17 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             let starting: Bool
             if case .starting = power.phase { starting = true } else { starting = false }
             let busy = starting || store.checkingPorts
-            state.isHidden = model.local != nil && power.phase != .failed
+            state.isHidden = model.local != nil && power.phase != .failed && !model.tunEnabled
             if !state.isHidden { state.title = model.statusTitle + " · " + model.runtimeNotice }
             cancel.isHidden = !busy
             cancel.title = store.checkingPorts ? String(localized: "取消检测") : String(localized: "取消启动")
-            proxy.state = model.captureEnabled ? .on : .off
-            proxy.isEnabled = model.canToggleCapture
+            proxy.state = model.systemProxyEnabled ? .on : .off
+            proxy.isEnabled = model.canToggle(.system)
+            proxy.toolTip = model.tunEnabled ? model.captureHelp : nil
             (proxy.view as? MenuCommandView)?.syncState()
-            tun.state = model.prefersTUN ? .on : .off
-            tun.isEnabled = model.canToggleTUN
-            tun.toolTip = model.tunHelp
+            tun.state = model.tunEnabled ? .on : .off
+            tun.isEnabled = model.canToggle(.tun)
+            tun.toolTip = model.captureHelp
             (tun.view as? MenuCommandView)?.syncState()
             start.isHidden = power.phase != .stopped && power.phase != .failed
             start.isEnabled = model.canChangeCapture
@@ -309,7 +310,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             menu.note(String(localized: "设置读取失败，请打开管理面板恢复设置", table: "MenuBar"))
         } else if let notice = store.startupNotice {
             menu.note(notice.message)
-        } else if model.power.phase == .failed {
+        } else if model.power.phase == .failed && model.local?.message == nil && model.local?.capture?.warning == nil {
             menu.note(model.power.failedLocalStart ? String(localized: "本地代理启动失败，请重试", table: "MenuBar") : String(localized: "模拟引擎启动失败，请重试", table: "MenuBar"))
         }
     }

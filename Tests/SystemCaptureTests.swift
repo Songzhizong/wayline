@@ -10,6 +10,12 @@ private actor IsolatedCaptureClient: CaptureClient {
     nonisolated let network = OSAllocatedUnfairLock(initialState: 0)
     var changed = false
     var healthFailure: HelperFailure?
+    var tunOperations: [(UUID, TUNOperation)] = []
+    func verifyTUNInstallation() {}
+    func tun(_ id: UUID, operation: TUNOperation) throws {
+        tunOperations.append((id, operation))
+        if operation == .stop, changed { throw HelperFailure.tunRecovery }
+    }
     func failHealth(_ failure: HelperFailure?) { healthFailure = failure }
     func health() throws { if let healthFailure { throw healthFailure } }
     var maintenance: [String] = []
@@ -65,6 +71,30 @@ private extension MenuSessionTests {
             throw Failure("恢复警告被权限状态覆盖，或隔离界面意外开放服务操作")
         }
 
+        try await tunMenuControls()
+
+        let tunClient = IsolatedCaptureClient()
+        let tunCapture = SystemCapture(client: tunClient)
+        try await tunCapture.prepareTUN(id)
+        guard !tunCapture.hasLease else { throw Failure("内核未就绪就显示 TUN 已生效") }
+        do {
+            try await tunCapture.verifyTUN(UUID())
+            throw Failure("接受了错误的 TUN 会话")
+        } catch HelperFailure.expired {}
+        try await tunCapture.verifyTUN(id)
+        guard tunCapture.tunActive, tunCapture.hasLease else { throw Failure("未发布已核验的会话") }
+        await tunCapture.stop()
+        guard !tunCapture.hasLease, !tunCapture.uncertain, await tunClient.operations.isEmpty,
+              await tunClient.tunOperations.map({ $0.1 }) == [.start, .renew, .stop] else {
+            throw Failure("TUN 未独立启停")
+        }
+        let another = UUID()
+        try await tunCapture.prepareTUN(another)
+        try await tunCapture.verifyTUN(another)
+        await tunClient.externalEdit()
+        await tunCapture.stop()
+        guard tunCapture.uncertain, !tunCapture.hasLease else { throw Failure("恢复失败未提示") }
+
         let repairClient = IsolatedCaptureClient()
         let repair = SystemCapture(client: repairClient)
         await repairClient.failHealth(.version)
@@ -102,6 +132,47 @@ private extension MenuSessionTests {
         }
     }
 
+    static func tunMenuControls() async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        environment.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let menu = WaylineMenu(session: session)
+        model.settings.update { $0.proxy.keepRunningWhenDisabled = false }
+        model.power.launchTUN = {
+            let id = UUID()
+            try await capture.prepareTUN(id)
+            try await capture.verifyTUN(id)
+        }
+        // TUN support changes the bypass input. Finish composition before mocking a running core.
+        try await waitFor("TUN 菜单测试配置未就绪") {
+            model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions)
+        }
+        try menu.pressCapture("TUN 模式")
+        try await waitFor("菜单未独立启动 TUN") { model.power.usingTUN && model.tunEnabled }
+        guard !model.systemProxyEnabled, !model.canToggle(.system), model.canToggle(.tun),
+              capture.tunActive, model.runtimeNotice == capture.notice else {
+            throw Failure("TUN 运行状态未同步")
+        }
+        model.systemProxyEnabled = true
+        model.systemProxyEnabled = false
+        guard model.tunEnabled && !model.power.stopping else { throw Failure("系统代理开关干扰了 TUN") }
+        try menu.pressCapture("TUN 模式")
+        await model.power.waitUntilStopped()
+        guard model.power.phase == .stopped, !model.tunEnabled, !model.systemProxyEnabled,
+              model.canToggle(.system), model.canToggle(.tun), !capture.hasLease,
+              await client.operations.isEmpty, await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop] else {
+            throw Failure("菜单关闭 TUN 未恢复或触发了系统代理")
+        }
+        model.power.launchTUN = { throw HelperFailure.tunConflict }
+        model.tunEnabled = true
+        try await waitFor("未报告 TUN 启动失败") { model.power.phase == .failed }
+        guard !model.tunEnabled, !model.systemProxyEnabled, model.canToggle(.system), model.canToggle(.tun),
+              await client.operations.isEmpty else { throw Failure("TUN 失败后开关状态错误") }
+    }
+
     static func systemCapture(port: Int) async throws {
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
@@ -129,14 +200,12 @@ private extension MenuSessionTests {
         }
         try await waitFor("测试配置未就绪") { model.effective != nil }
         model.settings.update { $0.proxy.mixedPort.port = port }
-        model.prefersTUN = true
-        guard !model.prefersTUN, !model.canToggleTUN else { throw Failure("真实内核不应启用 TUN") }
+        model.tunEnabled = true
+        guard !model.tunEnabled, !model.canToggle(.tun) else { throw Failure("未注入 TUN 工厂的环境不应启用 TUN") }
         model.settings.update { $0.captureMode = CaptureMode.tun.rawValue }
-        guard model.prefersTUN, model.canToggleTUN, !model.canToggleCapture else {
-            throw Failure("旧 TUN 偏好应允许取消，不能误启动普通系统代理")
+        guard !model.tunEnabled, !model.canToggle(.tun), model.canToggle(.system), !model.systemProxyEnabled else {
+            throw Failure("旧 TUN 偏好不能标记接管中或阻止独立开启系统代理")
         }
-        try menu.invoke("TUN 模式")
-        guard !model.prefersTUN, model.power.phase == .stopped else { throw Failure("清除 TUN 偏好意外启动了代理") }
         try menu.invoke("系统代理")
         try await waitFor("接管未通过") { model.power.capturing }
         guard installation.mode == .system else { throw Failure("菜单接管后仍保留仅本地记录") }

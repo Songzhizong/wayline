@@ -4,6 +4,7 @@ import ServiceManagement
 import os
 
 private enum Command: Sendable {
+    case tun(UUID, TUNOperation)
     case dns(UUID,Int32,Int), health, drain, start(UUID, Data), stop(UUID), verify(UUID)
 }
 
@@ -29,12 +30,14 @@ private final class Exchange: @unchecked Sendable {
         connection.resume()
         try await withCheckedThrowingContinuation { callback in
             continuation.withLock { $0 = callback }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { [self] in finish(.timeout) }
+            let timeout: Double = if case .tun(_, .stop) = command { 26 } else { 10 }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in finish(.timeout) }
             guard let remote = connection.remoteObjectProxyWithErrorHandler({ [self] _ in finish(.unavailable) })
                     as? WaylineHelperProtocol else { return finish(.unavailable) }
             let nonce = UUID().uuidString
             let expected: Int
-            if case .dns = command { expected = HelperIdentity.dnsVersion } else { expected = HelperIdentity.version }
+            if case .tun = command { expected = HelperIdentity.tunVersion }
+            else if case .dns = command { expected = HelperIdentity.dnsVersion } else { expected = HelperIdentity.version }
             remote.handshake(nonce, version: expected) { [self] echo, version, pid, instance in
                 guard version == expected else { return finish(.incompatibleProtocol) }
                 guard echo == nonce, UUID(uuidString: instance) == installation, pid > 1,
@@ -48,6 +51,7 @@ private final class Exchange: @unchecked Sendable {
                     finish(result == 0 ? nil : HelperFailure(rawValue: result) ?? .unavailable)
                 }
                 switch command {
+                case .tun(let id, let op): remote.tun(id.uuidString, operation: op.rawValue, reply: reply)
                 case .dns(let id, let pid, let port): remote.dns(id.uuidString, pid: pid, port: port, reply: reply)
                 case .health: remote.health(reply: reply)
                 case .drain: remote.drain(reply: reply)
@@ -98,6 +102,9 @@ public actor HelperClient {
         let state = registration
         let target = try state.target()
         switch command {
+        case .tun(_, .start):
+            try state.requirePermission()
+            try verifyTUNInstallation()
         case .health, .start, .dns:
             #if !DEBUG
             try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
@@ -106,7 +113,7 @@ public actor HelperClient {
             #endif
             if case .dns(_, _, let port) = command, port != 0 { try state.requirePermission() }
             if case .start = command { try state.requirePermission() }
-        case .stop, .drain, .verify: break
+        case .stop, .drain, .verify, .tun: break
         }
         do {
             try await Exchange().run(command, installation: target)
@@ -115,6 +122,18 @@ public actor HelperClient {
             if case .pending = registration { throw HelperFailure.approval }
             throw HelperFailure.unavailable
         }
+    }
+
+    public func verifyTUNInstallation() throws {
+        try requireInstalledApp()
+        try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
+                              bundled: Bundle.main.bundleURL.appending(path: "Contents/Helpers/" + HelperIdentity.name),
+                              requirement: HelperIdentity.requirement(client: false))
+    }
+
+    public func tun(_ id: UUID, operation: TUNOperation) async throws {
+        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        try await request(.tun(id, operation))
     }
 
     public func dns(_ session: UUID, pid: Int32, port: Int) async throws {

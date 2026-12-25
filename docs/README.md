@@ -10,6 +10,7 @@
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
+| TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
 | 解析策略、分域和查询记录 | [DNS 管理](dns.md) | [诊断详情](dns.md#诊断详情) |
 | 偏好、认证、启动策略与日志 | [设置中心](settings-center.md) | [异常恢复](settings-center.md#异常恢复与退出保护) |
 | 构建、签名、本地化与数据目录 | [开发指南](development.md) | [应用验收清单](acceptance.md) · [运行测试](../Tests/Runtime/README.md) |

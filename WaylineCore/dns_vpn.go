@@ -48,8 +48,12 @@ func vpnDialer(ip string) (*net.Dialer, error) {
 	if index == 0 {
 		return nil, unavailable
 	}
+	return dnsInterfaceDialer(index, dst.To4() == nil), nil
+}
+
+func dnsInterfaceDialer(index int, ipv6 bool) *net.Dialer {
 	level, opt := unix.IPPROTO_IP, unix.IP_BOUND_IF
-	if dst.To4() == nil {
+	if ipv6 {
 		level, opt = unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF
 	}
 	return &net.Dialer{Timeout: dnsAttempt, Control: func(_, _ string, c syscall.RawConn) error {
@@ -58,7 +62,7 @@ func vpnDialer(ip string) (*net.Dialer, error) {
 			return err
 		}
 		return fail
-	}}, nil
+	}}
 }
 func vpnDNS(ctx context.Context, q *dns.Msg, ip string) (*dns.Msg, error) {
 	ctx, cancel := context.WithTimeout(ctx, dnsAttempt)

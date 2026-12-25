@@ -14,11 +14,10 @@ for arch in "${slices[@]}"; do
     if [[ "$(xcode-select -p)" == */CommandLineTools && "$(swift --version 2>&1)" == *"Swift version 6.4."* ]]; then
         args+=(--build-system native)
     fi
-    if [[ "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then
-        # Exclude the debug map before ld computes LC_UUID. Stripping it after
-        # linking leaves checkout paths and object timestamps reflected in the UUID.
-        args+=(-Xlinker -S)
-    fi
+    # Both packaged services require a matching signed CodeDirectory.
+    # Exclude the debug map before ld derives LC_UUID from object timestamps
+    # and checkout paths, including on an unrelated Debug app rebuild.
+    args+=(-Xlinker -S)
     xcrun swift build "${args[@]}" --product WaylineHelper
     bin="$(xcrun swift build "${args[@]}" --show-bin-path)"
     cp "$bin/WaylineHelper" "$work/$arch"

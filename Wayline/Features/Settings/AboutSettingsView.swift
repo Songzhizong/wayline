@@ -194,7 +194,7 @@ struct AboutSettingsView: View {
                     Text("配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。", tableName: "Settings")
                     Text("全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。", tableName: "Settings")
                 }
-                WaylineNotice(String(localized: "系统代理仅影响遵循系统设置的应用。TUN 尚未开放。", table: "Settings"), kind: .info)
+                WaylineNotice(String(localized: "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 流量。", table: "Settings"), kind: .info)
                 Link(String(localized: "在 GitHub 查看发布记录 ↗", table: "Settings"), destination: WaylineReleases.page)
             case .licenses:
                 DialogSection(title: "WaylineCore · GPLv3") {

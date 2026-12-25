@@ -10,7 +10,7 @@ Wayline 使用自签名，未获 Apple Developer ID 签名或公证。系统可�
 
 ## 本地自用 DMG
 
-维护者可在可信工作区用当前源码（含未提交的修改）打包。先将官方正式版安装到 `/Applications/Wayline.app`，用普通用户运行以下任一命令。首次缺少证书时会引导[迁移正式签名证书](#迁移正式签名证书)，无需修改 GitHub 配置。
+维护者可在可信工作区用当前源码（含未提交的修改）打包。新增的 WaylineCore Go 文件需先列入 Git 清单，详见[源码验证](#源码验证)。先将官方正式版安装到 `/Applications/Wayline.app`，用普通用户运行以下任一命令。首次缺少证书时会引导[迁移正式签名证书](#迁移正式签名证书)，无需修改 GitHub 配置。
 
 ```sh
 ./Scripts/local-dmg.sh            # 只构建本机架构的 DMG 和 .sha256
@@ -91,6 +91,8 @@ go test -count=1 -mod=vendor .
 ./compile.sh arm64
 ./compile.sh x86_64
 ```
+
+正式内核只支持日常 TUN 授权，校验正式 Helper 身份。开发版构建脚本使用 `wayline_debug` 标签启用实验入口，并改为只校验开发服务。可用 `go test -mod=vendor -tags wayline_debug .` 离线检查开发版命令范围。
 
 两次编译输出同名文件。首个二进制需单独保留时，在第二次编译前改名。发布者的签名、时间和机器环境会影响文件字节，校验分发文件以发布时的 SHA-256 为准。
 

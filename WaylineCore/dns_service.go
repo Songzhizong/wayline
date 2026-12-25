@@ -90,7 +90,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 					}
 					trace := e.Probe.begin(dnsServer{Route: "system"}, "response")
 					var err error
-					r, err = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+					r, err = c.plain(ctx, q, net.JoinHostPort(ip, "53"), nil)
 					e.Probe.finish(trace, err)
 					if r != nil {
 						break
@@ -131,7 +131,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 				if cmd.HTTPS && len(ips) > 0 && role != "private" {
 					// Testing the destination is a separate direct request, outside DNS timing.
 					web, stop := context.WithTimeout(context.Background(), dnsAttempt)
-					e.Status += " · " + httpsProbe(web, cmd.Domain, ips[0], e.Probe)
+					e.Status += " · " + c.httpsProbe(web, cmd.Domain, ips[0], e.Probe)
 					stop()
 				}
 			}
@@ -142,14 +142,19 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 	return entries
 }
 
-func httpsProbe(ctx context.Context, name, ip string, report *dnsReport) string {
+func (c *dnsConfig) httpsProbe(ctx context.Context, name, ip string, report *dnsReport) string {
 	addr := net.ParseIP(ip)
 	if addr == nil || addr.IsPrivate() || !addr.IsGlobalUnicast() || addr.IsLoopback() {
 		return "跳过 HTTPS"
 	}
 	trace := report.begin(dnsServer{Route: "direct"}, "tcp")
 	t := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: dnsAttempt}).DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
+		address := net.JoinHostPort(ip, "443")
+		d, err := c.egress.dialer(address)
+		if err != nil {
+			return nil, err
+		}
+		return d.DialContext(ctx, "tcp", address)
 	}}
 	req, err := http.NewRequestWithContext(ctx, "HEAD", "https://"+name+"/", nil)
 	if err != nil {
@@ -204,7 +209,20 @@ func (e *dnsEngine) start() (int, func(), error) {
 	}
 	return tcp.Addr().(*net.TCPAddr).Port, closeAll, nil
 }
-func serveDNS(out io.Writer) {
+func serveDNS(out io.Writer, session string) {
+	if session != "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			return
+		}
+		info, err := os.Stat(".")
+		if err != nil {
+			return
+		}
+		defer orphanCleanup(dir, info, os.Getppid())()
+	}
+	var exit *dnsExit
+	var version string
 	e := newDNS()
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 2<<20)
@@ -214,6 +232,23 @@ func serveDNS(out io.Writer) {
 		var cmd dnsCommand
 		if json.Unmarshal(in.Bytes(), &cmd) != nil {
 			return
+		}
+		if session != "" {
+			if exit == nil {
+				if cmd.Op != "start" {
+					return
+				}
+				version = cmd.Version
+				var err error
+				exit, err = claimDNSExit(session, version)
+				if err != nil {
+					return
+				}
+			}
+			if version != cmd.Version || !exit.current() {
+				return
+			}
+			cmd.Config.egress = exit
 		}
 		cmd.Config.Network = cmd.Network
 		cmd.Config.Routes = cmd.Routes

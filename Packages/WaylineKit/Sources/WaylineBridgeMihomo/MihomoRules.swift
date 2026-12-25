@@ -53,7 +53,7 @@ enum MihomoRules {
                 append(try rule.expression(target: "REJECT"), .personalProtection(rule.id))
             }
         }
-        if input.target == .capture(.tun) {
+        if input.target == .capture(.tun) || input.target.dailyTUN {
             try preferences(input.settings.bypass, append: append)
         }
 

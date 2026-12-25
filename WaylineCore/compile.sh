@@ -10,4 +10,4 @@ esac
 export GOWORK=off GOOS=darwin CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=15.0
 export CGO_CFLAGS="-O2 -g -mmacosx-version-min=15.0"
 export CGO_LDFLAGS="-mmacosx-version-min=15.0"
-go build -mod=vendor -trimpath -buildvcs=false -ldflags="-linkmode=external -s -w" -o WaylineCore .
+go build -tags='' -mod=vendor -trimpath -buildvcs=false -ldflags="-linkmode=external -s -w" -o WaylineCore .

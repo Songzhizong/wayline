@@ -7,6 +7,8 @@ import WaylineSystemProxy
 protocol CaptureClient: Sendable {
     var status: String { get async }
     var registration: ServiceRegistration { get async }
+    func tun(_ id: UUID, operation: TUNOperation) async throws
+    func verifyTUNInstallation() async throws
     func health() async throws
     func start(_ plan: ProxyPlan) async throws
     func stop() async throws
@@ -31,7 +33,9 @@ final class SystemCapture {
     private(set) var management: Action?
     var managing: Bool { management != nil }
     var registration: ServiceRegistration { get async { await client.registration } }
-    var hasLease: Bool { active != nil }
+    private var tunID: UUID?
+    private(set) var tunActive = false
+    var hasLease: Bool { active != nil || tunActive }
     var acquiring: Bool { requested && !hasLease }
     private(set) var connected = false
     private(set) var needsApproval = false
@@ -44,14 +48,14 @@ final class SystemCapture {
     }
 
     func refreshApproval() async {
-        guard !managing, !requested, let helper = client as? HelperClient else { return }
+        guard !managing, !requested, tunID == nil, let helper = client as? HelperClient else { return }
         if needsApproval, case .pending = helper.registration { return }
         guard !Task.isCancelled, !managing, !requested else { return }
         await manage(.check)
     }
 
     func unregisterForRemoval() async throws {
-        guard !managing, !requested else { throw HelperFailure.busy }
+        guard !managing, !requested, tunID == nil else { throw HelperFailure.busy }
         await tail?.value
         guard !uncertain, active == nil else { throw HelperFailure.recovery }
         try await client.unregister()
@@ -103,7 +107,7 @@ final class SystemCapture {
         management = action
         defer { management = nil }
         await serialized { [self] in
-            guard active == nil, !requested else { return }
+            guard active == nil, !requested, tunID == nil else { return }
             do {
                 switch action {
                 case .check: try await client.health()
@@ -116,7 +120,12 @@ final class SystemCapture {
                 case .reinstall:
                     guard canReinstall else { return }
                     // Recheck before removing anything: the service may already have been updated.
-                    do { try await client.health() }
+                    do {
+                        try await client.health()
+                        #if DEBUG
+                        try await client.verifyTUNInstallation()
+                        #endif
+                    }
                     catch HelperFailure.version {
                         try await client.unregister()
                         connected = false
@@ -166,8 +175,65 @@ final class SystemCapture {
                     warning = error.localizedDescription
                     log("特权服务未通过检查，请核对授权和恢复状态", error: true)
                     if lastFailure == .recovery { markUncertain() }
+                    if lastFailure == .tunRecovery { uncertain = true; notice = HelperFailure.tunRecovery.localizedDescription }
                 }
             }
+        }
+    }
+
+    func prepareTUN(_ id: UUID) async throws {
+        await serialized { [self] in
+            guard !requested, !hasLease, tunID == nil, !uncertain else { return }
+            notice = String(localized: "正在启动 TUN", table: "Runtime")
+            warning = nil
+            do {
+                try await client.tun(id, operation: .start)
+                tunID = id
+                connected = true
+                lastFailure = nil
+                needsApproval = false
+            } catch {
+                let failure = error as? HelperFailure
+                lastFailure = failure
+                connected = false
+                needsApproval = failure == .approval
+                warning = error.localizedDescription
+                notice = String(localized: "TUN 启动失败", table: "Runtime")
+                if failure == .timeout || failure == .unavailable {
+                    tunID = id
+                    await endTUN()
+                } else if failure == .tunRecovery {
+                    uncertain = true
+                    notice = HelperFailure.tunRecovery.localizedDescription
+                }
+            }
+        }
+        guard tunID == id else { throw lastFailure ?? HelperFailure.busy }
+    }
+
+    func verifyTUN(_ id: UUID) async throws {
+        guard id == tunID else { throw HelperFailure.expired }
+        try await client.tun(id, operation: .renew)
+        guard id == tunID else { throw HelperFailure.expired }
+        tunActive = true
+        notice = String(localized: "TUN 已接管 IPv4", table: "Runtime")
+        service = String(localized: "已连接 · 协议 v\(HelperIdentity.tunVersion)", table: "Runtime")
+    }
+
+    private func endTUN() async {
+        guard let id = tunID else { return }
+        tunActive = false
+        notice = String(localized: "正在恢复 TUN 路由", table: "Runtime")
+        defer { tunID = nil }
+        do {
+            try await client.tun(id, operation: .stop)
+            notice = String(localized: "未接管系统网络")
+        } catch {
+            uncertain = true
+            connected = false
+            lastFailure = .tunRecovery
+            notice = HelperFailure.tunRecovery.localizedDescription
+            warning = notice
         }
     }
 
@@ -282,6 +348,10 @@ final class SystemCapture {
 
     func stop() async {
         requested = false
-        await suspend()
+        await serialized { [self] in
+            await endTUN()
+            do { try await detach() }
+            catch { await fail(error) }
+        }
     }
 }

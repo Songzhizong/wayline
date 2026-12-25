@@ -2206,6 +2206,125 @@
           }
         }
       }
+    },
+    "TUN 启动失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN failed to start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 启动失败"
+          }
+        }
+      }
+    },
+    "TUN 已中断，请检查网络和系统服务后重新开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN stopped unexpectedly. Check the network and system service before starting again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 已中断，请检查网络和系统服务后重新开启。"
+          }
+        }
+      }
+    },
+    "TUN 已接管 IPv4" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN active · IPv4"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 已接管 IPv4"
+          }
+        }
+      }
+    },
+    "TUN 恢复待核实。请在系统服务中重新检查，保留恢复记录。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN recovery is unconfirmed. Check again in System Service and keep the recovery record."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 恢复待核实。请在系统服务中重新检查，保留恢复记录。"
+          }
+        }
+      }
+    },
+    "无法开启 TUN。请确认没有其他 Wayline 实例、VPN 或可用的 IPv6 默认出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN could not start. Check for another Wayline instance, a VPN, or an active IPv6 default route."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法开启 TUN。请确认没有其他 Wayline 实例、VPN 或可用的 IPv6 默认出口。"
+          }
+        }
+      }
+    },
+    "正在启动 TUN" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting TUN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动 TUN"
+          }
+        }
+      }
+    },
+    "正在恢复 TUN 路由" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restoring TUN routes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在恢复 TUN 路由"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

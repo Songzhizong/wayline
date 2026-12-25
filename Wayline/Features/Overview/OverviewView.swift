@@ -99,20 +99,21 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("网络接管").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
             WaylinePickerMenu(style: .inline) {
-                Toggle("系统代理", isOn: $model.captureEnabled).disabled(!model.canToggleCapture)
-                Toggle("TUN 模式", isOn: $model.prefersTUN).disabled(!model.canToggleTUN)
-                    .help(model.tunHelp)
+                Toggle("系统代理", isOn: $model.systemProxyEnabled).disabled(!model.canToggle(.system))
+                    .help(model.captureHelp)
+                Toggle("TUN 模式", isOn: $model.tunEnabled).disabled(!model.canToggle(.tun))
+                    .help(model.captureHelp)
             } label: {
                 HStack(spacing: 5) {
                     let active = model.local?.capture?.hasLease == true && model.local?.capture?.uncertain == false
                     Image(systemName: active ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(active ? theme.colors.success : theme.colors.muted)
-                    Text(model.runtimeNotice == String(localized: "未接管系统网络") ? String(localized: "未接管 · ", table: "Overview") + model.capture.localizedTitle : model.runtimeNotice)
+                    Text(model.runtimeNotice)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
             }
-            .help(model.runtimeNotice + " · " + model.tunHelp)
+            .help(model.runtimeNotice + " · " + model.captureHelp)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -205,7 +206,7 @@ private struct LocalPorts: View {
                     .waylineSwitch(.compact).labelsHidden()
                     .disabled(model.power.capturing || model.power.stopping || model.settings.checkingPorts ||
                               (model.power.phase != .stopped && model.power.phase != .failed && model.power.phase != .localOnly))
-                    .help(model.power.capturing ? String(localized: "请先关闭系统代理", table: "Overview") : String(localized: "启动或停止本地代理", table: "Overview"))
+                    .help(model.power.capturing ? String(localized: "请先停止网络接管", table: "Overview") : String(localized: "启动或停止本地代理", table: "Overview"))
                 } else if current == nil { Text("已保存").font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
             }.frame(height: 19)
             HStack(spacing: 3) {

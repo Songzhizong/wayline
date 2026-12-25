@@ -42,6 +42,7 @@ enum HelperIdentity {
     static let label = "local.wayline.helper", mach = label + ".proxy"
     static let executable = "/Library/Wayline/WaylineHelper", plist = "/Library/LaunchDaemons/" + label + ".plist"
     static let app = CommandLine.arguments[1]
+    static let tunDirectory = "/private/var/run/local.wayline.tun.release"
     static func requirement(client: Bool, core: Bool = false) throws -> String { "always" }
 }
 enum HelperFailure: Error { case installation, publication, approval, service, identity, recovery, version }
@@ -72,7 +73,7 @@ cat >> "$work/Check.swift" <<'SWIFT'
 try ServiceInstaller.fixture()
 SWIFT
 if [[ $1 == debug ]]; then
-    sed -i '' 's|/Library/Wayline|/Library/WaylineDev|g;s|WaylineHelper|WaylineDevSvc|g;s/local.wayline.app"/local.wayline.app.dev"/g;s/local.wayline.helper"/local.wayline.helper.dev"/g' "$work/Check.swift"
+    sed -i '' 's|local.wayline.tun.release|local.wayline.tun.dev|g;s|/Library/Wayline|/Library/WaylineDev|g;s|WaylineHelper|WaylineDevSvc|g;s/local.wayline.app"/local.wayline.app.dev"/g;s/local.wayline.helper"/local.wayline.helper.dev"/g' "$work/Check.swift"
 fi
 xcrun swiftc -swift-version 6 "$work/Check.swift" -o "$work/check"
 id="$(cat "$root/installation")"
@@ -87,9 +88,9 @@ fixture() {
     {
         echo 'launchctl() { test "$1" = print || exit 3; return "$JOB"; }'
         echo 'pgrep() { return "$PROC"; }'
-        sed -e "s|/Library|$work/System|g" -e "s/0:755/$EUID:755/g" -e "s/0:644/$EUID:644/g" "$work/original"
+        sed -e "s|/private/var/run/|$work/|g" -e "s|/Library|$work/System|g" -e "s/0:755/$EUID:755/g" -e "s/0:644/$EUID:644/g" "$work/original"
     } > "$work/remove"
-    if grep -E '/Library|/Applications|osascript' "$work/remove"; then exit 1; fi
+    if grep -E '/Library|/Applications|/private/var/run|osascript' "$work/remove"; then exit 1; fi
 }
 fixture
 expect_blocked() {
@@ -107,6 +108,12 @@ expect_blocked 113 2
 touch "$root/Recovery/recovery.plist"
 expect_blocked 113 1 recovery-pending
 unlink "$root/Recovery/recovery.plist"
+tun="$work/local.wayline.tun.release"
+if [[ $1 == debug ]]; then tun="$work/local.wayline.tun.dev"; fi
+mkdir "$tun"
+touch "$tun/session"
+expect_blocked 113 1 recovery-pending
+unlink "$tun/session"
 touch "$root/unrelated"
 expect_blocked 113 1
 unlink "$root/unrelated"
@@ -130,7 +137,7 @@ if [[ $1 == release ]]; then
     {
         echo 'launchctl() { return "$JOB"; }'
         echo 'pgrep() { return "$PROC"; }'
-        sed -e "s|^root=/Library/Wayline$|root=$root|" \
+        sed -e "s|/private/var/run/|$work/|g" -e "s|^root=/Library/Wayline$|root=$root|" \
             -e "s|^plist=/Library/LaunchDaemons/|plist=$work/System/LaunchDaemons/|" \
             -e 's|^app=/Applications/Wayline.app$|app="$TEST_APP"|' \
             -e "s|for d in /Library /Library/LaunchDaemons|for d in $work/System $work/System/LaunchDaemons|" \
@@ -148,6 +155,9 @@ if [[ $1 == release ]]; then
     touch "$root/Recovery/recovery.plist"
     if try_cli 113 "$leaf"; then exit 1; fi
     unlink "$root/Recovery/recovery.plist"
+    touch "$tun/session"
+    if try_cli 113 "$leaf"; then exit 1; fi
+    unlink "$tun/session"
     try_cli 113 "$leaf"
     [[ -d "$app" && ! -e "$root" && ! -e "$work/System/LaunchDaemons/$manifest" ]]
     try_cli 113 "$leaf"

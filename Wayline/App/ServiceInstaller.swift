@@ -165,6 +165,10 @@ import WaylineSystemProxy
             if test \(retired ? 1 : 0) = 1 && test "$job:$proc" != 113:1; then echo still-loaded; exit 0; fi
             test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) -print -quit)"
             safe_to_remove() {
+                if ! absent \(HelperIdentity.tunDirectory)/session; then
+                    echo recovery-pending
+                    exit 0
+                fi
                 test ! -L "$root/Recovery"
                 if ! absent "$root/Recovery/recovery.plist"; then echo recovery-pending; exit 0; fi
                 if test -e "$root/Recovery"; then

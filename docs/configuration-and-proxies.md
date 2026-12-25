@@ -90,7 +90,7 @@
 
 **离线验证。** 将 Wayline 生成的完整规则交给 mihomo v1.19.35 的 `ParseRulePayload`、`ParseRule` 和顶层规则包装器，用手工构造的连接元数据调用 `Match`。VS Code 和 Chrome 的主程序、包内 Helper、带括号的精确路径均通过单独或组合匹配检查。覆盖应用 OR 与域名 OR、端口和 TCP 组成的 AND，以及相邻目录、包外程序和其他条件不符的反例。[Swift 回归测试](../Packages/WaylineKit/Tests/WaylineKitTests/ApplicationRuleTests.swift)保留代表性路径和表达式，日常测试不依赖 Go。另用独立回环实验验证了 VS Code 扩展、Webview 和 Chrome 桌面及无头模式的 Helper 路径。真实 TUN 下的进程识别仍待实测。
 
-规则仍可在系统代理下保存和启用。编辑器的帮助说明规则仅对进入 Wayline 且能识别来源的连接生效。应用忽略系统代理时可显式指定本地端口或配合 Proxifier。真实 TUN 尚未开放。经本地代理转发时可能只识别到转发进程。绕过冲突提示仍属设计目标。若能确认目标已被系统代理例外或 TUN 路由排除，指出冲突项及来源，不自动修改规则或绕过列表。
+规则仍可在系统代理下保存和启用。编辑器的帮助说明规则仅对进入 Wayline 且能识别来源的连接生效。应用忽略系统代理时可显式指定本地端口或配合 Proxifier。也可手动开启[基础 IPv4 TUN](settings-center.md#接管范围与-dns)。经本地代理转发时可能只识别到转发进程。绕过冲突提示仍属设计目标。若能确认目标已被系统代理例外或 TUN 路由排除，指出冲突项及来源，不自动修改规则或绕过列表。
 
 ### 连接诊断
 

@@ -213,7 +213,18 @@ public final class SettingsStore {
         let mode = captureMode(for: target)
         var problems = issues.filter { $0.blocks(mode) }
         if power?.supportsSystem == true, !local {
-            if mode == .tun { problems.append(.init(.capture, String(localized: "TUN 尚未开放，请选择系统代理。", table: "Settings"), .tun)) }
+            if case .switchTo = target, power?.capturing == true {
+                problems.append(.init(.capture, String(localized: "请先停止接管，再切换接管方式。", table: "Settings"), .capture))
+            }
+            if mode == .tun {
+                if power?.supportsTUN != true || automatic {
+                    problems.append(.init(.capture, String(localized: "基础 TUN 仅支持手动开启。", table: "Settings"), .tun))
+                } else if settings.tun != TUNSettings() || !settings.kernel.interfaceName.isEmpty {
+                    problems.append(.init(.capture, String(localized: "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。", table: "Settings"), .tun))
+                } else if !settings.proxy.hasListener {
+                    problems.append(.init(.ports, String(localized: "请至少启用一个本地监听端口。", table: "Settings"), .tun))
+                }
+            }
             if mode == .system && settings.proxy.credentialID != nil {
                 problems.append(.init(.auth, String(localized: "系统代理无法自动提供认证信息，请使用仅本地代理。", table: "Settings"), .system))
             }
@@ -331,7 +342,7 @@ public final class SettingsStore {
 
     // Capture before teardown. A clean exit is committed only after network recovery.
     public var proxyStateAtExit: SessionState.ProxyState {
-        guard let power, !power.stopping, portRequest != .start else { return .stopped }
+        guard let power, !power.stopping, !power.usingTUN, portRequest != .start else { return .stopped }
         if power.phase == .stopped, let history = deferredStartup, history.cleanExit == true, history.marked {
             return history.lastProxyState ?? .stopped
         }
@@ -458,7 +469,7 @@ public final class SettingsStore {
         // A warm takeover does not bind anything. The runtime revision and the
         // signed listener owner are still checked before changing system settings.
         if power.supportsSystem, power.phase == .localOnly, !power.stopping,
-           target == .activate(.system) || (target == .capture && captureMode(for: target) == .system),
+           target == .activate(.system) || target == .activate(.tun) || target == .capture,
            !listeners.allowLan, !listeners.enabled.isEmpty, runningListeners == listeners {
             performStart(target)
             return
@@ -492,14 +503,17 @@ public final class SettingsStore {
         switch target {
         case .activate(let mode):
             let listeners = ListenerPorts(settings.proxy)
-            power?.activate { [weak self] in
+            power?.activate(tun: mode == .tun && power?.supportsTUN == true) { [weak self] in
                 guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
                       permits(target), mode != .system || !settings.requiresMixedPort else { return false }
                 var next = settings
                 next.captureMode = mode.rawValue
                 return commit(next, login: nil)
             }
-        case .capture: power?.toggle()
+        case .capture:
+            if power?.supportsTUN == true, captureMode(for: target) == .tun {
+                performStart(.activate(.tun))
+            } else { power?.toggle() }
         case .local: power?.startLocal()
         case .restart: power?.restart()
         case .switchTo(let mode): update { $0.captureMode = mode.rawValue }
@@ -755,8 +769,11 @@ public final class SettingsStore {
     }
 
     func listenerIssue(for next: AppSettings) -> ParameterIssue? {
-        if power?.supportsSystem == true, power?.capturing == true, next.captureMode != CaptureMode.system.rawValue {
-            return ParameterIssue(.capture, String(localized: "请先关闭系统代理。TUN 尚未开放。", table: "Settings"), .capture)
+        if power?.supportsSystem == true, power?.capturing == true, next.captureMode != settings.captureMode {
+            return ParameterIssue(.capture, String(localized: "请先停止接管，再切换接管方式。", table: "Settings"), .capture)
+        }
+        if power?.usingTUN == true, next.tun != settings.tun || next.kernel.interfaceName != settings.kernel.interfaceName || !next.proxy.hasListener {
+            return ParameterIssue(.capture, String(localized: "请先停止 TUN，再更改接管参数、出站网卡或关闭全部端口。", table: "Settings"), .tun)
         }
         guard let power, !power.retainingLocal, next.captureMode == CaptureMode.system.rawValue,
               next.requiresMixedPort else { return nil }

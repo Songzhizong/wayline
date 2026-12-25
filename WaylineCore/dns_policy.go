@@ -26,6 +26,7 @@ type dnsNetwork struct {
 	Conflict       bool
 }
 type dnsConfig struct {
+	egress *dnsExit
 	// Not settable over IPC. Tests isolate standard-port bootstrap traffic.
 	bootstrapQuery                                                                 func(context.Context, *dns.Msg, string) (*dns.Msg, error)
 	pool                                                                           *dohPool
@@ -331,9 +332,12 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 			trace := e.Probe.begin(dnsServer{Route: "system"}, "response")
 			if strings.HasPrefix(ip, "vpn:") {
 				trace.stage("vpn")
+				if c.egress != nil {
+					continue
+				}
 				r, err = vpnDNS(ctx, q, ip[4:])
 			} else if net.ParseIP(ip) != nil {
-				r, err = plainDNS(ctx, q, net.JoinHostPort(ip, "53"))
+				r, err = c.plain(ctx, q, net.JoinHostPort(ip, "53"), nil)
 			} else {
 				continue
 			}
@@ -411,7 +415,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	e.mu.Lock()
 	c := e.cfg
 	pending := e.pending
-	if c == nil {
+	if c == nil || !c.egress.current() {
 		e.mu.Unlock()
 		return fail
 	}
@@ -460,7 +464,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	entry.TTL = ttlOf(r)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.cfg != c || e.pending != pending || caller.Err() != nil ||
+	if !c.egress.current() || e.cfg != c || e.pending != pending || caller.Err() != nil ||
 		(entry.standalone && !dnsStandalone()) ||
 		(entry.Route != "" && entry.Route != "系统网络" && !currentDNSVersion(c.Version)) {
 		return fail

@@ -74,7 +74,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let live = MihomoBridge.Active(candidate: candidate, controller: .init(socketPath: "", pid: 0),
         status: .init(session: UUID(), revision: UUID(), mode: .rule, listeners: .init(),
                       udp: false, profile: "test", since: date, sessionStarted: date),
-        generation: 1, dnsVersion: nil, rules: [payload: rules])
+        grantTermination: nil, generation: 1, dnsVersion: nil, rules: [payload: rules])
     let meta = MihomoController.Metadata(network: "tcp", type: "HTTPS", sourceIP: "", destinationIP: "",
         sourcePort: "0", destinationPort: "443", inboundPort: "0", inboundName: "", host: "a.example.org",
         process: "", processPath: "", sniffHost: "", specialRules: specialRules)
@@ -243,4 +243,29 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
         "RULE-SET,\(set),\(proxy),no-resolve", "RULE-SET,\(set),REJECT,no-resolve", "MATCH,DIRECT"
     ])
     #expect(result.rules == [.configuration(doc.id, 0), .configurationProtection(doc.id, 0), .configuration(doc.id, 1)])
+}
+
+@Test func dailyTUNDoesNotCompileAuthorityAndPreservesRuleOrder() throws {
+    let doc = try compilationDocument(routingProfile)
+    var rule = PersonalRule()
+    rule.name = "示例规则"
+    rule.addresses = ["login.example.org"]
+    rule.exit = .direct
+    let library = try PersonalLibrary().replacingRules([rule])
+    let grant = TUNGrant(id: UUID(), scope: .dailyIPv4)
+    let input = try compilationInput(doc, library: library, target: .tun(grant))
+    let yaml = String(decoding: try MihomoCompiler.compile(input).yaml, as: UTF8.self)
+    let tree = try YAML.parse(yaml)
+    #expect(!yaml.contains(grant.id.uuidString) && !yaml.contains("file-descriptor"))
+    #expect(tree["tun"]?["enable"]?.bool == false && tree["ipv6"]?.bool == false)
+    #expect(tree["sniffer"]?["enable"]?.bool == true && tree["sniffer"]?["override-destination"]?.bool == false)
+    let rows = try #require(tree["rules"]?.array(of: String.self))
+    #expect(rows.first?.contains("login.example.org") == true)
+    #expect(rows[1].contains("IN-TYPE,TUN"))
+    #expect(rows.lastIndex(where: { $0.contains("IN-TYPE,TUN") })! < rows.firstIndex(where: { $0.contains("example.invalid") })!)
+    var unsupported = AppSettings()
+    unsupported.tun.strictRoute = true
+    #expect(throws: CompilationDiagnostic.self) {
+        try MihomoCompiler.compile(compilationInput(doc, settings: unsupported, target: .tun(grant)))
+    }
 }

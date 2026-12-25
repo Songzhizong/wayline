@@ -10,11 +10,13 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     private var operation = UUID()
     private var pending: Task<RuntimeStatus, Error>?
     private var installing = false
+    private var grantConsumed = false
     private var draining: Task<Void, Never>?
     private var connections = [UUID: Connection]()
     private var sampling = false
     private var lastSample = Date.distantPast
     public var status: RuntimeStatus? { active?.status }
+    public nonisolated var tunGrant: TUNGrant? { bridge.tunGrant }
     public nonisolated var core: any CoreDefinition.Type { Bridge.self }
     private var changing: Bool { pending != nil || draining != nil }
 
@@ -23,12 +25,27 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     private func activate(_ state: Bridge.State) {
         active = state
         bridge.didActivate(state)
+        if let exit = state.grantTermination {
+            let revision = state.status.revision
+            Task { [weak self] in
+                await exit.value
+                await self?.grantEnded(revision)
+            }
+        }
+    }
+
+    private func grantEnded(_ revision: UUID) async {
+        guard active?.status.revision == revision else { return }
+        await stop()
     }
 
     public func apply(_ input: RuntimeConfiguration, profile: String = "", labels: [String:String] = [:],
                       restart: Bool = false, isCurrent: @escaping @Sendable () async -> Bool = { true }) async throws -> RuntimeStatus {
         try Task.checkCancellation()
         guard draining == nil else { throw CancellationError() }
+        let scope = bridge.tunGrant.map(CompilationTarget.tun) ?? .localOnly
+        guard input.target == scope, !grantConsumed else { throw RuntimeFailure.scope }
+        grantConsumed = bridge.tunGrant != nil
         let token = UUID()
         operation = token
         let previous = pending
@@ -43,7 +60,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                 await bridge.stop()
                 try Task.checkCancellation()
             }
-            guard input.target == .localOnly, !input.settings.proxy.allowLan else { throw RuntimeFailure.scope }
+            guard !input.settings.proxy.allowLan else { throw RuntimeFailure.scope }
             let result = try await bridge.prepare(input, profile: profile, labels: labels,
                                                   reusing: restart ? nil : active)
             try Task.checkCancellation()
@@ -51,6 +68,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             try Task.checkCancellation()
             switch result {
             case .verified(let state):
+                guard bridge.tunGrant == nil else {
+                    await bridge.stop()
+                    throw RuntimeFailure.mismatch
+                }
                 activate(state)
                 return state.status
             case .ready(let candidate):
@@ -73,6 +94,14 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             let verified = try await bridge.install(next, replacing: old, restart: restart)
             try Task.checkCancellation()
             guard operation == token else { throw CancellationError() }
+            if let grant = bridge.tunGrant {
+                #if DEBUG
+                guard grant.scope != .checkDefault else { throw RuntimeFailure.mismatch }
+                #endif
+                guard verified.status.session == grant.id,
+                      verified.grantTermination != nil, await isCurrent(), !Task.isCancelled,
+                      operation == token else { throw RuntimeFailure.mismatch }
+            }
             if verified.status.session != old?.status.session { connections.removeAll() }
             activate(verified)
             return verified.status

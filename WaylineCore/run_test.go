@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/metacubex/mihomo/component/dialer"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/rules/common"
@@ -24,6 +25,7 @@ func TestRuntimePolicy(t *testing.T) {
 		{"bind", "port: 8000\nbind-address: '*'", "unsafe_listener"},
 		{"interface", "mixed-port: 8000\ninterface-name: en0", ""},
 		{"tun", "port: 8000\ntun: {enable: true, dns-hijack: []}", "unsafe_runtime"},
+		{"external_fd", "port: 8000\ntun: {enable: false, file-descriptor: 7}", "offline_unsupported"},
 		{"controller", "port: 8000\nexternal-controller: 127.0.0.1:9090", "offline_unsupported"},
 		{"invalid_auth", "port: 8000\nauthentication: [invalid]", "invalid_authentication"},
 		{"empty_password", "port: 8000\nauthentication: ['abc:']", "invalid_authentication"},
@@ -205,5 +207,145 @@ func TestBoundedEvents(t *testing.T) {
 	rows := events.snapshot()
 	if len(rows) != 64 || rows[0] != (coreEvent{38, "warning"}) || rows[63] != (coreEvent{101, "error"}) {
 		t.Fatal("event retention or severity mismatch")
+	}
+}
+
+func TestSingleTargetGrantFormat(t *testing.T) {
+	const session = "01234567-89AB-4CDE-8123-0123456789AB"
+	if !singleTargetID.MatchString(session) {
+		t.Fatal("valid session rejected")
+	}
+	for _, value := range []string{"", "7", "../" + session, session + "\n", "00000000-0000-0000-0000-000000000000"} {
+		if singleTargetID.MatchString(value) {
+			t.Error("invalid grant accepted")
+		}
+	}
+}
+
+func TestSingleTargetRejectsMissingRights(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.DialUnix("unix", nil, listener.Addr().(*net.UnixAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	peer, err := listener.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if _, err = peer.Write([]byte("F")); err != nil {
+		t.Fatal(err)
+	}
+	if fd, err := receiveFD(client); err == nil || fd != -1 {
+		t.Fatal("data without SCM_RIGHTS accepted")
+	}
+}
+
+type testExit string
+
+func (f testExit) FindInterfaceName(dst netip.Addr) string {
+	if dst != singleTargetIP {
+		return ""
+	}
+	return string(f)
+}
+
+func TestSingleTargetEgress(t *testing.T) {
+	defer dialer.DefaultInterfaceFinder.Store(dialer.DefaultInterfaceFinder.Swap(nil))
+	defer dialer.DefaultInterface.Store(dialer.DefaultInterface.Swap(""))
+	dev := net.Interface{Index: 5, Name: "en0", Flags: net.FlagUp}
+	if validTUNExit(&dev, "utun5") {
+		t.Fatal("missing automatic detection accepted")
+	}
+	for _, tc := range []struct {
+		name, detected string
+		flags          net.Flags
+		ok             bool
+	}{
+		{"en0", "en0", net.FlagUp, true},
+		{"en0", "en1", net.FlagUp, false},
+		{"en0", "<invalid>", net.FlagUp, false},
+		{"en0", "en0", 0, false},
+		{"lo0", "lo0", net.FlagUp | net.FlagLoopback, false},
+		{"utun5", "utun5", net.FlagUp, false},
+		{"utun6", "utun6", net.FlagUp, false},
+		{"ppp0", "ppp0", net.FlagUp | net.FlagPointToPoint, false},
+	} {
+		dev.Name, dev.Flags = tc.name, tc.flags
+		dialer.DefaultInterfaceFinder.Store(testExit(tc.detected))
+		if validTUNExit(&dev, "utun5") != tc.ok {
+			t.Errorf("unexpected admission for %+v", tc)
+		}
+	}
+	dev.Name, dev.Flags = "en0", net.FlagUp
+	dialer.DefaultInterfaceFinder.Store(testExit(dev.Name))
+	dialer.DefaultInterface.Store("en1")
+	if validTUNExit(&dev, "utun5") {
+		t.Fatal("explicit override bypassed automatic detection")
+	}
+}
+
+func TestTUNNetworkContinuity(t *testing.T) {
+	n := tunNetwork{index: 4, name: "en0", gateway: netip.MustParseAddr("192.0.2.1"),
+		addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.3/24")}}
+	if !n.matches(n) {
+		t.Fatal("stable network rejected")
+	}
+	for _, change := range []func(*tunNetwork){
+		func(v *tunNetwork) { v.index++ },
+		func(v *tunNetwork) { v.name = "utun1" },
+		func(v *tunNetwork) { v.gateway = netip.MustParseAddr("192.0.2.2") },
+		func(v *tunNetwork) { v.addresses = nil },
+		func(v *tunNetwork) { v.addresses = []netip.Prefix{netip.MustParsePrefix("192.0.2.4/24")} },
+		func(v *tunNetwork) { v.addresses = []netip.Prefix{netip.MustParsePrefix("192.0.2.3/25")} },
+	} {
+		next := n
+		change(&next)
+		if n.matches(next) {
+			t.Fatal("network change accepted")
+		}
+	}
+}
+
+func TestTUNExitGuardRetires(t *testing.T) {
+	defer dialer.DefaultInterfaceFinder.Store(dialer.DefaultInterfaceFinder.Swap(nil))
+	defer dialer.DefaultInterface.Store(dialer.DefaultInterface.Swap(""))
+	for _, name := range []string{"", "utun1", "en1", "<invalid>"} {
+		g := &tunExitGuard{network: tunNetwork{name: "en0"}, native: testExit(name)}
+		dialer.DefaultInterfaceFinder.Store(g)
+		if g.FindInterfaceName(singleTargetIP) != "<invalid>" || !g.retired.Load() {
+			t.Fatal("lost exit allowed")
+		}
+		g.native = testExit("en0")
+		if g.FindInterfaceName(singleTargetIP) != "<invalid>" || g.current() {
+			t.Fatal("old grant revived")
+		}
+	}
+}
+
+func TestTUNCommandScope(t *testing.T) {
+	for _, s := range []struct {
+		command, claim string
+		version        uint8
+	}{
+		{"run-single-target-v2", "WLT3", 2}, {"run-dual-target-v1", "WLT6", 3},
+		{"run-scoped-ipv4-v1", "WLT9", 5}, {"run-scoped-ipv4", "", 0},
+		{"run-daily-ipv4-v1", "WLTA", 4}, {"run-daily-ipv4", "", 0},
+		{"run-default-ipv4-v1", "WLT7", 4}, {"check-default-ipv4-v1", "WLT8", 0},
+		{"run", "", 0}, {"run-default-ipv4", "", 0}, {"run-default-ipv4-v1 extra", "", 0},
+	} {
+		if !debugTUN && s.command != "run-daily-ipv4-v1" {
+			s.claim, s.version = "", 0
+		}
+		claim, version := tunProtocol(s.command)
+		if claim != s.claim || version != s.version || isTUNCommand(s.command) != (s.claim != "") {
+			t.Fatal("wrong TUN scope", s.command)
+		}
 	}
 }

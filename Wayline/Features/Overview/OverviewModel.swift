@@ -50,22 +50,22 @@ final class OverviewModel {
         }
     }
 
-    // The master checkmark reflects the session. The TUN checkmark survives a stop.
-    var captureEnabled: Bool {
-        get { power.capturing }
-        set {
-            guard canToggleCapture, newValue != power.capturing else { return }
-            if newValue { settings.startCapture(capture) }
-            else { settings.stopCapture() }
-        }
+    // The saved mode is the next power-button target. Checkmarks reflect
+    // only the session whose startup and verification have completed.
+    var systemProxyEnabled: Bool {
+        get { settings.activeCapture == .system }
+        set { setCapture(.system, enabled: newValue) }
     }
 
-    var prefersTUN: Bool {
-        get { capture == .tun }
-        set {
-            guard canToggleTUN, newValue != prefersTUN else { return }
-            capture = newValue ? .tun : .system
-        }
+    var tunEnabled: Bool {
+        get { settings.activeCapture == .tun }
+        set { setCapture(.tun, enabled: newValue) }
+    }
+
+    private func setCapture(_ mode: CaptureMode, enabled: Bool) {
+        guard canToggle(mode), enabled != (settings.activeCapture == mode) else { return }
+        if enabled { settings.startCapture(mode) }
+        else { settings.stopCapture() }
     }
 
     var canChangeCapture: Bool {
@@ -73,20 +73,20 @@ final class OverviewModel {
         return !power.stopping && !settings.checkingPorts && settings.portRequest == nil && settings.loadError == nil
     }
 
-    var canToggleCapture: Bool {
-        canChangeCapture && (!power.localRuntime || (power.supportsSystem && (!prefersTUN || power.capturing)))
+    func canToggle(_ mode: CaptureMode) -> Bool {
+        guard canChangeCapture else { return false }
+        if power.capturing { return settings.activeCapture == mode }
+        return !power.localRuntime || (power.supportsSystem && (mode == .system || power.supportsTUN))
     }
 
-    var canToggleTUN: Bool {
-        // Real TUN is unavailable. Allow clearing an existing preference from an older configuration.
-        canChangeCapture && (!power.localRuntime || prefersTUN)
-    }
-
-    var tunHelp: String {
-        if power.localRuntime {
-            return prefersTUN ? String(localized: "TUN 尚未开放。取消勾选后可使用系统代理。", table: "Overview") : String(localized: "TUN 尚未开放。", table: "Overview")
+    var captureHelp: String {
+        if power.localRuntime && !power.supportsTUN {
+            return String(localized: "当前版本不支持 TUN。", table: "Overview")
         }
-        return String(localized: "关闭系统代理时保留此选择，下次开启时恢复 TUN 模式。", table: "Overview")
+        if power.capturing {
+            return String(localized: "请先停止接管，再切换接管方式。", table: "Settings")
+        }
+        return String(localized: "TUN 可独立接管整机 IPv4 流量。系统代理和 TUN 不能同时开启。", table: "Overview")
     }
     private(set) var configurations = [ConfigurationCatalog]()
     private var loading: Task<Void, Never>?
@@ -239,6 +239,7 @@ final class OverviewModel {
     private struct CompositionInput: Equatable {
         let dnsOutlets: Set<String>
         let proxy: ProxySettings
+        let bypass: BypassSettings?
         let credentialGeneration: UInt64
         let kernel: KernelSettings
         let items: [Subscription]
@@ -294,7 +295,7 @@ final class OverviewModel {
 
     private func compositionInput(_ store: SubscriptionStore) -> CompositionInput {
         let state = desiredState
-        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
+        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, bypass: power.supportsTUN ? settings.settings.bypass : nil, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
                                 mode: state.mockMode, pin: state.globalExits?[profile],
                                 selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
                                 personal: personal.catalog?.snapshotID, library: personal.value.revision,
@@ -466,7 +467,7 @@ final class OverviewModel {
 
     var powerAction: String {
         if settings.checkingPorts { return String(localized: "取消检测") }
-        if power.localRuntime && (!power.supportsSystem || installation?.mode == .local && !power.capturing) {
+        if power.localRuntime && (!power.supportsSystem || installation?.mode == .local && capture == .system && !power.capturing) {
             if power.retainingLocal { return running ? String(localized: "停止本地代理") : String(localized: "取消启动") }
             return String(localized: "启动本地代理")
         }
@@ -492,7 +493,7 @@ final class OverviewModel {
     }
 
     func togglePower() {
-        if installation?.mode == .local && !power.capturing {
+        if installation?.mode == .local && capture == .system && !power.capturing {
             if settings.checkingPorts { settings.cancelPortCheck() }
             else if case .starting = power.phase { settings.stopPower() }
             else if running { settings.stopPower() }

@@ -157,6 +157,9 @@ final class DNSModel {
     }
 
     func save(_ draft: DNSSettings) throws {
+        guard local?.usingTUN != true else {
+            throw DNSIssue(String(localized: "TUN 正在使用会话 DNS，请先停止 TUN。", table: "DNS"))
+        }
         guard !unreadable else { throw DNSIssue(String(localized: "请先恢复损坏的 DNS 配置。", table: "DNS")) }
         if task != nil && draft.scope != settings.scope { throw DNSIssue(String(localized: "请先关闭 DNS 保护，再更改范围。", table: "DNS")) }
         let next = protectedDraft(draft)
@@ -180,7 +183,22 @@ final class DNSModel {
     func clear() { if running { command = "clear" } }
     func erase() { records = []; if running { command = "erase" } }
 
+    func tunSnapshot() throws -> (DNSSettings, DNSNetwork) {
+        guard !unreadable, !busy, task == nil, !settings.fake, settings.scope != "off" else {
+            throw DNSIssue(String(localized: "请先停止独立 DNS 保护，选择有效的 DNS 范围并关闭 Fake-IP，再开启 TUN。", table: "DNS"))
+        }
+        var config = settings
+        config.scope = "core"
+        config.ipv6 = false
+        try config.validate()
+        return (config, try snapshot())
+    }
+
     func toggle() {
+        if local?.usingTUN == true {
+            notice = .settings(String(localized: "TUN 正在使用会话 DNS，请先停止 TUN。", table: "DNS"))
+            return
+        }
         guard !busy, !unreadable, let helper, settings.scope != "off" else { return }
         if running { Task { await stop() }; return }
         busy = true

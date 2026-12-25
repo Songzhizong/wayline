@@ -13,7 +13,7 @@ struct MihomoController: Sendable {
     let pid: Int32
 
     struct Config: Decodable, Sendable {
-        struct Tun: Decodable, Sendable { let enable: Bool }
+        struct Tun: Decodable, Sendable { let enable: Bool; let session: String? }
         let port, mixedPort, socksPort, generation: Int
         let allowLan, udp: Bool
         let mode, bindAddress: String

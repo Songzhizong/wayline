@@ -19,6 +19,10 @@ Build 10 及更早版本可能存在内嵌服务和 root 所有的应用。先�
 - [HelperClient](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift) 区分文件缺失、安装不完整、系统限制和待核验。使用 SMAppService.statusForLegacyPlist(at:) 读取有效状态。仅引导或明确发起的授权等待每两秒查询，离开、跳过或维护时结束。无后台提权、全局数据库读取或修复。只有 SMAppService.mainApp 管理登录启动。
 - 每次 XPC 操作检查对端签名、安装用户或 root、随机数、进程身份、安装 UUID 和协议 v2。健康检查需要无活动租约并确认恢复。正式版健康检查和新接管要求安装的程序与包内一致。新接管还要求系统明确允许。客户端仅能请求健康检查、暂停接管以注销、接管、核验或恢复。Helper 复查回环套接字、WaylineCore 签名及所有者。普通用户内核和 Controller 均不提权。
 
+### 基础 TUN
+
+Debug 和 Release 均支持手动开启基础 IPv4 TUN。服务需与应用内附版本匹配，版本不符时使用设置中的重新安装操作。TUN 与系统代理及系统 DNS 保护互斥。常驻服务在工作进程退出和服务启动时按独立记录检查恢复，恢复未确认时拒绝新接管和卸载。两套服务的 `--recover` 分别检查本构建的日常 TUN 会话，不处理临时实验授权。
+
 ### 开发服务
 
 首次运行 `./Scripts/build.sh` 并直接打开 `.build/Wayline.app`，在「设置 → 高级 → 系统服务」点击「安装并授权」。只在前台明确操作时请求管理员确认。若系统限制后台活动，请允许 **WaylineDevSvc**。后续正常退出再从相同路径构建打开，无需复制 GUI 或重复注册。已有服务不会被构建脚本替换。旧脚本 `Scripts/install-helper-app.sh --install` 仅打开已签名的工程版。
@@ -29,6 +33,7 @@ Build 10 及更早版本可能存在内嵌服务和 root 所有的应用。先�
 | 内核签名标识 | `local.wayline.core.dev` | `local.wayline.core` |
 | 任务与 Helper 签名标识 | `local.wayline.helper.dev` | `local.wayline.helper` |
 | 受保护程序 | `/Library/WaylineDev/WaylineDevSvc` | `/Library/Wayline/WaylineHelper` |
+| 日常 TUN 恢复目录 | `/private/var/run/local.wayline.tun.dev` | `/private/var/run/local.wayline.tun.release` |
 
 Debug 使用独立的 Mach 服务、安装记录和恢复目录。Helper 只信任安装用户、固定签名证书与开发标识，额外核对调用进程位于安装时记录的应用路径。该路径只用于比对，运行中的 root 服务不从工程目录加载程序。新构建按已安装的服务身份、安装 UUID 和协议握手复用，包内 Helper 仅用于首次安装或主动升级。变更服务逻辑需从原路径先移除再安装。变更证书、路径或不兼容协议前先用原开发版移除服务。系统撤销批准时需重新允许。
 

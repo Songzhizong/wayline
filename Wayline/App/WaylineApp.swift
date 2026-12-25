@@ -80,6 +80,9 @@ final class AppSession {
         if let engine = environment.runtime {
             let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
             overview.local = local
+            if let make = environment.makeTUN {
+                local.connectTUN(make, dns: dns)
+            }
             let makeMeasurement = environment.makeMeasurement
             overview.nodes.prepare = { [weak local] nodes, test in
                 guard let local else { throw CancellationError() }
@@ -240,6 +243,14 @@ struct WaylineApp: App {
         }
         #endif
         #if DEBUG
+        if CommandLine.arguments.dropFirst() == ["-ProfileTUN"] {
+            Task { @MainActor in await AppEnvironment.verifyProfileTUN() }
+            dispatchMain()
+        }
+        if CommandLine.arguments.dropFirst() == ["-SingleTargetTUN"] || CommandLine.arguments.dropFirst() == ["-DualTargetTUN"] {
+            Task.detached { await AppEnvironment.verifySingleTarget() }
+            dispatchMain()
+        }
         if CommandLine.arguments.contains("-SetupPreview") {
             var environment = AppEnvironment.subscriptionPreview(0)
             environment.installation = AppInstallation(preview: true)

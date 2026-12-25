@@ -37,7 +37,7 @@ struct TUNSettingsView: View {
                 Toggle(String(localized: "自动配置路由", table: "Settings"), isOn: $editor.draft.autoRoute).waylineSwitch()
             }.setting(.autoRoute)
             WaylineSettingsRow(title: String(localized: "自动检测出口网卡", table: "Settings")) { Toggle(String(localized: "自动检测出口网卡", table: "Settings"), isOn: $editor.draft.autoDetectInterface).waylineSwitch() }.setting(.detect)
-            note(String(localized: "当前仅保存 TUN 参数，不创建虚拟网卡，也不修改系统路由或 DNS。", table: "Settings"))
+            note(String(localized: "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。", table: "Settings"))
             InlineCheck(.detection, page: .capture, link: .interface)
             InlineCheck(.routes, page: .capture, link: .tun)
         }

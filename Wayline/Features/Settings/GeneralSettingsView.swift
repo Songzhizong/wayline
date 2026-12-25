@@ -15,9 +15,9 @@ private extension AppSettings.General.ProxyStartup {
     var explanation: String {
         switch self {
         case .stopped: String(localized: "启动后保持停止，直到你手动开启代理。", table: "Settings")
-        case .automatic: String(localized: "在已授权且上次正常退出时启动预选的系统代理。TUN 尚未开放。", table: "Settings")
+        case .automatic: String(localized: "在已授权且上次正常退出时启动预选的系统代理。TUN 需要手动开启。", table: "Settings")
         case .localOnly: String(localized: "只启动已启用的本地端口，不开启系统代理或 TUN。", table: "Settings")
-        case .restorePrevious: String(localized: "恢复上次正常退出时的状态，包括仅本地代理。异常退出后暂停恢复一次。", table: "Settings")
+        case .restorePrevious: String(localized: "恢复上次正常退出时的系统代理或本地代理。TUN 需要手动开启。异常退出后暂停恢复一次。", table: "Settings")
         }
     }
 }

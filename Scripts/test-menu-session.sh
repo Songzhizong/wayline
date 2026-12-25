@@ -70,7 +70,7 @@ xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayl
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
 cp "$work"/Wayline/Resources/Service-*.svg "$work/"
 cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
-if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then
+if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYLINE_CAPTURE_PREVIEW:-}" ]]; then
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     cp "$work/MenuSessionTests" "$app/MacOS/Wayline"
@@ -80,14 +80,18 @@ if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then
         python3 -I Scripts/compile-string-catalog.py "$catalog" "$app/Resources"
     done
     for language in en zh-Hans; do
-        if [[ "$1" == --server-checks && -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
+        if [[ -n "${WAYLINE_CAPTURE_PREVIEW:-}" ]]; then
+            mkdir -p "$WAYLINE_CAPTURE_PREVIEW/$language"
+            WAYLINE_CAPTURE_PREVIEW="$WAYLINE_CAPTURE_PREVIEW/$language" "$app/MacOS/Wayline" --capture-controls -AppleLanguages "($language)"
+        fi
+        if [[ "${1:-}" == --server-checks && -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
             mkdir -p "$WAYLINE_SERVER_PREVIEW/$language"
             WAYLINE_SERVER_PREVIEW="$WAYLINE_SERVER_PREVIEW/$language" "$app/MacOS/Wayline" "$1" -AppleLanguages "($language)"
-        else
+        elif [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then
             "$app/MacOS/Wayline" "$1" -AppleLanguages "($language)"
         fi
     done
-    exit
+    if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then exit; fi
 fi
 if [[ "${1:-}" == --benchmark-proxies ]]; then
     "$work/MenuSessionTests" --benchmark-proxies
