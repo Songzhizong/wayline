@@ -2,7 +2,7 @@
 
 [项目上下文](project-context.md) · [工程结构](project-structure.md) · [界面规范](wayline-ui.md) · [开发与验证](development.md)
 
-**正式环境已接入[仅本地代理](local-runtime.md)和[系统代理](system-proxy.md)。** [分版本实机记录](research/system-proxy-validation.md)分别说明网络恢复与服务安装的验证范围。启用认证时仅可使用本地 TCP 代理。Debug 和 Release 均支持手动启动基础 IPv4 TUN，整机实测待完成。
+**正式环境已接入[仅本地代理](local-runtime.md)和[系统代理](system-proxy.md)。** [分版本实机记录](research/system-proxy-validation.md)分别说明网络恢复与服务安装的验证范围。启用认证时仅可使用本地 TCP 代理。Debug 和 Release 均支持手动启动基础 IPv4 TUN，正式版已验证双开与单独切换，见[正式版实机记录](research/tun-validation.md)。
 
 “高级 → 系统服务”中的[系统代理服务卡片](../Wayline/Features/Settings/SystemServiceCard.swift)区分已就绪、使用中、未安装、权限受限、连接异常和恢复待核实。仅展示当前可用的主要操作。连接异常时先重新检查，确认任务未加载时可直接启动。“更多服务操作”提供服务详情、登录项与扩展、诊断和移除服务。接管中或未确认恢复时禁止移除，移除前需二次确认。
 

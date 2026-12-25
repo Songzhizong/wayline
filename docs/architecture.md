@@ -1,6 +1,6 @@
 # Wayline 技术选型与整体架构
 
-macOS 15+，x86_64 与 arm64，单用户，自用，本地运行。**内核选型已确定，[系统代理](system-proxy.md)已在本机验证 HTTP/HTTPS 接管和正常恢复，TUN 已接入[开发版双目标验证](research/README.md#tun-双目标实机验证)，Debug 和 Release 均已接入手动启停，整机接管待实测。**
+macOS 15+，x86_64 与 arm64，单用户，自用，本地运行。**内核选型已确定，[系统代理](system-proxy.md)已在本机验证 HTTP/HTTPS 接管和正常恢复，Debug 和 Release 均已接入 TUN 手动启停。正式版已验证 IPv4 接管切换，见[正式版实机记录](research/tun-validation.md)。**
 
 当前实现见[项目上下文](project-context.md)和[工程结构](project-structure.md)。[本机回环代理](local-runtime.md)和系统代理共用同一套[内核集成逻辑](mihomo-native-integration.md)。验证范围见[研究与实机记录](research/README.md)。
 
@@ -154,7 +154,7 @@ rules:
 
 ### TUN 接管方向
 
-**修正版方案 C 已接入，整机接管待实测。** 已安装、授权且版本兼容的系统服务从本地代理启动时就托管一个具备接管权限的 WaylineCore。继续使用锁定的 Mihomo Go Module。在同一实例上[动态创建和关闭原生 TUN Listener](mihomo-native-integration.md#原生-tun-监听)，让设备、地址、MTU、路由、选卡和协议栈由 Mihomo 与 sing-tun 协调。外部 FD 会跳过 Darwin 的设备创建及原生路由安装，单改配置无法消除两边的重复管理。
+**修正版方案 C 已通过单机启停验证，[第一阶段验收](tun-plan.md#首版验收)尚未完成。** 已安装、授权且版本兼容的系统服务从本地代理启动时就托管一个具备接管权限的 WaylineCore。继续使用锁定的 Mihomo Go Module。在同一实例上[动态创建和关闭原生 TUN Listener](mihomo-native-integration.md#原生-tun-监听)，让设备、地址、MTU、路由、选卡和协议栈由 Mihomo 与 sing-tun 协调。外部 FD 会跳过 Darwin 的设备创建及原生路由安装，单改配置无法消除两边的重复管理。
 
 | 用户操作 | 目标行为 |
 | --- | --- |
