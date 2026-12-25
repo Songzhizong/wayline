@@ -77,6 +77,7 @@ private struct MenuSessionTests {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let session = AppSession(environment: .preview)
+        let bar = WaylineMenu(session: session)
         let delegate = AppDelegate()
         delegate.session = session
         let frame = NSRect(x: 100, y: 100, width: 400, height: 300)
@@ -88,6 +89,7 @@ private struct MenuSessionTests {
         Task { @MainActor in
             do {
                 try await waitFor("测试窗口未激活") { app.isActive && main.isKeyWindow }
+                try bar.checkStatusClick()
                 cover.orderFront(nil)
                 guard main.isKeyWindow, app.orderedWindows.first === cover else {
                     throw Failure("未能遮挡仍持有键盘焦点的主窗口")
@@ -1083,6 +1085,38 @@ private struct MenuSessionTests {
 }
 
 private extension WaylineMenu {
+    func checkStatusClick() throws {
+        guard let button = item.button, let window = button.window else {
+            throw MenuSessionTests.Failure("未挂载状态栏按钮")
+        }
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        // Starting menu tracking on mouse-down lets the menu consume the button's
+        // mouse-up, leaving AppKit unable to dispatch subsequent Dock events.
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: menu, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard NSApp.currentEvent?.type == .leftMouseUp else {
+                    print("状态栏按钮尚未收到鼠标松开事件就开始跟踪菜单")
+                    exit(1)
+                }
+                self.menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0, inModes: [.eventTracking])
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let before = generation
+        NSApp.postEvent(event(.leftMouseUp), atStart: true)
+        NSApp.sendEvent(event(.leftMouseDown))
+        guard generation != before, !tracking, item.menu == nil else {
+            throw MenuSessionTests.Failure("左键点击未正常展开并收起状态栏菜单")
+        }
+    }
+
     func verifyEmptyRules() throws {
         menuNeedsUpdate(menu)
         guard rulesMenu == nil, model.ruleStatus == "未设置" else {

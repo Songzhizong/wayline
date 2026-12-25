@@ -124,6 +124,8 @@ open -n .build/Wayline.app --args -MockSubscriptionCount 1
 
 ## 菜单栏
 
+运行 `./Scripts/test-menu-session.sh --dock-reopen`，检查状态栏左键松开后展开菜单、收起菜单后 Dock 重开能置前主窗口。实机复验时保持主窗口打开，用其他应用完全遮挡它。左键点按 Wayline 状态栏图标，再点其他应用收起菜单，等待一分钟后单击 Dock 图标。主窗口应立即置前，无需再次点按状态栏。
+
 运行 `./Scripts/test-menu-session.sh --software-update`，用中英文隔离窗口和原生菜单检查手动取消、自动下载、同一任务的进度、失败重试与跨启动缓存。
 
 在已登录图形桌面的 macOS 上执行 `./Scripts/test-menu-session.sh`，独立运行[菜单栏会话回归测试](../Tests/MenuSessionTests.swift)。脚本按当前架构编译临时程序，使用内存预览挂载主窗口。检查空规则时隐藏菜单入口，逐条启停时核对勾选、出口、顺序和概览计数，暂停时保留勾选且不能逐条切换。检查概览与代理往返时复用上一页，切到日志或关窗时释放隐藏页。关闭窗口后，通过原生菜单切换接管、保留和停止本地服务，检查概览、菜单勾选、个人规则顺序和启用状态，再从菜单恢复暂停的规则。失败时命令返回非零状态。此项依赖 AppKit，未并入包测试。

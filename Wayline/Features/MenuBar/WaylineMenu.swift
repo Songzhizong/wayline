@@ -61,7 +61,9 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         if let button = item.button {
             button.target = self
             button.action = #selector(statusItemClicked(_:))
-            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
+            // Opening the menu on mouse-down can consume the matching mouse-up
+            // and leave the button tracking instead of dispatching Dock events.
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         updateIcon()
         observeMeasurements()
@@ -71,7 +73,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
     @objc private func statusItemClicked(_ button: NSStatusBarButton) {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp ||
-            (event?.type == .leftMouseDown && event?.modifierFlags.contains(.control) == true) {
+            (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true) {
             session.panel.presentFromMenu()
             return
         }
