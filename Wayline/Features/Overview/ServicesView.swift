@@ -28,7 +28,7 @@ struct ServicesView: View {
                     Spacer(minLength: 0)
                     if model.canCheck && checks.pending.isEmpty {
                         let results = model.targets.compactMap { checks.stale.contains($0.id) ? nil : checks.results[$0.id] }
-                        let count = results.filter { $0.state == .normal }.count
+                        let count = results.filter { $0.passed }.count
                         if count > 0 { WaylineStatusBadge(.init(String(localized: "\(count) 项正常", table: "Overview"), .success), size: .compact).fixedSize() }
                         if count < results.count { WaylineStatusBadge(.init(String(localized: "\(results.count - count) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
                     }
@@ -142,7 +142,7 @@ private struct ServiceTile: View {
                 if pending {
                     WaylineLoadingState(String(localized: "检测中"), style: .inline)
                 } else if let result {
-                    let title = result.state == .normal ? "\(result.milliseconds) ms" : result.accessTitle
+                    let title = result.passed ? "\(result.milliseconds) ms" : result.accessTitle
                     WaylineStatusBadge(.init(title, result.state.accessTone), style: .inline, marker: .dot,
                                        size: .compact).fixedSize()
                 } else {
@@ -174,10 +174,10 @@ private struct ServiceTile: View {
                     MemberLabel.loadedOutlet(target.outlet, name: model.pathName(target), local: model.local)
                 }
                 if let result {
-                    WaylineInfoRow(String(localized: "访问结果", table: "Overview")) {
+                    WaylineInfoRow(String(localized: "检测结果", table: "Overview")) {
                         WaylineStatusBadge(.init(result.accessTitle, result.state.accessTone), style: .text)
                     }
-                    if result.code > 0 { WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: String(result.code)) }
+                    if let status = result.httpStatus { WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: status) }
                     if result.responseSpeed != nil {
                         WaylineInfoRow(String(localized: "响应时间")) { ServiceResponseTime(result: result) }
                     } else if result.milliseconds > 0 {
@@ -252,7 +252,7 @@ private extension ServiceSample.Phase {
 extension ServiceResult.State {
     var accessTone: WaylineStatusTone {
         switch self {
-        case .normal: .success
+        case .normal, .reachable: .success
         case .forbidden, .login: .warning
         default: .error
         }

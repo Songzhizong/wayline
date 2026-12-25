@@ -80,7 +80,7 @@ struct ServiceEditor: View {
                         WaylineSegments(title: String(localized: "请求方式", table: "Overview"), values: ["GET", "HEAD"], selection: $draft.method) { $0 }
                     }
                     Toggle(String(localized: "跟随重定向（最多 5 次）", table: "Overview"), isOn: $draft.follow).waylineCheckbox()
-                    DialogField(title: String(localized: "期望 HTTP 状态码", table: "Overview"), text: $expected, prompt: String(localized: "留空接受所有 2xx", table: "Overview"))
+                    DialogField(title: String(localized: "期望 HTTP 状态码", table: "Overview"), text: $expected, prompt: String(localized: "留空仅检测连通性", table: "Overview"))
                 }
             }.disclosureGroupStyle(WaylineDisclosureStyle())
             Text("启动后可选择已加载的出口。网址保存在本地，请勿填写密码或令牌。", tableName: "Overview")
@@ -90,9 +90,11 @@ struct ServiceEditor: View {
                     .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(testing).disabled(!model.canCheck)
                 if let result {
                     WaylineStatusBadge(.init(result.accessTitle, result.state.accessTone), style: .text)
-                    if result.code > 0 { Text("HTTP \(result.code)").foregroundStyle(theme.colors.muted) }
                     ServiceResponseTime(result: result)
                 }
+            }
+            if let status = result?.httpStatus {
+                WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: status)
             }
         }
         .onAppear { expected = draft.expected.map(String.init) ?? "" }

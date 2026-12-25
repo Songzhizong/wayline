@@ -20,18 +20,43 @@ import WaylineMock
 }
 
 @Test func serviceResponses() {
-    #expect(ServiceResult.classify(code: 204, expected: nil) == .normal)
-    #expect(ServiceResult.classify(code: 200, expected: nil) == .normal)
-    #expect(ServiceResult.classify(code: 401, expected: nil) == .login)
-    #expect(ServiceResult.classify(code: 403, expected: nil) == .forbidden)
-    #expect(ServiceResult.classify(code: 403, expected: 403) == .normal)
-    #expect(ServiceResult.classify(code: 500, expected: nil) == .unexpected)
+    for code in 100...599 {
+        let result = ServiceResult(ServiceResult.classify(code: code, expected: nil), milliseconds: 128, code: code)
+        #expect(result.passed)
+        #expect(result.state == ((200...299).contains(code) ? .normal : .reachable))
+        #expect(result.httpStatus?.hasPrefix("\(code) · ") == true)
+    }
+    for code in [0, 99, 600, 999] {
+        let result = ServiceResult(ServiceResult.classify(code: code, expected: nil), milliseconds: 128, code: code)
+        #expect(!result.passed)
+        #expect(result.httpStatus == nil)
+        #expect(result.responseSpeed == nil)
+    }
+    for failure in [ServiceResult.State.timeout, .tls, .connection, .redirect, .failed] {
+        #expect(!ServiceResult(failure, milliseconds: 5000).passed)
+    }
+}
+
+@Test func serviceStatusMeanings() {
+    for (code, meaning) in [(302, "临时重定向"), (401, "需要认证"), (403, "请求被拒绝"), (404, "未找到资源"),
+                            (429, "请求过于频繁"), (500, "服务器内部错误"), (503, "服务暂不可用")] {
+        let result = ServiceResult(ServiceResult.classify(code: code, expected: nil), milliseconds: 128, code: code)
+        #expect(result.httpStatus == "\(code) · \(meaning)")
+    }
+}
+
+@Test func serviceCheckRequiresExactMatchWhenConfigured() {
+    for code in [200, 204, 302, 401, 403, 404, 429, 500, 599] {
+        #expect(ServiceResult.classify(code: code, expected: code) == .normal)
+        let mismatch = ServiceResult(ServiceResult.classify(code: code, expected: 201), milliseconds: 128, code: code)
+        #expect(!mismatch.passed)
+    }
 }
 
 @Test func serviceResponseSpeedIsIndependentOfAccess() {
     for (ms, speed) in [(999, ServiceResult.ResponseSpeed.normal), (1000, .slow), (2999, .slow), (3000, .verySlow)] {
         let success = ServiceResult(ServiceResult.classify(code: 200, expected: nil), milliseconds: ms, code: 200)
-        let blocked = ServiceResult(ServiceResult.classify(code: 403, expected: nil), milliseconds: ms, code: 403)
+        let blocked = ServiceResult(ServiceResult.classify(code: 403, expected: 200), milliseconds: ms, code: 403)
         #expect(success.state == .normal)
         #expect(blocked.state == .forbidden)
         #expect(success.responseSpeed == speed)

@@ -76,7 +76,7 @@ public struct ServiceSample: Decodable, Sendable, Equatable {
 
 public struct ServiceResult: Sendable, Equatable {
     public enum State: String, Sendable {
-        case normal = "请求成功", forbidden = "访问受限", login = "需要认证"
+        case normal = "请求成功", reachable = "网络连通", forbidden = "访问受限", login = "需要认证"
         case timeout = "超时", tls = "证书错误", connection = "连接失败", redirect = "重定向失败"
         case unexpected = "响应异常", unavailable = "出口不可用", failed = "检测失败"
     }
@@ -86,14 +86,60 @@ public struct ServiceResult: Sendable, Equatable {
 
     // Transport failures may carry elapsed time but have no HTTP response to grade.
     public var responseSpeed: ResponseSpeed? {
-        guard code > 0, milliseconds > 0 else { return nil }
+        guard (100...599).contains(code), milliseconds > 0 else { return nil }
         if milliseconds < 1000 { return .normal }
         return milliseconds < 3000 ? .slow : .verySlow
+    }
+
+    public var passed: Bool {
+        state == .normal || state == .reachable
     }
 
     public var accessTitle: String {
         if state == .normal && !(200...299).contains(code) { return String(localized: "符合预期", table: "Overview") }
         return NSLocalizedString(state.rawValue, comment: "")
+    }
+
+    public var httpStatus: String? {
+        let meaning: String
+        switch code {
+        case 101: meaning = String(localized: "切换协议", table: "Overview")
+        case 100...199: meaning = String(localized: "信息响应", table: "Overview")
+        case 201: meaning = String(localized: "已创建", table: "Overview")
+        case 202: meaning = String(localized: "已接受", table: "Overview")
+        case 204: meaning = String(localized: "无内容", table: "Overview")
+        case 206: meaning = String(localized: "部分内容", table: "Overview")
+        case 200...299: meaning = String(localized: "请求成功")
+        case 301, 308: meaning = String(localized: "永久重定向", table: "Overview")
+        case 302, 307: meaning = String(localized: "临时重定向", table: "Overview")
+        case 303: meaning = String(localized: "查看其他资源", table: "Overview")
+        case 304: meaning = String(localized: "未修改", table: "Overview")
+        case 300...399: meaning = String(localized: "重定向", table: "Overview")
+        case 400: meaning = String(localized: "请求无效", table: "Overview")
+        case 401: meaning = String(localized: "需要认证")
+        case 403: meaning = String(localized: "请求被拒绝", table: "Overview")
+        case 404: meaning = String(localized: "未找到资源", table: "Overview")
+        case 405: meaning = String(localized: "方法不允许", table: "Overview")
+        case 407: meaning = String(localized: "需要代理认证", table: "Overview")
+        case 408: meaning = String(localized: "请求超时", table: "Overview")
+        case 409: meaning = String(localized: "资源冲突", table: "Overview")
+        case 410: meaning = String(localized: "资源已移除", table: "Overview")
+        case 413: meaning = String(localized: "请求内容过大", table: "Overview")
+        case 415: meaning = String(localized: "不支持的媒体类型", table: "Overview")
+        case 422: meaning = String(localized: "无法处理请求内容", table: "Overview")
+        case 429: meaning = String(localized: "请求过于频繁", table: "Overview")
+        case 451: meaning = String(localized: "因法律原因不可用", table: "Overview")
+        case 400...499: meaning = String(localized: "客户端错误", table: "Overview")
+        case 500: meaning = String(localized: "服务器内部错误", table: "Overview")
+        case 501: meaning = String(localized: "未实现", table: "Overview")
+        case 502: meaning = String(localized: "网关错误", table: "Overview")
+        case 503: meaning = String(localized: "服务暂不可用", table: "Overview")
+        case 504: meaning = String(localized: "网关超时", table: "Overview")
+        case 505: meaning = String(localized: "协议版本不受支持", table: "Overview")
+        case 500...599: meaning = String(localized: "服务器错误", table: "Overview")
+        default: return nil
+        }
+        return "\(code) · \(meaning)"
     }
 
     public let state: State
@@ -122,9 +168,9 @@ public struct ServiceResult: Sendable, Equatable {
     }
 
     public static func classify(code: Int, expected: Int?) -> State {
-        if expected.map({ $0 == code }) ?? (200...299).contains(code) {
-            return .normal
-        }
+        guard (100...599).contains(code) else { return .unexpected }
+        guard let expected else { return (200...299).contains(code) ? .normal : .reachable }
+        if code == expected { return .normal }
         switch code {
         case 401: return .login
         case 403, 429, 451: return .forbidden

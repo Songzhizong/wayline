@@ -8208,6 +8208,23 @@
         }
       }
     },
+    "网络连通" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network reachable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络连通"
+          }
+        }
+      }
+    },
     "访问受限" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8316,7 +8333,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The request is successful"
+            "value" : "Request succeeded"
           }
         },
         "zh-Hans" : {
@@ -9285,7 +9302,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Need to be certified"
+            "value" : "Authentication required"
           }
         },
         "zh-Hans" : {
