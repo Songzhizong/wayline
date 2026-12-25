@@ -5,7 +5,7 @@
 | 研究 | 已观察 | 仍需验证 |
 | --- | --- | --- |
 | [网络与 OpenVPN](macos-network.md) | 本机 VPN 两轮路由建立与撤销、回环 DNS 与 DIRECT 对照 | 真实分域、企业出口、TUN 共存及断线保护 |
-| [原生 TUN 实机验收](tun-validation.md) | 正式版单内核切换、显式 TCP 连续性、UDP 往返、TCP/UDP 53 劫持及 Proxifier 对照 | [第一阶段剩余项目](../tun-plan.md#首版验收) |
+| [原生 TUN 实机验收](tun-validation.md) | 正式版单内核切换、显式 TCP 连续性、UDP 往返、TCP/UDP 53 劫持、Proxifier 对照与[系统解析绕行](tun-validation.md#系统解析绕过-tun) | [第一阶段剩余项目](../tun-plan.md#首版验收) |
 | [TUN 描述符交付](#tun-描述符交付) | utun 创建、普通用户 Mihomo 默认栈启停、IPv4 地址及 MTU 配置、单目标选路、回环收发、正常恢复、运行中故障、启动中断、Helper 重启、租约过期与路由归属冲突、[应用内单目标验证](#tun-应用运行时单目标验证) | 常驻服务集成、默认路由及真实外部出口 |
 | [Helper](privileged-helper.md) | 本机自签名注册、root 握手、拒绝不匹配客户端、更新失败与修复 | 其他系统、重启、正式安装路径、TUN 权限和系统恢复 |
 

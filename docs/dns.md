@@ -44,6 +44,8 @@
 
 [托管主内核](architecture.md#tun-接管方向)与普通用户的独立解析进程通过[私有通道](../WaylineCore/dns_link.go)互认，分别核对桌面应用、服务发布的 Core PID 及对端身份。自动选卡仅在主内核内生效。会话 DNS 通过[出口授权](../WaylineCore/dns_egress_darwin.go)绑定原 IPv4 网卡，代理上游通过主内核指定出口拨号。选组和兼容更新保留解析进程，切换[配置版本](../WaylineCore/dns_version.go)时废弃旧缓存、连接池和迟到回包。授权丢失或出口不再有效时关闭本次接管，不改用系统解析。
 
+**系统解析覆盖范围。** [原生监听参数](../WaylineCore/tun_session_darwin.go#L82)关闭系统 DNS 登记，同时拦截进入 TUN 的 53 端口流量。macOS 系统解析器可经物理接口发送查询，即使向同一地址手动查询时会进入 utun。见[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)。DNS 页的保护开关和统计属于独立服务，无法说明会话 DNS 覆盖了哪些系统查询。
+
 **与 Proxifier 共存。** 若 UDP 53 正常而 TCP 53 返回 EOF，先核对测试连接是否进入 utun，并检查同一时段网络扩展对该流的处理记录。可在保持 Wayline 接管、配置和测试目标不变的情况下，对照退出 Proxifier 前后的结果。仅凭扩展已注册或一次 EOF 无法确定原因。见[实机对照](research/tun-validation.md#proxifier-与-tcp-dns)。
 
 独立 DNS 探测进程没有会话出口授权。为避免将被 TUN 劫持的响应记在另一台服务器名下，接管时暂停独立 DNS 测试与临时内核测速。已加载普通节点仍可由主内核手动测速。要编辑 DNS 或独立测试上游，请先关闭 TUN。
