@@ -20,6 +20,21 @@ while IFS= read -r file; do
 extension LocalProxy {
     func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) }
     func setTestApplying(_ value: Bool) { applying = value }
+    func testTUNStartupErrors() async {
+        precondition(capture == nil && tunBridge == nil && tunID == nil)
+        let id = UUID(), pipe = DNSIssue("pipe")
+        tunID = id
+        tunNetwork = nil // invalidated by the DNS notification before rollback
+        let revoked = await rollbackTUNStartup(id, error: pipe)
+        precondition(revoked as? TUNStartupFailure == .network && tunID == nil)
+        tunID = id
+        tunNetwork = DNSNetwork()
+        let timeout = await rollbackTUNStartup(id, error: pipe)
+        precondition((timeout as? DNSIssue)?.message == pipe.message)
+        tunID = id
+        let cancelled = await rollbackTUNStartup(id, error: CancellationError())
+        precondition(cancelled is CancellationError)
+    }
     func testTUNControllerDuringReload() async throws {
         precondition(!applying)
         defer { applying = false }
@@ -111,6 +126,10 @@ if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYL
         fi
     done
     if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then exit; fi
+fi
+if [[ "${1:-}" == --tun-startup-errors ]]; then
+    /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/MenuSessionTests" "$1"
+    exit
 fi
 if [[ "${1:-}" == --benchmark-proxies || "${1:-}" == --dock-reopen ]]; then
     "$work/MenuSessionTests" "$1"

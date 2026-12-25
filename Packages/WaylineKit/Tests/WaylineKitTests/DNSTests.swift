@@ -3,6 +3,7 @@ import Testing
 import WaylineBridgeMihomo
 import WaylineDomain
 import WaylinePersistence
+@testable import WaylineProxyService
 @testable import WaylineSystemProxy
 
 struct DNSTests {
@@ -81,6 +82,98 @@ struct DNSTests {
         #expect(sharedResolver(true) != sharedResolver(false))
         let data = try JSONEncoder().encode(original)
         #expect(!String(decoding: data, as: UTF8.self).contains("example-vpn"))
+    }
+
+    @Test func nativeTUNRegistration() throws {
+        let prefix = "State:/Network/Service/"
+        let key = prefix + "sing-tun-" + String(repeating: "a", count: 32) + "/DNS"
+        let other = prefix + "sing-tun-" + String(repeating: "b", count: 32) + "/DNS"
+        let native: [String:Any] = ["ServerAddresses": ["198.18.0.2"],
+                                   "SupplementalMatchDomains": [""], "SupplementalMatchOrders": [1]]
+        var data: [String:[String:Any]] = [
+            "State:/Network/Global/IPv4": ["PrimaryService": "lan", "PrimaryInterface": "en0"],
+            prefix+"lan/IPv4": ["InterfaceName": "en0"],
+            prefix+"lan/DNS": ["ServerAddresses": ["192.0.2.12"]]
+        ]
+        for vpn in [false, true] {
+            if vpn {
+                data[prefix+"vpn/DNS"] = ["InterfaceName": "utun7", "ServerAddresses": ["203.0.113.10"],
+                                          "SupplementalMatchDomains": ["zone.example.org"]]
+            }
+            let baseline = MacDNS.snapshot(data)
+            var mounted = data
+            mounted[prefix+"device/IPv4"] = ["InterfaceName": "utun8"]
+            mounted[key] = native
+            #expect(MacDNS.snapshot(mounted).conflict)
+            let pinned = try #require(MacDNS.tunRegistration(in: mounted, baseline: baseline, registration: nil))
+            #expect(pinned == key)
+            func valid(_ records: [String:[String:Any]]) -> Bool {
+                MacDNS.tunRegistration(in: records, baseline: baseline, registration: pinned) != nil
+            }
+            #expect(valid(mounted))
+            #expect(!valid(data))
+            var added = mounted
+            added[prefix+"new/DNS"] = ["InterfaceName": "utun9", "ServerAddresses": ["203.0.113.10"],
+                                       "SupplementalMatchDomains": ["new.example.org"]]
+            // The same change must fail before the first activation, even
+            // when its notification arrived before we could pin the native key.
+            #expect(MacDNS.tunRegistration(in: added, baseline: baseline, registration: nil) == nil)
+            #expect(!valid(added))
+            for (field, value) in [("ServerAddresses", ["192.0.2.12"] as Any),
+                                   ("SupplementalMatchOrders", [100]), ("SupplementalMatchDomains", ["zone.example.org"]),
+                                   ("ServerPort", 5353)] {
+                var changed = mounted
+                changed[key]?[field] = value
+                #expect(!valid(changed))
+            }
+            var changed = mounted
+            changed[prefix+(vpn ? "vpn" : "lan")+"/DNS"]?["ServerAddresses"] = ["192.0.2.99"]
+            #expect(!valid(changed))
+            changed = mounted
+            changed[prefix+"other/DNS"] = native
+            #expect(!valid(changed))
+            mounted[other] = native
+            #expect(!valid(mounted))
+            mounted[key] = nil
+            #expect(!valid(mounted))
+        }
+    }
+
+    @Test func activeDNSAndPrimaryChildZone() throws {
+        let prefix = "State:/Network/Service/"
+        let active = prefix + "lan/DNS", saved = "Setup:/Network/Service/lan/DNS"
+        let child = "lab.zone.example.org"
+        let native = prefix + "sing-tun-" + String(repeating: "a", count: 32) + "/DNS"
+        var data: [String:[String:Any]] = [
+            "State:/Network/Global/IPv4": ["PrimaryService": "lan", "PrimaryInterface": "en0"],
+            prefix+"lan/IPv4": ["InterfaceName": "en0"],
+            saved: ["ServerAddresses": ["192.0.2.12"], "SearchDomains": [child]],
+            prefix+"vpn/DNS": ["InterfaceName": "utun7", "ServerAddresses": ["203.0.113.10"],
+                               "SupplementalMatchDomains": ["zone.example.org"]]
+        ]
+        #expect(MacDNS.snapshot(data).lan == ["192.0.2.12"])
+        data[active] = data[saved]
+        let baseline = MacDNS.snapshot(data)
+        data[native] = ["ServerAddresses": ["198.18.0.2"], "SupplementalMatchDomains": [""], "SupplementalMatchOrders": [1]]
+        #expect(MacDNS.tunRegistration(in: data, baseline: baseline, registration: native) == native)
+        data[active]?["ServerAddresses"] = ["192.0.2.99"]
+        #expect(MacDNS.tunRegistration(in: data, baseline: baseline, registration: native) == nil)
+        data[native] = nil
+        let current = MacDNS.snapshot(data)
+        #expect(current.lan == ["192.0.2.99"])
+        #expect(current.zones[child] == current.lan)
+        let wire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String:Any]
+        #expect(wire?["lanZones"] as? [String] == [child])
+        data[saved]?["ServerAddresses"] = ["192.0.2.13"]
+        #expect(MacDNS.snapshot(data) != current)
+        #expect(MacDNS.snapshot(data).lan == current.lan)
+        data[saved]?["SearchDomains"] = [child, "saved.example.org"]
+        #expect(MacDNS.snapshot(data).zones["saved.example.org"] == [])
+        // Sharing an address with the primary service does not prove ownership.
+        data[prefix+"other/IPv4"] = ["InterfaceName": "en1"]
+        data[prefix+"other/DNS"] = data[active]
+        let ambiguous = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MacDNS.snapshot(data))) as? [String:Any]
+        #expect(ambiguous?["lanZones"] as? [String] == [])
     }
 
     @Test func resolverScopes() {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
@@ -28,12 +29,63 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type startupResolver struct {
+	resolver.Resolver
+	calls int
+}
+
+func (s *startupResolver) ExchangeContext(_ context.Context, q *dns.Msg) (*dns.Msg, error) {
+	s.calls++
+	return fixedDNS(q, []string{"192.0.2.12"}, 30), nil
+}
+
+func TestDailyTUNDNSStartup(t *testing.T) {
+	for _, outcome := range []string{"ready", "timeout", "stop", "replace"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var r tunResolver
+				upstream := new(startupResolver)
+				ready := make(chan struct{})
+				lifetime, stop := context.WithCancel(t.Context())
+				defer stop()
+				r.begin(upstream, ready, lifetime)
+				ctx, cancel := context.WithTimeout(t.Context(), resolver.DefaultDnsRelayTimeout)
+				defer cancel()
+				result := make(chan bool, 1)
+				go func() {
+					msg, err := r.ServeMsg(ctx, new(dns.Msg).SetQuestion("test.example.org.", dns.TypeA))
+					result <- err == nil && msg != nil && len(msg.Answer) == 1
+				}()
+				synctest.Wait()
+				if upstream.calls != 0 || len(result) != 0 {
+					t.Fatal("query did not wait for worker")
+				}
+				switch outcome {
+				case "ready":
+					close(ready)
+				case "stop":
+					stop()
+				case "replace":
+					r.begin(upstream, nil, nil)
+					close(ready)
+				case "timeout":
+					time.Sleep(resolver.DefaultDnsRelayTimeout)
+				}
+				ok := <-result
+				if ok != (outcome == "ready") || (ok && upstream.calls != 1) || (!ok && upstream.calls != 0) {
+					t.Fatal("incorrect startup delivery", ok, upstream.calls)
+				}
+			})
+		})
+	}
+}
+
 // Only the utun transport is omitted. The DNS relay, redir-host mapping,
 // tunnel metadata preprocessing, rules, and both TCP endpoints are real.
 func TestDailyTUNDNSRouting(t *testing.T) {
 	dnsTestDirectory(t)
 	t.Setenv("WAYLINE_TUN_SESSION", "")
-	dailyResolver.begin(linkedResolver{resolver.SystemResolver, "rule"})
+	dailyResolver.begin(linkedResolver{resolver.SystemResolver, "rule"}, nil, nil)
 	defer dailyResolver.current.Store(nil)
 	oldService, oldMapper := resolver.DefaultService, resolver.DefaultHostMapper
 	defer func() { resolver.DefaultService, resolver.DefaultHostMapper = oldService, oldMapper }()

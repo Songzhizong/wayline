@@ -5,12 +5,41 @@ import WaylineNetworkValues
 public enum MacDNS {
     public static let key = "State:/Network/Service/WaylineDNS/DNS"
     public static func current() throws -> DNSNetwork {
+        snapshot(try records())
+    }
+
+    private static func records() throws -> [String:[String:Any]] {
         guard let store = SCDynamicStoreCreate(nil, "Wayline DNS" as CFString, nil, nil),
               let data = SCDynamicStoreCopyMultiple(store, nil, [
                 "State:/Network/(Global|Service/[^/]+)/(IPv4|IPv6|DNS)$",
                 "Setup:/Network/Service/[^/]+/DNS$"
               ] as CFArray) as? [String:[String:Any]] else { throw DNSIssue(String(localized: "无法读取系统 DNS 状态。", table: "DNS")) }
-        return snapshot(data)
+        return data
+    }
+
+    public static func verifyTUN(_ baseline: DNSNetwork, registration: String?) throws -> String? {
+        tunRegistration(in: try records(), baseline: baseline, registration: registration)
+    }
+
+    // sing-tun publishes a random service key synchronously during mount.
+    // Pin the single addition to the pre-mount snapshot for subsequent heartbeats.
+    static func tunRegistration(in data: [String:[String:Any]], baseline: DNSNetwork,
+                                registration: String?) -> String? {
+        guard !baseline.conflict else { return nil }
+        let candidates = data.filter { key, dns in
+            key.wholeMatch(of: /State:\/Network\/Service\/sing-tun-[0-9a-f]{32}\/DNS/) != nil &&
+            dns.count == 3 &&
+            dns["ServerAddresses"] as? [String] == ["198.18.0.2"] &&
+            dns["SupplementalMatchDomains"] as? [String] == [""] &&
+            dns["SupplementalMatchOrders"] as? [Int] == [1]
+        }
+        guard candidates.count == 1, let key = candidates.keys.first,
+              registration == nil || registration == key else { return nil }
+        var remaining = data
+        remaining.removeValue(forKey: key)
+        var current = snapshot(remaining)
+        current.tunnels = baseline.tunnels
+        return current == baseline ? key : nil
     }
 
     // Native scoped resolvers remain owned by their network service. Never pool
@@ -27,6 +56,7 @@ public enum MacDNS {
             }
         }
         state.tunnels = Array(Set(state.tunnels)).sorted()
+        var primaryZones = Set<String>(), otherZones = Set<String>()
         for key in data.keys.sorted() where key.hasSuffix("/DNS") && key.contains("/Service/") && key != self.key {
             let path = String(key.dropLast(4)).replacingOccurrences(of: "Setup:", with: "State:")
             let v4 = data[path + "/IPv4"], v6 = data[path + "/IPv6"]
@@ -39,23 +69,37 @@ public enum MacDNS {
             let domain = (dns["DomainName"] as? String).map { [$0] } ?? []
             let suffixes = Set((match + searches + domain).map(DNSName.clean).filter(DNSName.domain))
             if !ips.isEmpty || !suffixes.isEmpty {
-                state.resolverBindings[key] = [device] + suffixes.sorted()
+                state.resolverBindings[key] = [device] + suffixes.sorted() + ips
             }
             let special = tunnel(device) || !match.isEmpty || (v4 == nil && v6 == nil)
             if special && (!ips.isEmpty || !match.isEmpty) {
                 if match.contains("") || (match.isEmpty && (searches + domain).isEmpty) ||
                     (tunnel(device) && match.isEmpty) { state.conflict = true }
             }
-            if path == prefix + primary && !special && !ips.isEmpty && state.lan.isEmpty { state.lan = ips }
+            // Prefer active DNS over saved preferences. Only an unambiguous
+            // primary-service zone may override a protected parent under TUN.
+            let effective = key.hasPrefix("State:") || data[path + "/DNS"] == nil
+            let supported = (dns["ServerPort"] as? Int ?? 53) == 53
+            let ordinary = path == prefix + primary && !special && supported
+            if ordinary && effective {
+                state.lan = ips
+                if !ips.isEmpty && !device.isEmpty && device == state.service {
+                    primaryZones.formUnion(suffixes)
+                }
+            } else if !ordinary {
+                otherZones.formUnion(suffixes)
+            }
+            // A saved-only suffix stays private without using a stale server.
+            let targets = supported && (!ordinary || effective) ? ips : []
             for label in suffixes {
-                let unsupported = (dns["ServerPort"] as? Int ?? 53) != 53
-                let targets = unsupported ? [] : ips
                 if let old = state.zones[label], old != targets { state.zones[label] = [] }
                 else { state.zones[label] = targets }
                 if special { state.protected.append(label) }
             }
         }
         state.protected = Array(Set(state.protected)).sorted()
+        state.lanZones = primaryZones.subtracting(otherZones).sorted()
+        for label in state.lanZones { state.zones[label] = state.lan }
         return state
     }
     private static func tunnel(_ device: String) -> Bool {

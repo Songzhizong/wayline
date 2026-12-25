@@ -16,7 +16,7 @@ import (
 
 // Historical, process-scoped FD experiments.
 func (rt *localRuntime) grantDNS(t *singleTarget) (*net.UnixListener, <-chan struct{}, error) {
-	return serveDNSExit(context.Background(), rt.tunSession, rt.dnsLinks.version, func() int {
+	return serveDNSExit(context.Background(), rt.tunSession, rt.dnsLinks.version, nil, func() int {
 		if !t.guard.current() {
 			return 0
 		}
@@ -26,7 +26,7 @@ func (rt *localRuntime) grantDNS(t *singleTarget) (*net.UnixListener, <-chan str
 
 // The peer authenticates once with the session and the opening graph. Its
 // fixed physical exit lasts only while this connection and grant are live.
-func serveDNSExit(ctx context.Context, session, version string, index func() int) (*net.UnixListener, <-chan struct{}, error) {
+func serveDNSExit(ctx context.Context, session, version string, ready chan<- struct{}, index func() int) (*net.UnixListener, <-chan struct{}, error) {
 	if version == "" {
 		return nil, nil, unavailable
 	}
@@ -52,6 +52,14 @@ func serveDNSExit(ctx context.Context, session, version string, index func() int
 			return
 		}
 		var b [1]byte
+		// The authenticated worker signals once after publishing dns-ready.
+		// EOF before or after that signal revokes this same grant.
+		if _, err := io.ReadFull(c, b[:]); err != nil || b[0] != 1 {
+			return
+		}
+		if ready != nil {
+			close(ready)
+		}
 		c.Read(b[:])
 	})
 	if err == nil && ctx.Done() != nil {
@@ -67,9 +75,10 @@ func serveDNSExit(ctx context.Context, session, version string, index func() int
 }
 
 type dnsExit struct {
-	index   int
-	valid   func() bool
-	retired atomic.Bool
+	notifyReady func() error
+	index       int
+	valid       func() bool
+	retired     atomic.Bool
 }
 
 // Every installed DNS policy holds its own view of the session. A graph
@@ -174,7 +183,10 @@ func claimDNSExit(session, version string) (*dnsExit, tunIssue) {
 	if err != nil {
 		return nil, issue("dnsStart", "channel", 0, err)
 	}
-	exit := &dnsExit{index: dev.Index, valid: func() bool {
+	exit := &dnsExit{index: dev.Index, notifyReady: func() error {
+		_, err := conn.Write([]byte{1})
+		return err
+	}, valid: func() bool {
 		live := false
 		err := raw.Control(func(fd uintptr) {
 			var b [1]byte

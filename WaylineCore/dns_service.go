@@ -194,7 +194,7 @@ func (e *dnsEngine) start() (int, func(), error) {
 		go srv.ActivateAndServe()
 	}
 	for _, proto := range []string{"tcp", "udp"} {
-		m := new(dns.Msg).SetQuestion(dns.Fqdn(e.cfg.Canary), dns.TypeA)
+		m := new(dns.Msg).SetQuestion(dns.Fqdn(e.canary), dns.TypeA)
 		r, _, err := (&dns.Client{Net: proto, Timeout: time.Second}).Exchange(m, tcp.Addr().String())
 		if err != nil || len(answerIPs(r)) != 1 || answerIPs(r)[0] != "192.0.2.117" {
 			reason := "tcpTest"
@@ -306,8 +306,10 @@ func serveDNS(out io.Writer, session string) {
 				return
 			}
 			cmd.Config.pool = &dohPool{}
-			e.install(&cmd.Config)
 			if cmd.Op == "start" {
+				// Only the local canary can answer until the parent confirms
+				// the mounted network. No policy or upstream is installed yet.
+				e.canary = cmd.Canary
 				var closeAll func()
 				var err error
 				port, closeAll, err = e.start()
@@ -319,7 +321,14 @@ func serveDNS(out io.Writer, session string) {
 					}
 					return
 				}
+				if exit != nil {
+					if enc.Encode(dnsResult{Port: port, OK: true}) != nil ||
+						!in.Scan() || in.Text() != "activate" || !exit.current() || !currentDNSVersion(version) {
+						return
+					}
+				}
 			}
+			e.install(&cmd.Config)
 		case "check":
 			// Prove the default pool can answer before publishing a system resolver.
 			ctx, cancel := context.WithTimeout(context.Background(), dnsQueryBudget)
@@ -346,6 +355,10 @@ func serveDNS(out io.Writer, session string) {
 			if session != "" && cmd.Op == "start" {
 				reportDNSFailure(enc, issue("dnsStart", "publish", 0, nil))
 			}
+			return
+		}
+		if cmd.Op == "start" && exit != nil && exit.notifyReady() != nil {
+			reportDNSFailure(enc, issue("dnsStart", "revoked", 0, nil))
 			return
 		}
 		e.mu.Lock()

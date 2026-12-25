@@ -14,6 +14,7 @@ final class LocalProxy {
     private weak var dns: DNSModel?
     private var tunID: UUID?
     private var tunNetwork: DNSNetwork?
+    private var tunDNSRegistration: String?
     private let tunDNS = DNSProcess()
     @ObservationIgnored private var tunHeartbeat: Task<Void, Never>?
     @ObservationIgnored private var retiringTUN: Task<Void, Never>?
@@ -152,12 +153,14 @@ final class LocalProxy {
         do {
             try await capture.prepareTUN(grant.id)
             try Task.checkCancellation()
-            try await tunBridge.attachTUN(grant, dns: tunDNS, settings: settings, network: network)
-            do { try verifyTUNNetwork() }
-            catch { throw TUNStartupFailure.network }
+            try await tunBridge.attachTUN(grant, dns: tunDNS, settings: settings, network: network) { [self] in
+                guard tunID == grant.id, retiringTUN == nil, !tearingDown else { throw CancellationError() }
+                try verifyTUNNetwork()
+            }
             try await capture.verifyTUN(grant.id)
             try Task.checkCancellation()
             guard tunID == grant.id, !tearingDown else { throw CancellationError() }
+            try verifyTUNNetwork()
             tunHeartbeat = Task { [weak self] in
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -169,18 +172,22 @@ final class LocalProxy {
                         try await capture.verifyTUN(grant.id)
                     } catch {
                         guard !Task.isCancelled, self.tunID == grant.id else { return }
-                        await self.detachTUN()
-                        model.power.lostTUN()
-                        self.message = String(localized: "TUN 已中断，请检查网络和系统服务后重新开启。", table: "Runtime")
-                        model.installation?.notifyFailure()
+                        await self.interruptTUN()
                         return
                     }
                 }
             }
         } catch {
-            await detachTUN()
-            throw error
+            throw await rollbackTUNStartup(grant.id, error: error)
         }
+    }
+
+    private func rollbackTUNStartup(_ id: UUID, error: Error) async -> Error {
+        // A DNS revocation closes the pipe. Preserve its cause before detach clears the snapshot.
+        let invalidated = tunID == id && tunNetwork == nil
+        await detachTUN(interrupted: true)
+        if invalidated && !(error is CancellationError) { return TUNStartupFailure.network }
+        return error
     }
 
     // GET /configs shares the reload lock and has a shorter timeout than
@@ -194,7 +201,31 @@ final class LocalProxy {
         }
     }
 
-    private func detachTUN() async {
+    func tunDNSChanged() async {
+        // Before pinning, activation always reads a fresh snapshot. After
+        // pinning, the worker may be live while the Helper is still renewing.
+        guard let tunID, tunDNSRegistration != nil, tunNetwork != nil, retiringTUN == nil else { return }
+        do { try verifyTUNNetwork() }
+        catch {
+            if tunHeartbeat != nil {
+                await interruptTUN()
+            } else {
+                // The in-flight attachment owns rollback. Invalidate its final check.
+                tunNetwork = nil
+                tunDNS.revokeActivation(tunID)
+                await tunDNS.stop()
+            }
+        }
+    }
+
+    private func interruptTUN() async {
+        await detachTUN(interrupted: true)
+        model?.power.lostTUN()
+        message = String(localized: "TUN 已中断，请检查网络和系统服务后重新开启。", table: "Runtime")
+        model?.installation?.notifyFailure()
+    }
+
+    private func detachTUN(interrupted: Bool = false) async {
         if let retiringTUN { await retiringTUN.value; return }
         guard let id = tunID else {
             await capture?.endTUN()
@@ -205,14 +236,17 @@ final class LocalProxy {
         // Cancellation of an in-flight activation must not cancel shutdown.
         // Keep standalone DNS disabled until all session sockets are gone.
         let retirement = Task { [tunBridge, tunDNS, capture] in
+            // Retire stale DNS before a possibly blocked controller call.
+            if interrupted { await tunDNS.stop() }
             await tunBridge?.detachTUN(id)
-            await tunDNS.stop()
+            if !interrupted { await tunDNS.stop() }
             await capture?.endTUN()
         }
         retiringTUN = retirement
         await retirement.value
         retiringTUN = nil
         tunNetwork = nil
+        tunDNSRegistration = nil
         tunID = nil
     }
 
@@ -598,10 +632,10 @@ final class LocalProxy {
     // resolver bindings instead of replaying a single-use grant. Core checks
     // the native listener and the physical exit independently.
     private func verifyTUNNetwork() throws {
-        guard let tunNetwork else { throw RuntimeFailure.unavailable }
-        var current = try MacDNS.current()
-        current.tunnels = tunNetwork.tunnels
-        guard current == tunNetwork else { throw RuntimeFailure.unavailable }
+        guard let tunNetwork,
+              let key = try? MacDNS.verifyTUN(tunNetwork, registration: tunDNSRegistration)
+        else { throw TUNStartupFailure.network }
+        tunDNSRegistration = key
     }
 
     func networkChanged() {

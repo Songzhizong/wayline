@@ -137,6 +137,22 @@ public struct DNSResponse: Decodable, Sendable {
 // One owner per child. Probes get their own short-lived process and cannot
 // hold up the system resolver's lease renewal or its shutdown.
 public actor DNSProcess {
+    // A synchronous activation exchange occupies this actor. Keep only the
+    // pending daily worker reachable for revocation, never its pipe handles.
+    private let activation = OSAllocatedUnfairLock<(id: UUID, process: Process)?>(initialState: nil)
+
+    public nonisolated func revokeActivation(_ id: UUID) {
+        activation.withLock { current in
+            guard let pending = current, pending.id == id else { return }
+            current = nil
+            guard pending.process.isRunning else { return }
+            // EOF or SIGTERM can leave a suspended worker able to resume
+            // with an already buffered activation. stop() still reaps it.
+            let pid = pending.process.processIdentifier
+            if pid > 1 { kill(pid, SIGKILL) }
+        }
+    }
+
     private var child: Child?
     private var ownsListeners = false
     private let probeDirectory: String?
@@ -148,7 +164,8 @@ public actor DNSProcess {
         try await send(request, tunGrant: nil)
     }
 
-    func send(_ request: DNSRequest, tunGrant: TUNGrant?) async throws -> DNSResponse {
+    func send(_ request: DNSRequest, tunGrant: TUNGrant?,
+              verifyNetwork: (@MainActor @Sendable () throws -> Void)? = nil) async throws -> DNSResponse {
         try Task.checkCancellation()
         if request.op == "start" || request.op == "probe" || (request.op == "measure" && child == nil) {
             guard child == nil else { throw DNSIssue(String(localized: "已有 DNS 服务运行。", table: "DNS")) }
@@ -159,7 +176,26 @@ public actor DNSProcess {
             ownsListeners = request.op == "start"
         }
         guard let child else { throw DNSIssue(String(localized: "DNS 服务未启动。", table: "DNS")) }
-        if ownsListeners { return try exchange(request, child: child) }
+        if ownsListeners {
+            let response = try exchange(request, child: child)
+            guard let tunGrant, response.ok else { return response }
+            // The worker has tested its sockets but has no resolver policy yet.
+            guard tunGrant.scope == .dailyIPv4 else {
+                return try exchange(request, child: child, activate: true)
+            }
+            guard let verifyNetwork else { throw TUNStartupFailure.network }
+            let process = child.process
+            activation.withLock { $0 = (tunGrant.id, process) }
+            defer { activation.withLock { if $0?.id == tunGrant.id { $0 = nil } } }
+            try await verifyNetwork()
+            guard self.child === child, !child.stopping else { throw CancellationError() }
+            do { return try exchange(request, child: child, activate: true) }
+            catch {
+                // A timeout or cancellation may leave activate in the pipe.
+                revokeActivation(tunGrant.id)
+                throw error
+            }
+        }
         // Closing stdin alone does not interrupt a Go worker blocked on a
         // resolver. Only short-lived probe workers may be stopped immediately.
         let process = child.process
@@ -170,9 +206,9 @@ public actor DNSProcess {
         }
     }
 
-    private func exchange(_ request: DNSRequest, child: Child) throws -> DNSResponse {
+    private func exchange(_ request: DNSRequest, child: Child, activate: Bool = false) throws -> DNSResponse {
         let failure = DNSIssue(String(localized: "DNS 服务连接中断或超时。", table: "DNS"))
-        var data = try JSONEncoder().encode(request)
+        var data = activate ? Data("activate".utf8) : try JSONEncoder().encode(request)
         data.append(10)
         // Core allows 12 s for DNS plus an independent 5 s HTTPS probe.
         let timeout: Int = switch request.op {

@@ -18,7 +18,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 
 - **设备与路由。** 在受托管入口由宿主构造参数，使用 `FileDescriptor = 0`、自动设备名、`AutoRoute` 和 `AutoDetectInterface`，关闭 AutoRedirect。沿用 IPv4 地址、MTU 1500 和锁定版默认 Mips 栈，首轮不配 IPv6 地址或显式路由范围。省略 MTU 会切换到 Listener 默认值 9000。[Darwin New](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L103) 仅在无外部 FD 时执行 create，按[默认范围](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_rules.go#L106)逐条安装路由。失败会关闭设备，部分写入后的实际恢复需实测。
 - **选卡与连接。** [接口查找器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L620)避开自身设备，选卡失败时返回无效接口。[拨号器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/component/dialer/dialer.go#L98)优先采用显式接口。验证固定网卡冲突、DIRECT、节点和 DNS 实际拨号，覆盖新建及已存在的连接。只对确认失效的会话补充定向清理。
-- **DNS。** 首轮显式使用 `DNSMode = disabled`，保留 `DNSHijack = any:53`。[系统 DNS 登记](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L488)和[入站查询劫持](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/dns.go#L21)分别控制。会话语义见[DNS 管理](dns.md#tun-会话与独立保护)，验收见[最小可行性验证](tun-plan.md#最小可行性验证)。
+- **DNS。** 日常 TUN 显式使用 `DNSMode = native`，保留 `DNSHijack = any:53`。[系统 DNS 登记](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L488)和[入站查询劫持](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/dns.go#L21)分别控制。会话语义见[DNS 管理](dns.md#tun-会话与独立保护)，验收见[最小可行性验证](tun-plan.md#最小可行性验证)。
 
 ## 个人代理测速
 

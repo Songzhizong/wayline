@@ -345,3 +345,71 @@ func TestDNSExplicitServerIsNotACommand(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSProtectedZoneOnPhysicalTUNExit(t *testing.T) {
+	e, public := dnsFixture(t)
+	c := e.cfg
+	c.Network = dnsNetwork{
+		Protected: []string{"zone.example.org"},
+		Zones:     map[string][]string{"zone.example.org": {"203.0.113.10"}, "example.org": {"192.0.2.12"}},
+		LAN:       []string{"192.0.2.12"},
+	}
+	const name = "db.zone.example.org"
+	if ips, ok := c.private(name); !ok || len(ips) != 1 || ips[0] != "203.0.113.10" {
+		t.Fatal("standalone resolver lost its zone")
+	}
+	c.egress = &dnsExit{index: 1, valid: func() bool { return true }}
+	if ips, ok := c.private(name); !ok || len(ips) != 0 {
+		t.Fatal("scoped DNS would be sent over physical interface")
+	}
+	c.bootstrapQuery = func(context.Context, *dns.Msg, string) (*dns.Msg, error) {
+		t.Fatal("scoped bootstrap escaped")
+		return nil, unavailable
+	}
+	if len(c.serverIPs(t.Context(), name, "", func() bool { return true })) != 0 {
+		t.Fatal("scoped bootstrap accepted")
+	}
+	for _, role := range []string{"rule", "node", "direct", "system"} {
+		r := e.answer(new(dns.Msg).SetQuestion(name+".", dns.TypeA), role)
+		if r.Rcode != dns.RcodeServerFailure || public.Load() != 0 {
+			t.Fatal("protected query escaped", role)
+		}
+	}
+	for _, local := range []string{"printer.lan", "host.example.org"} {
+		if ips, ok := c.private(local); !ok || len(ips) != 1 || ips[0] != "192.0.2.12" {
+			t.Fatal("ordinary LAN resolver changed")
+		}
+	}
+}
+
+func TestDNSPrimaryChildOfProtectedZone(t *testing.T) {
+	const parent, child = "zone.example.org", "lab.zone.example.org"
+	const name = "db." + child
+	c := dnsConfig{egress: &dnsExit{index: 1, valid: func() bool { return true }}, Network: dnsNetwork{
+		Zones: map[string][]string{parent: {"203.0.113.10"}, child: {"192.0.2.12"}},
+		LAN:   []string{"192.0.2.12"}, Protected: []string{parent},
+	}}
+	var calls int
+	c.bootstrapQuery = func(_ context.Context, q *dns.Msg, address string) (*dns.Msg, error) {
+		calls++
+		if address != "192.0.2.12:53" {
+			t.Fatal("wrong bootstrap resolver")
+		}
+		return fixedDNS(q, []string{"192.0.2.99"}, 30), nil
+	}
+	lookup := func() []string { return c.serverIPs(t.Context(), name, "", func() bool { return true }) }
+	if ips, ok := c.private(name); !ok || len(ips) != 0 || len(lookup()) != 0 {
+		t.Fatal("unconfirmed child used the physical exit")
+	}
+	c.Network.LANZones = []string{child}
+	if ips, ok := c.private(name); !ok || len(ips) != 1 || ips[0] != "192.0.2.12" {
+		t.Fatal("primary child lost longest match")
+	}
+	if ips := lookup(); len(ips) != 1 || ips[0] != "192.0.2.99" || calls != 1 {
+		t.Fatal("primary child bootstrap failed")
+	}
+	c.Network.Protected = append(c.Network.Protected, child)
+	if ips, ok := c.private(name); !ok || len(ips) != 0 || len(lookup()) != 0 || calls != 1 {
+		t.Fatal("equal protected zone must win")
+	}
+}

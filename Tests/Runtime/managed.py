@@ -51,7 +51,7 @@ def service_workspace():
 def fixture(work, service=None):
     source = Path(__file__).resolve().parents[2] / 'WaylineCore'
     replacements = {}
-    for filename in ['run.go', 'dns_link.go', 'tun_session_darwin.go', 'tun_network_darwin.go']:
+    for filename in ['run.go', 'dns_link.go', 'tun_session_darwin.go', 'tun_network_darwin.go', 'dns_service.go']:
         path = source / filename
         code = path.read_text()
         if filename == 'run.go':
@@ -64,6 +64,17 @@ def fixture(work, service=None):
             if service:
                 continue
             code = replace_once(code, 'supervised == nil && cred.Uid == 0', 'supervised == nil && cred.Uid == uint32(os.Getuid())')
+        elif filename == 'dns_service.go':
+            # Only the fixture can stall between consuming activate and installing policy.
+            code = replace_once(code, 'e.install(&cmd.Config)', '''
+                if cmd.Canary == "pause.example.org" || cmd.Canary == "timeout.example.org" {
+                    if os.WriteFile(linkPath("activating"), []byte("waiting"), 0600) != nil { return }
+                    delay := 2*time.Second
+                    if cmd.Canary == "timeout.example.org" { delay = 6*time.Second }
+                    time.Sleep(delay)
+                    os.WriteFile(linkPath("activating"), []byte("released"), 0600)
+                }
+                e.install(&cmd.Config)''')
         elif filename == 'tun_session_darwin.go':
             first = code.index('lock, err := lockNativeTUN()')
             end = code.index('func (d *dailyAttachment) checkPath()', first)
@@ -72,7 +83,7 @@ def fixture(work, service=None):
                 dev, err := net.InterfaceByName("lo0")
                 if err != nil { return "device" }
                 d.exit = dev.Index
-                dailyResolver.begin(resolver.DefaultResolver)
+                dailyResolver.begin(resolver.DefaultResolver, d.ready, d.lifetime)
                 opts := nativeTUNOptions()
                 opts.Device, opts.FileDescriptor = "lo0", pair[0]
                 opts.AutoRoute, opts.AutoDetectInterface, opts.RecvMsgX = false, false, false
@@ -174,10 +185,19 @@ def dns_query(child, op, version, expected):
         return
     assert result['OK'], result.get('TUNFailure')
     query = struct.pack('!6H', 1, 256, 1, 0, 0, 0) + b'\x03app\x07example\x03org\0\0\1\0\1'
-    with connect(result['Port']) as client:
-        client.sendall(struct.pack('!H', len(query)) + query)
-        reply = read(client, int.from_bytes(read(client, 2), 'big'))
-        assert reply[-4:] == socket.inet_aton(expected), (op, 'unexpected DNS exit')
+    def lookup():
+        with connect(result['Port']) as client:
+            client.sendall(struct.pack('!H', len(query)) + query)
+            return read(client, int.from_bytes(read(client, 2), 'big'))
+
+    if op == 'start':
+        # A mounted worker can self-test but cannot resolve before confirmation.
+        assert lookup()[3] & 15 == 2
+        child.stdin.write(b'activate\n')
+        child.stdin.flush()
+        result = event(child)
+        assert result['OK'] and result['Port'] > 0
+    assert lookup()[-4:] == socket.inet_aton(expected), (op, 'unexpected DNS exit')
 
 
 def ready(proc, config):

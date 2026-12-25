@@ -12,6 +12,15 @@ private struct MenuSessionTests {
 
     static func main() async {
         do {
+            if CommandLine.arguments.contains("--tun-startup-errors") {
+                var environment = AppEnvironment.preview
+                environment.runtime = RuntimeSession(bridge: MockBridge())
+                let session = AppSession(environment: environment)
+                guard let local = session.overview.local else { throw Failure("缺少模拟内核") }
+                await local.testTUNStartupErrors()
+                print("PASS TUN startup errors after rollback")
+                return
+            }
             if CommandLine.arguments.contains("--dock-reopen") {
                 dockReopen()
                 return

@@ -25,7 +25,9 @@ import (
 // starting listeners, then publish a fresh mapping per grant, never across grants.
 type sessionDNS struct {
 	*mdns.ResolverEnhancer
-	service *mdns.Service
+	service  *mdns.Service
+	ready    <-chan struct{}
+	lifetime context.Context
 }
 type tunResolver struct {
 	*mdns.ResolverEnhancer
@@ -34,9 +36,9 @@ type tunResolver struct {
 
 var dailyResolver = tunResolver{ResolverEnhancer: mdns.NewEnhancer(mdns.EnhancerConfig{})}
 
-func (r *tunResolver) begin(upstream resolver.Resolver) {
+func (r *tunResolver) begin(upstream resolver.Resolver, ready <-chan struct{}, lifetime context.Context) {
 	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping})
-	r.current.Store(&sessionDNS{mapper, mdns.NewService(upstream, mapper)})
+	r.current.Store(&sessionDNS{mapper, mdns.NewService(upstream, mapper), ready, lifetime})
 }
 
 func (r *tunResolver) MappingEnabled() bool { return r.current.Load() != nil }
@@ -53,6 +55,20 @@ func (r *tunResolver) InsertHostByIP(ip netip.Addr, host string) {
 }
 func (r *tunResolver) ServeMsg(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
 	if d := r.current.Load(); d != nil {
+		// Native registration can deliver queries before the worker has
+		// opened its rule socket. Share Mihomo's relay deadline, never retry.
+		if d.ready != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-d.lifetime.Done():
+				return nil, resolver.ErrIPNotFound
+			case <-d.ready:
+			}
+			if r.current.Load() != d || ctx.Err() != nil || d.lifetime.Err() != nil {
+				return nil, resolver.ErrIPNotFound
+			}
+		}
 		answer, err := d.service.ServeMsg(ctx, msg)
 		if r.current.Load() == d {
 			return answer, err
@@ -68,6 +84,8 @@ type dailyAttachment struct {
 	device   int
 	exit     int
 	listener *net.UnixListener
+	lifetime context.Context
+	ready    chan struct{}
 	cancel   context.CancelFunc
 	stopped  chan struct{}
 }
@@ -79,7 +97,7 @@ func nativeTUNOptions() lc.Tun {
 		Stack: defaults.Stack, RecvMsgX: defaults.RecvMsgX, SendMsgX: defaults.SendMsgX,
 		ProcessorsPerChannel: defaults.ProcessorsPerChannel,
 		MTU:                  1500, Inet4Address: []netip.Prefix{nativeTUNAddress},
-		DNSMode: tun.DNSModeDisabled, DNSHijack: []string{"any:53"},
+		DNSMode: tun.DNSModeNative, DNSHijack: []string{"any:53"},
 	}
 }
 
@@ -116,7 +134,7 @@ func (rt *localRuntime) retireTUNGraph() {
 
 func (rt *localRuntime) advanceTUNGraph() {
 	if d := rt.daily; d != nil {
-		dailyResolver.begin(resolver.DefaultResolver)
+		dailyResolver.begin(resolver.DefaultResolver, d.ready, d.lifetime)
 		d.ingress.graph.Store(&tunGraph{id: rt.tunSession, epoch: rt.generation})
 	}
 }
@@ -166,7 +184,7 @@ func (d *dailyAttachment) open(id string) string {
 	}
 	d.lock = lock
 	d.exit = before.Index
-	dailyResolver.begin(resolver.DefaultResolver)
+	dailyResolver.begin(resolver.DefaultResolver, d.ready, d.lifetime)
 	d.stack, err = sing_tun.New(nativeTUNOptions(), &d.ingress)
 	if err != nil {
 		return nativeListenerFailure(err)
@@ -258,7 +276,8 @@ func (rt *localRuntime) mountDaily(id string) (status int, reason string) {
 		!singleTargetID.MatchString(id) || !beginManagedMount(id) {
 		return 409, "conflict"
 	}
-	d := new(dailyAttachment)
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &dailyAttachment{lifetime: ctx, cancel: cancel, ready: make(chan struct{})}
 	defer func() {
 		if status != 204 {
 			if failure := d.close(); failure != "" {
@@ -280,9 +299,7 @@ func (rt *localRuntime) mountDaily(id string) (status int, reason string) {
 	if failure := d.open(id); failure != "" {
 		return 503, failure
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	d.cancel = cancel
-	l, lost, err := serveDNSExit(ctx, id, rt.dnsLinks.version, func() int {
+	l, lost, err := serveDNSExit(ctx, id, rt.dnsLinks.version, d.ready, func() int {
 		if !managedGrant(id) {
 			return 0
 		}

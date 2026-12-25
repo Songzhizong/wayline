@@ -49,7 +49,7 @@ func TestNativeTUNProfile(t *testing.T) {
 	if !o.Enable || o.FileDescriptor != 0 || o.Device != "" || !o.AutoRoute || !o.AutoDetectInterface || o.AutoRedirect ||
 		o.Stack != C.TunMips || o.MTU != 1500 || len(o.Inet4Address) != 1 || o.Inet4Address[0] != netip.MustParsePrefix("198.18.0.1/30") ||
 		len(o.Inet6Address)+len(o.RouteAddress)+len(o.RouteExcludeAddress) != 0 ||
-		o.DNSMode != tun.DNSModeDisabled || len(o.DNSHijack) != 1 || o.DNSHijack[0] != "any:53" {
+		o.DNSMode != tun.DNSModeNative || len(o.DNSHijack) != 1 || o.DNSHijack[0] != "any:53" {
 		t.Fatal("unexpected native device, routing or DNS policy")
 	}
 	for _, iface := range []string{"en0", "utun42"} {

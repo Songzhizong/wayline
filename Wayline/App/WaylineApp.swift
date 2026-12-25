@@ -99,7 +99,9 @@ final class AppSession {
         if let capture = environment.capture {
             overview.exitIP.readNetworkPath = environment.exitPath
             if let state = try? MacDNS.current() { dns.observeNetwork(state) }
-            networkObserver = MacProxyObserver { [weak self] in
+            networkObserver = MacProxyObserver(dnsChanged: { [weak self] in
+                Task { @MainActor in await self?.overview.local?.tunDNSChanged() }
+            }) { [weak self] in
                 Task { @MainActor in
                     guard let self else { return }
                     self.existingDrafts?.capture.system.refresh()

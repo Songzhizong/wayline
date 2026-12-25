@@ -1,6 +1,7 @@
 import Foundation
 import SystemConfiguration
 import Testing
+import os
 @testable import WaylineProxyService
 
 @Test func macProxyPhysicalServicesOnly() {
@@ -65,6 +66,22 @@ import Testing
     for key in ["HTTP", "HTTPS", "SOCKS", "FTP", "ProxyAutoConfig", "ProxyAutoDiscovery"] {
         #expect(MacProxyBackend.hasConflict([key + "Enable": 1]))
         #expect(!MacProxyBackend.hasConflict([key + "Enable": 0]))
+    }
+}
+
+@Test func dnsChangesAreDeliveredBeforeProxyDebounce() {
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let notify: @Sendable () -> Void = { calls.withLock { $0 += 1 } }
+    var window = MacProxyObserver.ChangeWindow()
+    let start = DispatchTime.now()
+    let proxy = "State:/Network/Global/Proxies"
+    _ = window.signal(at: start, keys: [proxy], dnsChanged: notify)
+    #expect(calls.withLock { $0 } == 0)
+    for (index, source) in ["State", "Setup"].enumerated() {
+        let now = start + .milliseconds(100 * (index + 1))
+        let scheduled = window.signal(at: now, keys: [proxy, source + ":/Network/Service/vpn/DNS"], dnsChanged: notify)
+        #expect(calls.withLock { $0 } == index + 1)
+        #expect(scheduled == now + .milliseconds(750))
     }
 }
 

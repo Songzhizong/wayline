@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +22,9 @@ type dnsHost struct {
 	Expiry          float64
 }
 type dnsNetwork struct {
-	Zones          map[string][]string
-	LAN, Protected []string
-	Conflict       bool
+	Zones                    map[string][]string
+	LAN, LANZones, Protected []string
+	Conflict                 bool
 }
 type dnsConfig struct {
 	egress *dnsExit
@@ -72,14 +73,13 @@ func inZone(name, zone string) bool {
 }
 func (c *dnsConfig) private(name string) ([]string, bool) {
 	name = strings.TrimSuffix(strings.ToLower(name), ".")
-	var servers []string
-	longest := 0
-	for zone, ips := range c.Network.Zones {
-		if inZone(name, zone) && len(zone) > longest {
-			servers = ips
-			longest = len(zone)
+	var matched string
+	for zone := range c.Network.Zones {
+		if len(zone) > len(matched) && inZone(name, zone) {
+			matched = zone
 		}
 	}
+	longest := len(matched)
 	// A more specific protected suffix cannot inherit a public parent resolver.
 	var manual []string
 	manualMatch := false
@@ -94,15 +94,21 @@ func (c *dnsConfig) private(name string) ([]string, bool) {
 		}
 		return manual, true
 	}
-	protected := c.Network.Protected
-	protected = append(append([]string{}, protected...), c.Learned...)
-	for _, zone := range protected {
+	// Never send a scoped query over TUN's physical exit. A strictly
+	// narrower zone can win only when the primary service alone owns it.
+	for _, zone := range c.Network.Protected {
+		if inZone(name, zone) && (len(zone) > longest ||
+			c.egress != nil && (len(zone) == longest || !slices.Contains(c.Network.LANZones, matched))) {
+			return nil, true
+		}
+	}
+	for _, zone := range c.Learned {
 		if inZone(name, zone) && len(zone) > longest {
 			return nil, true
 		}
 	}
 	if longest > 0 {
-		return servers, true
+		return c.Network.Zones[matched], true
 	}
 	if !strings.Contains(name, ".") {
 		return nil, true
@@ -415,7 +421,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	e.mu.Lock()
 	c := e.cfg
 	pending := e.pending
-	if c == nil || !c.egress.current() {
+	if c != nil && !c.egress.current() {
 		e.mu.Unlock()
 		return fail
 	}
@@ -423,7 +429,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 		e.mu.Unlock()
 		return fixedDNS(q, []string{"192.0.2.117"}, 0)
 	}
-	if caller.Err() != nil {
+	if c == nil || caller.Err() != nil {
 		e.mu.Unlock()
 		return fail
 	}

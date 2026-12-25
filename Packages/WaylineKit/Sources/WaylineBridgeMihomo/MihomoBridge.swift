@@ -316,7 +316,7 @@ public struct MihomoBridge: CoreBridge {
     /// The managed Core opens its own interface under the service lease.
     /// Only the session UUID crosses the controller.
     public func attachTUN(_ grant: TUNGrant, dns: DNSProcess, settings: DNSSettings,
-                          network: DNSNetwork) async throws {
+                          network: DNSNetwork, verifyNetwork: @escaping @MainActor @Sendable () throws -> Void) async throws {
         guard publishesDNS, tunGrant == nil, grant.scope == .dailyIPv4, await process.isManaged else { throw RuntimeFailure.scope }
         var stage = TUNStartupFailure.snapshot
         do {
@@ -328,7 +328,7 @@ public struct MihomoBridge: CoreBridge {
             stage = .dnsStart
             var request = DNSRequest("start", config: settings, network: network, routes: routes)
             request.canary = "canary.example.org"
-            let response = try await dns.send(request, tunGrant: grant)
+            let response = try await dns.send(request, tunGrant: grant, verifyNetwork: verifyNetwork)
             if !response.ok, let code = response.tunFailure,
                let failure = TUNProbeDiagnostic(Data(code.utf8)), failure.stage == .dnsStart {
                 throw failure

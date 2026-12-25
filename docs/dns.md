@@ -44,18 +44,28 @@
 
 [托管主内核](architecture.md#tun-接管方向)与普通用户的独立解析进程通过[私有通道](../WaylineCore/dns_link.go)互认，分别核对桌面应用、服务发布的 Core PID 及对端身份。自动选卡仅在主内核内生效。会话 DNS 通过[出口授权](../WaylineCore/dns_egress_darwin.go)绑定原 IPv4 网卡，代理上游通过主内核指定出口拨号。选组和兼容更新保留解析进程，切换[配置版本](../WaylineCore/dns_version.go)时废弃旧缓存、连接池和迟到回包。授权丢失或出口不再有效时关闭本次接管，不改用系统解析。
 
-**系统解析覆盖范围。** [原生监听参数](../WaylineCore/tun_session_darwin.go#L82)关闭系统 DNS 登记，同时拦截进入 TUN 的 53 端口流量。macOS 系统解析器可经物理接口发送查询，即使向同一地址手动查询时会进入 utun。见[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)。DNS 页的保护开关和统计属于独立服务，无法说明会话 DNS 覆盖了哪些系统查询。
+**系统解析覆盖范围。** [原生监听参数](../WaylineCore/tun_session_darwin.go#L100)启用 sing-tun 临时系统 DNS 登记，指向 TUN 内的 `198.18.0.2`。Mihomo 继续劫持进入 TUN 的 TCP/UDP 53 查询并交给会话 DNS。此前[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)的实测发生在关闭登记时，启用后的系统查询路径、分域和退出恢复仍待实机复验。DNS 页的保护开关和统计属于独立服务，无法说明会话 DNS 覆盖了哪些系统查询。
+
+**挂载和续租。** [网络校验](../Packages/WaylineKit/Sources/WaylineProxyService/DNSNetwork.swift)只在 TUN 会话中识别 sing-tun 的临时登记。对照挂载前的无冲突快照，要求恰好一条记录符合随机键格式、虚拟地址、空匹配域和优先级。首次核对后固定该键。从固定登记键起（包括等待 Helper 验证期间），收到服务 DNS 变化通知就复核，不等待代理事件合并，另由 3 秒心跳兜底。发现登记丢失、替换或其他解析器变化时，先停止会话 DNS，再撤销 TUN。系统变化至通知送达和处理之间仍有时间差。普通 DNS 快照仍将这类默认登记视为冲突。
+
+**启动查询。** [解析进程](../WaylineCore/dns_service.go)取得出口授权、建立私有通道并完成回环自检，此时只响应自检域名，尚未安装解析策略。日常 TUN 在此时重新读取系统 DNS，核对原生登记和挂载前快照，覆盖准备期间收到的网络变化。核对通过后，应用通过[原有进程管道](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/DNSProcess.swift)发送一次 `activate`。解析进程复核出口授权和配置版本，安装策略、发布 `dns-ready`，再通过同一条[出口连接](../WaylineCore/dns_egress_darwin.go)通知主 Core。已到达 Mihomo 的查询在原转发超时内等候，超时、撤销或会话替换时失败，不回退系统 DNS。协议栈开始接收报文前的系统行为仍需实测。
+
+**启动撤销。** 等待 `activate` 响应时，同步管道读写会占用解析进程的 Swift actor。若此时发现快照失效，应用按会话 UUID 直接终止正在确认的日常 TUN 解析子进程，无需等待管道返回。确认交换超时或取消时也终止该进程，避免它恢复后继续执行已写入的指令。原有停止流程负责等待退出、清理套接字并撤销挂载。正常停用和独立 DNS 保护沿用原流程。
+
+**网络快照。** 主服务优先采用运行中的 State DNS，仅在该记录缺失时使用 Setup。只在主服务普通 Setup 中出现的旧后缀保留保护，不再向旧服务器查询。两份记录分别比较接口、后缀与服务器地址，任一变化都会使旧快照失效。
+
+**专用分域。** 保留 macOS 更具体的解析器。TUN 仅获准使用物理出口，若系统专用后缀的查询进入会话 DNS，[解析策略](../WaylineCore/dns_policy.go)拒绝转发，包括上游主机名的引导解析。仅当更具体的普通子域明确归属主服务、接口一致且没有其他服务声明同一子域时，才允许使用主服务的局域网 DNS。同名冲突或归属不明时拒绝转发，专用域名可能暂时无法解析。普通局域网解析和非 TUN 的独立保护沿用原策略。
 
 **与 Proxifier 共存。** 若 UDP 53 正常而 TCP 53 返回 EOF，先核对测试连接是否进入 utun，并检查同一时段网络扩展对该流的处理记录。可在保持 Wayline 接管、配置和测试目标不变的情况下，对照退出 Proxifier 前后的结果。仅凭扩展已注册或一次 EOF 无法确定原因。见[实机对照](research/tun-validation.md#proxifier-与-tcp-dns)。
 
 独立 DNS 探测进程没有会话出口授权。为避免将被 TUN 劫持的响应记在另一台服务器名下，接管时暂停独立 DNS 测试与临时内核测速。已加载普通节点仍可由主内核手动测速。要编辑 DNS 或独立测试上游，请先关闭 TUN。
-
-迁移本身不改系统 DNS。若系统查询绕行确实影响日常分流，优先单独验证原生临时 DNS 登记、分域兼容及退出恢复，再决定是否启用。
 
 ## 开发版实测
 
 [开发版 DNS 实机验收](research/dns-validation.md)记录 Intel Mac 上的系统解析、停用恢复、TLS 与应用连接对照。该轮测试未覆盖 VPN 分域的实际解析或接管中退出。
 
 ## 隔离验证
+
+`./Scripts/test-menu-session.sh --tun-startup-errors` 在禁网沙箱中验证启动回滚后的错误提示。因 DNS 快照失效而中断的启动使用 `TUNStartupFailure.network`，真实通信超时和任务取消保留原错误。`./Scripts/test-managed-helper.sh --runtime` 使用隔离进程暂停激活，验证超时、取消和主动撤销均在安装策略前终止解析进程，并检查挂载释放和后续重启。
 
 `./Scripts/test.sh` 检查配置、文件权限、后缀边界、系统分域快照和代理切换时的 DNS 续租条件。在 WaylineCore 中先运行 `python3 -I source.py --vendor` 准备带健康队列修复的依赖，再执行 `go test -mod=vendor ./...` 使用回环上游验证五种协议、出口版本、取消、转发、私有域隔离、缓存、数字节点地址、HTTP/2 连接复用和并发查询。`./Scripts/test-runtime.sh` 另验运行与临时出口、同名切换和失效拒绝。详见[第一轮协议与切换对照](research/mihomo-round-one.md)及[第二轮测速与自动组对照](research/mihomo-round-two.md)。开发版可用 `-MockSubscriptionCount 0 -OpenDNS` 打开隔离预览。预览不读取真实配置、启动服务或修改系统网络。

@@ -40,13 +40,14 @@ func TestDNSExitGraphRotation(t *testing.T) {
 }
 
 func TestDNSExitChannelRevocation(t *testing.T) {
-	for _, side := range []string{"core", "resolver"} {
+	for _, side := range []string{"core", "resolver", "before-ready"} {
 		t.Run(side, func(t *testing.T) {
 			dnsTestDirectory(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			const id = "11111111-1111-4111-8111-111111111111"
-			l, lost, err := serveDNSExit(ctx, id, "v-test", func() int { return 1 })
+			ready := make(chan struct{})
+			l, lost, err := serveDNSExit(ctx, id, "v-test", ready, func() int { return 1 })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,6 +74,21 @@ func TestDNSExitChannelRevocation(t *testing.T) {
 			c := claim("v-test", true)
 			defer c.Close()
 			claim("v-test", false).Close()
+			select {
+			case <-ready:
+				t.Fatal("grant alone admitted queries")
+			default:
+			}
+			if side != "before-ready" {
+				if _, err := c.Write([]byte{1}); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-ready:
+				case <-time.After(time.Second):
+					t.Fatal("worker readiness not delivered")
+				}
+			}
 			if side == "core" {
 				cancel()
 				var b [1]byte

@@ -4,6 +4,7 @@ import Darwin
 public struct DNSNetwork: Codable, Equatable, Sendable {
     public var zones: [String:[String]] = [:]
     public var lan: [String] = []
+    package var lanZones: [String] = []
     public var service = ""
     public var conflict = false
     public var tunnels = [String]()
@@ -12,7 +13,7 @@ public struct DNSNetwork: Codable, Equatable, Sendable {
     // between VPNs. Service identifiers stay out of the resolver wire format.
     package var resolverBindings = [String:[String]]()
     private enum CodingKeys: String, CodingKey {
-        case zones, lan, service, conflict, tunnels, protected
+        case zones, lan, lanZones, service, conflict, tunnels, protected
     }
     public init() {}
 }
