@@ -36,6 +36,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const _ = tunnel.WaylineTCPDialTimeout
 const maxConfig = 16 << 20
 const loopback = "127.0.0.1"
 

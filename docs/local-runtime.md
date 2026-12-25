@@ -6,6 +6,8 @@
 
 正式环境从概览本地代理开关、菜单栏或内核设置启停本地代理。概览电源控制[系统接管](system-proxy.md)。仅运行本地代理和恢复上次本地状态沿用保存的启动策略。调试参数 `-RuntimePreview` 使用真实内核及内存数据，初始停止。原模拟预览和样例仍使用 MockEngine。
 
+本地代理和 TUN 转发的 TCP 连接在 Mihomo 选定出站后，DIRECT、单跳和多跳统一使用 [10 秒拨号预算](../WaylineCore/mihomo-tcp-timeout.patch)。同一连接的各跳和重试共享截止时间。此调整不改变已建立连接的读写超时、UDP、DNS 上游、节点测速或健康检查的超时设置。
+
 认证保护 TCP。mihomo v1.19.35 的 SOCKS UDP 数据报路径不验证已经认证的 TCP 关联。启用本地认证时，WaylineCore 占有对应 UDP 端口但不转发数据报，即使客户端收到 ASSOCIATE 成功也不能使用 UDP。关闭认证后，其他本机进程同样能够使用这些回环端口。
 
 ## 配置兼容性

@@ -83,7 +83,7 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 ## 源码验证
 
-正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，核对 v1.19.35 对应文件的源码摘要后应用[健康检查队列修复](../WaylineCore/mihomo-health-queue.patch)和[手选组并发修复](../WaylineCore/mihomo-selector.patch)，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
+正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，核对 v1.19.35 对应文件的源码摘要后应用[健康检查队列修复](../WaylineCore/mihomo-health-queue.patch)、[手选组并发修复](../WaylineCore/mihomo-selector.patch)和[TCP 拨号超时调整](../WaylineCore/mihomo-tcp-timeout.patch)，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
 
 ```sh
 export GOWORK=off GOPROXY=off

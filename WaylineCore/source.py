@@ -16,6 +16,8 @@ PATCHES = {
                               Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
     "adapter/outboundgroup/selector.go": ("db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",
                                          Path(__file__).resolve().with_name("mihomo-selector.patch")),
+    "tunnel/tunnel.go": ("9248f1e12b2db0abd17babcaf82a0b8333d76f44021ecabc62a41bd3c0b87771",
+                         Path(__file__).resolve().with_name("mihomo-tcp-timeout.patch")),
 }
 
 

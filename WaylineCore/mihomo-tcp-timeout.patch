@@ -1,0 +1,9 @@
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -34,0 +35,3 @@
++// WaylineTCPDialTimeout is shared by all attempts for one forwarded TCP flow (Wayline, 2026-12-25).
++const WaylineTCPDialTimeout = 10 * time.Second
++
+@@ -581 +584 @@
+-	ctx, cancel := context.WithTimeout(context.Background(), C.DefaultTCPTimeout)
++	ctx, cancel := context.WithTimeout(context.Background(), WaylineTCPDialTimeout)
