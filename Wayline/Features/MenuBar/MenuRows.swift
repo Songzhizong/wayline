@@ -158,6 +158,7 @@ final class MenuCommandView: NSView {
     enum Style { case measurement, capture, rule }
     private let label = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    private let regionIcon: NSImageView?
     private let action: () -> Void
     private var enabled = true
     private var pressed = false
@@ -165,6 +166,7 @@ final class MenuCommandView: NSView {
     private var showsState: Bool { style != .measurement }
 
     init(_ title: String, style: Style = .measurement, action: @escaping () -> Void) {
+        regionIcon = style == .rule ? NSImageView() : nil
         self.style = style
         self.action = action
         let width: CGFloat = switch style {
@@ -178,6 +180,8 @@ final class MenuCommandView: NSView {
         detail.font = style == .rule ? label.font : .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         detail.alignment = .right
         if style == .rule {
+            regionIcon?.setAccessibilityElement(false)
+            if let regionIcon { addSubview(regionIcon) }
             label.lineBreakMode = .byTruncatingMiddle
             detail.lineBreakMode = .byTruncatingMiddle
         }
@@ -196,7 +200,12 @@ final class MenuCommandView: NSView {
             // Leave room for the text field's horizontal insets before truncating.
             let width = min(128, ceil(detail.intrinsicContentSize.width) + 6)
             detail.frame = NSRect(x: bounds.width - width - 14, y: 3, width: width, height: 18)
-            label.frame = NSRect(x: 28, y: 3, width: detail.frame.minX - 42, height: 18)
+            var start = detail.frame.minX
+            if let regionIcon, regionIcon.image != nil {
+                start -= 19
+                regionIcon.frame = NSRect(x: start, y: 4.5, width: 15, height: 15)
+            }
+            label.frame = NSRect(x: 28, y: 3, width: start - 42, height: 18)
             return
         }
         label.frame = NSRect(x: 28, y: (bounds.height - 18) / 2, width: bounds.width - (showsState ? 40 : 138), height: 18)
@@ -213,6 +222,16 @@ final class MenuCommandView: NSView {
         setAccessibilityLabel(title + (value.isEmpty ? "" : "，" + value))
         if style == .rule { needsLayout = true }
         needsDisplay = true
+    }
+
+    func syncRule(_ outlet: RuleOutlet) {
+        let region = outlet.visibleRegion
+        regionIcon?.image = region?.menuImage
+        let value = outlet.checking ? String(localized: "检查出口中", table: "Rules")
+            : outlet.invalid ? String(localized: "出口待修复", table: "Rules")
+            : region == nil ? outlet.title : MemberIdentity.displayName(outlet.title)
+        syncState(value)
+        needsLayout = true
     }
 
     func syncState(_ value: String = "") {
@@ -235,6 +254,8 @@ final class MenuCommandView: NSView {
             ])
             mark.draw(at: NSPoint(x: 12, y: floor((bounds.height - mark.size().height) / 2)))
         }
+        regionIcon?.alphaValue = enabled ? 1 : 0.5
+        regionIcon?.contentTintColor = selected ? .selectedMenuItemTextColor : .secondaryLabelColor
         detail.textColor = selected ? .selectedMenuItemTextColor : enabled ? .secondaryLabelColor : .disabledControlTextColor
     }
 

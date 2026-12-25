@@ -901,6 +901,30 @@ private struct MenuSessionTests {
     }
 
     static func ruleMenuChecks() async throws {
+        let row = NSMenuItem(title: "示例规则", action: nil, keyEquivalent: "")
+        let command = MenuCommandView(row.title, style: .rule) {}
+        row.view = command
+        let name = "示例节点 01" + String(repeating: "长名称", count: 8)
+        var outlet = RuleOutlet(title: "🇺🇸 " + name, symbol: "network", region: .country("US"))
+        command.syncRule(outlet)
+        command.layoutSubtreeIfNeeded()
+        let fields = command.subviews.compactMap { $0 as? NSTextField }
+        guard let icon = command.subviews.compactMap({ $0 as? NSImageView }).first,
+              icon.image?.size.width == 15,
+              let title = fields.first(where: { $0.stringValue == row.title }),
+              let detail = fields.first(where: { $0.stringValue == name }),
+              title.frame.maxX < icon.frame.minX, icon.frame.maxX < detail.frame.minX,
+              detail.frame.maxX <= command.bounds.maxX else {
+            throw Failure("个人规则应在出口名称前显示单个国旗，长名称不能遮挡图标")
+        }
+        outlet.checking = true
+        command.syncRule(outlet)
+        guard icon.image == nil else { throw Failure("检查出口时应清除国旗") }
+        outlet.checking = false
+        outlet.invalid = true
+        command.syncRule(outlet)
+        guard icon.image == nil else { throw Failure("失效出口不应显示国旗") }
+
         let session = AppSession(environment: .preview)
         let model = session.overview, personal = model.personal
         let bar = WaylineMenu(session: session)

@@ -56,13 +56,11 @@ final class RuleMenu {
             }
             for (row, rule) in zip(rows, rules) {
                 let outlet = model.outlet(rule.exit)
-                let detail = outlet.checking ? String(localized: "检查出口中", table: "Rules")
-                    : outlet.invalid ? String(localized: "出口待修复", table: "Rules") : outlet.title
                 if row.item.title != rule.name { row.item.title = rule.name }
                 row.item.state = rule.enabled ? .on : .off
                 row.item.isEnabled = canToggle(rule, outlet: outlet)
                 row.item.toolTip = rule.name + " · " + outlet.title
-                (row.item.view as? MenuCommandView)?.syncState(detail)
+                (row.item.view as? MenuCommandView)?.syncRule(outlet)
             }
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
