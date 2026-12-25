@@ -41,9 +41,7 @@ final class MeasurementMenu {
     private let profile: String
     private var rows: [(item: NSMenuItem, name: String, id: String, last: DelayLabel?)] = []
     private var problem = false
-    private weak var retryItem: NSMenuItem?
-    private lazy var test = MenuCommandView(String(localized: "延迟测速")) { [weak self] in self?.start(retryOnly: false) }
-    private lazy var retry = MenuCommandView(String(localized: "重测失败节点")) { [weak self] in self?.start(retryOnly: true) }
+    private lazy var test = MenuCommandView(String(localized: "延迟测速")) { [weak self] in self?.start() }
 
     init(_ menu: NSMenu, model: OverviewModel, targets: [ProxyNode]) {
         self.model = model
@@ -51,27 +49,19 @@ final class MeasurementMenu {
         var seen = Set<String>()
         self.targets = targets.filter { seen.insert($0.id).inserted }
         menu.command(String(localized: "延迟测速")) { [weak test] in _ = test?.accessibilityPerformPress() }.view = test
-        retryItem = menu.command(String(localized: "重测失败节点")) { [weak retry] in _ = retry?.accessibilityPerformPress() }
-        retryItem?.view = retry
     }
 
     func append(_ item: NSMenuItem, name: String, id: String) {
         rows.append((item, name, id, nil))
     }
 
-    private func start(retryOnly: Bool) {
+    private func start() {
         let nodes = model.nodes
-        if nodes.measuring {
-            if retryOnly { nodes.cancelMeasurement() }
-            return
-        }
-        guard model.profile == profile else { return }
-        let selected = retryOnly ? targets.filter { nodes.needsRetry($0.id) } : targets
-        guard !selected.isEmpty else { return }
+        guard !nodes.measuring, model.profile == profile, !targets.isEmpty else { return }
         problem = false
-        Task { [weak self, model] in
+        Task { [weak self, model, targets] in
             do {
-                _ = try await nodes.measure(selected, concurrency: model.settings.settings.kernel.speedTest.concurrency)
+                _ = try await nodes.measure(targets, concurrency: model.settings.settings.kernel.speedTest.concurrency)
             } catch is CancellationError {} catch {
                 self?.problem = true
                 self?.refresh()
@@ -84,13 +74,8 @@ final class MeasurementMenu {
         let speed = model.settings.settings.kernel.speedTest
         if nodes.measuring {
             test.update(String(localized: "测速中…"), "\(nodes.total - nodes.pending.count) / \(nodes.total)", enabled: false)
-            retry.update(String(localized: "取消测速"))
-            retryItem?.isHidden = false
         } else {
-            let count = targets.count { nodes.needsRetry($0.id) }
             test.update(String(localized: "延迟测速"), problem ? String(localized: "测速未完成", table: "MenuBar") : "")
-            retryItem?.isHidden = count == 0
-            retry.update(String(localized: "重测失败节点"), count > 0 ? "\(count)" : "", enabled: count > 0)
         }
         for index in rows.indices {
             let row = rows[index]

@@ -1204,8 +1204,7 @@ private extension WaylineMenu {
         menuWillOpen(menu)
         defer { nodes.prepare = nil; menuDidClose(menu) }
         guard let test = list.item(withTitle: "延迟测速")?.view as? MenuCommandView,
-              let retryItem = list.item(withTitle: "重测失败节点"), retryItem.isHidden,
-              let retry = retryItem.view as? MenuCommandView,
+              list.item(withTitle: "重测失败节点") == nil, list.item(withTitle: "取消测速") == nil,
               list.items.last?.title == "在代理页面中查看…",
               list.items.dropLast().last?.isSeparatorItem == true else {
             throw MenuSessionTests.Failure("缺少原位测速控件")
@@ -1222,10 +1221,20 @@ private extension WaylineMenu {
                 }
             })
         }
+        let initialRows = list.items.filter { !$0.isHidden }
+        let initialHeight = list.size.height
         _ = test.accessibilityPerformPress()
-        try await MenuSessionTests.waitFor("未逐项发布测速结果") { nodes.measuring && nodes.delays["hk"] == 100 }
+        try await MenuSessionTests.waitFor("未逐项发布测速结果") {
+            nodes.measuring && nodes.delays["hk"] == 100 && !test.isAccessibilityEnabled()
+        }
+        guard list.items.filter({ !$0.isHidden }) == initialRows, list.size.height == initialHeight else {
+            throw MenuSessionTests.Failure("测速中菜单行或高度发生变化")
+        }
         try await MenuSessionTests.waitFor("测速未完成") { !nodes.measuring }
-        try await MenuSessionTests.waitFor("有失败项时未显示重测") { !retryItem.isHidden && retry.isAccessibilityEnabled() }
+        try await MenuSessionTests.waitFor("测速入口未恢复") { test.isAccessibilityEnabled() }
+        guard list.items.filter({ !$0.isHidden }) == initialRows, list.size.height == initialHeight else {
+            throw MenuSessionTests.Failure("出现失败节点后菜单行或高度发生变化")
+        }
         let speed = store.settings.kernel.speedTest
         guard DelayLabel(nodes: nodes, id: "hk", speed: speed).tint == .fast,
               DelayLabel(nodes: nodes, id: "hk2", speed: speed).tint == .fast,
@@ -1266,15 +1275,16 @@ private extension WaylineMenu {
             else { throw MenuSessionTests.Failure("节点列表延迟颜色不一致") }
         }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 25 }) }
-        _ = retry.accessibilityPerformPress()
-        try await MenuSessionTests.waitFor("重测失败项未更新") { nodes.delays["de"] == 25 && nodes.delays["fr"] == 25 }
-        try await MenuSessionTests.waitFor("重测成功后仍显示重测") { retryItem.isHidden }
-        guard nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("重测范围错误") }
+        let retry = nodes.summary(for: group.members.compactMap(\.node), speed: speed).retry
+        _ = try await nodes.measure(retry, concurrency: speed.concurrency)
+        try await MenuSessionTests.waitFor("代理页重测后菜单入口未恢复") { test.isAccessibilityEnabled() }
+        guard nodes.delays["de"] == 25, nodes.delays["fr"] == 25,
+              nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("代理页重测范围错误") }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
         _ = test.accessibilityPerformPress()
-        try await MenuSessionTests.waitFor("测速未开始") { nodes.measuring && !retryItem.isHidden && test.isAccessibilityEnabled() == false }
+        try await MenuSessionTests.waitFor("测速未开始") { nodes.measuring && test.isAccessibilityEnabled() == false }
         guard nodes.latencyLevel("hk", speed: speed) == nil else { throw MenuSessionTests.Failure("测速中残留旧颜色") }
-        _ = retry.accessibilityPerformPress()
+        nodes.cancelMeasurement()
         try await MenuSessionTests.waitFor("测速未取消") { !nodes.measuring }
         guard nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("取消后覆盖了结果") }
 
