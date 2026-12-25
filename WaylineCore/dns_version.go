@@ -34,8 +34,11 @@ func (d *dnsRelays) rotate(proxies map[string]C.Proxy) error {
 	temp := linkPath(tag)
 	if supervised != nil {
 		temp = supervised.root + "/" + tag
-	}
-	if err := os.Symlink(tag, temp); err != nil {
+		// Set ownership before rename so readers never see a root-only version.
+		if err := supervised.newDNSLink(tag, tag); err != nil {
+			return err
+		}
+	} else if err := os.Symlink(tag, temp); err != nil {
 		return err
 	}
 	d.mu.Lock()

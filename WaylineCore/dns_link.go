@@ -91,6 +91,21 @@ func linkPath(name string) string {
 	return filepath.Join(os.Getenv("WAYLINE_DNS_DIR"), name)
 }
 
+// Darwin checks read permission on the symlink itself. With umask 0077
+// only its owner can read it. The root-owned directory protects the target
+// from replacement even when the desktop user owns the link.
+func (s *managedSession) newDNSLink(name, value string) error {
+	path := filepath.Join(s.root, name)
+	if err := os.Symlink(value, path); err != nil {
+		return err
+	}
+	if err := os.Lchown(path, int(s.uid), -1); err != nil {
+		os.Remove(path)
+		return err
+	}
+	return nil
+}
+
 // The containing directory remains owned by root. Giving access to these
 // sockets grants no ability to replace them or to write the private workspace.
 func publishSocket(path string) error {

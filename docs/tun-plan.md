@@ -24,9 +24,10 @@
 - 准备 Go 依赖后可运行 `./Scripts/test-managed-helper.sh --runtime`。临时签名应用通过相同的匿名 XPC 连接测试服务和真实内核，四轮开关核对主内核 PID、配置代次、代理端口和会话 DNS，模拟系统代理切换并验证 DNS 和主内核分别退出后的恢复。使用普通用户、内存代理设置和套接字对，网络仅允许回环。
 - `./Scripts/test-configuration.sh` 验证配置、互斥和协议栈。[数据包测试](../WaylineCore/tun_dns_darwin_test.go)以套接字对替代 utun，覆盖 TCP、UDP、53 劫持、域名路由和绑定回环的 DIRECT 双向收发。[动态挂载测试](../WaylineCore/tun_dynamic_darwin_test.go)检查局部失败、重复创建、选组、UDP 代次和路由样本。
 - 准备 Go 依赖后运行 `python3 -B Tests/Runtime/managed.py`。测试副本替换特权身份与设备边界，保留真实私有控制器、Mihomo、DNS 进程和回环目标。普通配置与嵌套集合各开关三次，核对存量 TCP、新连接和 DNS 换出口、失去授权或解析进程及父服务退出。
+- 跨权限回归使用 `python3 -B Tests/Runtime/managed.py --cross-uid`。从可信工作区以普通用户运行，需已有非交互式 `sudo -n` 权限。测试在独立临时目录中以 root 启动测试 Core，控制端和 DNS 进程保留普通用户身份。使用回环目标和套接字对，保留实际 UID、PID 和目录权限检查，覆盖首次启动、旧版本拒绝、切换节点、热重载、域名分流与撤销。普通用户能读取 `peer` 和 `dns-version`，不能替换它们或进入内核私有目录。
 - `./Scripts/test-menu-session.sh --local-runtime` 使用隔离应用核对本地代理与菜单。系统服务和 TUN 开关使用替身。
 
-普通 `run` 入口仍拒绝 root。受保护的 [run-managed-v1](../WaylineCore/run.go) 入口只接受服务设置的工作目录和应用身份。上述测试不能代替跨 UID 和真实接管验收。下表保留尚需在获得授权的隔离 macOS 环境核实的项目，无需重做[旧方案实验](#外部-fd-方案验证记录)。
+普通 `run` 入口仍拒绝 root。受保护的 [run-managed-v1](../WaylineCore/run.go) 入口只接受服务设置的工作目录和应用身份。跨权限测试模拟服务授权，签名 XPC 测试使用同一用户。两者不能代替已安装服务与真实接管的整机验收。下表保留尚需在获得授权的隔离 macOS 环境核实的项目，无需重做[旧方案实验](#外部-fd-方案验证记录)。
 
 | 验证 | 操作与通过证据 |
 | --- | --- |

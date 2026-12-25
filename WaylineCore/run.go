@@ -340,7 +340,7 @@ func startManaged(dir string, parent int) (*managedSession, error) {
 	s := &managedSession{root, pid, parent, uint32(uid), app.Proc.P_starttime}
 	// DNS may already be running when the user starts the local proxy.
 	// Publish the root peer in a namespace that the app cannot replace.
-	if !s.alive() || os.Symlink(fmt.Sprintf("%d:%d", pid, os.Getpid()), root+"/peer") != nil {
+	if !s.alive() || s.newDNSLink("peer", fmt.Sprintf("%d:%d", pid, os.Getpid())) != nil {
 		return nil, unavailable
 	}
 	return s, nil
