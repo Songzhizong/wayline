@@ -114,11 +114,18 @@ import WaylineDomain
         rule.addresses = ["app.invalid"]
         rule.exit = .personal(a.id)
         switch kind {
-        case "chain", "udpChain":
+        case "chain", "udpChain", "fallbackChain", "fastChain":
             if kind == "udpChain" { rule.addresses = ["127.0.0.1"] }
             let b = PersonalLibrary.Entry(yaml: server(ports[4], "LocalB"))
             library.servers.append(b)
-            let chain = PersonalLibrary.Chain(name: "Chain", relay: a.id, exit: b.id)
+            var chain = PersonalLibrary.Chain(name: "Chain", relay: a.id, exit: b.id)
+            if kind == "fallbackChain" || kind == "fastChain" {
+                let dead = PersonalLibrary.Entry(yaml: server(ports[5], "Unavailable"))
+                library.servers.append(dead)
+                chain.relay = .personal(dead.id)
+                chain.configure(kind == "fallbackChain" ? .fallback : .automatic, additional: [.personal(a.id)])
+                chain.testAddress = "https://example.org/204"
+            }
             library.chains = [chain]
             rule.exit = .personal(chain.id)
         case "cross":

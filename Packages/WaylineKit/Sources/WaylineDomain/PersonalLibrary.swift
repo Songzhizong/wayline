@@ -62,9 +62,22 @@ public struct PersonalLibrary: Codable, Sendable {
         public var name: String
         public var relay: Hop
         public var exit: Hop
-        /// nil inherits the global target. Kept out of the compiled proxy YAML.
+        public enum Mode: String, Codable, CaseIterable, Sendable {
+            case fixed, fallback, automatic = "url-test"
+        }
+        // Keep the original single-hop encoding for fixed chains.
+        private var strategy: Mode?
+        private var additionalRelays: [Hop]?
+        public var mode: Mode { strategy ?? .fixed }
+        public var relays: [Hop] { [relay] + (additionalRelays ?? []) }
+        public mutating func configure(_ mode: Mode, additional: [Hop]) {
+            strategy = mode == .fixed ? nil : mode
+            additionalRelays = additional.isEmpty ? nil : additional
+        }
+
+        /// nil inherits the global target for both manual and native checks.
         public var testAddress: String?
-        public var hops: [Hop] { [relay, exit] }
+        public var hops: [Hop] { relays + [exit] }
 
         public init(id: UUID = UUID(), name: String, relay: UUID, exit: UUID) {
             self.init(id: id, name: name, relay: .personal(relay), exit: .personal(exit))

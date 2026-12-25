@@ -852,6 +852,33 @@ def stress():
     print('PASS 30 starts, 100 reloads, 1000 requests and snapshots', flush=True)
 
 
+def automatic_chains(program, fixture):
+    ports = [str(x) for x in (http, socks, mixed, lab.a, lab.b, lab.dead, target)]
+    for case in ('fallbackChain', 'fastChain'):
+        with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+            payload = subprocess.check_output([fixture.resolve(strict=True), case, *ports], timeout=30, cwd=tmp,
+                                              env={'HOME': tmp, 'TMPDIR': tmp, 'PATH': '/usr/bin:/bin'})
+        # Only the loopback core accepts the synthetic health URL.
+        assert payload.count(b'https://example.org/204') == 1
+        payload = payload.replace(b'https://example.org/204', f'http://{HOST}:{target}/204'.encode())
+        start = len(lab.attempts)
+        with core(payload, program=program.resolve(strict=True)):
+            group = api('/rules')['rules'][0]['proxy']
+            for _ in range(150):
+                state = api('/proxies/' + group)
+                bad, good = state['all']
+                if state['now'] == good and api('/proxies/' + good)['history']:
+                    break
+                time.sleep(.1)
+            else:
+                raise AssertionError(case)
+            assert api('/proxies/' + bad)['history'][-1]['delay'] == 0
+            assert ('A', 1, HOST, lab.b) in lab.attempts[start:]
+            assert ('B', 1, HOST, target) in lab.attempts[start:]
+            probe('AB', DOMAIN)
+        print('PASS Swift full-chain health and routing', case, flush=True)
+
+
 def automatic(program):
     for kind in ('fallback', 'url-test'):
         cfg = routed('NETWORK,TCP,Pick')
@@ -908,6 +935,8 @@ def main():
             fixtures(args.fixture)
         if args.groups:
             automatic(args.groups)
+            if args.fixture:
+                automatic_chains(args.groups, args.fixture)
         if args.stress:
             stress()
 

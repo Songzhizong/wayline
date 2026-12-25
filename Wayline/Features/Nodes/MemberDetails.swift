@@ -21,7 +21,12 @@ struct MemberDetails: View {
                 WaylineInfoRow(String(localized: "地区"), value: chain != nil || node.region.isEmpty ? region : node.region)
                 WaylineInfoRow(String(localized: "来源"), value: chain == nil || invalid ? node.source : String(localized: "我的代理"))
                 if let chain {
-                    hop(String(localized: "前置中转"), chain.relay)
+                    if chain.mode != .fixed {
+                        WaylineInfoRow(String(localized: "前置中转"), value: chain.mode.title)
+                    }
+                    ForEach(Array(chain.relays.enumerated()), id: \.element) { i, relay in
+                        hop(chain.mode == .fixed ? String(localized: "前置中转") : String(i + 1), relay)
+                    }
                     hop(String(localized: "最终出口"), chain.exit)
                 }
                 WaylineInfoRow(chain == nil ? String(localized: "延迟", table: "Nodes") : String(localized: "全链路响应")) {

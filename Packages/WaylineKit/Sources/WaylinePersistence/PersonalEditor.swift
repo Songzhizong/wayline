@@ -43,8 +43,9 @@ public enum PersonalEditor {
                 case .node(_, let name): GroupSettings.validName(name) && !SourcePrivacy.sensitive(name)
                 }
             }
-            guard valid, value.resolvedHop(chain.relay) != value.resolvedHop(chain.exit) else {
-                throw SourceIssue.invalid(String(localized: "请为代理链选择两个不同且有效的服务器。", table: "Proxies"))
+            guard valid, (chain.mode == .fixed) == (chain.relays.count == 1),
+                  Set(chain.hops.map(value.resolvedHop)).count == chain.hops.count else {
+                throw SourceIssue.invalid(String(localized: "请选择不同的中转和出口，多选模式至少需要两个中转。", table: "Proxies"))
             }
         }
         return doc

@@ -89,9 +89,9 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
 }
 
 enum MihomoCompiler {
-    static func compile(_ input: RuntimeConfiguration, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
+    static func compile(_ input: RuntimeConfiguration, measurement: Bool = false, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
         do {
-            return try build(input, loadCountry: loadCountry)
+            return try build(input, measurement: measurement, loadCountry: loadCountry)
         } catch let issue as CompilationDiagnostic {
             throw issue
         } catch is CancellationError {
@@ -102,7 +102,7 @@ enum MihomoCompiler {
         }
     }
 
-    private static func build(_ input: RuntimeConfiguration, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
+    private static func build(_ input: RuntimeConfiguration, measurement: Bool, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
         try Task.checkCancellation()
         let plan = input.configuration
         let stale = CompilationDiagnostic("stale", String(localized: "配置来源或个人库已变更，请重新组合。", table: "Runtime"))
@@ -131,7 +131,7 @@ enum MihomoCompiler {
         }
         var names = try RuntimeNames(input, kinds: kinds)
         var fields = try MihomoSettings.compile(input)
-        let proxies = try MihomoProxies.compile(input, resources: resources, names: &names)
+        let proxies = try MihomoProxies.compile(input, resources: resources, names: &names, measurement: measurement)
         var country: CountrySnapshot?
         let routes = try MihomoRules.compile(input, names: names, country: &country, providerCountry: proxies.needsCountry, loadCountry: loadCountry)
         for section in [proxies.fields, routes.fields] {

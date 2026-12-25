@@ -26,7 +26,7 @@ extension OverviewModel {
         }
         let label = result == .direct ? "DIRECT" : result == .reject ? "REJECT" : member?.name ?? String(localized: "未知")
         let chain = personal.value.chains.first { PersonalLibrary.key($0.id) == member?.id }
-        let hops = chain?.hops.compactMap { personal.catalog?.endpoint($0)?.name } ?? []
+        let hops = (chain?.mode == .fixed ? chain : nil)?.hops.compactMap { personal.catalog?.endpoint($0)?.name } ?? []
         let region = member.map { MemberIdentity($0, personal: personal) }?.region
         return .init(result, label, groupID: source?.id, group: source?.name, hops: hops, region: region)
     }

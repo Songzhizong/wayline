@@ -28,6 +28,18 @@ struct RuntimeNames: Sendable {
         return name
     }
 
+    // Internal candidates share their public chain identity in diagnostics.
+    // They are never individually addressable as rule or DNS targets.
+    private(set) var chainPaths = [String: [String]]()
+    mutating func registerPath(chain: String, relay: String) throws -> String {
+        let id = chain + ":via:" + relay
+        let name = try register(id, prefix: "c")
+        forward[id] = nil
+        reverse[name] = [chain]
+        chainPaths[chain, default: []].append(name)
+        return name
+    }
+
     // Keep reverse attribution, but never grant a new DNS or measurement
     // target solely because native health checks require it.
     mutating func hideHealthDependencies(_ ids: Set<String>) {

@@ -454,7 +454,7 @@ final class LocalProxy {
         chainHops = [:]
         for chain in library.chains {
             let key = PersonalLibrary.key(chain.id)
-            if let hops = plan.dependencies[key], hops.count == 2 {
+            if let hops = plan.dependencies[key] {
                 chainHops[key] = hops
             }
         }

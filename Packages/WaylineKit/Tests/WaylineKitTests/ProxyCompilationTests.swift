@@ -295,3 +295,64 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
         try PersonalEditor.applying(.resource(.fragment(.groups, 0, "{name: First, type: select, proxies: [Second]}")), to: library)
     }
 }
+
+@Test(arguments: [PersonalLibrary.Chain.Mode.fallback, .automatic])
+func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) throws {
+    let a = try compilationDocument("proxies: [{name: Same, type: http, server: first.invalid, port: 8080}]")
+    let b = try compilationDocument("proxies: [{name: Same, type: http, server: second.invalid, port: 8080}]")
+    let exit = PersonalLibrary.Entry(yaml: "{name: Exit, type: socks5, server: exit.invalid, port: 1080}")
+    var library = PersonalLibrary()
+    library.servers = [exit]
+    var chain = PersonalLibrary.Chain(name: "Path", relay: .node(b.id, "Same"), exit: .personal(exit.id))
+    chain.configure(mode, additional: [.node(a.id, "Same")])
+    if mode == .automatic { chain.testAddress = "https://example.org/check" }
+    library.chains = [chain]
+    let restored = try JSONDecoder().decode(PersonalLibrary.self, from: JSONEncoder().encode(library))
+    #expect(restored.chains.first?.relays == chain.relays)
+    #expect(restored.chains.first?.mode == mode)
+    let key = PersonalLibrary.key(chain.id)
+    let input = try compilationInput(others: [a,b], library: restored, mode: .global, pin: key)
+    let result = try MihomoCompiler.compile(input)
+    let root = try YAML.parse(String(decoding: result.yaml, as: UTF8.self))
+    let group = try #require(root["proxy-groups"]?.sequence?.first)
+    let paths = try #require(group["proxies"]?.array(of: String.self))
+    #expect(group["type"]?.string == mode.rawValue)
+    #expect(group["url"]?.string == (chain.testAddress ?? KernelSettings.SpeedTest.defaultURL))
+    #expect(group["empty-fallback"]?.string == "REJECT")
+    #expect(group["lazy"]?.bool == false)
+    #expect(paths.count == 2)
+    #expect(paths == result.names.chainPaths[key])
+    let proxies = try #require(root["proxies"]?.sequence)
+    for (path, host) in zip(paths, ["second.invalid", "first.invalid"]) {
+        let node = try #require(proxies.first { $0["name"]?.string == path })
+        #expect(node["server"]?.string == "exit.invalid")
+        #expect(node["dialer-proxy"]?.string == proxies.first { $0["server"]?.string == host }?["name"]?.string)
+        #expect(result.names.reverse[path] == [key])
+        #expect(!result.names.forward.values.contains(path))
+    }
+    #expect(result.dialerEndpoints.map(\.id) == [key,key])
+    let manual = try MihomoCompiler.compile(input, measurement: true)
+    let manualRoot = try YAML.parse(String(decoding: manual.yaml, as: UTF8.self))
+    #expect(manualRoot["proxy-groups"]?.sequence?.first?["type"]?.string == "select")
+    #expect(manual.names.chainPaths == result.names.chainPaths)
+    let partial = try compilationInput(others: [a], library: library, mode: .global, pin: key)
+    #expect(try MihomoCompiler.compile(partial).names.chainPaths[key] == [paths[1]])
+    #expect(throws: (any Error).self) { try compilationInput(library: library, mode: .global, pin: key) }
+}
+
+@Test func multiRelayRejectsAliasesAndProtectsBackups() throws {
+    var library = PersonalLibrary()
+    let source = UUID()
+    let alias = PersonalLibrary.Link(source: source, original: "Relay", name: "Alias")
+    library.links = [alias]
+    let exit = PersonalLibrary.Entry(yaml: "{name: Exit, type: http, server: exit.invalid, port: 80}")
+    library.servers = [exit]
+    var path = PersonalLibrary.Chain(name: "Path", relay: .node(source, "Relay"), exit: .personal(exit.id))
+    path.configure(.fallback, additional: [.personal(alias.id)])
+    #expect(throws: SourceIssue.self) { try PersonalEditor.applying(.chain(path), to: library) }
+    path.relay = .node(source, "Other")
+    library = try PersonalEditor.applying(.chain(path), to: library)
+    #expect(throws: SourceIssue.self) { try PersonalEditor.applying(.remove(alias.id), to: library) }
+    path.exit = .node(source, "Relay")
+    #expect(throws: SourceIssue.self) { try PersonalEditor.applying(.chain(path), to: library) }
+}

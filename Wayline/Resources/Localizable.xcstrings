@@ -1484,7 +1484,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Full-link response"
+            "value" : "Chain response"
           }
         },
         "zh-Hans" : {
@@ -2146,7 +2146,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Front-end transit"
+            "value" : "Relay"
           }
         },
         "zh-Hans" : {
@@ -5223,7 +5223,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Final outbound"
+            "value" : "Final exit"
           }
         },
         "zh-Hans" : {
@@ -7874,7 +7874,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatic Selection"
+            "value" : "Automatic"
           }
         },
         "zh-Hans" : {
@@ -8112,7 +8112,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Subscribe"
+            "value" : "Subscriptions"
           }
         },
         "zh-Hans" : {

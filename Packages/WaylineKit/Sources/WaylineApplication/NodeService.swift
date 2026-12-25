@@ -39,8 +39,11 @@ public struct NodeService: Sendable {
 public struct ChainMeasurement: Sendable {
     public let relayMS, exitMS, responseMS: Int?
     public let timedOut: Bool
+    /// Full HEAD response times keyed by the configured relay identity.
+    public let responses: [String: Int]
 
-    public init(relayMS: Int?, exitMS: Int?, responseMS: Int?, timedOut: Bool = false) {
+    public init(relayMS: Int?, exitMS: Int?, responseMS: Int?, timedOut: Bool = false, responses: [String: Int] = [:]) {
+        self.responses = responses
         self.relayMS = relayMS
         self.exitMS = exitMS
         self.responseMS = responseMS

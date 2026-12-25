@@ -233,14 +233,18 @@ public enum ConfigurationComposer {
             }
             for chain in library.chains {
                 let id = PersonalLibrary.key(chain.id)
-                let hops = chain.hops.compactMap { hop -> String? in
+                func token(_ hop: PersonalLibrary.Hop) -> String? {
                     switch hop {
-                    case .personal(let endpoint): PersonalLibrary.key(endpoint)
+                    case .personal(let endpoint): personal.missing.contains(endpoint) ? nil : PersonalLibrary.key(endpoint)
                     case .node(let source, let name): external(source, name)
                     }
                 }
-                if hops.count != 2 { invalid.insert(id) }
-                edges[id] = hops
+                let relays = chain.relays.compactMap(token)
+                guard !relays.isEmpty, let exit = token(chain.exit) else {
+                    invalid.insert(id)
+                    continue
+                }
+                edges[id] = relays + [exit]
             }
             for group in personal.groups {
                 let id = "group:" + group.id

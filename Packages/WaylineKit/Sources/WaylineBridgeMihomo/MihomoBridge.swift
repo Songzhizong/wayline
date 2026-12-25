@@ -121,8 +121,11 @@ public struct MihomoBridge: CoreBridge {
             }
             guard known, let first = chain.first, let ids = output.names.reverse[first],
                   let id = ids.first(where: { labels[$0] != nil }), let name = labels[id] else { return .unknown }
-            let hops = chain.compactMap { key in
-                output.names.reverse[key]?.compactMap { labels[$0] }.first
+            // An internal path and its parent group represent the same user-facing chain.
+            let parent = output.names.chainPaths[id] == nil ? nil : output.names.forward[id]
+            let hops = chain.compactMap { key -> String? in
+                if key == parent && key != first { return nil }
+                return output.names.reverse[key]?.compactMap { labels[$0] }.first
             }
             // A subscription node can have several aliases. Never borrow a conflicting alias's flag.
             let regions = ids.compactMap { outletRegions[$0] }
@@ -391,8 +394,9 @@ public struct MihomoBridge: CoreBridge {
         guard let url = URL(string: test.effectiveURL), input.target == .localOnly,
               input.configuration.mode == .direct, input.configuration.personal.isEmpty,
               input.settings.proxy.credentialID == nil else { throw RuntimeFailure.invalid }
-        let output = try MihomoCompiler.compile(input)
+        let output = try MihomoCompiler.compile(input, measurement: true)
         let names = output.names.forward
+        let modes = Dictionary(uniqueKeysWithValues: input.library.chains.map { (PersonalLibrary.key($0.id), $0.mode) })
         let controller = try await process.start(yaml: output.yaml, delayOnly: true)
         do {
             let state = try await controller.configs()
@@ -413,11 +417,31 @@ public struct MihomoBridge: CoreBridge {
                 // URLTest returns only the total. The chain view also needs the two hop timings.
                 guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
                       ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
-                let report = try await controller.check(.init(address: address, method: "HEAD", proxy: name,
-                    timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
-                return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
-                    responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
-                    timedOut: report.failure == "timeout")
+                func sample(_ path: String) async throws -> ChainMeasurement {
+                    let report = try await controller.check(.init(address: address, method: "HEAD", proxy: path,
+                        timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
+                    return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
+                        responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
+                        timedOut: report.failure == "timeout")
+                }
+                let id = aliases[node.id] ?? node.id
+                guard let paths = output.names.chainPaths[id] else { return try await sample(name) }
+                // Summarize this batch only. Never change the live group's selection or health history.
+                var responses = [String: Int]()
+                var summary: ChainMeasurement?
+                var timeout = false
+                for (relay, path) in zip(input.configuration.dependencies[id] ?? [], paths) {
+                    try Task.checkCancellation()
+                    let result = try await sample(path)
+                    timeout = timeout || result.timedOut
+                    guard let ms = result.responseMS else { continue }
+                    responses[relay] = ms
+                    if summary == nil || (modes[id] == .automatic && ms < (summary?.responseMS ?? .max)) {
+                        summary = result
+                    }
+                }
+                return ChainMeasurement(relayMS: summary?.relayMS, exitMS: summary?.exitMS,
+                    responseMS: summary?.responseMS, timedOut: summary == nil && timeout, responses: responses)
             }, close: { [process] in await process.stop() })
         } catch {
             await process.stop()

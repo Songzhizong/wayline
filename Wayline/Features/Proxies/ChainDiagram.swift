@@ -5,6 +5,7 @@ import WaylineDomain
 struct ChainDiagram: View {
     @Environment(\.wayline) private var theme
     let personal: PersonalModel
+    let chain: PersonalLibrary.Chain
     let relay, exit: ProxyNode
     let target: ServiceTarget
     let result: ChainMeasurement?
@@ -28,8 +29,13 @@ struct ChainDiagram: View {
                 connector(String(localized: "中转建连", table: "Proxies"), result?.relayMS, width: gap)
                     .position(x: left + 0.5 * step, y: y)
                     .help(String(localized: "中转代理建立到出口的通道所用时间。无法分段计时时显示 —。", table: "Proxies"))
-                ServerRegionIcon(region: personal.region(relay), size: size)
-                    .position(x: left + step, y: y)
+                Group {
+                    if chain.mode == .fixed { ServerRegionIcon(region: personal.region(relay), size: size) }
+                    else {
+                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.title2)
+                            .foregroundStyle(.white).frame(width: size, height: size).background(theme.colors.accent, in: Circle())
+                    }
+                }.position(x: left + step, y: y)
                 connector(String(localized: "出口建连", table: "Proxies"), result?.exitMS, width: gap)
                     .position(x: left + 1.5 * step, y: y)
                     .help(String(localized: "中转通道就绪后，出口代理完成拨号所用时间。无法分段计时时显示 —。", table: "Proxies"))
@@ -43,7 +49,9 @@ struct ChainDiagram: View {
             Group {
                 caption(String(localized: "本机"), "", compact)
                     .frame(width: left * 2).position(x: left, y: 72)
-                caption(MemberIdentity.displayName(relay.name), String(localized: "前置中转 · ", table: "Proxies") + relay.source, compact)
+                caption(chain.mode == .fixed ? MemberIdentity.displayName(relay.name) : chain.mode.title,
+                        chain.mode == .fixed ? String(localized: "前置中转 · ", table: "Proxies") + relay.source :
+                            String(localized: "\(chain.relays.count) 个节点", table: "Proxies"), compact)
                     .frame(width: step - 6).position(x: left + step, y: 72)
                 caption(MemberIdentity.displayName(exit.name), String(localized: "最终出口 · ", table: "Proxies") + exit.source, compact)
                     .frame(width: step - 6).position(x: left + 2 * step, y: 72)

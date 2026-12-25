@@ -229,7 +229,7 @@ struct PersonalList: View {
     @ViewBuilder private func pathCard(_ node: ProxyNode) -> some View {
         if let chain = chain(node), let relay = personal.catalog?.endpoint(chain.relay), let exit = personal.catalog?.endpoint(chain.exit) {
             let speed = model.settings.settings.kernel.speedTest
-            let address = overrideAddress ?? chain.testAddress ?? speed.url
+            let address = overrideAddress ?? chain.testAddress ?? speed.effectiveURL
             let nodes = model.nodes
             let sample = nodes.chainResults[node.id]
             let invalid = personal.catalog?.unresolved.contains(node.id) == true
@@ -249,7 +249,7 @@ struct PersonalList: View {
                         .help(String(localized: "经两跳代理发送 HEAD 请求，计时至收到响应头。含建连时间，不跟随重定向。", table: "Proxies"))
                     more(node)
                 }
-                ChainDiagram(personal: personal, relay: relay, exit: exit, target: ChainTarget.display(address),
+                ChainDiagram(personal: personal, chain: chain, relay: relay, exit: exit, target: ChainTarget.display(address),
                              result: result, speed: speed)
             }
             .padding(.horizontal, theme.metrics.large).padding(.vertical, theme.metrics.cardVertical)

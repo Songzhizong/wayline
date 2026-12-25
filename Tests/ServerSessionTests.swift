@@ -265,6 +265,40 @@ private extension MenuSessionTests {
         try capture(blank, "servers-empty")
         window.contentView = host
         window.setContentSize(.init(width: 900, height: 740))
+        if ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil {
+            var relays = [PersonalLibrary.Hop]()
+            for prefix in ["A", "B"] {
+                let url = root.appending(path: "Sample-" + prefix + ".yaml")
+                let names = ["01", "02"].map { prefix + $0 }
+                let rows = names.map { "{name: \($0), type: http, server: relay.example.org, port: 8080}" }
+                try Data("proxies: [\(rows.joined(separator: ", "))]\nrules: ['MATCH,DIRECT']".utf8).write(to: url)
+                await session.subscriptions.importFiles([url])
+                guard let source = session.subscriptions.items.first(where: { $0.name.contains("Sample-" + prefix) }) else {
+                    throw Failure("缺少中转样例")
+                }
+                relays += names.map { .node(source.id, $0) }
+            }
+            for mode in PersonalLibrary.Chain.Mode.allCases {
+                var chain = PersonalLibrary.Chain(name: "Sample", relay: relays[0], exit: .personal(model.personal.value.servers[2].id))
+                if mode != .fixed { chain.configure(mode, additional: [relays[1], relays[2]]) }
+                let draft = PersonalSheet(action: .chain(chain), revision: model.personal.value.revision)
+                let editor = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: draft, completed: { _ in })
+                    .environment(model).waylineTheme(.standard))
+                let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 650),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+                panel.isReleasedWhenClosed = false
+                panel.contentView = editor
+                window.beginSheet(panel, completionHandler: nil)
+                defer { window.endSheet(panel) }
+                for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                    panel.appearance = NSAppearance(named: appearance)
+                    try await Task.sleep(for: .milliseconds(450))
+                    editor.layoutSubtreeIfNeeded()
+                    guard editor.bounds.width <= 801 else { throw Failure("中转编辑超出弹窗") }
+                    try capture(editor, "chain-" + mode.rawValue + (appearance == .aqua ? "" : "-dark"))
+                }
+            }
+        }
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false

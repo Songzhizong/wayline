@@ -23,14 +23,14 @@ struct MihomoProxies {
     private var plan: EffectiveConfiguration { input.configuration }
 
     static func compile(_ input: RuntimeConfiguration, resources: [String: SourceRow],
-                        names: inout RuntimeNames) throws -> (fields: [String: Node], needsCountry: Bool) {
+                        names: inout RuntimeNames, measurement: Bool) throws -> (fields: [String: Node], needsCountry: Bool) {
         var compiler = Self(input: input, resources: resources, names: names)
-        let output = try compiler.compile()
+        let output = try compiler.compile(measurement: measurement)
         names = compiler.names
         return (output, compiler.needsCountry)
     }
 
-    private mutating func compile() throws -> [String: Node] {
+    private mutating func compile(measurement: Bool) throws -> [String: Node] {
         var output = [String: Node]()
         let ids = resources.keys.sorted()
         for id in ids {
@@ -51,12 +51,12 @@ struct MihomoProxies {
                 proxies[name] = try proxy(node, name: name, id: id)
             }
         }
-        try personal()
+        let chains = try personal(measurement: measurement)
         let sets = try compileProviders(ids)
         if !pools.isEmpty {
             for (title, token) in local["personal"] ?? [:] { personalTitles[token] = String(decoding: title, as: UTF8.self) }
         }
-        let groups = try plan.members.keys.sorted().map { try group($0) }
+        let groups = try chains + plan.members.keys.sorted().map { try group($0) }
         if !proxies.isEmpty { output["proxies"] = YAML.list(proxies.keys.sorted().compactMap { proxies[$0] }) }
         if !groups.isEmpty { output["proxy-groups"] = YAML.list(groups) }
         if !providers.isEmpty { output["proxy-providers"] = YAML.map(providers) }
@@ -68,7 +68,8 @@ struct MihomoProxies {
         String((id.hasPrefix("group:") ? id.dropFirst(6) : id[...]).prefix { $0 != ":" })
     }
 
-    private mutating func personal() throws {
+    private mutating func personal(measurement: Bool) throws -> [Node] {
+        var groups = [Node]()
         let key = PersonalLibrary.key
         let library = input.library
         for server in library.servers where plan.dependencies[key(server.id)] != nil {
@@ -88,23 +89,50 @@ struct MihomoProxies {
         for chain in library.chains where plan.dependencies[key(chain.id)] != nil {
             let id = key(chain.id)
             let name = try names.resolve(id)
-            guard let hops = plan.dependencies[id], hops.count == 2 else {
+            guard let hops = plan.dependencies[id], let last = hops.last, hops.count >= 2,
+                  chain.mode != .fixed || hops.count == 2 else {
                 throw CompilationDiagnostic("invalid_chain", String(localized: "代理链节点引用不完整。", table: "Runtime"), resource: id)
             }
-            let relay = try names.resolve(hops[0])
-            let exit = try names.resolve(hops[1])
-            guard relay != exit, proxies[relay] != nil, var node = proxies[exit], node["dialer-proxy"] == nil else {
-                throw CompilationDiagnostic("invalid_chain", String(localized: "代理链需要两个不同且有效的独立服务器。", table: "Runtime"), resource: id)
+            let exit = try names.resolve(last)
+            var paths = [Node]()
+            for token in hops.dropLast() {
+                let relay = try names.resolve(token)
+                guard relay != exit, let first = proxies[relay], first["dialer-proxy"] == nil,
+                      var node = proxies[exit], node["dialer-proxy"] == nil else {
+                    throw CompilationDiagnostic("invalid_chain", String(localized: "代理链需要两个不同且有效的独立服务器。", table: "Runtime"), resource: id)
+                }
+                let path = chain.mode == .fixed ? name : try names.registerPath(chain: id, relay: relay)
+                node["name"] = YAML.string(path)
+                node["dialer-proxy"] = YAML.string(relay)
+                proxies[path] = node
+                paths.append(YAML.string(path))
             }
-            node["name"] = YAML.string(name)
-            node["dialer-proxy"] = YAML.string(relay)
-            proxies[name] = node
+            if chain.mode != .fixed {
+                // The listener-free measurement core only runs explicit HEAD requests.
+                var fields = ["name": YAML.string(name), "proxies": YAML.list(paths),
+                              "type": YAML.string(measurement ? "select" : chain.mode.rawValue),
+                              "empty-fallback": YAML.string("REJECT")]
+                if !measurement {
+                    let test = input.settings.kernel.speedTest
+                    let address = chain.testAddress ?? test.effectiveURL
+                    guard (1...60).contains(test.timeout), !address.isEmpty, KernelSettings.validTestAddress(address) else {
+                        throw CompilationDiagnostic("invalid_group", String(localized: "策略组类型、测速地址或参数不受支持。", table: "Runtime"), resource: id)
+                    }
+                    fields["url"] = YAML.string(address)
+                    fields["interval"] = Node("60")
+                    fields["timeout"] = Node(String(test.timeout * 1000))
+                    fields["lazy"] = Node("false")
+                    if chain.mode == .automatic { fields["tolerance"] = Node("30") }
+                }
+                groups.append(YAML.map(fields))
+            }
             local["personal", default: [:]][Data(chain.name.utf8)] = id
         }
         for entry in library.groups {
             let id = "group:" + key(entry.id)
             if plan.members[id] != nil { groupDefinitions[id] = try YAML.parse(entry.yaml) }
         }
+        return groups
     }
 
     // Keep identities and dependencies scoped to the source. The signed core

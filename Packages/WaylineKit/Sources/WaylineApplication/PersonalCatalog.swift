@@ -52,16 +52,20 @@ public struct PersonalCatalog: Sendable {
         }
         var direct = [PersonalLibrary.Hop: ProxyNode]()
         for chain in value.chains {
+            var missingHops = Set<PersonalLibrary.Hop>()
             for hop in chain.hops {
                 switch hop {
                 case .personal(let id):
-                    if invalid.contains(id) { invalid.insert(chain.id) }
+                    if invalid.contains(id) { missingHops.insert(hop) }
                 case .node(let id, let name):
                     let row = indexed[id]?[exact: name]
-                    if row == nil { invalid.insert(chain.id) }
+                    if row == nil { missingHops.insert(hop) }
                     direct[hop] = ProxyNode(id: id.uuidString + ":" + name, name: name, region: "",
                         source: row == nil ? "引用失效" : sources[id] ?? "配置", transport: row?.type.uppercased() ?? "引用")
                 }
+            }
+            if missingHops.contains(chain.exit) || chain.relays.allSatisfy(missingHops.contains) {
+                invalid.insert(chain.id)
             }
         }
         chainNodes = direct
