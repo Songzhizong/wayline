@@ -43,7 +43,7 @@ struct ServiceCardStatus {
         switch registration {
         case .absent:
             #if DEBUG
-            return Self(String(localized: "未安装"), String(localized: "开发服务只需安装一次，重新构建后可继续使用。", table: "Settings"), .neutral, .install)
+            return Self(String(localized: "未安装"), String(localized: "启用系统代理或 TUN 前，请先安装开发服务。", table: "Settings"), .neutral, .install)
             #else
             return Self(String(localized: "未安装"), String(localized: "仅使用本地代理时，无需安装此服务。", table: "Settings"), .neutral, .install)
             #endif
@@ -60,7 +60,10 @@ struct ServiceCardStatus {
             if case .unconfirmed = registration {
                 return Self(String(localized: "权限待确认", table: "Settings"), String(localized: "服务已连接，系统尚未确认后台权限。", table: "Settings"), .warning, .retry)
             }
-            return Self(String(localized: "已就绪"), String(localized: "Wayline 当前未接管系统代理。", table: "Settings"), .success, .check)
+            if capture.hostingCore {
+                return Self(String(localized: "使用中"), String(localized: "正在托管本地代理。移除服务前请先停止代理。", table: "Settings"), .success, .check)
+            }
+            return Self(String(localized: "已就绪"), String(localized: "可开启系统代理或 TUN。", table: "Settings"), .success, .check)
         }
         switch capture.lastFailure {
         case .publication:
@@ -104,7 +107,7 @@ struct SystemServiceCard: View {
         }
     }
 
-    private var canRemove: Bool { installed && !locked && capture?.uncertain == false }
+    private var canRemove: Bool { installed && !locked && capture?.uncertain == false && capture?.hostingCore == false }
 
     var body: some View {
         let state = status
@@ -145,7 +148,7 @@ struct SystemServiceCard: View {
                     .task { await readRegistration() }
             }
         }
-        .alert(String(localized: "移除系统代理服务？", table: "Settings"), isPresented: $removing) {
+        .alert(String(localized: "移除系统服务？", table: "Settings"), isPresented: $removing) {
             Button("取消", role: .cancel) {}
             Button(String(localized: "移除服务", table: "Settings"), role: .destructive) {
                 Task {
@@ -154,7 +157,7 @@ struct SystemServiceCard: View {
                 }
             }.keyboardShortcut(nil).disabled(!canRemove)
         } message: {
-            Text("移除 \(HelperIdentity.name) 需要管理员确认。之后仍可使用本地代理，再次接管系统代理前需要重新安装服务。应用和个人数据会保留。", tableName: "Settings")
+            Text("移除 \(HelperIdentity.name) 需要管理员确认。应用、个人数据和本地代理功能会保留。再次使用系统代理或 TUN 前需重新安装服务。", tableName: "Settings")
         }
     }
 
@@ -184,9 +187,9 @@ struct SystemServiceCard: View {
 
     private var heading: some View {
         #if DEBUG
-        WaylineCardTitle(title: String(localized: "系统代理服务 · 开发版", table: "Settings"))
+        WaylineCardTitle(title: String(localized: "系统服务 · 开发版", table: "Settings"))
         #else
-        WaylineCardTitle(title: String(localized: "系统代理服务", table: "Settings"))
+        WaylineCardTitle(title: String(localized: "系统服务", table: "Settings"))
         #endif
     }
 
@@ -287,7 +290,7 @@ struct ServiceDetails: View {
     }
 
     var body: some View {
-        FrostDialog(size: .standard, title: String(localized: "服务详情", table: "Settings"), subtitle: String(localized: "管理系统代理设置，并在异常退出后尝试恢复。", table: "Settings"), symbol: "gearshape.2.fill",
+        FrostDialog(size: .standard, title: String(localized: "服务详情", table: "Settings"), subtitle: String(localized: "托管代理内核，管理系统代理和 TUN，异常退出后尝试恢复网络。", table: "Settings"), symbol: "gearshape.2.fill",
                     primary: String(localized: "完成"), submit: { dismiss() }) {
             DialogSection {
                 row(String(localized: "服务名称"), HelperIdentity.name)
@@ -295,7 +298,7 @@ struct ServiceDetails: View {
                 row(String(localized: "后台权限", table: "Settings"), permission)
                 Divider()
                 row(String(localized: "服务连接", table: "Settings"), capture.connected ? String(localized: "已连接") : String(localized: "未连接"))
-                row(String(localized: "通信协议", table: "Settings"), capture.connected ? "v\(HelperIdentity.version)" : String(localized: "未协商", table: "Settings"))
+                row(String(localized: "通信协议", table: "Settings"), capture.connected ? "v\(capture.tunActive ? HelperIdentity.tunVersion : capture.hostingCore ? HelperIdentity.coreVersion : HelperIdentity.version)" : String(localized: "未协商", table: "Settings"))
                 row(String(localized: "身份验证"), capture.connected ? String(localized: "已通过") : capture.lastFailure == .identity ? String(localized: "未通过") : String(localized: "未核实", table: "Settings"))
             }
             if let warning = capture.warning { WaylineNotice(warning, kind: .error) }

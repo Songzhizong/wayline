@@ -51,16 +51,18 @@ import WaylineSystemProxy
         ]
         guard let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? NSDictionary,
               values == expected else { throw HelperFailure.identity }
-        let pin: String
+        let pin: String, corePin: String
         let retired: Bool
         if case .removeRetired = operation {
             guard let previousFingerprint, previousFingerprint.utf8.count == 40,
                   previousFingerprint.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) })
             else { throw RetiredServiceError.fingerprint }
             pin = "identifier \"\(HelperIdentity.label)\" and certificate leaf = H\"\(previousFingerprint)\""
+            corePin = "identifier \"\(HelperIdentity.coreID)\" and certificate leaf = H\"\(previousFingerprint)\""
             retired = true
         } else {
             pin = try HelperIdentity.requirement(client: false)
+            corePin = try HelperIdentity.requirement(client: false, core: true)
             retired = false
         }
         let common = """
@@ -71,6 +73,7 @@ import WaylineSystemProxy
         root=\(HelperIdentity.root)
         plist=\(HelperIdentity.plist)
         program=\(HelperIdentity.executable)
+        core=\(HelperIdentity.coreExecutable)
         label=system/\(HelperIdentity.label)
         owner=\(getuid())
         test "$(stat -f '%u' /dev/console)" = "$owner"
@@ -81,13 +84,17 @@ import WaylineSystemProxy
         protected_dir /Library
         protected_dir /Library/LaunchDaemons
         absent() { test ! -e "$1" && test ! -L "$1"; }
-        verify_pair() {
+        verify_binary() {
             test -f "$1" && test ! -L "$1" && test "$(stat -f '%u:%Lp:%l' "$1")" = 0:755:1 || exit 1
-            test -f "$2" && test ! -L "$2" && test "$(stat -f '%u:%Lp:%l' "$2")" = 0:644:1 || exit 1
-            if ! codesign --verify --strict --all-architectures -R='\(pin)' "$1"; then
+            test "$(ls -lde "$1" | wc -l)" -eq 1
+            if ! codesign --verify --strict --all-architectures -R="$2" "$1"; then
                 if test \(retired ? 1 : 0) = 1; then echo wrong-publisher; exit 0; fi
                 exit 1
             fi
+        }
+        verify_pair() {
+            verify_binary "$1" '\(pin)'
+            test -f "$2" && test ! -L "$2" && test "$(stat -f '%u:%Lp:%l' "$2")" = 0:644:1 || exit 1
             test "$(shasum -a 256 "$2" | cut -d' ' -f1)" = "\(digest(data))"
         }
         inspect() {
@@ -107,22 +114,25 @@ import WaylineSystemProxy
         switch operation {
         case .install:
             let appPin = try HelperIdentity.requirement(client: true)
-            let corePin = try HelperIdentity.requirement(client: false, core: true)
             let hash = digest(try Data(contentsOf: URL(fileURLWithPath: helper)))
+            let coreHash = try Data(contentsOf: URL(fileURLWithPath: contents + "/Resources/Core.sha256"))
+            guard coreHash.count == SHA256.byteCount else { throw HelperFailure.identity }
             return common + """
             test "$job:$proc" = 113:1
             absent "$plist"
             absent "$root"
             test ! -L "$app"
             codesign --verify --deep --strict --all-architectures -R='\(appPin)' "$app"
-            codesign --verify --strict --all-architectures -R='\(corePin)' "$app/Contents/Helpers/WaylineCore"
             stage=$(mktemp -d /Library/.wayline.XXXXXXXX)
             trap 'rm -r "$stage"' EXIT
             mkdir "$stage/state"
             install -o root -g wheel -m 755 "$app/Contents/Helpers/\(HelperIdentity.name)" "$stage/state/\(HelperIdentity.name)"
+            install -o root -g wheel -m 755 "$app/Contents/Helpers/WaylineCore" "$stage/state/WaylineCore"
             install -o root -g wheel -m 644 "$app/Contents/Resources/\(HelperIdentity.label).plist" "$stage/job"
             verify_pair "$stage/state/\(HelperIdentity.name)" "$stage/job"
+            verify_binary "$stage/state/WaylineCore" '\(corePin)'
             test "$(shasum -a 256 "$stage/state/\(HelperIdentity.name)" | cut -d' ' -f1)" = "\(hash)"
+            test "$(shasum -a 256 "$stage/state/WaylineCore" | cut -d' ' -f1)" = "\(coreHash.map { String(format: "%02x", $0) }.joined())"
             printf '%s\\n' "$app" > "$stage/state/application"
             uuidgen > "$stage/state/installation"
             chmod 644 "$stage/state/installation" "$stage/state/application"
@@ -133,7 +143,7 @@ import WaylineSystemProxy
             # Publish the job last. Leave a complete, removable installation
             # if the user has disabled background activity.
             if ! mv "$stage/job" "$plist"; then
-                for part in application installation \(HelperIdentity.name); do unlink "$root/$part"; done
+                for part in application installation \(HelperIdentity.name) WaylineCore; do unlink "$root/$part"; done
                 unlink "$root/owner"; rmdir "$root"
                 exit 1
             fi
@@ -150,10 +160,12 @@ import WaylineSystemProxy
             test "$(cat "$root/installation")" = "\(id.uuidString)"
             test "$(cat "$root/owner")" = "$owner"
             verify_pair "$program" "$plist"
+            if ! absent "$core"; then verify_binary "$core" '\(corePin)'; fi
 
             """
             if case .activate = operation {
                 return existing + """
+                test -f "$core"
                 if test "$job" = 0; then echo ok; exit 0; fi
                 test "$job:$proc" = 113:1
                 \(publish)
@@ -163,9 +175,9 @@ import WaylineSystemProxy
             if case .remove(_, let confirmed) = operation { drained = confirmed } else { drained = false }
             return existing + """
             if test \(retired ? 1 : 0) = 1 && test "$job:$proc" != 113:1; then echo still-loaded; exit 0; fi
-            test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) -print -quit)"
+            test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) ! -name WaylineCore -print -quit)"
             safe_to_remove() {
-                if ! absent \(HelperIdentity.tunDirectory)/session; then
+                if ! absent \(HelperIdentity.tunDirectory)/session || ! absent /private/var/run/\(HelperIdentity.label).core; then
                     echo recovery-pending
                     exit 0
                 fi
@@ -201,6 +213,7 @@ import WaylineSystemProxy
             fi
             unlink "$plist"
             unlink "$program"
+            if ! absent "$core"; then unlink "$core"; fi
             unlink "$root/installation"
             unlink "$root/application"
             unlink "$root/owner"

@@ -6,8 +6,9 @@ under the GNU General Public License, version 3, without warranty. See COPYING
 for the full terms. You may copy, modify and redistribute it under those terms.
 The Wayline-specific host, controller and configuration checks are in the
 top-level Go files. Upstream package sources and notices are under vendor/.
-Wayline modified common/queue/queue.go to lock the empty checks in Last and Pop.
-The vendored file contains this fix and is used by both release architectures.
+Wayline modified common/queue/queue.go to lock the empty checks in Last and Pop
+and adapter/outboundgroup/selector.go to synchronize selection with active dials.
+Both release architectures use the vendored sources with these changes.
 See vendor/modules.txt for versions and replacements and Go-LICENSE for the
 Go runtime license. This notice applies to WaylineCore.
 

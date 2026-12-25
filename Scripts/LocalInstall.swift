@@ -74,19 +74,24 @@ enum LocalInstall {
     }
 
     static func checkService(_ app: URL, binary: URL, plist: URL, leaf: String) throws {
-        guard files.fileExists(atPath: binary.path) || files.fileExists(atPath: plist.path) else { return }
-        let helper = app.appending(path: "Contents/Helpers/WaylineHelper")
+        let core = binary.deletingLastPathComponent().appending(path: "WaylineCore")
+        guard [binary, core, plist].contains(where: { files.fileExists(atPath: $0.path) }) else { return }
+        func matches(_ installed: URL, id: String) -> Bool {
+            let bundled = app.appending(path: "Contents/Helpers/" + installed.lastPathComponent)
+            let pin = "identifier \"\(id)\" and certificate leaf = H\"\(leaf)\""
+            guard let expected = try? ServiceFiles.verifiedHashes(at: bundled, requirement: pin),
+                  let actual = try? ServiceFiles.verifiedHashes(at: installed, requirement: pin) else { return false }
+            return actual == expected
+        }
         let config = app.appending(path: "Contents/Resources/local.wayline.helper.plist")
         guard files.contentsEqual(atPath: config.path, andPath: plist.path),
-              files.contentsEqual(atPath: helper.path, andPath: binary.path) else {
-            throw Failure(reason: "已安装的 Helper 与本地包不同。请先在旧版「设置 → 高级」执行「准备更新…」，再安装本地 DMG 并重新授权。")
+              matches(binary, id: HelperIdentity.label), matches(core, id: HelperIdentity.coreID) else {
+            throw Failure(reason: "已安装的系统服务或内核与本地包不同。请先在旧版「设置 → 高级」执行「准备更新…」，再安装本地 DMG 并重新授权。")
         }
-        try UpdateArchive.run("/usr/bin/codesign", ["--verify", "--strict",
-            "-R=identifier \"local.wayline.helper\" and certificate leaf = H\"\(leaf)\"", binary.path])
     }
 
     static func install(_ args: [String], app: URL, support: URL, library: URL,
-                        serviceInstallation: () -> UUID?, start: (URL, UUID?) throws -> Void) throws {
+                        serviceInstallation: () throws -> UUID?, start: (URL, UUID?) throws -> Void) throws {
         guard args.count == 7 else { throw Failure(reason: "请使用 ./Scripts/local-dmg.sh --install。") }
         let disk = URL(fileURLWithPath: args[0])
         let arch = args[1], leaf = args[2], version = args[3], build = args[4], stamp = args[5], original = args[6]
@@ -114,7 +119,7 @@ enum LocalInstall {
                              plist: library.appending(path: "LaunchDaemons/local.wayline.helper.plist"), leaf: leaf)
         }
         try checkCurrent()
-        let service = serviceInstallation()
+        let service = try serviceInstallation()
         let wasRunning = !running(app).isEmpty
         try quit(app)
         let setup = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
@@ -122,7 +127,7 @@ enum LocalInstall {
             print("正在备份旧应用和正式数据…")
             try backup(app: app, data: data, destination: saved, requirement: requirement)
             try checkCurrent()
-            guard serviceInstallation() == service else { throw Failure(reason: "系统服务已变更，停止替换。") }
+            guard try serviceInstallation() == service else { throw Failure(reason: "系统服务已变更，停止替换。") }
             guard running(app).isEmpty else { throw Failure(reason: "检测到应用重新启动，停止替换。") }
             try swap(candidate, app)
         } catch {
@@ -150,7 +155,14 @@ enum LocalInstall {
         do {
             try install(Array(CommandLine.arguments.dropFirst()), app: URL(fileURLWithPath: "/Applications/Wayline.app"),
                         support: URL.applicationSupportDirectory, library: URL(fileURLWithPath: "/Library"),
-                        serviceInstallation: { ServiceFiles.installation(owner: getuid()) }, start: launch)
+                        serviceInstallation: {
+                            if ServiceFiles.absent { return nil }
+                            guard let id = ServiceFiles.installation(owner: getuid()),
+                                  (try? ServiceFiles.requireInstalledCore()) != nil else {
+                                throw Failure(reason: "系统服务文件或归属异常，请在原版中核实安装和恢复状态。")
+                            }
+                            return id
+                        }, start: launch)
         }
         catch {
             print((error as? Failure)?.reason ?? "本地安装失败，请检查签名、备份空间和写入权限。")

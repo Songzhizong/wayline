@@ -23,8 +23,11 @@ public enum HelperIdentity {
     public static let mach = label + ".proxy"
     public static let version = 2
     public static let dnsVersion = 3
-    public static let tunVersion = 4
+    // Never ask a legacy v4 daemon to start its external-FD worker.
+    public static let coreVersion = 5
+    public static let tunVersion = 6
     public static let executable = root + "/" + name
+    public static let coreExecutable = root + "/WaylineCore"
     public static let plist = "/Library/LaunchDaemons/" + label + ".plist"
 
     // Derive the peer pin from our own signed image. The root image is installed
@@ -60,6 +63,9 @@ public enum HelperIdentity {
     func stop(_ session: String, reply: @escaping @Sendable (Int) -> Void)
     func dns(_ session: String, pid: Int32, port: Int, reply: @escaping @Sendable (Int) -> Void)
     func tun(_ session: String, operation: Int, reply: @escaping @Sendable (Int) -> Void)
+    func launchCore(_ session: String, country: Data,
+                    reply: @escaping @Sendable (Int, Int32, FileHandle?, FileHandle?, FileHandle?) -> Void)
+    func stopCore(_ session: String, pid: Int32, reply: @escaping @Sendable (Int) -> Void)
     func health(reply: @escaping @Sendable (Int) -> Void)
     func drain(reply: @escaping @Sendable (Int) -> Void)
 }
@@ -73,11 +79,11 @@ public enum HelperFailure: Int, LocalizedError {
         switch self {
         case .tunConflict: String(localized: "无法开启 TUN。请确认没有其他 Wayline 实例、VPN 或可用的 IPv6 默认出口。", table: "Runtime")
         case .tunRecovery: String(localized: "TUN 恢复待核实。请在系统服务中重新检查，保留恢复记录。", table: "Runtime")
-        case .permissionUnknown: String(localized: "暂时无法确认 \(HelperIdentity.name) 的后台权限，未开启系统代理。请检查登录项与扩展。", table: "Runtime")
+        case .permissionUnknown: String(localized: "暂时无法确认 \(HelperIdentity.name) 的后台权限。请检查「登录项与扩展」。", table: "Runtime")
         case .incomplete: String(localized: "服务文件不完整或属于其他安装。请核对安装来源，保留恢复记录。", table: "Runtime")
         case .publication: String(localized: "服务文件已安装，但系统未加载任务。请检查后台活动，允许后可点“启动服务”。", table: "Runtime")
         case .identity: String(localized: "无法核实特权服务身份，请检查安装包。", table: "Runtime")
-        case .version: String(localized: "已安装的系统代理服务与当前应用版本不符。", table: "Runtime")
+        case .version: String(localized: "系统服务或内核版本不匹配。请停止代理，在「设置 → 高级 → 系统服务」中重新安装。", table: "Runtime")
         case .incompatibleProtocol: String(localized: "特权服务版本与应用不符。请用原版本恢复并移除服务，再安装新版。", table: "Runtime")
         case .unavailable: String(localized: "特权服务连接中断，系统代理状态待核实。请检查服务授权。", table: "Runtime")
         case .timeout: String(localized: "服务响应超时，系统代理状态待核实。请检查服务或执行应急恢复。", table: "Runtime")

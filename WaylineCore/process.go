@@ -162,7 +162,9 @@ func canIdentifyPeer() bool {
 			result <- found == exe
 			return
 		}
-		pid, path := localTCPPeer(pair[0], pair[1])
+		// This synthetic peer is spawned by Core itself. Live lookups use
+		// the desktop user's UID even when the service owns the listener.
+		pid, path := tcpPeerForUID(uint32(os.Getuid()), pair[0], pair[1])
 		result <- pid == cmd.Process.Pid && path == exe
 	}()
 	select {

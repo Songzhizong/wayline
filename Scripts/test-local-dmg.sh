@@ -14,7 +14,8 @@ cp Packages/WaylineKit/Sources/WaylineApplication/SetupRecord.swift "$root/Permi
 cat >> "$root/Permissions.swift" <<'SWIFT'
 
 private func fchmod(_ fd: Int32, _ mode: mode_t) -> Int32 { -1 }
-let root = URL(fileURLWithPath: CommandLine.arguments[1])
+// The Swift interpreter may include frontend flags before the script arguments.
+let root = URL(fileURLWithPath: CommandLine.arguments.last!)
 let id = UUID()
 let record = SetupRecord(root: root, installation: id)
 try Data((id.uuidString + "\nlocal").utf8).write(to: root.appending(path: "setup-v1"))

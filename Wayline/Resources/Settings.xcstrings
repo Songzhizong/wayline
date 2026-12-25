@@ -1116,19 +1116,19 @@
         }
       }
     },
-    "Wayline 当前未接管系统代理。" : {
+    "可开启系统代理或 TUN。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wayline has not taken over the system proxy currently."
+            "value" : "Ready for System Proxy or TUN."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wayline 当前未接管系统代理。"
+            "value" : "可开启系统代理或 TUN。"
           }
         }
       }
@@ -1270,18 +1270,18 @@
       }
     },
     "setup.welcome.description" : {
-      "comment" : "Explains why Wayline requests a system proxy service during setup.",
+      "comment" : "Explains the system service and network recovery during setup.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The service can manage your Mac’s proxy settings\nand restore them if Wayline quits unexpectedly."
+            "value" : "The service runs the proxy core, manages System Proxy and TUN,\nand helps restore your network if Wayline quits unexpectedly."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理服务可管理 Mac 的代理设置，\n并在 Wayline 异常退出时恢复网络设置。"
+            "value" : "系统服务负责运行代理内核、管理系统代理和 TUN，\n并在应用异常退出后尝试恢复网络。"
           }
         }
       }
@@ -5341,19 +5341,19 @@
         }
       }
     },
-    "已验证服务连接。你可以随时从菜单栏开启系统代理。" : {
+    "服务已连接。你可以从菜单栏开启系统代理或 TUN。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Service connection verified. You can now enable the system proxy from the menu bar."
+            "value" : "Service connected. Turn on System Proxy or TUN from the menu bar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已验证服务连接。你可以随时从菜单栏开启系统代理。"
+            "value" : "服务已连接。你可以从菜单栏开启系统代理或 TUN。"
           }
         }
       }
@@ -5511,19 +5511,19 @@
         }
       }
     },
-    "开发服务只需安装一次，重新构建后可继续使用。" : {
+    "启用系统代理或 TUN 前，请先安装开发服务。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The development service only needs to be installed once, and can continue to be used after reconstruction."
+            "value" : "Install the development service to use System Proxy or TUN."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开发服务只需安装一次，重新构建后可继续使用。"
+            "value" : "启用系统代理或 TUN 前，请先安装开发服务。"
           }
         }
       }
@@ -9686,19 +9686,19 @@
         }
       }
     },
-    "注销系统代理服务" : {
+    "注销系统服务" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log out of the system proxy service"
+            "value" : "Remove the system service"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "注销系统代理服务"
+            "value" : "注销系统服务"
           }
         }
       }
@@ -10126,19 +10126,19 @@
         }
       }
     },
-    "移除 %@ 需要管理员确认。之后仍可使用本地代理，再次接管系统代理前需要重新安装服务。应用和个人数据会保留。" : {
+    "移除 %@ 需要管理员确认。应用、个人数据和本地代理功能会保留。再次使用系统代理或 TUN 前需重新安装服务。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The administrator's confirmation is required to remove %@. After that, you can still use the local proxy, and you need to reinstall the service before taking over the system proxy again. Applications and personal data will be retained."
+            "value" : "Removing %@ requires administrator approval. The app, personal data, and local proxy remain available. Reinstall the service to use System Proxy or TUN again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移除 %@ 需要管理员确认。之后仍可使用本地代理，再次接管系统代理前需要重新安装服务。应用和个人数据会保留。"
+            "value" : "移除 %@ 需要管理员确认。应用、个人数据和本地代理功能会保留。再次使用系统代理或 TUN 前需重新安装服务。"
           }
         }
       }
@@ -10228,19 +10228,19 @@
         }
       }
     },
-    "移除系统代理服务？" : {
+    "移除系统服务？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove the system proxy service?"
+            "value" : "Remove the system service?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移除系统代理服务？"
+            "value" : "移除系统服务？"
           }
         }
       }
@@ -10432,19 +10432,19 @@
         }
       }
     },
-    "管理系统代理设置，并在异常退出后尝试恢复。" : {
+    "托管代理内核，管理系统代理和 TUN，异常退出后尝试恢复网络。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The management system proxy settings, and try to restore after abnormal exit."
+            "value" : "Runs the proxy core, manages System Proxy and TUN, and helps restore networking after an unexpected exit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理系统代理设置，并在异常退出后尝试恢复。"
+            "value" : "托管代理内核，管理系统代理和 TUN，异常退出后尝试恢复网络。"
           }
         }
       }
@@ -10550,70 +10550,70 @@
         }
       }
     },
-    "系统代理服务" : {
+    "系统服务" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System Proxy Service"
+            "value" : "System Service"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理服务"
+            "value" : "系统服务"
           }
         }
       }
     },
-    "系统代理服务 · 开发版" : {
+    "系统服务 · 开发版" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System Proxy Service · Development Build"
+            "value" : "System Service · Development"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理服务 · 开发版"
+            "value" : "系统服务 · 开发版"
           }
         }
       }
     },
-    "系统代理服务已就绪" : {
+    "系统服务已就绪" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System Proxy Service Ready"
+            "value" : "System service ready"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理服务已就绪"
+            "value" : "系统服务已就绪"
           }
         }
       }
     },
-    "系统代理服务设置未完成" : {
+    "系统服务设置未完成" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System Proxy Setup Incomplete"
+            "value" : "System service setup incomplete"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理服务设置未完成"
+            "value" : "系统服务设置未完成"
           }
         }
       }
@@ -13175,6 +13175,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请先停止接管，再切换接管方式。"
+          }
+        }
+      }
+    },
+    "正在托管本地代理。移除服务前请先停止代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running the local proxy. Stop it before removing the service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在托管本地代理。移除服务前请先停止代理。"
           }
         }
       }

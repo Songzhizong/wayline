@@ -20,8 +20,7 @@ static int matches_peer(pid_t pid, int fd, uint16_t source, uint16_t listener) {
         && ip->insi_lport == htons(source) && ip->insi_fport == htons(listener);
 }
 
-static pid_t peer_owner(uint16_t source, uint16_t listener, char *path) {
-    uid_t uid = getuid();
+static pid_t peer_owner(uid_t uid, uint16_t source, uint16_t listener, char *path) {
     int size = proc_listpids(PROC_UID_ONLY, uid, NULL, 0);
     if (size <= 0 || size > 1024*1024) return 0;
     size += 64 * sizeof(pid_t);
@@ -73,11 +72,15 @@ done:
 import "C"
 
 func localTCPPeer(source, listener uint16) (int, string) {
+	return tcpPeerForUID(desktopUID(), source, listener)
+}
+
+func tcpPeerForUID(uid uint32, source, listener uint16) (int, string) {
 	if source == 0 || listener == 0 {
 		return 0, ""
 	}
 	var path [C.PROC_PIDPATHINFO_MAXSIZE]C.char
-	pid := C.peer_owner(C.uint16_t(source), C.uint16_t(listener), &path[0])
+	pid := C.peer_owner(C.uid_t(uid), C.uint16_t(source), C.uint16_t(listener), &path[0])
 	if pid <= 0 {
 		return 0, ""
 	}

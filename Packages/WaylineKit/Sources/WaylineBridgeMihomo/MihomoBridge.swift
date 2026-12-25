@@ -189,11 +189,13 @@ public struct MihomoBridge: CoreBridge {
     }
 
     public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil,
+                managedLaunch: ManagedCoreLaunch? = nil,
                 loadCountry: @escaping @Sendable () throws -> Data? = { nil }) {
         self.tunContext = tunGrant
         publishesDNS = lockDirectory != nil
         self.loadCountry = loadCountry
-        process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory)
+        process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory,
+                              managedLaunch: managedLaunch)
         checker = CoreChecker(executable: executable, expectedSHA256: expectedSHA256)
     }
 
@@ -273,7 +275,17 @@ public struct MihomoBridge: CoreBridge {
                 generation = 1
             }
             let verified = try await verify(next, api, session, generation, previous: old)
-            if let target = tunContext {
+            if let daily = await process.daily {
+                // Core has retired the old graph and DNS pools. Republish
+                // the policy for the verified graph before accepting it.
+                guard let version = verified.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
+                let routes = DNSRoutes(names: verified.candidate.dnsNames, version: version)
+                var request = DNSRequest("update", config: daily.settings, network: daily.network, routes: routes)
+                request.canary = "canary.example.org"
+                let response = try await daily.dns.send(request)
+                guard response.ok, response.port > 0 else { throw RuntimeFailure.failed }
+                try await verifyTUN(daily.grant.id)
+            } else if let target = tunContext {
                 guard let version = verified.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
                 let routes = DNSRoutes(names: verified.candidate.dnsNames, version: version)
                 var request = DNSRequest("start", config: target.settings, network: target.network, routes: routes)
@@ -299,31 +311,59 @@ public struct MihomoBridge: CoreBridge {
         DNSChannel.publish(state.candidate.dnsNames, version: state.dnsVersion, owner: dnsOwner)
     }
 
-    /// Use the existing child and verified DNS generation. Only the signed
-    /// Helper socket can supply a device, never a controller request.
+    public var isManaged: Bool { get async { await process.isManaged } }
+
+    /// The managed Core opens its own interface under the service lease.
+    /// Only the session UUID crosses the controller.
     public func attachTUN(_ grant: TUNGrant, dns: DNSProcess, settings: DNSSettings,
                           network: DNSNetwork) async throws {
-        guard publishesDNS, tunGrant == nil, grant.scope == .dailyIPv4 else { throw RuntimeFailure.scope }
-        let api = try await process.liveController()
-        let routes = DNSChannel.snapshot()
-        guard let version = routes.version, try await api.configs().dnsVersion == version else {
-            throw RuntimeFailure.mismatch
+        guard publishesDNS, tunGrant == nil, grant.scope == .dailyIPv4, await process.isManaged else { throw RuntimeFailure.scope }
+        var stage = TUNStartupFailure.snapshot
+        do {
+            let api = try await process.liveController()
+            let routes = DNSChannel.snapshot()
+            guard let version = routes.version, try await api.configs().dnsVersion == version else { throw stage }
+            stage = .controller
+            try await api.setTUN(grant.id, enabled: true)
+            stage = .dnsStart
+            var request = DNSRequest("start", config: settings, network: network, routes: routes)
+            request.canary = "canary.example.org"
+            let response = try await dns.send(request, tunGrant: grant)
+            if !response.ok, let code = response.tunFailure,
+               let failure = TUNProbeDiagnostic(Data(code.utf8)), failure.stage == .dnsStart {
+                throw failure
+            }
+            guard response.ok, response.port > 0 else { throw stage }
+            stage = .verify
+            try await verifyTUN(grant.id)
+            try await process.record(.init(grant: grant, dns: dns, settings: settings, network: network), pid: api.pid)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let diagnostic as TUNProbeDiagnostic {
+            throw diagnostic
+        } catch let diagnostic as TUNRouteDiagnostic {
+            throw diagnostic
+        } catch let reason as TUNStartupFailure {
+            throw reason
+        } catch let issue as DNSIssue {
+            throw issue
+        } catch {
+            throw stage
         }
-        try await api.setTUN(grant.id, enabled: true)
-        var request = DNSRequest("start", config: settings, network: network, routes: routes)
-        request.canary = "canary.example.org"
-        let response = try await dns.send(request, tunGrant: grant)
-        guard response.ok, response.port > 0 else { throw RuntimeFailure.failed }
-        try await verifyTUN(grant.id)
     }
 
     public func verifyTUN(_ id: UUID) async throws {
-        let config = try await process.liveController().configs()
+        let config: MihomoController.Config
+        do { config = try await process.liveController().configs() }
+        catch ControllerError.unavailable { throw RuntimeFailure.unavailable }
         guard config.tun.enable, config.tun.session == id.uuidString else { throw RuntimeFailure.mismatch }
     }
 
     public func detachTUN(_ id: UUID) async {
+        // Prefer the in-process close so local connections survive. The
+        // service independently confirms detach, even after a lost reply.
         try? await process.liveController().setTUN(id, enabled: false)
+        await process.forget(id)
     }
 
     public func stop() async {
@@ -355,7 +395,8 @@ public struct MihomoBridge: CoreBridge {
             // validation cache. A recovered child gets a fresh DNS version.
             guard try await checker.check(old).valid, await isCurrent() else { throw RuntimeFailure.failed }
             try Task.checkCancellation()
-            let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country)
+            let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country,
+                                              preferManaged: previous.controller.managed)
             return try await verify(previous.candidate, api, UUID(), 1, previous: nil)
         } catch { throw RuntimeFailure.sanitized(error) }
     }
@@ -365,11 +406,13 @@ public struct MihomoBridge: CoreBridge {
         func port(_ item: ProxyPort) -> Int { item.enabled ? item.port : 0 }
         async let version = api.version()
         async let ruleReport = api.rules()
+        let daily = await process.daily
+        let expectedTUN = tunGrant?.id ?? daily?.grant.id
         let config = try await api.configs()
         let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
         guard (!publishesDNS || config.dnsVersion?.isEmpty == false),
               config.mode.lowercased() == "rule", !config.allowLan,
-              config.tun.enable == (tunGrant != nil), (config.tun.session ?? "") == (tunGrant?.id.uuidString ?? ""),
+              config.tun.enable == (expectedTUN != nil), (config.tun.session ?? "") == (expectedTUN?.uuidString ?? ""),
               config.bindAddress == "127.0.0.1", config.generation == generation, config.udp == expectedUDP,
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion

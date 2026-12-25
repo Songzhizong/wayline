@@ -79,18 +79,19 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var notices: some View {
+        // A wrapped notice measured at minimum width must not set the split view's minimum height.
         if let capture = model.local?.capture,
            let warning = capture.warning ?? (capture.uncertain ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {
             HStack {
                 WaylineNotice(warning, kind: .error)
                 Button("检查服务") { session.navigation.show(.service) }
-            }.padding(.horizontal, 20).padding(.top, 10)
+            }.padding(.horizontal, 20).padding(.top, 10).frame(minHeight: 0)
         }
         if let warning = model.local?.message {
             HStack {
                 WaylineNotice(warning, kind: .error)
                 if model.running { Button("重新应用") { model.local?.schedule() } }
-            }.padding(.horizontal, 20).padding(.top, 10)
+            }.padding(.horizontal, 20).padding(.top, 10).frame(minHeight: 0)
         }
         if let issue = model.compositionIssue, page == .overview || page == .proxies || page == .rules {
             HStack {

@@ -51,19 +51,18 @@ func isTUNCommand(cmd string) bool {
 }
 
 func tunProtocol(cmd string) (string, uint8) {
-	if cmd == "run-daily-ipv4-v1" {
-		return "WLTA", 4
-	}
 	if !debugTUN {
 		return "", 0
 	}
 	switch cmd {
+	case "run-daily-ipv4-v1":
+		return "WLTA", 6
 	case "run-single-target-v2":
 		return "WLT3", 2
 	case "run-dual-target-v1":
 		return "WLT6", 3
 	case "run-default-ipv4-v1":
-		return "WLT7", 4
+		return "WLT7", 6
 	case "run-scoped-ipv4-v1":
 		return "WLT9", 5
 	case "check-default-ipv4-v1":
@@ -87,6 +86,12 @@ func main() {
 		os.Exit(1)
 	}
 	log.SetLevel(log.SILENT)
+	if len(os.Args) == 2 && os.Args[1] == "verify-native-detach-v1" {
+		if !verifyNativeSession(os.Getenv("WAYLINE_RECOVER_SESSION")) {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "dns" || os.Args[1] == "dns-tun-v1") {
 		grant := os.Getenv("WAYLINE_TUN_SESSION")
 		if (os.Args[1] == "dns-tun-v1") != (grant != "") {
@@ -100,7 +105,7 @@ func main() {
 		probeChild(out)
 		return
 	}
-	if len(os.Args) == 2 && (os.Args[1] == "run" || isTUNCommand(os.Args[1]) || os.Args[1] == "measure") {
+	if len(os.Args) == 2 && (os.Args[1] == "run" || os.Args[1] == managedCommand || isTUNCommand(os.Args[1]) || os.Args[1] == "measure") {
 		if code := serveCore(json.NewEncoder(out), os.Args[1] == "measure"); code != "" {
 			_ = json.NewEncoder(out).Encode(map[string]string{"event": "failed", "code": code})
 			os.Exit(1)

@@ -31,7 +31,9 @@ fi
 if [[ $# == 0 || -n "$debug_slice" ]]; then
     python3 -I source.py --vendor
     for arch in "${slices[@]}"; do
-        GOARCH="$arch" go build -tags="$tags" -mod=vendor -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
+        # Xcode also uses this path. A commit unrelated to the Core must not
+        # change its signed code and force a privileged service reinstallation.
+        GOARCH="$arch" go build -buildvcs=false -tags="$tags" -mod=vendor -ldflags="-linkmode=external" -o "$work/WaylineCore-$arch" .
     done
     if [[ -n "$debug_slice" ]]; then
         mv "$work/WaylineCore-${slices[0]}" "$work/WaylineCore"

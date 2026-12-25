@@ -35,6 +35,7 @@ extension DNSModel {
     func measure(_ ids: Set<String>, server: DNSServer, config: DNSSettings,
                  receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async throws {
         guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
+        try requireIndependentProbe()
         let state = try snapshot()
         let saved = settings
         let config = try measurementSettings(config, network: state)
@@ -45,7 +46,8 @@ extension DNSModel {
         let extra = DNSOutlet.independent(ids.subtracting(live.names.keys), in: overview?.configurations ?? [])
         let loaded = ids.subtracting(extra)
         let current: @MainActor @Sendable () -> Bool = {
-            !Task.isCancelled && self.settings == saved && self.local?.measurementReady != false && self.routeSnapshot == live &&
+            !Task.isCancelled && self.local?.usingTUN != true && self.settings == saved &&
+                self.local?.measurementReady != false && self.routeSnapshot == live &&
                 self.overview?.generation == generation && self.local?.networkRevision == network &&
                 (try? self.snapshot()) == state
         }

@@ -32,6 +32,9 @@ func (d *dnsRelays) rotate(proxies map[string]C.Proxy) error {
 	// Readlink is one atomic lookup even on a cache hit. No user data, names
 	// or addresses are persisted in the private child directory.
 	temp := linkPath(tag)
+	if supervised != nil {
+		temp = supervised.root + "/" + tag
+	}
 	if err := os.Symlink(tag, temp); err != nil {
 		return err
 	}
@@ -196,7 +199,7 @@ func (g dnsGuard) Match(m *C.Metadata, h C.RuleMatchHelper) (bool, string) {
 			}
 			info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 			const zombie = 5 // SZOMB in Darwin sys/proc.h
-			reject = err != nil || int(info.Eproc.Ppid) != os.Getppid() || info.Proc.P_stat == zombie
+			reject = err != nil || int(info.Eproc.Ppid) != desktopParent() || info.Proc.P_stat == zombie
 		}
 	}
 	matched, target := g.RuleWrapper.Match(m, h)

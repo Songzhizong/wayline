@@ -222,6 +222,47 @@ func TestSingleTargetGrantFormat(t *testing.T) {
 	}
 }
 
+func TestManagedGrantOwnership(t *testing.T) {
+	const session = "01234567-89AB-4CDE-8123-0123456789AB"
+	const stale = "11234567-89AB-4CDE-8123-0123456789AB"
+	const links = "/private/tmp/wld-" + session
+	if managedRoot(links) != "/private/var/run/wl-"+session {
+		t.Fatal("wrong controller namespace")
+	}
+	for _, path := range []string{session, links + "/", links + "/../" + stale, "/tmp/wld-" + session} {
+		if managedRoot(path) != "" {
+			t.Fatal("accepted an app-selected service workspace")
+		}
+	}
+	if isTUNCommand(managedCommand) || managedGrant(session) {
+		t.Fatal("ordinary mode could use a service grant")
+	}
+	if os.Geteuid() != 0 {
+		t.Setenv("WAYLINE_DNS_DIR", links)
+		if _, err := startManaged(managedRoot(links)+"/private", os.Getppid()); err == nil {
+			t.Fatal("unauthenticated managed launch")
+		}
+	}
+	root := t.TempDir()
+	supervised = &managedSession{root: root, helper: os.Getppid()}
+	defer func() { supervised = nil }()
+	if beginManagedMount(session) || os.Symlink(session, root+"/grant") != nil ||
+		beginManagedMount(stale) || !beginManagedMount(session) || beginManagedMount(session) {
+		t.Fatal("missing, duplicate or stale grant accepted")
+	}
+	endManagedMount(stale)
+	if marker, err := os.Readlink(root + "/mounted"); err != nil || marker != session {
+		t.Fatal("stale stop cleared the active marker")
+	}
+	if os.Remove(root+"/grant") != nil || managedGrant(session) {
+		t.Fatal("revoked grant remained valid")
+	}
+	endManagedMount(session)
+	if _, err := os.Lstat(root + "/mounted"); !os.IsNotExist(err) {
+		t.Fatal("mount marker survived detach")
+	}
+}
+
 func TestSingleTargetRejectsMissingRights(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
@@ -336,11 +377,11 @@ func TestTUNCommandScope(t *testing.T) {
 	}{
 		{"run-single-target-v2", "WLT3", 2}, {"run-dual-target-v1", "WLT6", 3},
 		{"run-scoped-ipv4-v1", "WLT9", 5}, {"run-scoped-ipv4", "", 0},
-		{"run-daily-ipv4-v1", "WLTA", 4}, {"run-daily-ipv4", "", 0},
-		{"run-default-ipv4-v1", "WLT7", 4}, {"check-default-ipv4-v1", "WLT8", 0},
+		{"run-daily-ipv4-v1", "WLTA", 6}, {"run-daily-ipv4", "", 0},
+		{"run-default-ipv4-v1", "WLT7", 6}, {"check-default-ipv4-v1", "WLT8", 0},
 		{"run", "", 0}, {"run-default-ipv4", "", 0}, {"run-default-ipv4-v1 extra", "", 0},
 	} {
-		if !debugTUN && s.command != "run-daily-ipv4-v1" {
+		if !debugTUN {
 			s.claim, s.version = "", 0
 		}
 		claim, version := tunProtocol(s.command)

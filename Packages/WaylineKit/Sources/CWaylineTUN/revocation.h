@@ -71,9 +71,9 @@ static int recover(int directory, int fd, const uuid_t expected, bool check, con
             int clean = detached(&record);
             if (clean < 0) return record.version >= 3 ? PENDING : INVALID;
 #if defined(TUN_HOLDER_RECOVERY) || defined(BATCH_FIXTURE)
-            if (clean && (record.version == 4 || record.version == 5)) {
+            if (clean && (record.version == 4 || record.version == 5 || record.version == SPLIT_VERSION)) {
                 Split split;
-                if (!read_split(fd, expected, record.index, &split, record.version == 5)) return INVALID;
+                if (!read_split(fd, expected, record.index, &split, record.version)) return INVALID;
                 clean = split_matches(&split, 0, 0, NULL);
             }
             if (clean && record.version == 3) {

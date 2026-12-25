@@ -1,0 +1,25 @@
+--- a/adapter/outboundgroup/selector.go
++++ b/adapter/outboundgroup/selector.go
+@@ -7,0 +8 @@
++	"github.com/metacubex/mihomo/common/atomic"
+@@ -11,0 +13,3 @@
++// WaylineSelectorRevision identifies synchronized selection (Wayline, 2026-12-25).
++const WaylineSelectorRevision = 1
++
+@@ -19 +23 @@
+-	selected   string
++	selected   atomic.TypedValue[string]
+@@ -86 +90 @@
+-			s.selected = name
++			s.selected.Store(name)
+@@ -95 +99 @@
+-	s.selected = name
++	s.selected.Store(name)
+@@ -104,0 +109 @@
++	selected := s.selected.Load()
+@@ -106 +111 @@
+-		if proxy.Name() == s.selected {
++		if proxy.Name() == selected {
+@@ -137 +142 @@
+-		selected:   selectorOption.DefaultSelected,
++		selected:   atomic.NewTypedValue(selectorOption.DefaultSelected),

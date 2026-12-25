@@ -26,8 +26,8 @@ struct FirstRunView: View {
         if capture?.management == .reinstall { return String(localized: "正在重新安装服务", table: "Settings") }
         if installation.authorizing { return String(localized: "正在安装或启动系统服务", table: "Settings") }
         if running { return String(localized: "正在检查服务连接", table: "Settings") }
-        if connected { return String(localized: "系统代理服务已就绪", table: "Settings") }
-        if failure != nil { return String(localized: "系统代理服务设置未完成", table: "Settings") }
+        if connected { return String(localized: "系统服务已就绪", table: "Settings") }
+        if failure != nil { return String(localized: "系统服务设置未完成", table: "Settings") }
         if pending { return String(localized: "后台活动受限", table: "Settings") }
         return String(localized: "setup.welcome.title", defaultValue: "Welcome to Wayline", table: "Settings")
     }
@@ -37,13 +37,13 @@ struct FirstRunView: View {
             return String(localized: "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。", table: "Settings")
         }
         if running { return String(localized: "完成验证后将自动继续。此时不会接管网络。", table: "Settings") }
-        if connected { return String(localized: "已验证服务连接。你可以随时从菜单栏开启系统代理。", table: "Settings") }
+        if connected { return String(localized: "服务已连接。你可以从菜单栏开启系统代理或 TUN。", table: "Settings") }
         if capture?.canReinstall == true { return String(localized: "重新安装需要管理员授权。完成后会自动检查连接。", table: "Settings") }
         if capture?.lastFailure == .incompatibleProtocol { return String(localized: "你可以先使用本地代理。", table: "Settings") }
         if failure != nil { return String(localized: "系统代理尚未启用。你可以重试，或先使用本地代理。", table: "Settings") }
         if pending { return String(localized: "请在“登录项与扩展”允许 WaylineHelper 在后台运行。\n批准后会自动检查服务连接。", table: "Settings") }
         if edit != nil { return String(localized: "默认端口已被占用，请确认替代端口。", table: "Settings") }
-        return String(localized: "setup.welcome.description", defaultValue: "The service can manage your Mac’s proxy settings\nand restore them if Wayline quits unexpectedly.", table: "Settings")
+        return String(localized: "setup.welcome.description", defaultValue: "The service runs the proxy core, manages System Proxy and TUN,\nand helps restore your network if Wayline quits unexpectedly.", table: "Settings")
     }
 
     private var shouldActivate: Bool {

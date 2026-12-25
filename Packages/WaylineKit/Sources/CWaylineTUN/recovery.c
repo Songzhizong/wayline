@@ -10,7 +10,7 @@
 static bool valid(const LabRecord *record) {
     char canonical[IFNAMSIZ] = {0};
     unsigned int unit;
-    if (!record->index || record->index > UINT16_MAX || (record->version < 1 || record->version > 5) ||
+    if (!record->index || record->index > UINT16_MAX || (record->version < 1 || record->version > SPLIT_VERSION) ||
         record->revoked > 1 || uuid_is_null(record->session) ||
         !memchr(record->name, 0, sizeof(record->name)) ||
         sscanf(record->name, "utun%5u", &unit) != 1) return false;
@@ -74,6 +74,6 @@ int lab_begin_batch(int directory, const uuid_t session, uint32_t index, const c
 int lab_begin_split(int directory, const uuid_t session, uint32_t index, const char *name,
                     const Split *split, bool scoped) {
     if (!split || !valid_split(split, session, index)) return -1;
-    return publish(directory, session, index, name, scoped ? 5 : 4,
+    return publish(directory, session, index, name, scoped ? 5 : SPLIT_VERSION,
                    scoped ? SCOPED_ATTRIBUTE : SPLIT_ATTRIBUTE, split, sizeof(*split));
 }

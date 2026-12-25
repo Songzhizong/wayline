@@ -54,7 +54,8 @@ final class SystemCapture {
     private(set) var needsApproval = false
     private(set) var lastFailure: HelperFailure?
     var notify: (() -> Void)?
-    var canReinstall: Bool { lastFailure == .version && !uncertain && !hasLease && !requested }
+    var hostingCore: Bool { model?.local?.managed == true }
+    var canReinstall: Bool { lastFailure == .version && !uncertain && !hasLease && !requested && !hostingCore }
     var canActivate: Bool {
         guard !connected, !uncertain, let lastFailure else { return false }
         return [.publication, .unavailable, .timeout].contains(lastFailure)
@@ -135,9 +136,6 @@ final class SystemCapture {
                     // Recheck before removing anything: the service may already have been updated.
                     do {
                         try await client.health()
-                        #if DEBUG
-                        try await client.verifyTUNInstallation()
-                        #endif
                     }
                     catch HelperFailure.version {
                         try await client.unregister()
@@ -148,7 +146,8 @@ final class SystemCapture {
                     }
                 case .unregister: try await client.unregister()
                 }
-                if action != .unregister, model?.installation?.reauthorizing == true {
+                if action != .unregister, action != .check || model?.installation?.presenting == true ||
+                    model?.installation?.reauthorizing == true {
                     // A successful health probe alone cannot confirm background permission.
                     switch await client.registration {
                     case .eligible: break
@@ -192,6 +191,20 @@ final class SystemCapture {
                     if lastFailure == .tunRecovery { tunUncertain = true; notice = HelperFailure.tunRecovery.localizedDescription }
                 }
             }
+        }
+    }
+
+    // A local-only instance may have started before the service was installed.
+    // Check first so an unavailable service cannot disrupt a working listener.
+    func requireManagedService() async throws {
+        do {
+            try await client.verifyTUNInstallation()
+        } catch {
+            lastFailure = error as? HelperFailure
+            needsApproval = lastFailure == .approval
+            connected = false
+            warning = error.localizedDescription
+            throw error
         }
     }
 
@@ -241,6 +254,8 @@ final class SystemCapture {
         // Invalidate pending renewals before waiting for route recovery.
         tunID = nil
         do {
+            // Only the supervisor can confirm recovery if the Core exited
+            // before the controller returned its acknowledgement.
             try await client.tun(id, operation: .stop)
             notice = String(localized: "未接管系统网络")
         } catch {
@@ -370,6 +385,13 @@ final class SystemCapture {
             do { try await detach() }
             catch { await fail(error) }
         }
+    }
+
+    // RuntimeSession only calls this for an actual process replacement.
+    // Keep the user's intent in PowerSession until the new graph is ready.
+    func suspendForCoreStop() async {
+        await suspend()
+        if tunID != nil { await model?.power.releaseTUN?() }
     }
 
     func stopProxy() async {

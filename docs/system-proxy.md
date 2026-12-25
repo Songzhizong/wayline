@@ -14,14 +14,20 @@ Build 10 及更早版本可能存在内嵌服务和 root 所有的应用。先�
 
 ## 权限与开发版安装
 
+[服务托管](architecture.md#托管实例与控制权限)覆盖主代理内核。系统代理与 TUN 独立续租和恢复，独立 DNS 解析进程仍属于安装用户。旧版恢复未确认时不覆盖安装或删除恢复记录。
+
 - [ServiceInstaller](../Wayline/App/ServiceInstaller.swift) 由 AppEnvironment 注入。仅前台明确安装、启动缺失任务或移除服务时请求管理员授权。验证应用、内核及 Helper 的签名标识与固定叶证书。在 root 私有暂存目录复核二进制、摘要、权限和固定清单。主应用仍属安装用户。
-- 清单 `/Library/LaunchDaemons/local.wayline.helper.plist` 为 root 所有，0644。程序 `/Library/Wayline/WaylineHelper` 为 root 所有，0755。安装时生成独立 UUID，记录安装用户与应用路径。清单指定固定参数、Mach 服务及 AssociatedBundleIdentifiers。只向系统域提交这一份清单，交由 launchd 启动和故障重启。
+- 清单 `/Library/LaunchDaemons/local.wayline.helper.plist` 为 root 所有，0644。程序 `/Library/Wayline/WaylineHelper` 和 `/Library/Wayline/WaylineCore` 均为 root 所有，0755。安装时生成独立 UUID，记录安装用户与应用路径。清单指定固定参数、Mach 服务及 AssociatedBundleIdentifiers。只向系统域提交这一份清单，交由 launchd 启动和故障重启。
 - [HelperClient](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift) 区分文件缺失、安装不完整、系统限制和待核验。使用 SMAppService.statusForLegacyPlist(at:) 读取有效状态。仅引导或明确发起的授权等待每两秒查询，离开、跳过或维护时结束。无后台提权、全局数据库读取或修复。只有 SMAppService.mainApp 管理登录启动。
-- 每次 XPC 操作检查对端签名、安装用户或 root、随机数、进程身份、安装 UUID 和协议 v2。健康检查需要无活动租约并确认恢复。正式版健康检查和新接管要求安装的程序与包内一致。新接管还要求系统明确允许。客户端仅能请求健康检查、暂停接管以注销、接管、核验或恢复。Helper 复查回环套接字、WaylineCore 签名及所有者。普通用户内核和 Controller 均不提权。
+- 每次 [XPC 操作](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift)校验签名、用户或 root 身份、随机数、进程身份、安装 UUID 和对应协议。v2 处理系统代理和维护，v3 处理独立 DNS，v5 管理托管内核，v6 管理 TUN 会话。旧 v4 不再用于启停。健康检查和托管启动校验已安装的 Helper 与 Core，接管还要求系统明确允许。普通用户本地代理不要求安装服务。
 
 ### 基础 TUN
 
-Debug 和 Release 均支持手动开启基础 IPv4 TUN。服务需与应用内附版本匹配，版本不符时使用设置中的重新安装操作。同一应用进程可同时持有系统代理和 TUN 会话，各自续租、停止和恢复。TUN 与独立 DNS 保护仍互斥。常驻服务在工作进程退出和服务启动时按独立记录检查恢复，恢复未确认时拒绝新接管和卸载。两套服务的 `--recover` 分别检查本构建的日常 TUN 会话，不处理临时实验授权。
+**日常入口已使用服务托管和原生 Listener。** 服务从受保护位置启动固定的 `run-managed-v1`，不执行客户端指定的路径。应用经独立管道提交配置并接收启动结果。托管状态下核验当前受监督进程的签名和监听，独立 DNS 仍核验桌面用户的进程。仅本地代理也可保持托管，移除或重装前先完全停止。
+
+[监督器](../Packages/WaylineKit/Sources/WaylineHelper/TUNSupervisor.swift)发放一次启动授权。内核创建设备前标记本次会话，正常关闭并确认设备释放后清除标记。首次启动预算 30 秒，正常租期 12 秒，应用约每 3 秒续租。配置应用期间由重载流程核对内核状态，心跳继续检查网络，Helper 仍逐次核对授权和挂载标记。同一应用可同时持有系统代理和 TUN 会话。TUN 与独立 DNS 保护互斥。
+
+撤销后先允许内核自行关闭 Listener。无响应时限时停止本次进程。[恢复检查](../Packages/WaylineKit/Sources/WaylineHelper/ManagedCore.swift)用审计令牌确认旧实例，仍有挂载标记时调用 `verify-native-detach-v1` 只读检查设备和关联路由。恢复未确认时保留记录，拒绝新接管和卸载。`--recover` 同时保留旧外部 FD 日常记录恢复。真实授权、异常退出与整机恢复仍待验证。
 
 ### 开发服务
 
@@ -33,11 +39,13 @@ Debug 和 Release 均支持手动开启基础 IPv4 TUN。服务需与应用内�
 | 内核签名标识 | `local.wayline.core.dev` | `local.wayline.core` |
 | 任务与 Helper 签名标识 | `local.wayline.helper.dev` | `local.wayline.helper` |
 | 受保护程序 | `/Library/WaylineDev/WaylineDevSvc` | `/Library/Wayline/WaylineHelper` |
-| 日常 TUN 恢复目录 | `/private/var/run/local.wayline.tun.dev` | `/private/var/run/local.wayline.tun.release` |
+| 托管内核 | `/Library/WaylineDev/WaylineCore` | `/Library/Wayline/WaylineCore` |
+| 托管进程记录 | `/private/var/run/local.wayline.helper.dev.core` | `/private/var/run/local.wayline.helper.core` |
+| 旧 FD 恢复目录 | `/private/var/run/local.wayline.tun.dev` | `/private/var/run/local.wayline.tun.release` |
 
-Debug 使用独立的 Mach 服务、安装记录和恢复目录。Helper 只信任安装用户、固定签名证书与开发标识，额外核对调用进程位于安装时记录的应用路径。该路径只用于比对，运行中的 root 服务不从工程目录加载程序。新构建按已安装的服务身份、安装 UUID 和协议握手复用，包内 Helper 仅用于首次安装或主动升级。变更服务逻辑需从原路径先移除再安装。变更证书、路径或不兼容协议前先用原开发版移除服务。系统撤销批准时需重新允许。
+Debug 使用独立的 Mach 服务、安装记录和恢复目录。Helper 只信任安装用户、固定签名证书与开发标识，额外核对调用进程位于安装时记录的应用路径。该路径只用于比对，运行中的 root 服务不从工程目录加载程序。同路径重建应用时，Helper 与 Core 的签名代码均兼容才复用服务。旧安装缺少托管 Core 或版本不符时，可在「设置 → 高级 → 系统服务」重新安装。变更证书、路径或不兼容协议前先用原开发版移除服务。系统撤销批准时需重新允许。
 
-两套服务的写入均由系统网络偏好锁和代理冲突检测保护。开发版还在锁内检查正式版恢复记录。已有代理或 PAC 时拒绝接管。切换前应先停止当前接管，等待恢复成功。
+两套服务的写入均由系统网络偏好锁和代理冲突检测保护。开发版还在锁内检查正式版恢复记录。已有代理或 PAC 时拒绝接管。启动 TUN 前应完全停止另一版本的代理，避免其出站再被捕获。两个版本共用原生 TUN 互斥锁，不能同时创建日常 TUN。
 
 ## 状态与恢复
 
@@ -50,7 +58,7 @@ Debug 使用独立的 Mach 服务、安装记录和恢复目录。Helper 只信�
 | 情况 | 处理与边界 |
 | --- | --- |
 | 正常退出 | 先恢复后停内核。未能确认恢复时不写正常退出标记 |
-| GUI 强退、XPC 中断或卡住 | 每约 3 秒随成功采样续租，每次重新握手。Helper 每 2 秒检查，签名监听消失或 12 秒租约到期后恢复。新 GUI 不认领旧租约 |
+| GUI 强退、XPC 中断或卡住 | 应用约每 3 秒单独续租，每次重新握手，不依赖内核采样和 TUN 心跳。Helper 每 2 秒检查，签名监听消失或 12 秒租约到期后恢复。新 GUI 不认领旧租约 |
 | Helper 或双方崩溃、重启 | 依赖 launchd 在批准仍有效时重启服务，检查残留，失败约 30 秒后重试。唤醒复核，睡眠跨越租期可结束接管 |
 | 授权撤销、包损坏、日志损坏 | 无法保证独立恢复。重新批准或使用下方应急方法。不要删除恢复文件以绕过错误 |
 | 异常退出后再次启动 | 暂停自动接管，启动时检查服务。确认恢复后再手动启动。登录项与 Helper 独立管理 |
@@ -77,8 +85,8 @@ sudo /Library/Wayline/WaylineHelper --recover
 
 ## 更新与卸载
 
-- 从 0.1.2 发起[在线升级](distribution.md#github-release-与在线升级)时，先比对新版与已安装 Helper 的签名代码、证书、标识和 launchd 配置。匹配时先恢复系统网络并停止旧内核，保留原服务安装 UUID。当前版本在在线更新和[本地覆盖安装](distribution.md#本地自用-dmg)后核对该 UUID 和首次设置记录，按[代理启动策略](settings-center.md#代理启动策略)决定是否接管。旧版传来的恢复参数也只用于核对服务身份。接管前仍需通过端口、权限和运行时检查。
-- 正式版 Helper 仅重新签名时，正常退出原应用后即可覆盖更新。新版按应用的签名证书和服务标识验证包内及已安装 Helper，逐架构校验签名并比较 CodeDirectory 摘要，再完成原有的 XPC 握手和恢复检查。通过后复用已授权的服务。若 Helper 的代码、架构、签名权限或签名身份发生变化，替换前可用原版“准备更新”。已覆盖且提示服务版本不符时，可在首次设置或高级设置选择“重新安装”。应用先核对旧服务的恢复状态并移除，再安装新版和检查连接。旧服务协议不兼容时，需用原版恢复并移除。本机 Intel 正式安装的两份 Helper 和同证书重新签名的副本均通过了文件校验。
+- 当前版本发起[在线升级](distribution.md#github-release-与在线升级)时，先比对新版与已安装 Helper 和托管 Core 的签名代码、证书、标识和 launchd 配置。匹配时先恢复系统网络并停止旧内核，保留原服务安装 UUID。当前版本在在线更新和[本地覆盖安装](distribution.md#本地自用-dmg)后核对该 UUID 和首次设置记录，按[代理启动策略](settings-center.md#代理启动策略)决定是否接管。旧版传来的恢复参数也只用于核对服务身份。接管前仍需通过端口、权限和运行时检查。
+- 正式版 Helper 和 Core 仅重新签名时，正常退出原应用后即可覆盖更新。新版按应用的签名证书和服务标识验证包内及已安装的两个程序，逐架构校验签名并比较 CodeDirectory 摘要，再完成原有的 XPC 握手和恢复检查。通过后复用已授权的服务。若 Helper 或 Core 的代码、架构、签名权限或签名身份发生变化，替换前可用原版“准备更新”。已覆盖且提示服务版本不符时，可在首次设置或高级设置选择“重新安装”。应用先核对旧服务的恢复状态并移除，再安装新版和检查连接。旧服务协议不兼容时，需用原版恢复并移除。旧版的 Helper 文件校验记录不能证明新增的跨权限托管路径已通过实机验收。
 - “准备更新”先校验当前包，生成并验证用户应用支持目录下的 `Previous-Wayline.zip`（0600），仅保留一份。备份失败保留现状。随后记录当前运行类型、停止接管和内核、移除特权服务并核验退出。保留登录项和数据。若旧服务已移除，即使最初选择了「稍后设置」，新版也会等待重新授权，验证成功后执行所选启动策略。
 - “移除服务”只移除系统任务和服务文件。“卸载 Wayline”还会注销登录项并将应用移到废纸篓。默认保留个人数据，只有主动勾选并再次确认才清除用户数据和偏好。外部备份保留。取消或某一步失败时，已经完成的步骤不会自动逆转。
 - 移除前先确认恢复。活动服务必须通过认证的 drain 检查。未运行的服务只能在管理员复核任务和进程均不存在、身份匹配、恢复记录不存在后移除。仅卸载指定清单，等待进程退出，再次核对恢复目录。存在异常文件、恢复未完成、签名或来源不匹配时停止。不会根据 PID 杀进程。

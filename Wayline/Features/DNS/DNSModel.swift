@@ -72,11 +72,20 @@ final class DNSModel {
         let network: DNSNetwork
         let networkRevision, runtimeRevision: UUID?
         let settings: DNSSettings
+        let usingTUN: Bool
     }
 
     var probeContext: ProbeContext {
         .init(network: network, networkRevision: local?.networkRevision,
-              runtimeRevision: local?.status?.revision, settings: settings)
+              runtimeRevision: local?.status?.revision, settings: settings, usingTUN: local?.usingTUN == true)
+    }
+
+    // Standalone probe processes have no session egress. Their port 53
+    // traffic could be transparently answered by the running TUN resolver.
+    func requireIndependentProbe() throws {
+        guard local?.usingTUN != true else {
+            throw DNSIssue(String(localized: "TUN 正在使用会话 DNS，请先停止 TUN。", table: "DNS"))
+        }
     }
 
     // An editor may have opened before a protected suffix was learned.
@@ -328,6 +337,7 @@ final class DNSModel {
                draft: DNSSettings? = nil, testingServers: Bool = false) async throws -> [DNSRecord] {
         let name = DNSSettings.clean(value)
         guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
+        try requireIndependentProbe()
         guard DNSSettings.domain(name), name.contains(".") else { throw DNSIssue(String(localized: "请输入完整域名。", table: "DNS")) }
         let state = try snapshot()
         let context = probeContext

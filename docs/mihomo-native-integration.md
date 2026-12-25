@@ -12,6 +12,14 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 
 **验证范围**　以上结论来自本机 arm64 的合成配置、回环服务和隔离应用。真实系统接管、VPN 切换与故障恢复、Intel 和其他系统版本未在本次改造中复验。详见[验收记录与限制](research/README.md#mihomo-原生能力)。下文的回归条件用于复测，实际通过范围以各次记录为准。
 
+## 原生 TUN 监听
+
+**已接入托管运行，真实 utun 仍待验证。** [当前挂载](../WaylineCore/tun_session_darwin.go)已直接调用 [sing_tun.New](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L136)。由 WaylineCore 持有 Listener，直接取得创建错误并在停止时调用 Close。避免同时用 [ReCreateTun](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/listener.go#L498) 管理同一设备，该入口只记录启动错误并更新内部状态。日常开关不调用完整 ApplyConfig。
+
+- **设备与路由。** 在受托管入口由宿主构造参数，使用 `FileDescriptor = 0`、自动设备名、`AutoRoute` 和 `AutoDetectInterface`，关闭 AutoRedirect。沿用 IPv4 地址、MTU 1500 和锁定版默认 Mips 栈，首轮不配 IPv6 地址或显式路由范围。省略 MTU 会切换到 Listener 默认值 9000。[Darwin New](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L103) 仅在无外部 FD 时执行 create，按[默认范围](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_rules.go#L106)逐条安装路由。失败会关闭设备，部分写入后的实际恢复需实测。
+- **选卡与连接。** [接口查找器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L620)避开自身设备，选卡失败时返回无效接口。[拨号器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/component/dialer/dialer.go#L98)优先采用显式接口。验证固定网卡冲突、DIRECT、节点和 DNS 实际拨号，覆盖新建及已存在的连接。只对确认失效的会话补充定向清理。
+- **DNS。** 首轮显式使用 `DNSMode = disabled`，保留 `DNSHijack = any:53`。[系统 DNS 登记](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L488)和[入站查询劫持](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/dns.go#L21)分别控制。会话语义见[DNS 管理](dns.md#tun-会话与独立保护)，验收见[最小可行性验证](tun-plan.md#最小可行性验证)。
+
 ## 个人代理测速
 
 [个人服务器检测](local-runtime.md#个人服务器检测)按用户选择执行一种检测。完整测速直接调用 URLTest，避免一次独立预检和一次实际测速分别使用不同的 DNS、入口地址、网卡或超时预算。仅连接模式调用 [ServerProbe](../Packages/WaylineKit/Sources/WaylineApplication/ServerProbe.swift)，不请求目标。端口可达、SOCKS5 认证方式协商或 QUIC 握手成功均不能证明账号认证成功。
@@ -43,7 +51,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 
 ### 协议、引导与实际出口
 
-对照 [dns_upstream.go](../WaylineCore/dns_upstream.go)，分别验证 UDP 截断后改用 TCP、TCP、DoT、DoH 和 DoQ。保留固定引导 IP 与原始证书主机名的分离，验证首个地址不可达、证书错误、连接复用和取消。节点域名须独立直连解析，数字 IP 不触发查询。未固定引导地址时，上游主机名也要经过专用后缀保护。现有跨进程拨号通道只承载 TCP，UDP 和 DoQ 保持仅直连。保留私有套接字的同父进程核验。出口测速只允许使用本次选定的出口，不套用普通策略的备用服务器。
+对照 [dns_upstream.go](../WaylineCore/dns_upstream.go)，分别验证 UDP 截断后改用 TCP、TCP、DoT、DoH 和 DoQ。保留固定引导 IP 与原始证书主机名的分离，验证首个地址不可达、证书错误、连接复用和取消。节点域名须独立直连解析，数字 IP 不触发查询。未固定引导地址时，上游主机名也要经过专用后缀保护。现有跨进程拨号通道只承载 TCP，UDP 和 DoQ 保持仅直连。当前普通用户路径保留私有套接字的同父进程核验，托管路径按[会话身份](architecture.md#托管实例与控制权限)核验。出口测速只允许使用本次选定的出口，不套用普通策略的备用服务器。
 
 **DoH**　Wayline 使用 POST 和单次 RoundTrip，不跟随重定向，检查 HTTP 状态、媒体类型、65535 字节上限及 DNS 应答关联。[原生 DoH](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/dns/doh.go#L201-L263) 将查询编码到 GET 地址，用默认重定向行为的客户端发送，直接读取响应体。该路径没有同等的大小与媒体类型检查。对照 POST 限定服务、跨域和降级重定向、错误类型、超大响应、错误 ID 或 Question。不得扩大访问范围或让查询内容进入日志。
 

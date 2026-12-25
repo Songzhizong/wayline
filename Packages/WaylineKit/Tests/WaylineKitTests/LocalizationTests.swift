@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import WaylineBridgeMihomo
+@testable import WaylineBridgeMihomo
 @testable import WaylineApplication
 
 @Test func interfaceTranslationsShareKeysAndFormatArguments() throws {
@@ -37,6 +37,24 @@ import WaylineBridgeMihomo
 
     func value(_ key: String, in table: String, _ language: String) -> String? {
         catalogs[table]?.strings[key]?.localizations[language]?.stringUnit.value
+    }
+    for reason in TUNProbeDiagnostic.Reason.allCases {
+        for language in ["en", "zh-Hans"] {
+            let text = try #require(value("TUN.probe." + reason.rawValue, in: "Runtime", language))
+            #expect(!text.isEmpty)
+        }
+    }
+    for reason in TUNStartupFailure.allCases {
+        let key = "TUN." + reason.rawValue
+        if TUNStartupFailure.routeReasons.contains(reason) {
+            for language in ["en", "zh-Hans"] {
+                let text = try #require(value(key, in: "Runtime", language))
+                #expect(!text.isEmpty && !text.contains("第一条") && !text.contains("first IPv4"))
+            }
+            continue
+        }
+        #expect(value(key, in: "Runtime", "en")?.hasPrefix("TUN startup failed") == true)
+        #expect(value(key, in: "Runtime", "zh-Hans")?.hasPrefix("TUN 启动失败") == true)
     }
     #expect(value("启动本地代理", in: "Localizable", "en") == "Start Local Proxy")
     #expect(value("启动本地代理", in: "Localizable", "zh-Hans") == "启动本地代理")

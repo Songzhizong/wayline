@@ -6,11 +6,171 @@ enum ControllerError: Error, Sendable {
     case unavailable, invalidResponse, invalidRequest, rejected(Int)
 }
 
+// Only known stages, reasons and bounded route fields may reach the UI.
+public enum TUNStartupFailure: String, LocalizedError, CaseIterable {
+    case conflict, identity, helperConnect, helperTrust, `protocol`, handshake
+    case preflight, lease, device, deviceCheck, healthOpen, stack
+    case stackCheck, exit, guardExit, address, journal, owner
+    case baseline, lower, beforeFirst, addFirst, checkFirst, beforeSecond
+    case addSecond, checkSecond, beforeRaise, raise, checkRoutes, routeReply
+    case leaseLost, direct, nativeDNS, source, boundDNS, health
+    case exitChanged, grantDNS, controller, snapshot, dnsStart, verify
+    case network
+    case addressRead, exitAddress, tableRead, tableRead6, topology
+    case defaultExit, overlap, ipv6Path, otherPath, unknownPath
+    case extraRoute, missingRoute, duplicateRoute, earlyRoute, lookup
+    case lowerPath, upperPath, loopPath, gatewayPath, ownership
+    case interfaceRecord, intent, leaseCheck, linkDown, connected
+
+    case rowMismatch, rowDuplicate, upperLookup, linkProfile, linkRead, linkType, linkNotUp, linkWrite
+
+    static let routeReasons: Set<Self> = [
+        .addressRead, .exitAddress, .tableRead, .tableRead6, .topology, .defaultExit, .overlap, .ipv6Path,
+        .otherPath, .unknownPath, .extraRoute, .missingRoute, .duplicateRoute, .earlyRoute, .lookup,
+        .lowerPath, .upperPath, .loopPath, .gatewayPath, .ownership, .interfaceRecord, .intent, .leaseCheck,
+        .linkDown, .connected, .rowMismatch, .rowDuplicate, .upperLookup, .linkProfile, .linkRead, .linkType,
+        .linkNotUp, .linkWrite
+    ]
+
+    fileprivate var text: String { NSLocalizedString("TUN." + rawValue, tableName: "Runtime", comment: "") }
+
+    public var errorDescription: String? {
+        Self.routeReasons.contains(self) ? String(localized: "TUN 启动失败", table: "Runtime") + " · " + text : text
+    }
+
+    static func diagnostic(status: Int, body: Data) -> Self {
+        if status == 409 { return .conflict }
+        guard status == 503, body.count <= 32, let code = String(data: body, encoding: .ascii),
+              let reason = Self(rawValue: code) else { return .controller }
+        return reason
+    }
+}
+
+public struct TUNProbeDiagnostic: LocalizedError {
+    enum Reason: String, CaseIterable, Sendable {
+        case missingDirect, wrongDirect, guardRetired, openUDP, unwrap
+        case descriptor, localAddress, bindingRead, unbound, otherInterface
+        case selectSource, selectedAddress, noIPv4, exitAddresses, tunnelSource
+        case otherSource, bypass, version, channel, grant
+        case device, network, revoked, withdraw, config
+        case tcpListen, udpListen, tcpTest, udpTest, roleLink
+        case publish, handler, listen, bind, wrongTunnel
+        case random, deadline, send, noChallenge, writeBack
+        case noReturn, peer, challenge
+        case openDevice, setupDevice, addRoutes
+    }
+
+    let stage: TUNStartupFailure
+    let reason: Reason
+    let family, systemError: UInt8
+
+    init?(_ body: Data) {
+        guard body.count <= 64, let text = String(data: body, encoding: .ascii) else { return nil }
+        let fields = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 4, let stage = TUNStartupFailure(rawValue: String(fields[0])),
+              let reason = Reason(rawValue: String(fields[1])),
+              let family = UInt8(fields[2]), [0, 4, 6].contains(family),
+              let systemError = UInt8(fields[3]) else { return nil }
+        if [.openDevice, .setupDevice, .addRoutes].contains(reason) {
+            guard stage == .stack, family == 0 else { return nil }
+        } else {
+            guard [.direct, .nativeDNS, .source, .boundDNS, .dnsStart, .healthOpen, .health].contains(stage) else { return nil }
+        }
+        self.stage = stage
+        self.reason = reason
+        self.family = family
+        self.systemError = systemError
+    }
+
+    public var errorDescription: String? {
+        var message = stage.text + " " + NSLocalizedString("TUN.probe." + reason.rawValue, tableName: "Runtime", comment: "")
+        if family != 0 { message += " [UDP\(family)]" }
+        if systemError != 0 { message += " [errno \(systemError)]" }
+        return message
+    }
+}
+
+public struct TUNRouteDiagnostic: LocalizedError {
+    let stage: TUNStartupFailure
+    let reason: TUNStartupFailure?
+    let ordinal: Int?
+    let point, differences, expected, actual: Int
+    let expectedFlags, actualFlags: UInt32
+
+    init?(_ body: Data) {
+        guard body.count <= 96, let text = String(data: body, encoding: .ascii) else { return nil }
+        let fields = text.split(separator: "|", omittingEmptySubsequences: false)
+        guard fields.count == 8 || fields.count == 9 else { return nil }
+        let ordinal = fields.count == 9 ? Int(fields[8]) : nil
+        let reason = TUNStartupFailure(rawValue: String(fields[1]))
+        guard fields.count == 8 || (0...8).contains(ordinal ?? -1),
+              let stage = TUNStartupFailure(rawValue: String(fields[0])),
+              [.owner, .baseline, .lower, .beforeFirst, .addFirst, .checkFirst, .beforeSecond, .addSecond, .checkSecond,
+               .beforeRaise, .raise, .checkRoutes].contains(stage),
+              reason.map(TUNStartupFailure.routeReasons.contains) ?? (fields[1].isEmpty && (ordinal ?? 0) > 0),
+              let point = Int(fields[2]), (0...(ordinal == nil ? 5 : 17)).contains(point),
+              let differences = Int(fields[3]), (0...31).contains(differences),
+              let expected = UInt8(fields[4]), let actual = UInt8(fields[5]),
+              ordinal != nil || point != 5 || (expected <= 3 && actual <= 3),
+              let expectedFlags = UInt32(fields[6]), let actualFlags = UInt32(fields[7]) else { return nil }
+        self.ordinal = ordinal
+        self.stage = stage
+        self.reason = reason
+        self.point = point
+        self.differences = differences
+        self.expected = Int(expected)
+        self.actual = Int(actual)
+        self.expectedFlags = expectedFlags
+        self.actualFlags = actualFlags
+    }
+
+    public var errorDescription: String? {
+        func label(_ key: String) -> String { NSLocalizedString("TUN." + key, tableName: "Runtime", comment: "") }
+        var message = stage.text
+        if let ordinal, ordinal > 0 { message += " [\(ordinal)/8]" }
+        if let reason { message += " " + reason.text }
+        guard point != 0 else { return message }
+        let isSet = point == (ordinal == nil ? 5 : 17)
+        let location: String
+        if ordinal == nil {
+            location = label(["tableLower", "tableUpper", "selectedLower", "selectedUpper", "halves"][point - 1])
+        } else if isSet {
+            location = label("installedRoutes")
+        } else {
+            location = label(point <= 8 ? "routeTable" : "routeSelection") + " #\((point - 1) % 8 + 1)"
+            if reason == .lookup || reason == .upperLookup { return message + " " + location }
+        }
+        func value(_ prefix: Int, _ flags: UInt32) -> String {
+            if isSet {
+                if ordinal == nil { return label(["none", "lowerHalf", "upperHalf", "both"][prefix]) }
+                let slots = (1...8).filter { prefix & (1 << ($0 - 1)) != 0 }
+                return slots.isEmpty ? label("none") : slots.map { String($0) }.joined(separator: ",")
+            }
+            return (prefix == 255 ? "/?" : "/\(prefix)") + String(format: " 0x%08X", flags)
+        }
+        message += " " + String(format: label("comparison"), location,
+                                value(expected, expectedFlags), value(actual, actualFlags))
+        let keys = ["interface", "family", "scopeField", "targetField", "gatewayField"]
+        var changed = keys.indices.filter { differences & (1 << $0) != 0 }.map { label(keys[$0]) }
+        if !isSet && expected != actual { changed.append(label("prefix")) }
+        if expectedFlags != actualFlags { changed.append(label("flags")) }
+        if !changed.isEmpty { message += " " + String(format: label("changed"), changed.joined(separator: ", ")) }
+        return message
+    }
+}
+
 /// The socket and peer belong to one child. Requests never follow redirects or
-/// inherit the system proxy. Only the response body of a successful call is decoded.
+/// inherit the system proxy. Only TUN startup accepts a fixed diagnostic on failure.
 struct MihomoController: Sendable {
     let socketPath: String
     let pid: Int32
+    let managed: Bool
+
+    init(socketPath: String, pid: Int32, managed: Bool = false) {
+        self.socketPath = socketPath
+        self.pid = pid
+        self.managed = managed
+    }
 
     struct Config: Decodable, Sendable {
         struct Tun: Decodable, Sendable { let enable: Bool; let session: String? }
@@ -207,6 +367,11 @@ struct MihomoController: Sendable {
             }
         } onCancel: { transfer.cancel() }
         try Task.checkCancellation()
+        if path == "/wayline/tun", result.0 != 204 {
+            if result.0 == 503, let diagnostic = TUNProbeDiagnostic(result.1) { throw diagnostic }
+            if result.0 == 503, let diagnostic = TUNRouteDiagnostic(result.1) { throw diagnostic }
+            throw TUNStartupFailure.diagnostic(status: result.0, body: result.1)
+        }
         guard result.0 > 0 else { throw ControllerError.unavailable }
         guard result.0 == (method == "GET" || method == "POST" ? 200 : 204) else { throw ControllerError.rejected(result.0) }
         return result.1

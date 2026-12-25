@@ -4,40 +4,50 @@ import ServiceManagement
 import os
 
 private enum Command: Sendable {
+    case launchCore(UUID, Data), stopCore(UUID, Int32)
     case tun(UUID, TUNOperation)
     case dns(UUID,Int32,Int), health, drain, start(UUID, Data), stop(UUID), verify(UUID)
+}
+
+private struct CorePipes: Sendable {
+    let pid: Int32
+    let input, output, lifetime: FileHandle
 }
 
 // A handshake authorizes one bounded operation. Reconnection always repeats
 // both signature checks, the root check and the version negotiation.
 private final class Exchange: @unchecked Sendable {
     private let connection = NSXPCConnection(machServiceName: HelperIdentity.mach, options: .privileged)
-    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
+    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<CorePipes?, Error>?>(initialState: nil)
 
-    private func finish(_ error: HelperFailure?) {
+    private func finish(_ error: HelperFailure?, pipes: CorePipes? = nil) {
         let pending = continuation.withLock { slot in
             defer { slot = nil }
             return slot
         }
         guard let pending else { return }
         connection.invalidate()
-        if let error { pending.resume(throwing: error) } else { pending.resume() }
+        if let error { pending.resume(throwing: error) } else { pending.resume(returning: pipes) }
     }
 
-    func run(_ command: Command, installation: UUID) async throws {
+    @discardableResult
+    func run(_ command: Command, installation: UUID) async throws -> CorePipes? {
         connection.remoteObjectInterface = NSXPCInterface(with: WaylineHelperProtocol.self)
         connection.setCodeSigningRequirement(try HelperIdentity.requirement(client: false))
         connection.resume()
-        try await withCheckedThrowingContinuation { callback in
+        return try await withCheckedThrowingContinuation { callback in
             continuation.withLock { $0 = callback }
             let timeout: Double = if case .tun(_, .stop) = command { 26 } else { 10 }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in finish(.timeout) }
             guard let remote = connection.remoteObjectProxyWithErrorHandler({ [self] _ in finish(.unavailable) })
                     as? WaylineHelperProtocol else { return finish(.unavailable) }
             let nonce = UUID().uuidString
-            let expected: Int
-            if case .tun = command { expected = HelperIdentity.tunVersion }
-            else if case .dns = command { expected = HelperIdentity.dnsVersion } else { expected = HelperIdentity.version }
+            let expected = switch command {
+            case .launchCore, .stopCore: HelperIdentity.coreVersion
+            case .tun: HelperIdentity.tunVersion
+            case .dns: HelperIdentity.dnsVersion
+            default: HelperIdentity.version
+            }
             remote.handshake(nonce, version: expected) { [self] echo, version, pid, instance in
                 guard version == expected else { return finish(.incompatibleProtocol) }
                 guard echo == nonce, UUID(uuidString: instance) == installation, pid > 1,
@@ -51,6 +61,13 @@ private final class Exchange: @unchecked Sendable {
                     finish(result == 0 ? nil : HelperFailure(rawValue: result) ?? .unavailable)
                 }
                 switch command {
+                case .launchCore(let session, let country):
+                    remote.launchCore(session.uuidString, country: country) { [self] result, pid, input, output, lifetime in
+                        guard result == 0 else { return reply(result) }
+                        guard pid > 1, let input, let output, let lifetime else { return finish(.invalid) }
+                        finish(nil, pipes: CorePipes(pid: pid, input: input, output: output, lifetime: lifetime))
+                    }
+                case .stopCore(let id, let pid): remote.stopCore(id.uuidString, pid: pid, reply: reply)
                 case .tun(let id, let op): remote.tun(id.uuidString, operation: op.rawValue, reply: reply)
                 case .dns(let id, let pid, let port): remote.dns(id.uuidString, pid: pid, port: port, reply: reply)
                 case .health: remote.health(reply: reply)
@@ -102,10 +119,13 @@ public actor HelperClient {
         let state = registration
         let target = try state.target()
         switch command {
+        case .launchCore, .stopCore: throw HelperFailure.invalid
         case .tun(_, .start):
             try state.requirePermission()
-            try verifyTUNInstallation()
-        case .health, .start, .dns:
+            try ServiceFiles.verifyManagedInstallation()
+        case .health:
+            try ServiceFiles.verifyManagedInstallation()
+        case .start, .dns:
             #if !DEBUG
             try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
                                   bundled: Bundle.main.bundleURL.appending(path: "Contents/Helpers/WaylineHelper"),
@@ -124,11 +144,36 @@ public actor HelperClient {
         }
     }
 
-    public func verifyTUNInstallation() throws {
+    public func verifyTUNInstallation() async throws {
         try requireInstalledApp()
-        try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
-                              bundled: Bundle.main.bundleURL.appending(path: "Contents/Helpers/" + HelperIdentity.name),
-                              requirement: HelperIdentity.requirement(client: false))
+        let state = registration
+        try state.requirePermission()
+        try ServiceFiles.verifyManagedInstallation()
+        // Verify the live daemon before replacing a working local instance.
+        // A health check deliberately rejects a published system proxy.
+        try await Exchange().run(session.map(Command.verify) ?? .health, installation: state.target())
+    }
+
+    // No automatic authorization. With no compatible service, the app may
+    // still run its ordinary local proxy. Once a launch has been requested
+    // never start another process on an ambiguous result.
+    public func launchCore(_ id: UUID, country: Data) async throws ->
+        (pid: Int32, input: FileHandle, output: FileHandle, lifetime: FileHandle, stop: @Sendable () async -> Void)? {
+        guard case .eligible(let installation) = registration else { return nil }
+        guard transition != .maintenance else { throw HelperFailure.busy }
+        do {
+            try requireInstalledApp()
+            try ServiceFiles.verifyManagedInstallation()
+        } catch {
+            return nil
+        }
+        try Task.checkCancellation()
+        guard let pipes = try await Exchange().run(.launchCore(id, country), installation: installation)
+        else { throw HelperFailure.unavailable }
+        let pid = pipes.pid
+        return (pid, pipes.input, pipes.output, pipes.lifetime, {
+            _ = try? await Exchange().run(.stopCore(id, pid), installation: installation)
+        })
     }
 
     public func tun(_ id: UUID, operation: TUNOperation) async throws {

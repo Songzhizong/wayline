@@ -118,22 +118,29 @@ static int locked_directory(const char *path) {
 
 // The creator pins this exact utun until activation finishes. Only toggle
 // IFF_UP, and refuse unexpected state instead of overwriting a later change.
-static bool batch_link(const char *name, unsigned index, BatchLink action) {
+static bool split_link(const char *name, unsigned index, BatchLink action, SplitDiagnostic *detail) {
     struct ifreq req = {0};
     if (!index || if_nametoindex(name) != index || strlcpy(req.ifr_name, name, IFNAMSIZ) >= IFNAMSIZ)
-        return false;
-    if (action == RAISE && !verify_profile(name)) return false;
+        return split_failure(detail, 'V');
+    if (action == RAISE && !verify_profile(name)) return split_failure(detail, '3');
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0) return false;
-    bool ok = !ioctl(fd, SIOCGIFFLAGS, &req) && (req.ifr_flags & IFF_POINTOPOINT) &&
-              !!(req.ifr_flags & IFF_UP) == (action == LOWER);
-    if (ok && action != REQUIRE_DOWN) {
+    if (fd < 0) return split_failure(detail, '4');
+    char failure = 0;
+    if (ioctl(fd, SIOCGIFFLAGS, &req)) failure = '4';
+    else if (!(req.ifr_flags & IFF_POINTOPOINT)) failure = '5';
+    else if (!!(req.ifr_flags & IFF_UP) != (action == LOWER)) failure = action == LOWER ? '6' : 'Y';
+    else if (action != REQUIRE_DOWN) {
         req.ifr_flags ^= IFF_UP;
-        ok = !ioctl(fd, SIOCSIFFLAGS, &req) && !ioctl(fd, SIOCGIFFLAGS, &req) &&
-             !!(req.ifr_flags & IFF_UP) == (action == RAISE);
+        if (ioctl(fd, SIOCSIFFLAGS, &req)) failure = '7';
+        else if (ioctl(fd, SIOCGIFFLAGS, &req)) failure = '4';
+        else if (!!(req.ifr_flags & IFF_UP) != (action == RAISE)) failure = action == RAISE ? '6' : 'Y';
     }
     close(fd);
-    return ok;
+    return !failure || split_failure(detail, failure);
+}
+
+static bool batch_link(const char *name, unsigned index, BatchLink action) {
+    return split_link(name, index, action, NULL);
 }
 
 static int add_host(const Route *row, const char *name) {
@@ -194,25 +201,29 @@ static bool default_permitted(pid_t parent, pid_t receiver) {
 }
 
 static bool activate(const char *path, int s, const uuid_t session, const char *name, unsigned index, unsigned egress,
-                     const Batch *batch, const Split *split, SplitGuard guard, bool scoped) {
+                     const Batch *batch, const Split *split, SplitGuard guard, bool scoped, SplitDiagnostic *detail) {
+    char *stage = &detail->stage;
     char ack;
-    if (send(s, "C", 1, 0) != 1 || recv(s, &ack, 1, 0) != 1 || ack != 'M' ||
-        !verify_address(name, index)) return false;
+    if (send(s, "C", 1, 0) != 1 || recv(s, &ack, 1, 0) != 1 || ack != 'M') return false;
+    *stage = 'a';
+    if (!verify_address(name, index)) return false;
+    *stage = 'b';
     int dir = locked_directory(path);
     if (dir < 0) return false;
     int journal = openat(dir, LAB_RECORD, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     LabRecord record;
     unsigned current = 0;
-    bool ok = journal >= 0 && lab_read(journal, &record) && record.version == (scoped ? 5 : split ? 4 : batch ? 3 : 2) &&
+    bool ok = journal >= 0 && lab_read(journal, &record) && record.version == (scoped ? 5 : split ? SPLIT_VERSION : batch ? 3 : 2) &&
         record.index == index && !strcmp(record.name, name) && lab_active(journal, session) &&
         flock(journal, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK &&
         target_route(0, &current) && current == egress && if_nametoindex(name) == index &&
         (scoped ? install_scoped(journal, split, index, name, guard, run_route)
-                : split ? install_split(journal, split, index, name, guard, batch_link, run_route)
+                : split ? install_split(journal, split, index, name, guard, split_link, run_route, detail)
                : batch ? install_batch(journal, session, index, name, batch, batch_link, add_host)
                : add_target(name) && target_ready(index));
     if (journal >= 0) close(journal);
     close(dir);
+    if (ok) *stage = 0;
     return ok && send(s, "R", 1, 0) == 1;
 }
 
@@ -273,7 +284,10 @@ static int supervise(int s, const uuid_t session, audit_token_t receiver, const 
     close(lease);
     lease = -1;
     SplitGuard guard = {parent, child, scoped ? scoped_permitted : default_permitted, &topology};
-    active = activate(path, s, session, name, index, egress, dual ? &intent : NULL, wide ? &split : NULL, guard, scoped);
+    SplitDiagnostic detail = {.marker = '?'};
+    active = activate(path, s, session, name, index, egress, dual ? &intent : NULL, wide ? &split : NULL, guard, scoped, &detail);
+    if (daily && !active && detail.stage)
+        (void)send(s, &detail, sizeof(detail), MSG_DONTWAIT);
     if (tunnel >= 0) {
         close(tunnel);
         tunnel = -1;
@@ -300,7 +314,7 @@ static int supervise(int s, const uuid_t session, audit_token_t receiver, const 
             if (!lifetime_beat(&lifetime, now, false)) break;
             if (dual && !active_paths(index)) break;
             if (wide && (!guard.permitted(parent, child) ||
-                         !route_matches(&split, index, scoped ? 1 : 2, &topology, scoped))) break;
+                         !route_matches(&split, index, scoped ? 1 : SPLIT_COUNT, &topology, scoped))) break;
         }
     }
 finish:
@@ -321,7 +335,7 @@ int wayline_tun_recover_daily(const char *core) {
     int fd = openat(dir, LAB_RECORD, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     LabRecord record;
     int result = fd < 0 ? (errno == ENOENT ? CLEAN : INVALID) :
-        lab_read(fd, &record) && record.version == 4 ?
+        lab_read(fd, &record) && (record.version == 4 || record.version == SPLIT_VERSION) ?
         recover(dir, fd, record.session, false, core) : INVALID;
     if (fd >= 0) close(fd);
     close(dir);

@@ -4,20 +4,21 @@ Wayline 是面向个人使用的 macOS 原生代理与分流客户端，支持 m
 
 ## 核心约定
 
+- **最终用户体验、低实现与维护成本、低错误率是首要决策依据。** 优先让常用操作简单可靠、失败后容易恢复。方案效果相当时，选择自研逻辑更少、升级更容易的实现。具体取舍见[工程约定](../AGENTS.md#工程约定)。
 - **Wayline 是 Mihomo 的控制面。** 应用表达用户意图、编译配置、管理内核和系统接入、调度检测并展示结果。分流、解析、选址、建连、代理握手、重试和测速优先交给内核。额外适配须有明确需求和行为证据，诊断只观察实际执行过程。见[内核集成边界](architecture.md#内核集成边界)。
 - **一条特殊分流需求只需配置一次。** 先判断流量是否进入 Wayline。进入后，应用、目标地址和目标端口是可以组合的同级条件。按顺序检查个人规则，其余流量走规则、全局或直连模式。三种模式都保留个人规则。见[两层分流](architecture.md#两层分流)。
 - **尊重已有网络环境。** 未接管的连接保留系统路径。系统代理可配合 Proxifier 处理不遵循系统设置的应用。连接诊断区分预期选择与实际出口，缺少证据时标为未知。见[典型场景](configuration-and-proxies.md#典型使用场景)。
 
 ## 已实现
 
-[AppEnvironment](../Wayline/App/AppEnvironment.swift) 在正常运行时向 RuntimeSession 注入 MihomoBridge，按需以普通用户权限启动 WaylineCore，使用 [go.mod](../WaylineCore/go.mod) 固定的 Mihomo。MockEngine 和 MockBridge 供隔离预览或测试使用。`-RuntimePreview` 使用内存数据和真实内核。
+[AppEnvironment](../Wayline/App/AppEnvironment.swift) 在正常运行时向 RuntimeSession 注入 MihomoBridge，优先由已授权且兼容的 Helper 托管一个 WaylineCore。无适用服务时可按普通用户身份启动本地代理。两者均使用 [go.mod](../WaylineCore/go.mod) 固定的 Mihomo。MockEngine 和 MockBridge 供隔离预览或测试使用。`-RuntimePreview` 使用内存数据和真实内核。
 
 | 能力 | 当前范围 |
 | --- | --- |
 | [配置与个人资源](configuration-and-proxies.md) | 订阅和本地配置共用来源列表，最多一份当前配置。浏览与启用分离。订阅覆写按原始资源键的 UTF-8 字节移除。支持覆写、跨来源成员、个人服务器、双跳链、个人组与有序个人规则。个人规则独立存储和修订，旧个人库自动拆分，备份仍按完整关联恢复。失效的指定出口不能静默改成直连。集合改名或筛选的[单词语义](mihomo-native-integration.md)无法确认时，安装前拒绝候选。 |
 | [本地代理](local-runtime.md) | HTTP、SOCKS5、Mixed 仅监听 IPv4 回环。启用认证时只转发 TCP。兼容配置可重载，涉及自动组、集合、子规则等变化时按兼容性检查受控重启。 |
 | [系统代理](system-proxy.md) | 管理员授权的独立 Helper 负责系统变更与恢复。本地代理可独立运行，停止接管默认保留本地服务。冷启动默认[恢复上次正常退出时的状态](settings-center.md#代理启动策略)，首次启动保持停止。服务已就绪和网络已接管分别判断。 |
-| [基础 TUN](tun-plan.md) | Debug 和 Release 均可手动启停基础 IPv4 TUN，可与系统代理同时开启，共用一个内核。使用各自匹配的系统服务和会话 DNS，要求进程独占。整机 IPv4 分流及退出恢复仍待实机验收。 |
+| [基础 TUN](tun-plan.md) | Debug 和 Release 的手动开关已接入[服务托管与原生 Listener](architecture.md#tun-接管方向)。本地代理、系统代理和 TUN 共用一个主内核，系统代理和 TUN 独立开关。首版仅支持 IPv4 与会话 DNS。已完成[隔离验证](tun-plan.md#最小可行性验证)，真实服务授权、物理选路和整机恢复仍待实测。 |
 | [DNS 管理](dns.md) | 默认关闭，独立启停。可仅供 Wayline 使用，或通过匹配的系统服务保护整个系统。支持分域、Hosts、查询记录、测速和诊断。独立 DNS 尚未接纳新出口版本时，内核拒绝依赖该结果的规则请求，跟随智能策略的直连域名也不能沿用离线默认解析，握手后发送查询前再次核验。 |
 | [监测与诊断](configuration-and-proxies.md#连接诊断) | 概览、代理页和菜单栏共享选择。运行时提供连接快照、流量、日志、[服务可用性](local-runtime.md#服务可用性)和[节点测速](local-runtime.md#节点延迟测速)。连接历史默认不落盘。 |
 | [设置与数据](settings-center.md) | 界面语言默认跟随系统，可在通用设置选择简体中文或英文，重启应用生效。窗口状态、设置草稿和运行状态分别管理。[数据备份](settings-center.md)默认全选，支持 ZIP、可选密码、换机恢复及合并或覆盖。旧版设置 JSON 通过「从备份恢复」读取。开发版与正式版隔离数据，敏感业务文件明文保存并限制为当前用户读写。仅授权的一次性迁移可读取旧钥匙串条目。见[存储约定](development.md#业务数据与迁移)。 |

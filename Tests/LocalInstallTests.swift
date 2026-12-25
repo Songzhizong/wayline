@@ -24,8 +24,10 @@ enum LocalInstallTests {
         precondition(!UpdateLaunch.matchesService(["-WaylineResumeSystem", serviceID.uuidString], installed: UUID()))
         precondition(UpdateLaunch.arguments(for: app, service: nil) == [app.path])
         let binary = service.appending(path: "Wayline/WaylineHelper")
+        let core = service.appending(path: "Wayline/WaylineCore")
         let plist = service.appending(path: "LaunchDaemons/local.wayline.helper.plist")
         for (source, target) in [("Contents/Helpers/WaylineHelper", binary),
+                                  ("Contents/Helpers/WaylineCore", core),
                                   ("Contents/Resources/local.wayline.helper.plist", plist)] {
             try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.copyItem(at: app.appending(path: source), to: target)
@@ -57,6 +59,18 @@ enum LocalInstallTests {
         }
         let helper = app.appending(path: "Contents/Helpers/WaylineHelper")
         try LocalInstall.checkService(app, binary: helper, plist: plist, leaf: args[3])
+        try files.removeItem(at: core)
+        do {
+            try LocalInstall.checkService(app, binary: binary, plist: plist, leaf: args[3])
+            fatalError("accepted legacy installation without managed core")
+        } catch is LocalInstall.Failure {}
+        try files.copyItem(at: helper, to: core)
+        do {
+            try LocalInstall.checkService(app, binary: binary, plist: plist, leaf: args[3])
+            fatalError("accepted wrong managed core identity")
+        } catch is LocalInstall.Failure {}
+        try files.removeItem(at: core)
+        try files.copyItem(at: app.appending(path: "Contents/Helpers/WaylineCore"), to: core)
         do {
             try LocalInstall.checkService(app, binary: helper, plist: data.appending(path: "settings.json"), leaf: args[3])
             fatalError("accepted changed service")
@@ -76,6 +90,7 @@ enum LocalInstallTests {
         let settings = try Data(contentsOf: data.appending(path: "settings.json"))
         precondition(changed != id && settings == Data("example".utf8))
         try files.removeItem(at: binary)
+        try files.removeItem(at: core)
         try files.removeItem(at: plist)
         try SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID).requireReauthorization()
         let reinstall = Array(args.dropFirst()) + [changed]

@@ -63,9 +63,9 @@ Wayline 原创内容按 [GPL-3.0-only](../LICENSE) 分发。发布 DMG 时，在
 
 ## Helper 升级核对
 
-`Scripts/dmg.sh` 从 GitHub 最新公开正式版下载两份基准 DMG，在候选镜像只读回挂期间，按架构核对发布证书、Helper 标识、签名代码摘要（CDHash）和 launchd 配置。仅重签名可保留相同 CDHash。签名或架构校验失败会中止。已知签名且代码或任务配置发生变化时，默认中止打包，避免只修改订阅或界面却要求用户重新授权。结果写入构建日志及 Actions 任务摘要。
+`Scripts/dmg.sh` 从 GitHub 最新公开正式版下载两份基准 DMG，在候选镜像只读回挂期间，按架构核对发布证书、Helper 与 WaylineCore 各自的标识和签名代码摘要（CDHash）和 launchd 配置。仅重签名可保留相同 CDHash。签名或架构校验失败会中止。已知签名且代码或任务配置发生变化时，默认中止打包，避免只修改订阅或界面却要求用户重新授权。结果写入构建日志及 Actions 任务摘要。
 
-离线打包可将上一正式版同一版本、同一构建号的两个 DMG 放入独立目录，用 `WAYLINE_BASELINE_DIR=/path/to/previous ./Scripts/dmg.sh`。有意更新特权服务且已核实差异时，在本机设置 `WAYLINE_ALLOW_HELPER_CHANGE=true`，或在 Actions 手动运行时勾选 `allow_helper_change`，并在发布说明中告知系统代理用户需要重新授权。首次从 0.1.3 迁移至拆分后的 Helper 属于此情形。
+离线打包可将上一正式版同一版本、同一构建号的两个 DMG 放入独立目录，用 `WAYLINE_BASELINE_DIR=/path/to/previous ./Scripts/dmg.sh`。有意更新 Helper 或受其托管的 WaylineCore 且已核实差异时，在本机设置 `WAYLINE_ALLOW_HELPER_CHANGE=true`，或在 Actions 手动运行时勾选 `allow_helper_change`，并在发布说明中告知已安装系统服务的用户需要重新授权。首次从 0.1.3 迁移至拆分后的 Helper 属于此情形。
 
 Helper 的正式构建在链接阶段去除调试映射，避免工作目录和对象文件时间影响 Mach-O UUID；开发构建保留调试信息。在不同目录分别构建原始代码和修改订阅代码后的副本，Intel 与 Apple Silicon 的同架构 Helper 均得到相同 CDHash。打包检查已验证只改 launchd 配置也会拦截。
 
@@ -83,7 +83,7 @@ Helper 的正式构建在链接阶段去除调试映射，避免工作目录和�
 
 ## 源码验证
 
-正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，核对 v1.19.35 队列源码摘要后应用[健康检查并发修复](../WaylineCore/mihomo-health-queue.patch)，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
+正式版使用 [source.py](../WaylineCore/source.py) 准备干净目录，复制 Git 清单中的当前 Go 源码，校验 Go 依赖并导出 vendor，核对 v1.19.35 对应文件的源码摘要后应用[健康检查队列修复](../WaylineCore/mihomo-health-queue.patch)和[手选组并发修复](../WaylineCore/mihomo-selector.patch)，加入许可证和 GeoIP 测试数据，再用其中的 [compile.sh](../WaylineCore/compile.sh) 构建。Go 运行时许可随仓库的 [Go-LICENSE](../WaylineCore/Go-LICENSE) 一起维护，升级 Go 时核对上游许可。私钥不参与源码生成。解压源码包后，在 WaylineCore-source/WaylineCore 目录按 SOURCE.txt 构建。预装 Go 1.27.5 与 Apple Command Line Tools 后可禁用依赖下载。
 
 ```sh
 export GOWORK=off GOPROXY=off
@@ -92,7 +92,7 @@ go test -count=1 -mod=vendor .
 ./compile.sh x86_64
 ```
 
-正式内核只支持日常 TUN 授权，校验正式 Helper 身份。开发版构建脚本使用 `wayline_debug` 标签启用实验入口，并改为只校验开发服务。可用 `go test -mod=vendor -tags wayline_debug .` 离线检查开发版命令范围。
+日常 TUN 由签名服务启动受保护的内核，经托管入口启用原生监听。正式版不开放开发实验命令。开发版构建脚本使用 `wayline_debug` 标签启用实验入口，并改为只校验开发服务。可用 `go test -mod=vendor -tags wayline_debug .` 离线检查开发版命令范围。
 
 两次编译输出同名文件。首个二进制需单独保留时，在第二次编译前改名。发布者的签名、时间和机器环境会影响文件字节，校验分发文件以发布时的 SHA-256 为准。
 

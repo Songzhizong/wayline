@@ -1,14 +1,95 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
+	"io"
 	"net"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
+
+func TestDNSExitGraphRotation(t *testing.T) {
+	dnsTestDirectory(t)
+	var links dnsRelays
+	defer links.close()
+	if err := links.rotate(nil); err != nil {
+		t.Fatal(err)
+	}
+	exit := &dnsExit{index: 1, valid: func() bool { return true }}
+	first := exit.forVersion(links.version)
+	if !first.current() {
+		t.Fatal("first graph rejected")
+	}
+	if err := links.rotate(nil); err != nil {
+		t.Fatal(err)
+	}
+	next := exit.forVersion(links.version)
+	if first.current() || !exit.current() || !next.current() || exit.forVersion("").current() {
+		t.Fatal("graph and session lifetimes were conflated")
+	}
+	exit.retired.Store(true)
+	if next.current() || exit.forVersion(links.version).current() {
+		t.Fatal("revoked session admitted by a new graph")
+	}
+}
+
+func TestDNSExitChannelRevocation(t *testing.T) {
+	for _, side := range []string{"core", "resolver"} {
+		t.Run(side, func(t *testing.T) {
+			dnsTestDirectory(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			const id = "11111111-1111-4111-8111-111111111111"
+			l, lost, err := serveDNSExit(ctx, id, "v-test", func() int { return 1 })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			claim := func(version string, accept bool) net.Conn {
+				t.Helper()
+				c, err := openLink(ctx, "egress")
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.SetDeadline(time.Now().Add(time.Second))
+				if _, err := io.WriteString(c, id+version); err != nil {
+					t.Fatal(err)
+				}
+				var index uint32
+				err = binary.Read(c, binary.BigEndian, &index)
+				if accept != (err == nil && index == 1) {
+					c.Close()
+					t.Fatal("unexpected DNS exit claim")
+				}
+				return c
+			}
+			claim("v-gone", false).Close()
+			c := claim("v-test", true)
+			defer c.Close()
+			claim("v-test", false).Close()
+			if side == "core" {
+				cancel()
+				var b [1]byte
+				if _, err := c.Read(b[:]); err != io.EOF {
+					t.Fatal("child retained exit", err)
+				}
+			} else {
+				c.Close()
+			}
+			select {
+			case <-lost:
+			case <-time.After(time.Second):
+				t.Fatal("loss not propagated")
+			}
+		})
+	}
+}
 
 func TestDNSExitRetirement(t *testing.T) {
 	for _, protocol := range []string{"DoH", "DoT", "DoQ"} {

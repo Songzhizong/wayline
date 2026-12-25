@@ -20,6 +20,25 @@ while IFS= read -r file; do
 extension LocalProxy {
     func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) }
     func setTestApplying(_ value: Bool) { applying = value }
+    func testTUNControllerDuringReload() async throws {
+        precondition(!applying)
+        defer { applying = false }
+        try await checkTUNController {
+            applying = true
+            throw RuntimeFailure.unavailable
+        }
+        try await checkTUNController { fatalError("blocked on an active reload") }
+        for failure in [RuntimeFailure.mismatch, .unavailable] {
+            applying = false
+            do {
+                try await checkTUNController {
+                    applying = failure == .mismatch
+                    throw failure
+                }
+                fatalError("ignored a lost session or an idle controller failure")
+            } catch let issue as RuntimeFailure where issue == failure {}
+        }
+    }
 }
 SWIFT
             ;;

@@ -242,6 +242,21 @@ private extension MenuSessionTests {
             guard try await partial.latency(server) != nil, partial.chain == nil else {
                 throw Failure("临时内核准备失败影响了已加载节点")
             }
+            // A non-responsive session resolver must not block TUN teardown.
+            // Suspend only this disposable app's own isolated worker.
+            let pid = await resolver.pid
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+                  info.pbi_ppid == getpid(), kill(pid, SIGSTOP) == 0 else {
+                throw Failure("无法暂停隔离 DNS 子进程")
+            }
+            let start = ContinuousClock.now
+            await resolver.stop()
+            guard start.duration(to: .now) < .seconds(6), await resolver.pid == 0 else {
+                throw Failure("无响应的 DNS 子进程阻塞了停止操作")
+            }
+            try await publish("start")
         } catch {
             await resolver.stop()
             await local.stop()

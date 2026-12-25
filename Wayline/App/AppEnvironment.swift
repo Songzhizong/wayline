@@ -73,8 +73,8 @@ struct AppEnvironment: Sendable {
                                       validate: verifier.validateCountry)
         let helper = HelperClient(perform: ServiceInstaller.perform)
         let capture = SystemCapture(client: helper)
-        var bridge = bundledBridge(root: paths.root, loadCountry: { country.snapshot() })
-        bridge.beforeListenerStop = { await capture.suspend() }
+        var bridge = bundledBridge(root: paths.root, managedLaunch: helper.launchCore, loadCountry: { country.snapshot() })
+        bridge.beforeListenerStop = { await capture.suspendForCoreStop() }
         let runtime = RuntimeSession(bridge: bridge)
         var environment = Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
                     exitPath: MacLANAddresses.exitPath, service: NodeService(nodes: [],
@@ -184,11 +184,14 @@ extension AppEnvironment {
         RuntimeSession(bridge: bundledBridge(root: root))
     }
 
-    private static func bundledBridge(root: URL?, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil, loadCountry: @escaping @Sendable () -> Data? = { nil }) -> MihomoBridge {
+    private static func bundledBridge(root: URL?, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil,
+                                      managedLaunch: ManagedCoreLaunch? = nil,
+                                      loadCountry: @escaping @Sendable () -> Data? = { nil }) -> MihomoBridge {
         let contents = Bundle.main.bundleURL.appending(path: "Contents")
         let digest = (try? Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))) ?? Data()
         return MihomoBridge(executable: contents.appending(path: "Helpers/WaylineCore"),
-                                  expectedSHA256: digest, lockDirectory: root, tunGrant: tunGrant, loadCountry: loadCountry)
+                             expectedSHA256: digest, lockDirectory: root, tunGrant: tunGrant,
+                             managedLaunch: managedLaunch, loadCountry: loadCountry)
     }
 }
 

@@ -9,7 +9,7 @@ src=Packages/WaylineKit/Sources
 source Scripts/modules.sh
 build_modules "$(uname -m)" "$work"
 xcrun swiftc -D DEBUG "${flags[@]}" \
-    "$src/WaylineBridgeMihomo/"{CoreProcess,MihomoController,CountrySnapshot}.swift Tests/Process/ProcessTests.swift \
+    "$src/WaylineBridgeMihomo/"{CoreProcess,MihomoController,CountrySnapshot,DNSProcess,DNSProbeReport}.swift Tests/Process/ProcessTests.swift \
     "${objects[@]}" -o "$work/test"
 python3 -I Tests/Process/fixture.py "$work" "${1:-WaylineCore/.build/WaylineCore}"
 python3 -I Tests/Process/orphan.py "${1:-WaylineCore/.build/WaylineCore}"

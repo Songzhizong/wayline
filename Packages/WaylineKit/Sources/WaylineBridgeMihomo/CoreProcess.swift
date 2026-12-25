@@ -1,45 +1,97 @@
 import WaylineRuntimeAPI
+import WaylineDomain
 import CryptoKit
 import Darwin
 import Foundation
 import Security
+import Synchronization
 
 enum CoreProcessError: Error, Sendable {
     case alreadyRunning, untrustedCore, unavailable, timeout, failed, processLookup
 }
 
-/// Owns one child. A handshake only establishes identity and initialization.
+/// Injected only for the live desktop instance. No executable, arguments,
+/// file names, network preferences or environment cross this boundary.
+public typealias ManagedCoreLaunch = @Sendable (UUID, Data) async throws ->
+    (pid: Int32, input: FileHandle, output: FileHandle, lifetime: FileHandle, stop: @Sendable () async -> Void)?
+
+private protocol RunningCore: AnyObject {
+    var pid: Int32 { get }
+    var isRunning: Bool { get }
+    var input: FileHandle { get }
+    var output: FileHandle { get }
+    var socketPath: String { get }
+    var exit: Task<Void, Never> { get }
+    var stopping: Bool { get set }
+    func requestStop()
+}
+
+/// Owns one instance. A handshake only establishes identity and initialization.
 /// The caller must separately verify the controller and all requested listeners.
 actor CoreProcess {
     static let expectedVersion = "v1.19.35"
     private let executable: URL
     private let expectedSHA256: Data
     private let lockDirectory: URL?
-    private var child: Child?
+    private let managedLaunch: ManagedCoreLaunch?
+    private var child: (any RunningCore)?
+    private var launching = false
 
-    init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil) {
+    init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil, managedLaunch: ManagedCoreLaunch? = nil) {
         self.executable = executable
         self.expectedSHA256 = expectedSHA256
         self.lockDirectory = lockDirectory
+        self.managedLaunch = managedLaunch
     }
 
     func liveController() throws -> MihomoController {
-        guard lockDirectory != nil, let child, child.process.isRunning, !child.stopping else {
+        guard lockDirectory != nil, let child, child.isRunning, !child.stopping else {
             throw RuntimeFailure.unavailable
         }
-        return MihomoController(socketPath: child.socketPath, pid: child.process.processIdentifier)
+        return MihomoController(socketPath: child.socketPath, pid: child.pid, managed: isManaged)
     }
 
     var termination: Task<Void, Never>? { child?.exit }
-    var isRunning: Bool { child?.process.isRunning == true }
+    var isRunning: Bool { child?.isRunning == true }
+    var isManaged: Bool { child is ManagedChild && isRunning }
 
-    func start(yaml: Data, tunGrant: TUNGrant? = nil, country: CountrySnapshot? = nil, delayOnly: Bool = false, measureDNS: Bool = false, timeout: Duration = .seconds(15)) async throws -> MihomoController {
+    struct DailyTUN: Sendable {
+        let grant: TUNGrant
+        let dns: DNSProcess
+        let settings: DNSSettings
+        let network: DNSNetwork
+    }
+    private(set) var daily: DailyTUN?
+
+    func record(_ session: DailyTUN, pid: Int32) throws {
+        guard isManaged, child?.pid == pid, child?.stopping == false, daily == nil else {
+            throw RuntimeFailure.unavailable
+        }
+        daily = session
+    }
+
+    func forget(_ id: UUID) {
+        if daily?.grant.id == id { daily = nil }
+    }
+
+    func start(yaml: Data, tunGrant: TUNGrant? = nil, country: CountrySnapshot? = nil, delayOnly: Bool = false,
+               measureDNS: Bool = false, preferManaged: Bool = true, timeout: Duration = .seconds(15)) async throws -> MihomoController {
         try Task.checkCancellation()
-        if let child, !child.process.isRunning { await waitForExit() }
-        guard child == nil else { throw CoreProcessError.alreadyRunning }
-        guard tunGrant == nil || (!delayOnly && !measureDNS && (tunGrant?.scope == .dailyIPv4) == (lockDirectory != nil)), !yaml.isEmpty, yaml.count <= 16 << 20 else { throw CoreProcessError.failed }
+        if let child, !child.isRunning { await waitForExit() }
+        guard child == nil, !launching else { throw CoreProcessError.alreadyRunning }
+        // Daily TUN attaches only after the supervised local instance is ready.
+        guard tunGrant == nil || (!delayOnly && !measureDNS && lockDirectory == nil && tunGrant?.scope != .dailyIPv4),
+              !yaml.isEmpty, yaml.count <= 16 << 20 else { throw CoreProcessError.failed }
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly, tunGrant: tunGrant, measureDNS: measureDNS)
+        launching = true
+        defer { launching = false }
+        let instance: any RunningCore
+        if preferManaged, let lockDirectory, let managedLaunch, !delayOnly, !measureDNS, tunGrant == nil,
+           let hosted = try await ManagedChild.launch(managedLaunch, directory: lockDirectory, country: country) {
+            instance = hosted
+        } else {
+            instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly, tunGrant: tunGrant, measureDNS: measureDNS)
+        }
         child = instance
         do {
             var length = UInt32(yaml.count).bigEndian
@@ -74,7 +126,7 @@ actor CoreProcess {
                               event.tunSession == tunGrant?.id.uuidString, event.countrySHA256 == country?.hex else { throw CoreProcessError.failed }
                         // Only one startup frame is allowed. No log stream shares this pipe.
                         try? instance.output.close()
-                        return MihomoController(socketPath: instance.socketPath, pid: instance.process.processIdentifier)
+                        return MihomoController(socketPath: instance.socketPath, pid: instance.pid, managed: isManaged)
                     }
                 }
                 try await Task.sleep(for: .milliseconds(5))
@@ -88,7 +140,10 @@ actor CoreProcess {
     func waitForExit() async {
         guard let instance = child else { return }
         await instance.exit.value
-        if child === instance { child = nil }
+        if child === instance {
+            child = nil
+            daily = nil
+        }
     }
 
     func stop() async {
@@ -96,29 +151,97 @@ actor CoreProcess {
         if !instance.stopping {
             instance.stopping = true
             try? instance.input.close()
-            let process = instance.process
-            // Complete teardown even if the task that requested it was cancelled.
-            Task.detached {
-                try? await Task.sleep(for: .seconds(2))
-                guard process.isRunning else { return }
-                process.terminate()
-                try? await Task.sleep(for: .seconds(1))
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            }
+            instance.requestStop()
         }
         await waitForExit()
     }
 }
 
-final class Child {
+// The service owns the Process. The app can only close its input or ask
+// the authenticated service to stop this specific instance, never signal a PID.
+private final class ManagedChild: RunningCore {
+    let pid: Int32
+    let input, output: FileHandle
+    let socketPath: String
+    let exit: Task<Void, Never>
+    private let stop: @Sendable () async -> Void
+    private let termination: AsyncStream<Void>.Continuation
+    private final class State: Sendable { let running = Mutex(true) }
+    private let state = State()
+    var isRunning: Bool { state.running.withLock { $0 } }
+    var stopping = false
+
+    private init(id: UUID, pid: Int32, input: FileHandle, output: FileHandle, lifetime: FileHandle,
+                 lock: FileHandle, stop: @escaping @Sendable () async -> Void) {
+        self.pid = pid
+        self.input = input
+        self.output = output
+        self.stop = stop
+        socketPath = "/private/var/run/wl-" + id.uuidString + "/core.sock"
+        let (ended, termination) = AsyncStream<Void>.makeStream()
+        self.termination = termination
+        lifetime.readabilityHandler = { _ in termination.finish() }
+        exit = Task.detached { [state] in
+            // EOF follows process exit and service-side cleanup. A lost
+            // service also closes this pipe. Give Core's parent watcher time
+            // to exit before releasing the shared lock in that case.
+            for await _ in ended {}
+            lifetime.readabilityHandler = nil
+            try? lifetime.close()
+            state.running.withLock { $0 = false }
+            let deadline = ContinuousClock.now + .seconds(4)
+            while .now < deadline && (kill(pid, 0) == 0 || errno == EPERM) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            Child.release(lock)
+        }
+    }
+
+    deinit { try? input.close() }
+
+    static func launch(_ launch: ManagedCoreLaunch, directory: URL, country: CountrySnapshot?) async throws -> ManagedChild? {
+        guard Child.linkDirectory != nil else { throw CoreProcessError.unavailable }
+        let lock = try Child.acquire(directory)
+        var launched = false
+        defer { if !launched { Child.release(lock) } }
+        let id = Child.linkID
+        guard let handles = try await launch(id, country?.data ?? Data()) else { return nil }
+        let instance = ManagedChild(id: id, pid: handles.pid, input: handles.input, output: handles.output,
+                                    lifetime: handles.lifetime, lock: lock, stop: handles.stop)
+        launched = true
+        do {
+            try Child.configure(handles.input, handles.output)
+            return instance
+        } catch {
+            try? handles.input.close()
+            instance.requestStop()
+            await instance.exit.value
+            throw error
+        }
+    }
+
+    func requestStop() {
+        Task.detached { [stop, termination] in
+            // If a suspended daemon still holds the writer, its bounded
+            // stop exchange must also wake the lifetime waiter.
+            await stop()
+            termination.finish()
+        }
+    }
+}
+
+final class Child: RunningCore {
+    static let linkID = UUID()
     static let linkDirectory: String? = {
-        let path = "/private/tmp/wld-" + UUID().uuidString
+        let path = "/private/tmp/wld-" + linkID.uuidString
         guard mkdir(path, 0o700) == 0 else { return nil }
         atexit { if let path = Child.linkDirectory { _ = rmdir(path) } }
         return path
     }()
 
     let process: Process
+    var pid: Int32 { process.processIdentifier }
+    var isRunning: Bool { process.isRunning }
     let input, output: FileHandle
     let socketPath: String
     let exit: Task<Void, Never>
@@ -136,22 +259,40 @@ final class Child {
 
     deinit { try? input.close() }
 
-    private static func release(_ lock: FileHandle?) {
+    func requestStop() {
+        Task.detached { [process] in
+            try? await Task.sleep(for: .seconds(2))
+            guard process.isRunning else { return }
+            process.terminate()
+            try? await Task.sleep(for: .seconds(1))
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
+    fileprivate static func acquire(_ directory: URL) throws -> FileHandle {
+        let path = directory.appendingPathComponent(".wayline-core.lock").path
+        let fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw CoreProcessError.unavailable }
+        let lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CoreProcessError.alreadyRunning }
+        return lock
+    }
+
+    fileprivate static func release(_ lock: FileHandle?) {
         guard let lock else { return }
         // Another process being spawned may still hold a copy of the descriptor.
         flock(lock.fileDescriptor, LOCK_UN)
         try? lock.close()
     }
 
+    fileprivate static func configure(_ writer: FileHandle, _ reader: FileHandle) throws {
+        guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
+              fcntl(writer.fileDescriptor, F_SETFL, O_NONBLOCK) == 0,
+              fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { throw CoreProcessError.unavailable }
+    }
+
     static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, tunGrant: TUNGrant? = nil, dns: Bool = false, measureDNS: Bool = false, probeDirectory: String? = nil) throws -> Child {
-        let lock: FileHandle?
-        if let directory = lockDirectory {
-            let path = directory.appendingPathComponent(".wayline-core.lock").path
-            let fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
-            guard fd >= 0 else { throw CoreProcessError.unavailable }
-            lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CoreProcessError.alreadyRunning }
-        } else { lock = nil }
+        let lock = try lockDirectory.map(acquire)
         var launched = false
         defer { if !launched { release(lock) } }
 
@@ -164,18 +305,21 @@ final class Child {
             let process = Process()
             process.executableURL = core
             if let grant = tunGrant {
-                guard !delayOnly, !measureDNS, (grant.scope == .dailyIPv4 && !dns) == (lockDirectory != nil) else { throw CoreProcessError.failed }
-                let mode: String = switch grant.scope {
-                case .dailyIPv4: "run-daily-ipv4-v1"
-                #if DEBUG
-                case .singleTarget: "run-single-target-v2"
-                case .dualTarget: "run-dual-target-v1"
-                case .scopedIPv4: "run-scoped-ipv4-v1"
-                case .defaultIPv4: "run-default-ipv4-v1"
-                case .checkDefault: "check-default-ipv4-v1"
-                #endif
+                guard !delayOnly, !measureDNS, lockDirectory == nil else { throw CoreProcessError.failed }
+                if dns {
+                    process.arguments = ["dns-tun-v1"]
+                } else {
+                    switch grant.scope {
+                    case .dailyIPv4: throw CoreProcessError.failed
+                    #if DEBUG
+                    case .singleTarget: process.arguments = ["run-single-target-v2"]
+                    case .dualTarget: process.arguments = ["run-dual-target-v1"]
+                    case .scopedIPv4: process.arguments = ["run-scoped-ipv4-v1"]
+                    case .defaultIPv4: process.arguments = ["run-default-ipv4-v1"]
+                    case .checkDefault: process.arguments = ["check-default-ipv4-v1"]
+                    #endif
+                    }
                 }
-                process.arguments = [dns ? "dns-tun-v1" : mode]
             } else {
                 process.arguments = [dns ? "dns" : (delayOnly ? "measure" : "run")]
             }
@@ -199,9 +343,7 @@ final class Child {
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
             let writer = input.fileHandleForWriting, reader = output.fileHandleForReading
-            guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
-                  fcntl(writer.fileDescriptor, F_SETFL, O_NONBLOCK) == 0,
-                  fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { throw CoreProcessError.unavailable }
+            try configure(writer, reader)
             let (terminated, signal) = AsyncStream<Void>.makeStream()
             process.terminationHandler = { _ in
                 try? FileManager.default.removeItem(at: root)

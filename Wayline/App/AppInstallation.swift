@@ -282,7 +282,7 @@ final class AppInstallation {
                 guard !capture.uncertain, session.overview.power.phase == .stopped else { throw HelperFailure.recovery }
             } unregister: {
                 guard reusableService == nil else { return }
-                stage = String(localized: "注销系统代理服务", table: "Settings")
+                stage = String(localized: "注销系统服务", table: "Settings")
                 try await capture.unregisterForRemoval()
             } login: {
                 guard reusableService == nil else { return }

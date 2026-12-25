@@ -127,7 +127,9 @@ public struct DNSResponse: Decodable, Sendable {
     public let ok: Bool
     public let port, count, hits, size: Int
     public let records: [DNSRecord]?
+    let tunFailure: String?
     enum CodingKeys: String, CodingKey {
+        case tunFailure = "TUNFailure"
         case ok = "OK", port = "Port", count = "Count", hits = "Hits", size = "Size", records = "Records"
     }
 }
@@ -203,14 +205,14 @@ public actor DNSProcess {
 
     public func stop() async {
         guard let instance = child else { return }
-        try? instance.input.close()
-        let process = instance.process
-        let cleanup = Task.detached {
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled && process.isRunning { process.terminate() }
+        if !instance.stopping {
+            instance.stopping = true
+            try? instance.input.close()
+            // A suspended resolver cannot observe EOF or SIGTERM. Give it
+            // the same bounded graceful shutdown as other app-owned children.
+            instance.requestStop()
         }
         await instance.exit.value
-        cleanup.cancel()
         if child === instance {
             if ownsListeners, let path = Child.linkDirectory {
                 for name in ["node", "direct", "rule", "dns-ready"] { _ = unlink(path + "/" + name) }

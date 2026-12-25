@@ -14,12 +14,14 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/hub/route"
 	"github.com/metacubex/mihomo/tunnel"
@@ -104,7 +106,7 @@ func (l parentSocket) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if peerPID(c, l.parent) && os.Getppid() == l.parent {
+		if os.Getppid() == l.parent && peerPID(c, desktopParent()) && (supervised == nil || supervised.alive()) {
 			return c, nil
 		}
 		c.Close()
@@ -116,11 +118,15 @@ func (rt *localRuntime) controller(parent int) (*http.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := net.ListenUnix("unix", &net.UnixAddr{Name: "core.sock", Net: "unix"})
+	path := "core.sock"
+	if supervised != nil {
+		path = supervised.root + "/" + path
+	}
+	s, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
-	if err = os.Chmod("core.sock", 0600); err != nil {
+	if err = publishSocket(path); err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -223,47 +229,43 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 	}
 }
 
-// Selector.Set in v1.19.35 writes a plain string while tunnel workers
-// read it without the controller lock. Only mutate an unpublished graph.
-// Keep other pins, including those changed since the last full reload.
+// A stock v1.19.35 Selector writes the selected name without synchronization.
+// Never compile this live update against a tree missing the pinned fix.
+const _ = outboundgroup.WaylineSelectorRevision
+
+// A PUT changes one validated selection, never the provider graph. Preserve
+// the same adapter for nested groups, health history and by-name dialers.
 func (rt *localRuntime) selectMember(ctx context.Context, group, member string) int {
 	if group == "GLOBAL" || member == "" || rt.active.Proxies[group] == nil {
 		return 400
 	}
-	if _, ok := rt.active.Proxies[group].Adapter().(*outboundgroup.Selector); !ok {
+	selector, ok := rt.active.Proxies[group].Adapter().(*outboundgroup.Selector)
+	if !ok || !slices.ContainsFunc(selector.Proxies(), func(p C.Proxy) bool { return p.Name() == member }) {
 		return 400
-	}
-	cfg, status := rt.prepare(rt.source)
-	if status != 0 {
-		return status
-	}
-	for name, proxy := range cfg.Proxies {
-		selector, ok := proxy.Adapter().(*outboundgroup.Selector)
-		if !ok || name == "GLOBAL" {
-			continue
-		}
-		target := member
-		if name != group {
-			previous := rt.active.Proxies[name]
-			if previous == nil {
-				return 409
-			}
-			old, ok := previous.Adapter().(*outboundgroup.Selector)
-			if !ok {
-				return 409
-			}
-			target = old.Now()
-		}
-		if selector.Set(target) != nil || selector.Now() != target {
-			return 400
-		}
 	}
 	if !rt.ready.Load() || ctx.Err() != nil {
 		return 503
 	}
-	if status := rt.replace(cfg); status != 204 {
-		return status
+	if !rt.permitsTUNReload(rt.active) || !rt.beginGraphChange(rt.active) {
+		return 409
 	}
+	// Only fixed inline sources are admitted. Membership cannot change
+	// under the controller lock between validation and this single store.
+	selector.ForceSet(member)
+	if version := rt.dnsLinks.version; version != "" {
+		cfg := rt.active
+		rules := slices.Clone(cfg.Rules)
+		for i, rule := range rules {
+			if guard, ok := rule.(dnsGuard); ok {
+				guard.version = version
+				rules[i] = guard
+			}
+		}
+		cfg.Rules = rules
+		tunnel.UpdateRules(rules, cfg.SubRules, cfg.RuleProviders)
+	}
+	rt.generation++
+	rt.advanceTUNGraph()
 	rt.events.record("selected")
 	return 204
 }
@@ -339,14 +341,22 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		})
 		return
 	case "PUT /wayline/tun":
-		w.WriteHeader(rt.mountDaily(input.Payload))
+		status, reason := rt.mountDaily(input.Payload)
+		w.WriteHeader(status)
+		if reason != "" {
+			_, _ = w.Write([]byte(reason))
+		}
 		return
 	case "PUT /wayline/tun/stop":
 		if !rt.dynamic || !singleTargetID.MatchString(input.Payload) || (rt.tunSession != "" && input.Payload != rt.tunSession) {
 			w.WriteHeader(409)
 			return
 		}
-		rt.unmountDaily()
+		if reason := rt.unmountDaily(); reason != "" {
+			w.WriteHeader(503)
+			_, _ = w.Write([]byte(reason))
+			return
+		}
 		w.WriteHeader(204)
 		return
 	case "PUT /configs":
@@ -363,7 +373,6 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			w.WriteHeader(status)
 			return
 		}
-		rt.source = []byte(input.Payload)
 		rt.events.record("reload")
 		w.WriteHeader(204)
 		return

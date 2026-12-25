@@ -8,7 +8,8 @@ if [[ $# != 0 || $EUID == 0 ]]; then
     exit 64
 fi
 result=0
-for path in /Applications/Wayline.app /Library/Wayline /Library/LaunchDaemons/local.wayline.helper.plist /Library/PrivilegedHelperTools/local.wayline.helper; do
+for path in /Applications/Wayline.app /Library/Wayline /Library/LaunchDaemons/local.wayline.helper.plist \
+    /Library/PrivilegedHelperTools/local.wayline.helper /private/var/run/local.wayline.helper.core; do
     if [[ -e "$path" || -L "$path" ]]; then
         echo "仍存在 $path"
         result=1

@@ -155,23 +155,60 @@ private extension MenuSessionTests {
         try await waitFor("模拟系统代理未就绪") { model.systemProxyEnabled && model.canToggle(.tun) }
         model.tunEnabled = true
         try await waitFor("模拟 TUN 未就绪") { model.tunEnabled && capture.tunActive }
+        guard let local = model.local else { throw Failure("缺少测试内核") }
+        try await local.testTUNControllerDuringReload()
         let installed = probe.installs
         probe.boundary = .beforeInstall
         defer { probe.resume(); model.power.stop() }
         model.settings.update { $0.kernel.tcpConcurrent.toggle() }
         try await waitFor("首次配置未到达安装前检查") { probe.release != nil }
         let generation = model.generation
-        let detached = !capture.tunActive
+        let preserved = capture.tunActive
         model.settings.update { $0.kernel.unifiedDelay.toggle() }
         try await waitFor("第二次配置未取代第一次") { model.generation != generation }
         probe.resume()
         try await waitFor("最终配置未应用") { probe.installs > installed && model.local?.applying == false }
         let operations = await client.tunOperations
-        guard detached, model.power.bothActive, capture.tunActive, probe.installs == installed + 1,
-              operations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
-              operations[0].0 != operations[3].0, await client.operations.count == 1 else {
-            throw Failure("过期配置丢失了 TUN 意图或重复切换系统代理")
+        guard preserved, model.power.bothActive, capture.tunActive, probe.installs == installed + 1,
+              operations.map({ $0.1 }) == [.start, .renew], await client.operations.count == 1 else {
+            throw Failure("未替换内核的配置更新不应切换 TUN 或系统代理")
         }
+
+        // The mock bridge has no real process. Exercise the production
+        // listener-stop callback inside a forced replacement.
+        probe.boundary = .afterInstall
+        model.power.restart()
+        try await waitFor("重启未进入替换流程") { probe.release != nil }
+        await capture.suspendForCoreStop()
+        guard !capture.hasLease else { throw Failure("替换前未撤销依赖旧进程的接管") }
+        probe.resume()
+        try await waitFor("重启后未重新接管") { capture.tunActive && model.local?.applying == false }
+        let replacement = await client.tunOperations
+        guard model.power.bothActive,
+              replacement.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
+              replacement[0].0 != replacement[3].0, await client.operations.count == 3 else {
+            throw Failure("内核重启未保留双开意图或复用了旧会话")
+        }
+
+        // The new graph is already committed when a replacement listener
+        // is mounted. A failed remount must not be reported as a rollback.
+        let activate = model.power.launchTUN
+        model.power.launchTUN = { throw HelperFailure.tunConflict }
+        probe.boundary = .afterInstall
+        model.power.restart()
+        try await waitFor("未进入重新挂载失败测试") { probe.release != nil }
+        await capture.suspendForCoreStop()
+        let committed = await probe.status
+        probe.resume()
+        try await waitFor("重新挂载失败未结束") { model.local?.applying == false }
+        guard let committed, model.local?.status?.revision == committed.revision, model.local?.measurementReady == true,
+              model.local?.message?.contains("配置已生效") == true, model.power.usingSystem,
+              !model.power.usingTUN, !capture.tunActive else {
+            throw Failure("重新挂载失败不应回退已生效的配置或停止系统代理")
+        }
+        model.power.launchTUN = activate
+        model.tunEnabled = true
+        try await waitFor("重新挂载失败后无法再次开启") { capture.tunActive && model.power.bothActive }
 
         // An explicit stop during the next update must win over remount.
         probe.boundary = .beforeInstall
@@ -181,7 +218,7 @@ private extension MenuSessionTests {
         probe.resume()
         await model.power.waitUntilStopped()
         guard !capture.hasLease, model.power.phase == .stopped,
-              await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew, .stop] else {
+              await client.tunOperations.map({ $0.1 }) == Array(repeating: [TUNOperation.start, .renew, .stop], count: 3).flatMap({ $0 }) else {
             throw Failure("停止后错误恢复了 TUN")
         }
     }

@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/metacubex/mihomo/component/resolver"
@@ -18,22 +20,69 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The live proxy and the resolver are separate children of the same signed app.
-// Reject unrelated local processes even if they discover the private socket.
+// An existing standalone resolver may outlive several local proxy instances.
+// Only trust a managed endpoint published by root for this exact app.
+func managedDNSPeer() (string, int) {
+	root := managedRoot(os.Getenv("WAYLINE_DNS_DIR"))
+	if root == "" || !ownedDirectory(root, 0, 0711) {
+		return "", 0
+	}
+	text, err := os.Readlink(root + "/peer")
+	app, core, ok := strings.Cut(text, ":")
+	pid, parseErr := strconv.Atoi(core)
+	if err != nil || !ok || app != strconv.Itoa(os.Getppid()) || parseErr != nil || pid <= 1 {
+		return "", 0
+	}
+	return root, pid
+}
+
+func desktopParent() int {
+	if supervised != nil {
+		return supervised.app
+	}
+	return os.Getppid()
+}
+
+func desktopUID() uint32 {
+	if supervised != nil {
+		return supervised.uid
+	}
+	return uint32(os.Getuid())
+}
+
+// The DNS process always remains a child of the authenticated desktop app.
+// Proxy Core is either another child or the exact peer of that app's service.
 func sibling(c *net.UnixConn) bool {
 	raw, err := c.SyscallConn()
 	if err != nil {
 		return false
 	}
 	var pid int
-	err = raw.Control(func(fd uintptr) { pid, _ = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID) })
-	if err != nil || pid <= 1 || os.Getppid() <= 1 {
+	var cred *unix.Xucred
+	err = raw.Control(func(fd uintptr) {
+		pid, _ = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID)
+		cred, _ = unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
+	})
+	if err != nil || pid <= 1 || os.Getppid() <= 1 || cred == nil {
 		return false
 	}
+	if supervised == nil && cred.Uid == 0 {
+		_, expected := managedDNSPeer()
+		return expected == pid
+	}
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	return err == nil && int(info.Eproc.Ppid) == os.Getppid()
+	return err == nil && int(info.Eproc.Ppid) == desktopParent() && cred.Uid == desktopUID()
 }
 func linkPath(name string) string {
+	switch name {
+	case "dial", "egress", "dns-version":
+		if supervised != nil {
+			return filepath.Join(supervised.root, name)
+		}
+		if root, _ := managedDNSPeer(); root != "" {
+			return filepath.Join(root, name)
+		}
+	}
 	if name == "node" {
 		if path := os.Getenv("WAYLINE_NODE_DNS_SOCKET"); path != "" {
 			return path
@@ -41,12 +90,35 @@ func linkPath(name string) string {
 	}
 	return filepath.Join(os.Getenv("WAYLINE_DNS_DIR"), name)
 }
+
+// The containing directory remains owned by root. Giving access to these
+// sockets grants no ability to replace them or to write the private workspace.
+func publishSocket(path string) error {
+	if supervised != nil {
+		if filepath.Dir(path) != supervised.root {
+			return unavailable
+		}
+		if err := os.Lchown(path, int(supervised.uid), -1); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(path, 0600)
+}
+
 func serveLink(name string, handle func(*net.UnixConn)) (*net.UnixListener, error) {
 	if os.Getenv("WAYLINE_DNS_DIR") == "" {
 		return nil, unavailable
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: linkPath(name), Net: "unix"})
+	path := linkPath(name)
+	if supervised != nil && (name != "dial" && name != "egress" || filepath.Dir(path) != supervised.root) {
+		return nil, unavailable
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
+		return nil, err
+	}
+	if err := publishSocket(path); err != nil {
+		listener.Close()
 		return nil, err
 	}
 	go func() {
@@ -311,7 +383,7 @@ func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	resolver.DirectHostResolver = linkedResolver{resolver.SystemResolver, "direct"}
 	if len(os.Args) == 2 && os.Args[1] == "run-daily-ipv4-v1" {
 		installTUNDNS(resolver.DefaultResolver)
-	} else if len(os.Args) == 2 && os.Args[1] == "run" {
+	} else if rt.managed || len(os.Args) == 2 && os.Args[1] == "run" {
 		resolver.DefaultHostMapper = &dailyResolver
 		resolver.DefaultService = &dailyResolver
 	}

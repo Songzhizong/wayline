@@ -2,42 +2,94 @@ import CWaylineTUN
 import Foundation
 import WaylineProxyService
 
-// Serialize admission with proxy/DNS publication and maintenance. The
-// privileged worker has a fixed path, an authenticated app parent, and
-// a private control pipe. No paths, routes or descriptor IDs cross XPC.
+/// Serialize managed Core ownership, TUN admission, DNS and proxy publication,
+/// and maintenance. Only the Core creates a device or installs new routes.
 final class TUNSupervisor: @unchecked Sendable {
     private let gate = NSLock()
-    private let owner: uid_t
-    private let core: String
-    private var active: (id: UUID, pid: pid_t, worker: Process, control: FileHandle)?
-    private var pending = false
+    private let owner: ListenerOwner
+    private let requirement: String
+    private var managed: ManagedCore?
+    private var active: (id: UUID, until: ContinuousClock.Instant)?
+    private var pending: Bool
     private var drainedUntil: ContinuousClock.Instant?
 
-    init(owner: uid_t, core: String) {
+    init(owner: ListenerOwner, core: String) {
         self.owner = owner
-        self.core = core
-        pending = wayline_tun_recover_daily(core) != 0
+        requirement = core
+        pending = !ManagedCore.recover(requirement: core) || wayline_tun_recover_daily(core) != 0
     }
 
     private func recover() -> Int {
-        if pending { pending = wayline_tun_recover_daily(core) != 0 }
+        if pending && managed == nil {
+            // Retain recovery of legacy external-FD records after an upgrade.
+            pending = !ManagedCore.recover(requirement: requirement) || wayline_tun_recover_daily(requirement) != 0
+        }
         return pending ? HelperFailure.tunRecovery.rawValue : 0
     }
 
     private func reap() {
-        guard let current = active, !current.worker.isRunning else { return }
-        try? current.control.close()
+        guard let child = managed, !child.process.isRunning else { return }
+        managed = nil
+        owner.register(nil)
         active = nil
-        pending = true
-        _ = recover()
+        pending = !child.cleanup()
     }
 
-    func tick() { gate.withLock { reap() } }
+    func launch(_ id: UUID, pid: pid_t, country: Data) throws -> ManagedCore.Handles {
+        try gate.withLock {
+            reap()
+            guard managed == nil, drainedUntil.map({ .now >= $0 }) ?? true else { throw HelperFailure.busy }
+            guard recover() == 0 else { throw HelperFailure.tunRecovery }
+            let child = try ManagedCore(id: id, client: pid)
+            do {
+                let handles = try child.run(uid: owner.uid, country: country) { [weak self] in self?.tick() }
+                managed = child
+                owner.register(child.process)
+                return handles
+            } catch {
+                pending = !child.cleanup()
+                throw error
+            }
+        }
+    }
+
+    func stop(_ id: UUID, pid: pid_t, child: pid_t) -> Int {
+        gate.withLock {
+            reap()
+            guard let current = managed else { return recover() }
+            guard current.id == id, current.client == pid, current.process.processIdentifier == child else {
+                return HelperFailure.expired.rawValue
+            }
+            return shutdown(grace: .seconds(2))
+        }
+    }
+
+    private func shutdown(grace: DispatchTimeInterval) -> Int {
+        managed?.stop(grace: grace)
+        reap()
+        return managed == nil && !pending ? 0 : HelperFailure.tunRecovery.rawValue
+    }
+
+    func tick() {
+        gate.withLock {
+            reap()
+            guard let child = managed else { return }
+            if child.abandoned {
+                _ = shutdown(grace: .seconds(0))
+            } else if let active, active.until <= .now {
+                _ = revoke(child, id: active.id)
+            }
+        }
+    }
 
     func whenIdle(proxyOwner: pid_t? = nil, drain: Bool = false, _ body: () -> Int) -> Int {
         gate.withLock {
             reap()
-            guard active == nil || active?.pid == proxyOwner else { return HelperFailure.busy.rawValue }
+            guard !drain || managed == nil,
+                  active == nil || proxyOwner == managed?.client,
+                  proxyOwner == nil || managed == nil || managed?.client == proxyOwner else {
+                return HelperFailure.busy.rawValue
+            }
             let result = recover()
             guard result == 0 else { return result }
             let code = body()
@@ -49,61 +101,60 @@ final class TUNSupervisor: @unchecked Sendable {
     func terminate() {
         gate.withLock {
             drainedUntil = .now + .seconds(60)
-            stop()
+            _ = shutdown(grace: .seconds(0))
         }
     }
 
-    private func stop() {
-        guard let current = active else { return }
-        try? current.control.close()
-        // Allow the normal recovery window, but never hold the admission
-        // lock indefinitely if a worker stalls during teardown.
-        let worker = current.worker
-        let timeout = DispatchWorkItem { if worker.isRunning { worker.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 22, execute: timeout)
-        defer { timeout.cancel() }
-        worker.waitUntilExit()
-        reap()
+    private func matches(_ name: String, in child: ManagedCore, id: UUID) -> Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: child.directory + "/" + name)) == id.uuidString
+    }
+
+    private func revoke(_ child: ManagedCore, id: UUID) -> Int {
+        // Normally the controller has already closed the listener. If the
+        // application stopped renewing, allow the Core to notice revocation
+        // and keep the local proxy alive. Escalate only if it cannot detach.
+        if matches("grant", in: child, id: id), unlink(child.directory + "/grant") == 0 {
+            var info = stat()
+            for _ in 0..<60 {
+                if lstat(child.directory + "/mounted", &info) != 0 && errno == ENOENT {
+                    active = nil
+                    return 0
+                }
+                if !child.process.isRunning { break }
+                usleep(50_000)
+            }
+        }
+        return shutdown(grace: .seconds(0))
     }
 
     func request(_ id: UUID, pid: pid_t, operation: TUNOperation, available: () -> Bool) -> Int {
         gate.withLock {
             reap()
+            if operation == .stop && active == nil { return recover() }
+            guard let child = managed, child.client == pid else { return HelperFailure.expired.rawValue }
             if let current = active {
-                guard current.id == id, current.pid == pid else { return HelperFailure.busy.rawValue }
+                guard current.id == id else { return HelperFailure.busy.rawValue }
                 switch operation {
                 case .start: return HelperFailure.busy.rawValue
                 case .renew:
-                    var beat: UInt8 = 72
-                    guard write(current.control.fileDescriptor, &beat, 1) == 1 else { return HelperFailure.expired.rawValue }
+                    guard current.until > .now, matches("grant", in: child, id: id),
+                          matches("mounted", in: child, id: id) else {
+                        _ = revoke(child, id: id)
+                        return HelperFailure.expired.rawValue
+                    }
+                    active = (id, .now + .seconds(12))
                     return 0
-                case .stop:
-                    stop()
-                    return pending ? HelperFailure.tunRecovery.rawValue : 0
+                case .stop: return revoke(child, id: id)
                 }
             }
-            if operation == .stop { return recover() }
             guard operation == .start else { return HelperFailure.expired.rawValue }
-            guard !pending else { return HelperFailure.tunRecovery.rawValue }
             guard drainedUntil.map({ .now >= $0 }) ?? true, available() else { return HelperFailure.busy.rawValue }
-            guard wayline_tun_available(pid) else { return HelperFailure.tunConflict.rawValue }
-            let worker = Process(), input = Pipe(), output = Pipe()
-            worker.executableURL = URL(fileURLWithPath: HelperIdentity.executable)
-            worker.arguments = ["--daily-worker", id.uuidString, String(owner), String(pid)]
-            worker.environment = [:]
-            worker.standardInput = input
-            worker.standardOutput = output
-            let control = input.fileHandleForWriting
-            guard fcntl(control.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
-                  fcntl(control.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { return HelperFailure.service.rawValue }
-            do { try worker.run() } catch { return HelperFailure.service.rawValue }
-            active = (id, pid, worker, control)
-            var ready = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-            var byte: UInt8 = 0
-            guard poll(&ready, 1, 3000) == 1, read(ready.fd, &byte, 1) == 1, byte == 82 else {
-                stop()
-                return HelperFailure.unavailable.rawValue
+            guard !owner.otherProxyRunning() else { return HelperFailure.tunConflict.rawValue }
+            guard symlink(id.uuidString, child.directory + "/grant") == 0 else {
+                return HelperFailure.tunRecovery.rawValue
             }
+            // Allow the first DNS launch and listener setup to complete.
+            active = (id, .now + .seconds(30))
             return 0
         }
     }

@@ -4,6 +4,7 @@ set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 root=/Library/Wayline
 helper="$root/WaylineHelper"
+core="$root/WaylineCore"
 plist=/Library/LaunchDaemons/local.wayline.helper.plist
 label=system/local.wayline.helper
 app=/Applications/Wayline.app
@@ -40,6 +41,7 @@ stopped() {
     launchctl print "$label" >/dev/null 2>&1 || job=$?
     pgrep -U 0 -x WaylineHelper >/dev/null 2>&1 || proc=$?
     absent /private/var/run/local.wayline.tun.release/session || die 'TUN 恢复记录仍在，请完成恢复后重试。'
+    absent /private/var/run/local.wayline.helper.core || die '托管内核尚未确认退出，请先完成恢复检查。'
     [[ "$job:$proc" == 113:1 ]] || die '请先恢复网络，在「登录项与扩展」停用旧 WaylineHelper，确认任务及进程均已退出。'
 }
 protected() {
@@ -57,12 +59,16 @@ for f in "$plist" "$root"/{application,installation,owner}; do protected "$f" 64
    "$(cat "$root/installation")" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] ||
     die '服务属于其他安装或用户，已停止。'
 codesign --verify --strict --all-architectures -R="identifier \"local.wayline.helper\" and certificate leaf = H\"$2\"" "$helper"
+if ! absent "$core"; then
+    protected "$core" 755 file
+    codesign --verify --strict --all-architectures -R="identifier \"local.wayline.core\" and certificate leaf = H\"$2\"" "$core"
+fi
 # Match the exact launchd configuration shipped with this generation.
 [[ "$(shasum -a 256 < "$plist" | awk '{print $1}')" == 751ed2072e954765d002c9a2c0caa84dc15088139c15d49b8db6469373489b1b ]] ||
     die '系统任务清单与此版本不符，已停止。'
 shopt -s nullglob dotglob
 for f in "$root"/*; do
-    case "${f##*/}" in owner|installation|application|WaylineHelper|Recovery) ;; *) die '安装目录含未识别文件，已停止。';; esac
+    case "${f##*/}" in owner|installation|application|WaylineHelper|WaylineCore|Recovery) ;; *) die '安装目录含未识别文件，已停止。';; esac
 done
 if ! absent "$root/Recovery"; then
     protected "$root/Recovery" 700 dir
@@ -77,6 +83,7 @@ if [[ -d "$root/Recovery" ]]; then
     if [[ -f "$root/Recovery/transaction.lock" ]]; then unlink "$root/Recovery/transaction.lock"; fi
     rmdir "$root/Recovery"
 fi
+if ! absent "$core"; then unlink "$core"; fi
 for f in "$plist" "$helper" "$root"/{installation,application,owner}; do unlink "$f"; done
 rmdir "$root"
 stopped

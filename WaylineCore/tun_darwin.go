@@ -131,13 +131,154 @@ func receiveFD(conn *net.UnixConn) (int, error) {
 	return rights[0], nil
 }
 
-func exchange(conn *net.UnixConn, send, want byte) bool {
+func exchange(conn *net.UnixConn, send byte) byte {
 	var ack [1]byte
 	if _, err := conn.Write([]byte{send}); err != nil {
-		return false
+		return 0
 	}
-	_, err := io.ReadFull(conn, ack[:])
-	return err == nil && ack[0] == want
+	if _, err := io.ReadFull(conn, ack[:]); err != nil {
+		return 0
+	}
+	return ack[0]
+}
+
+// Legacy replies remain single bytes. An extended diagnostic can never authorize
+// activation, even if truncated or carrying a success byte in either field.
+func readRouteFailure(r io.Reader, reply byte) string {
+	if reply != '!' && reply != '?' {
+		return routeFailure(reply)
+	}
+	// Version 6 appends the write ordinal and uses 8 table points,
+	// 8 lookup points and one byte-wide installed-set comparison.
+	var frame [15]byte
+	size, maxPoint := 14, byte(5)
+	if reply == '?' {
+		size, maxPoint = 15, 17
+	}
+	if _, err := io.ReadFull(r, frame[:size]); err != nil || frame[0] < 'a' || frame[0] > 'n' {
+		return "routeReply"
+	}
+	stage := routeFailure(frame[0])
+	if frame[2] > maxPoint || frame[3] > 31 || frame[14] > 8 {
+		return stage
+	}
+	reason := routeFailure(frame[1])
+	if frame[1] == 0 && frame[14] != 0 {
+		reason = ""
+	} else if reason == "" || reason == "routeReply" || frame[1] >= 'a' {
+		return stage
+	}
+	message := fmt.Sprintf("%s|%s|%d|%d|%d|%d|%d|%d", stage, reason, frame[2], frame[3],
+		frame[4], frame[5], binary.BigEndian.Uint32(frame[6:10]), binary.BigEndian.Uint32(frame[10:14]))
+	if reply == '?' {
+		message += fmt.Sprintf("|%d", frame[14])
+	}
+	return message
+}
+
+// The Helper only acknowledges a fully verified transaction with 'R'.
+// Unknown or missing replies fail closed, including older Helpers.
+func routeFailure(reply byte) string {
+	switch reply {
+	case '0':
+		return "rowMismatch"
+	case '1':
+		return "rowDuplicate"
+	case '2':
+		return "upperLookup"
+	case '3':
+		return "linkProfile"
+	case '4':
+		return "linkRead"
+	case '5':
+		return "linkType"
+	case '6':
+		return "linkNotUp"
+	case '7':
+		return "linkWrite"
+	case 'R':
+		return ""
+	case 'a':
+		return "address"
+	case 'b':
+		return "journal"
+	case 'c':
+		return "owner"
+	case 'd':
+		return "baseline"
+	case 'e':
+		return "lower"
+	case 'f':
+		return "beforeFirst"
+	case 'A':
+		return "addressRead"
+	case 'B':
+		return "exitAddress"
+	case 'C':
+		return "tableRead"
+	case 'D':
+		return "tableRead6"
+	case 'E':
+		return "topology"
+	case 'F':
+		return "defaultExit"
+	case 'G':
+		return "overlap"
+	case 'H':
+		return "ipv6Path"
+	case 'I':
+		return "otherPath"
+	case 'J':
+		return "unknownPath"
+	case 'K':
+		return "extraRoute"
+	case 'L':
+		return "missingRoute"
+	case 'M':
+		return "duplicateRoute"
+	case 'N':
+		return "earlyRoute"
+	case 'O':
+		return "lookup"
+	case 'P':
+		return "lowerPath"
+	case 'Q':
+		return "upperPath"
+	case 'S':
+		return "loopPath"
+	case 'T':
+		return "gatewayPath"
+	case 'U':
+		return "ownership"
+	case 'V':
+		return "interfaceRecord"
+	case 'W':
+		return "intent"
+	case 'X':
+		return "leaseCheck"
+	case 'Y':
+		return "linkDown"
+	case 'Z':
+		return "connected"
+	case 'g':
+		return "addFirst"
+	case 'h':
+		return "checkFirst"
+	case 'i':
+		return "beforeSecond"
+	case 'j':
+		return "addSecond"
+	case 'k':
+		return "checkSecond"
+	case 'l':
+		return "beforeRaise"
+	case 'm':
+		return "raise"
+	case 'n':
+		return "checkRoutes"
+	default:
+		return "routeReply"
+	}
 }
 
 type singleTarget struct {
@@ -151,9 +292,6 @@ type singleTarget struct {
 }
 
 func (t *singleTarget) close() {
-	if t.health != nil && t.health.udp != nil {
-		t.health.udp.retired.Store(true)
-	}
 	// Keep binding guarded until the stack has released its device.
 	if t.guard != nil {
 		t.guard.retired.Store(true)
@@ -176,13 +314,13 @@ func (t *singleTarget) close() {
 	}
 }
 
-func (rt *localRuntime) attach(id string) *singleTarget {
+func (rt *localRuntime) attach(id string) (*singleTarget, string) {
 	if !singleTargetID.MatchString(id) || os.Geteuid() == 0 || os.Geteuid() != os.Getuid() {
-		return nil
+		return nil, "identity"
 	}
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: C.TUN_SOCKET_PREFIX + id, Net: "unix"})
 	if err != nil {
-		return nil
+		return nil, "helperConnect"
 	}
 	t := &singleTarget{channel: conn, lease: -1}
 	defer func() {
@@ -193,45 +331,42 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 	raw, err := conn.SyscallConn()
 	trusted := false
 	if err != nil || raw.Control(func(fd uintptr) { trusted = C.trusted_helper(C.int(fd)) != 0 }) != nil || !trusted {
-		return nil
+		return nil, "helperTrust"
 	}
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if len(os.Args) != 2 {
-		return nil
+		return nil, "protocol"
 	}
 	protocol, journal := tunProtocol(os.Args[1])
-	if rt.dynamic {
-		protocol, journal = tunProtocol("run-daily-ipv4-v1")
-	}
 	if protocol == "" {
-		return nil
+		return nil, "protocol"
 	}
 	version := C.uint8_t(journal)
 	if _, err = io.WriteString(conn, protocol+id); err != nil {
-		return nil
+		return nil, "handshake"
 	}
 	var original uint32
 	if binary.Read(conn, binary.BigEndian, &original) != nil || original == 0 || version == 0 {
-		return nil
+		return nil, "preflight"
 	}
 	session := C.CString(id)
 	defer C.free(unsafe.Pointer(session))
 	t.lease, err = receiveFD(conn)
 	active := func() bool { return C.active_lease(C.int(t.lease), version, session, -1, nil) != 0 }
 	if err != nil || !active() {
-		return nil
+		return nil, "lease"
 	}
 	if _, err = conn.Write([]byte{'L'}); err != nil {
-		return nil
+		return nil, "lease"
 	}
 	fd, err := receiveFD(conn)
 	if err != nil {
-		return nil
+		return nil, "device"
 	}
 	var name [C.IFNAMSIZ]C.char
-	if C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) == 0 || !exchange(conn, 'T', 'C') {
+	if C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) == 0 || exchange(conn, 'T') != 'C' {
 		unix.Close(fd)
-		return nil
+		return nil, "deviceCheck"
 	}
 	defaults := config.DefaultRawConfig().Tun
 	opts := lc.Tun{Enable: true, AutoDetectInterface: true, FileDescriptor: fd, Stack: defaults.Stack, DNSMode: tun.DNSModeDisabled,
@@ -244,13 +379,11 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 	}
 	inbound := rt.Tunnel
 	if version >= 3 {
-		t.health, err = openHealth(inbound, C.GoString(&name[0]))
-		if err != nil {
+		var failure tunIssue
+		t.health, failure = openHealth(inbound, C.GoString(&name[0]))
+		if failure != "" {
 			unix.Close(fd)
-			return nil
-		}
-		if rt.dynamic {
-			t.health.udp = &tunUDPScope{id: id, epoch: rt.generation}
+			return nil, string(failure)
 		}
 		inbound = t.health
 	}
@@ -262,21 +395,40 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 		if C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) != 0 {
 			unix.Close(fd)
 		}
-		return nil
+		return nil, "stack"
 	}
 	if t.stack.Config().FileDescriptor != fd ||
 		!strings.HasPrefix(t.stack.Address(), fmt.Sprintf("%s(fd=%d)(", C.GoString(&name[0]), fd)) ||
 		C.active_lease(C.int(t.lease), version, session, C.int(fd), &name[0]) == 0 {
-		return nil
+		return nil, "stackCheck"
 	}
 	exit, err := net.InterfaceByIndex(int(original))
 	if err != nil || !validTUNExit(exit, C.GoString(&name[0])) {
-		return nil
+		return nil, "exit"
 	}
 	t.guard = guardTUNExit(exit)
-	if t.guard == nil || !t.guard.current() ||
-		!exchange(conn, 'M', 'R') || !active() || !rt.verifyTUNExit(exit, debugTUN && protocol == "WLT9") || (t.health != nil && !t.health.check()) || !t.guard.current() || !active() {
-		return nil
+	if t.guard == nil || !t.guard.current() {
+		return nil, "guardExit"
+	}
+	if reason := readRouteFailure(conn, exchange(conn, 'M')); reason != "" {
+		return nil, reason
+	}
+	if !active() {
+		return nil, "leaseLost"
+	}
+	if reason := rt.verifyTUNExit(exit, debugTUN && protocol == "WLT9"); reason != "" {
+		return nil, reason
+	}
+	if t.health != nil {
+		if failure := t.health.check(); failure != "" {
+			return nil, string(failure)
+		}
+	}
+	if !t.guard.current() {
+		return nil, "exitChanged"
+	}
+	if !active() {
+		return nil, "leaseLost"
 	}
 	t.exit = exit
 	t.lost = make(chan struct{})
@@ -289,7 +441,7 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 		var nextBeat time.Time
 		for C.active_lease(C.int(t.lease), version, key, -1, nil) != 0 && t.guard.current() {
 			if now := time.Now(); !now.Before(nextBeat) {
-				if t.health != nil && !t.health.check() {
+				if t.health != nil && t.health.check() != "" {
 					return
 				}
 				if conn.SetWriteDeadline(now.Add(time.Second)) != nil {
@@ -306,5 +458,5 @@ func (rt *localRuntime) attach(id string) *singleTarget {
 			}
 		}
 	}()
-	return t
+	return t, ""
 }

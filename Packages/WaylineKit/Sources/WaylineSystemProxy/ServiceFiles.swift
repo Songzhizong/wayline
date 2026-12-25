@@ -24,6 +24,23 @@ public enum RetiredServiceError: LocalizedError {
 }
 
 extension ServiceFiles {
+    /// Refuse a stale Core even if the Helper and XPC protocol still match.
+    public static func verifyManagedInstallation() throws {
+        guard installation(owner: getuid()) != nil else { throw HelperFailure.installation }
+        try verifyImages(for: Bundle.main.bundleURL)
+    }
+
+    private static func verifyImages(for app: URL) throws {
+        let helpers = app.appending(path: "Contents/Helpers")
+        try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
+                              bundled: helpers.appending(path: HelperIdentity.name),
+                              requirement: HelperIdentity.requirement(client: false))
+        try requireInstalledCore()
+        try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.coreExecutable),
+                              bundled: helpers.appending(path: "WaylineCore"),
+                              requirement: HelperIdentity.requirement(client: false, core: true))
+    }
+
     /// Return the protected installation that the staged release can continue using.
     public static func reusableInstallation(for app: URL) throws -> UUID? {
         guard let id = installation(owner: getuid()) else { return nil }
@@ -32,9 +49,7 @@ extension ServiceFiles {
             return nil
         }
         do {
-            try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
-                                  bundled: app.appending(path: "Contents/Helpers/" + HelperIdentity.name),
-                                  requirement: HelperIdentity.requirement(client: false))
+            try verifyImages(for: app)
         } catch HelperFailure.version { return nil }
         return id
     }

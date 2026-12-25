@@ -12,9 +12,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/metacubex/mihomo/adapter/inbound"
 	"github.com/metacubex/mihomo/component/auth"
@@ -30,6 +33,7 @@ import (
 	"github.com/metacubex/mihomo/log"
 	rules "github.com/metacubex/mihomo/rules/common"
 	"github.com/metacubex/mihomo/tunnel"
+	"golang.org/x/sys/unix"
 )
 
 const maxConfig = 16 << 20
@@ -48,6 +52,7 @@ type localRuntime struct {
 	delayOnly    bool
 	tunSession   string
 	dynamic      bool
+	managed      bool
 	daily        *dailyAttachment
 	gate         sync.RWMutex
 	ready        atomic.Bool
@@ -56,7 +61,6 @@ type localRuntime struct {
 	services     chan struct{}
 	generation   uint64
 	dnsLinks     dnsRelays
-	source       []byte
 	active       *runtimePlan
 	ports        ports
 	listeners    []io.Closer
@@ -119,12 +123,27 @@ func closeProviders(cfg *runtimePlan) {
 	}
 }
 
+// Both a member change and a full graph swap invalidate DNS routing,
+// outstanding probes and the previous UDP epoch. Called under rt.gate.
+func (rt *localRuntime) beginGraphChange(cfg *runtimePlan) bool {
+	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
+		return false
+	}
+	rt.retireTUNGraph()
+	// Abort outstanding manual tests before the new graph becomes visible.
+	// A rejected replacement must leave the live samples alone.
+	for _, cancel := range rt.measurements {
+		cancel()
+	}
+	return true
+}
+
 // Full ApplyConfig rewrites global resolver and logging state concurrently
 // with established connections. Use only the locked graph APIs after boot.
 // By-name dialers consult the live proxy map outside the match lock, so a
 // graph containing one must be retired by stopping the entire process.
 func (rt *localRuntime) replace(cfg *runtimePlan) int {
-	if rt.tunSession != "" || rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
+	if !rt.permitsTUNReload(cfg) || rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
 		return 409
 	}
 	// Only inline and compatible providers pass admission. Initialize before
@@ -142,14 +161,9 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 		}
 	}
 	cfg.observeServices()
-	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
+	if !rt.beginGraphChange(cfg) {
 		closeProviders(cfg)
 		return 409
-	}
-	// Abort outstanding manual tests before the new graph becomes visible.
-	// A rejected replacement must leave the live samples alone.
-	for _, cancel := range rt.measurements {
-		cancel()
 	}
 	// Each swap is locked by mihomo, but the two swaps are not atomic
 	// together. A worker already queued must never see old rules with new
@@ -162,6 +176,7 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 	closeProviders(rt.active)
 	rt.active = cfg
 	rt.generation++
+	rt.advanceTUNGraph()
 	return 204
 }
 
@@ -274,6 +289,107 @@ const workspaceID = `[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`
 var swiftWorkspace = regexp.MustCompile(`^/private/tmp/wl-` + workspaceID)
 var swiftLinks = regexp.MustCompile(`^/private/tmp/wld-` + workspaceID)
 
+const managedCommand = "run-managed-v1"
+
+// Set once, before reading the first configuration or starting any listeners.
+// Helper authenticates the app over XPC. Its child is the only process writing
+// Core files, under the protected directory created for that app instance.
+type managedSession struct {
+	root        string
+	app, helper int
+	uid         uint32
+	start       unix.Timeval
+}
+
+var supervised *managedSession
+
+func managedRoot(links string) string {
+	if !swiftLinks.MatchString(links) {
+		return ""
+	}
+	return "/private/var/run/wl-" + strings.TrimPrefix(links, "/private/tmp/wld-")
+}
+
+func ownedDirectory(path string, uid uint32, perm os.FileMode) bool {
+	f, err := os.Lstat(path)
+	return err == nil && f.IsDir() && f.Mode().Perm() == perm && f.Sys().(*syscall.Stat_t).Uid == uid
+}
+
+func (s *managedSession) alive() bool {
+	if os.Getppid() != s.helper {
+		return false
+	}
+	app, err := unix.SysctlKinfoProc("kern.proc.pid", s.app)
+	return err == nil && app.Proc.P_starttime == s.start && app.Eproc.Ucred.Uid == s.uid && app.Proc.P_stat != 5
+}
+
+func startManaged(dir string, parent int) (*managedSession, error) {
+	links := os.Getenv("WAYLINE_DNS_DIR")
+	root := managedRoot(links)
+	pid, e1 := strconv.Atoi(os.Getenv("WAYLINE_APP_PID"))
+	uid, e2 := strconv.ParseUint(os.Getenv("WAYLINE_APP_UID"), 10, 32)
+	if e1 != nil || e2 != nil || uid < 501 || pid <= 1 || parent <= 1 || os.Getuid() != 0 || os.Geteuid() != 0 ||
+		root == "" || dir != root+"/private" || !ownedDirectory(root, 0, 0711) ||
+		!ownedDirectory(dir, 0, 0700) || !ownedDirectory(links, uint32(uid), 0700) {
+		return nil, unavailable
+	}
+	app, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || app.Eproc.Ucred.Uid != uint32(uid) {
+		return nil, unavailable
+	}
+	s := &managedSession{root, pid, parent, uint32(uid), app.Proc.P_starttime}
+	// DNS may already be running when the user starts the local proxy.
+	// Publish the root peer in a namespace that the app cannot replace.
+	if !s.alive() || os.Symlink(fmt.Sprintf("%d:%d", pid, os.Getpid()), root+"/peer") != nil {
+		return nil, unavailable
+	}
+	return s, nil
+}
+
+func managedGrant(id string) bool {
+	if supervised == nil || !singleTargetID.MatchString(id) {
+		return false
+	}
+	grant, err := os.Readlink(supervised.root + "/grant")
+	return err == nil && grant == id && os.Getppid() == supervised.helper
+}
+
+func beginManagedMount(id string) bool {
+	if !managedGrant(id) || os.Symlink(id, supervised.root+"/mounted") != nil {
+		return false
+	}
+	// A simultaneous lease stop must either see the marker or precede this check.
+	if !managedGrant(id) {
+		endManagedMount(id)
+		return false
+	}
+	return true
+}
+
+func endManagedMount(id string) {
+	if supervised != nil {
+		path := supervised.root + "/mounted"
+		if current, err := os.Readlink(path); err == nil && current == id {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+// A lost Helper cannot rely on application-side pipe shutdown. Allow a
+// short graceful close, then exit even if the graph or a listener is stuck.
+func (s *managedSession) supervise() <-chan struct{} {
+	gone := make(chan struct{})
+	go func() {
+		for s.alive() {
+			time.Sleep(500 * time.Millisecond)
+		}
+		close(gone)
+		time.Sleep(3 * time.Second)
+		os.Exit(1)
+	}()
+	return gone
+}
+
 // Normally the supervisor owns cleanup. If it died, remove only the known
 // disposable cache under the same private directory and then try rmdir.
 func removeOrphan(dir string, info, copyInfo os.FileInfo, parent int) {
@@ -325,7 +441,11 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		return "workspace_failed"
 	}
 	info, err := os.Stat(".")
-	if err != nil || info.Mode().Perm() != 0700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() || os.Geteuid() == 0 {
+	if err != nil || info.Mode().Perm() != 0700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() || os.Geteuid() != os.Getuid() {
+		return "workspace_failed"
+	}
+	managed := len(os.Args) == 2 && os.Args[1] == managedCommand
+	if managed != (os.Geteuid() == 0) || (managed && delayOnly) {
 		return "workspace_failed"
 	}
 	syscall.Umask(0077)
@@ -341,7 +461,20 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if _, err := os.Lstat("cache.db"); !os.IsNotExist(err) {
 		return "workspace_failed"
 	}
-	defer orphanCleanup(dir, info, parent)()
+	var gone <-chan struct{}
+	var startup *time.Timer
+	if managed {
+		supervised, err = startManaged(dir, parent)
+		if err != nil {
+			return "workspace_failed"
+		}
+		defer os.Remove(supervised.root + "/peer")
+		gone = supervised.supervise()
+		startup = time.AfterFunc(30*time.Second, func() { os.Exit(1) })
+		defer startup.Stop()
+	} else {
+		defer orphanCleanup(dir, info, parent)()
+	}
 	var grant string
 	if len(os.Args) == 2 && isTUNCommand(os.Args[1]) {
 		var id [36]byte
@@ -365,8 +498,17 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(sig)
 	done := make(chan struct{})
-	go func() { var b [1]byte; _, _ = os.Stdin.Read(b[:]); close(done) }()
-	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, source: buf,
+	go func() {
+		var b [1]byte
+		_, _ = os.Stdin.Read(b[:])
+		close(done)
+		// A suspended service cannot escalate a stalled listener close.
+		if managed {
+			time.Sleep(4 * time.Second)
+			os.Exit(1)
+		}
+	}()
+	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, managed: managed,
 		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
 	cfg, p, code := runtimeConfigWithLogs(buf, &rt.events)
 	if code != "" {
@@ -449,7 +591,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if !delayOnly {
 		rt.events.record("listeners_ready")
 	}
-	rt.dynamic = linked && grant == "" && len(os.Args) == 2 && os.Args[1] == "run"
+	rt.dynamic = linked && grant == "" && managed
 	rt.tunSession = grant
 	controller, err := rt.controller(parent)
 	if err != nil {
@@ -473,7 +615,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	ready := map[string]string{"event": "ready", "version": C.Version}
 	var lost, dnsLost <-chan struct{}
 	if grant != "" {
-		target := rt.attach(grant)
+		target, _ := rt.attach(grant)
 		if target == nil {
 			return "tun_failed"
 		}
@@ -494,7 +636,11 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if out.Encode(ready) != nil {
 		return "output_failed"
 	}
+	if startup != nil {
+		startup.Stop()
+	}
 	select {
+	case <-gone:
 	case <-sig:
 	case <-lost:
 	case <-dnsLost:

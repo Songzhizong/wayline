@@ -60,9 +60,6 @@ struct NetworkCaptureView: View {
                                 .buttonStyle(.waylineSecondary).controlSize(.regular)
                         }
                         Text(model.runtimeNotice).font(theme.fonts.label)
-                        if let issue = model.local?.message ?? model.local?.capture?.warning, issue != model.runtimeNotice {
-                            Text(issue).font(theme.fonts.compactBody).foregroundStyle(theme.colors.error)
-                        }
                         Text(model.captureHelp).font(theme.fonts.compactBody).foregroundStyle(.secondary)
                     }
                     BypassCard(editor: editor)

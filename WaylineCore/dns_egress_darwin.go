@@ -14,25 +14,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Only the signed single-target runtime grants a DNS exit. Its socket stays
-// open for exactly one DNS child. Losing either process retires both.
+// Historical, process-scoped FD experiments.
 func (rt *localRuntime) grantDNS(t *singleTarget) (*net.UnixListener, <-chan struct{}, error) {
-	if rt.dnsLinks.version == "" {
+	return serveDNSExit(context.Background(), rt.tunSession, rt.dnsLinks.version, func() int {
+		if !t.guard.current() {
+			return 0
+		}
+		return t.exit.Index
+	})
+}
+
+// The peer authenticates once with the session and the opening graph. Its
+// fixed physical exit lasts only while this connection and grant are live.
+func serveDNSExit(ctx context.Context, session, version string, index func() int) (*net.UnixListener, <-chan struct{}, error) {
+	if version == "" {
 		return nil, nil, unavailable
 	}
 	lost := make(chan struct{})
 	var started atomic.Bool
-	expected := rt.tunSession + rt.dnsLinks.version
+	expected := session + version
 	l, err := serveLink("egress", func(c *net.UnixConn) {
 		buf := make([]byte, len(expected))
 		if _, err := io.ReadFull(c, buf); err != nil || string(buf) != expected {
 			return
 		}
-		if !t.guard.current() || !started.CompareAndSwap(false, true) {
+		exit := index()
+		if exit <= 0 || ctx.Err() != nil || !started.CompareAndSwap(false, true) {
 			return
 		}
 		defer close(lost)
-		if binary.Write(c, binary.BigEndian, uint32(t.exit.Index)) != nil {
+		stop := context.AfterFunc(ctx, func() { c.Close() })
+		defer stop()
+		if binary.Write(c, binary.BigEndian, uint32(exit)) != nil {
 			return
 		}
 		if c.SetDeadline(time.Time{}) != nil {
@@ -41,6 +54,15 @@ func (rt *localRuntime) grantDNS(t *singleTarget) (*net.UnixListener, <-chan str
 		var b [1]byte
 		c.Read(b[:])
 	})
+	if err == nil && ctx.Done() != nil {
+		// A timed-out controller request may never start its DNS worker.
+		timer := time.AfterFunc(15*time.Second, func() {
+			if started.CompareAndSwap(false, true) {
+				close(lost)
+			}
+		})
+		context.AfterFunc(ctx, func() { timer.Stop() })
+	}
 	return l, lost, err
 }
 
@@ -48,6 +70,15 @@ type dnsExit struct {
 	index   int
 	valid   func() bool
 	retired atomic.Bool
+}
+
+// Every installed DNS policy holds its own view of the session. A graph
+// change revokes old pools, cache hits and delayed replies without detaching
+// the listener or requiring another claim from the DNS process.
+func (e *dnsExit) forVersion(version string) *dnsExit {
+	return &dnsExit{index: e.index, valid: func() bool {
+		return version != "" && currentDNSVersion(version) && e.current()
+	}}
 }
 
 func (e *dnsExit) current() bool {
@@ -111,15 +142,15 @@ func physicalGateway(index int, messages []route.Message) (netip.Addr, error) {
 
 // An isolated resolver cannot rejoin a later grant or silently transition to
 // standalone. No identity, address or interface is accepted from DNS settings.
-func claimDNSExit(session, version string) (*dnsExit, error) {
+func claimDNSExit(session, version string) (*dnsExit, tunIssue) {
 	if !singleTargetID.MatchString(session) || version == "" || !currentDNSVersion(version) {
-		return nil, unavailable
+		return nil, issue("dnsStart", "version", 0, nil)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	conn, err := openLink(ctx, "egress")
 	if err != nil {
-		return nil, err
+		return nil, issue("dnsStart", "channel", 0, err)
 	}
 	ok := false
 	defer func() {
@@ -129,24 +160,21 @@ func claimDNSExit(session, version string) (*dnsExit, error) {
 	}()
 	var index uint32
 	if _, err = io.WriteString(conn, session+version); err != nil || binary.Read(conn, binary.BigEndian, &index) != nil || index == 0 || conn.SetDeadline(time.Time{}) != nil {
-		return nil, unavailable
+		return nil, issue("dnsStart", "grant", 0, nil)
 	}
 	dev, err := net.InterfaceByIndex(int(index))
 	if err != nil {
-		return nil, err
+		return nil, issue("dnsStart", "device", 0, err)
 	}
 	network, err := readTUNNetwork(dev.Index)
 	if err != nil || network.name != dev.Name {
-		return nil, unavailable
+		return nil, issue("dnsStart", "network", 0, err)
 	}
 	raw, err := conn.(*net.UnixConn).SyscallConn()
 	if err != nil {
-		return nil, err
+		return nil, issue("dnsStart", "channel", 0, err)
 	}
 	exit := &dnsExit{index: dev.Index, valid: func() bool {
-		if !currentDNSVersion(version) {
-			return false
-		}
 		live := false
 		err := raw.Control(func(fd uintptr) {
 			var b [1]byte
@@ -158,19 +186,10 @@ func claimDNSExit(session, version string) (*dnsExit, error) {
 		}
 		return network.current()
 	}}
-	// Prove the real child binds the original exit, without writing a datagram.
-	address := netip.AddrPortFrom(singleTargetIP, 1053).String()
-	d, err := exit.dialer(address)
-	if err != nil {
-		return nil, err
-	}
-	probe, err := d.DialContext(ctx, "udp4", address)
-	if err != nil {
-		return nil, err
-	}
-	defer probe.Close()
-	if !socketExit(probe, dev, netip.AddrPort{}) {
-		return nil, unavailable
+	// Real direct sockets bind via dnsInterfaceDialer before any traffic.
+	// A synthetic UDP connect is not evidence of their source selection.
+	if !exit.forVersion(version).current() {
+		return nil, issue("dnsStart", "revoked", 0, err)
 	}
 	ok = true
 	// This dedicated process owns every cache, idle transport and in-flight
@@ -187,7 +206,7 @@ func claimDNSExit(session, version string) (*dnsExit, error) {
 		}
 		os.Exit(1)
 	}()
-	return exit, nil
+	return exit, ""
 }
 
 func (e *dnsExit) dialer(address string) (*net.Dialer, error) {

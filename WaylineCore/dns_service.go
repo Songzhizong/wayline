@@ -182,12 +182,12 @@ func (e *dnsEngine) start() (int, func(), error) {
 	}
 	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return 0, closeAll, err
+		return 0, closeAll, issue("dnsStart", "tcpListen", 0, err)
 	}
 	closers = append(closers, func() { tcp.Close() })
 	udp, err := net.ListenPacket("udp4", tcp.Addr().String())
 	if err != nil {
-		return 0, closeAll, err
+		return 0, closeAll, issue("dnsStart", "udpListen", 0, err)
 	}
 	closers = append(closers, func() { udp.Close() })
 	for _, srv := range []*dns.Server{{Listener: tcp, Handler: e}, {PacketConn: udp, Handler: e}} {
@@ -197,18 +197,32 @@ func (e *dnsEngine) start() (int, func(), error) {
 		m := new(dns.Msg).SetQuestion(dns.Fqdn(e.cfg.Canary), dns.TypeA)
 		r, _, err := (&dns.Client{Net: proto, Timeout: time.Second}).Exchange(m, tcp.Addr().String())
 		if err != nil || len(answerIPs(r)) != 1 || answerIPs(r)[0] != "192.0.2.117" {
-			return 0, closeAll, unavailable
+			reason := "tcpTest"
+			if proto == "udp" {
+				reason = "udpTest"
+			}
+			return 0, closeAll, issue("dnsStart", reason, 0, err)
 		}
 	}
 	for _, role := range []string{"direct", "node", "rule"} {
 		l, err := serveLink(role, e.handleCore(role))
 		if err != nil {
-			return 0, closeAll, err
+			return 0, closeAll, issue("dnsStart", "roleLink", 0, err)
 		}
 		closers = append(closers, func() { l.Close() })
 	}
 	return tcp.Addr().(*net.TCPAddr).Port, closeAll, nil
 }
+
+// The DNS worker only sends a failure frame for TUN startup. Never include
+// the underlying error or the request, even if the parent is authenticated.
+func reportDNSFailure(enc *json.Encoder, failure tunIssue) {
+	_ = enc.Encode(struct {
+		dnsResult
+		TUNFailure tunIssue
+	}{TUNFailure: failure})
+}
+
 func serveDNS(out io.Writer, session string) {
 	if session != "" {
 		dir, err := os.Getwd()
@@ -239,16 +253,23 @@ func serveDNS(out io.Writer, session string) {
 					return
 				}
 				version = cmd.Version
-				var err error
-				exit, err = claimDNSExit(session, version)
-				if err != nil {
+				var failure tunIssue
+				exit, failure = claimDNSExit(session, version)
+				if failure != "" {
+					reportDNSFailure(enc, failure)
 					return
 				}
 			}
-			if version != cmd.Version || !exit.current() {
+			if cmd.Op == "update" && cmd.Version != "" && currentDNSVersion(cmd.Version) {
+				version = cmd.Version
+			}
+			if version != cmd.Version || !exit.current() || !currentDNSVersion(version) {
+				if cmd.Op == "start" {
+					reportDNSFailure(enc, issue("dnsStart", "revoked", 0, nil))
+				}
 				return
 			}
-			cmd.Config.egress = exit
+			cmd.Config.egress = exit.forVersion(version)
 		}
 		cmd.Config.Network = cmd.Network
 		cmd.Config.Routes = cmd.Routes
@@ -271,11 +292,17 @@ func serveDNS(out io.Writer, session string) {
 		// network changes and explicit cache clears.
 		changed := cmd.Op == "start" || cmd.Op == "update" || cmd.Op == "clear"
 		if changed && !withdrawDNS() {
+			if session != "" && cmd.Op == "start" {
+				reportDNSFailure(enc, issue("dnsStart", "withdraw", 0, nil))
+			}
 			return
 		}
 		switch cmd.Op {
 		case "start", "update":
 			if cmd.Network.Conflict || cmd.Canary == "" {
+				if session != "" && cmd.Op == "start" {
+					reportDNSFailure(enc, issue("dnsStart", "config", 0, nil))
+				}
 				return
 			}
 			cmd.Config.pool = &dohPool{}
@@ -287,6 +314,9 @@ func serveDNS(out io.Writer, session string) {
 				defer closeAll()
 				defer withdrawDNS()
 				if err != nil {
+					if failure, ok := err.(tunIssue); ok && session != "" {
+						reportDNSFailure(enc, failure)
+					}
 					return
 				}
 			}
@@ -313,6 +343,9 @@ func serveDNS(out io.Writer, session string) {
 			return
 		}
 		if changed && (e.cfg == nil || !publishDNS(e.cfg.Version)) {
+			if session != "" && cmd.Op == "start" {
+				reportDNSFailure(enc, issue("dnsStart", "publish", 0, nil))
+			}
 			return
 		}
 		e.mu.Lock()

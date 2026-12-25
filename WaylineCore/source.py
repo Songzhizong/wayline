@@ -11,17 +11,22 @@ import tarfile
 import tempfile
 
 
-PATCH = Path(__file__).resolve().with_name("mihomo-health-queue.patch")
+PATCHES = {
+    "common/queue/queue.go": ("dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de",
+                              Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
+    "adapter/outboundgroup/selector.go": ("db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",
+                                         Path(__file__).resolve().with_name("mihomo-selector.patch")),
+}
 
 
 def vendor(root, dest):
     subprocess.run(["go", "mod", "verify"], cwd=root, check=True)
     subprocess.run(["go", "mod", "vendor", "-o", dest], cwd=root, check=True)
     upstream = dest / "github.com/metacubex/mihomo"
-    original = upstream / "common/queue/queue.go"
-    if hashlib.sha256(original.read_bytes()).hexdigest() != "dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de":
-        sys.exit("Mihomo queue source changed; review the health queue patch.")
-    subprocess.run(["/usr/bin/patch", "-p1", "-i", PATCH], cwd=upstream, check=True)
+    for name, (digest, patch) in PATCHES.items():
+        if hashlib.sha256((upstream / name).read_bytes()).hexdigest() != digest:
+            sys.exit(f"Mihomo {name} changed. Review {patch.name}.")
+        subprocess.run(["/usr/bin/patch", "-p1", "-i", patch], cwd=upstream, check=True)
 
 
 def development_vendor():
@@ -29,7 +34,8 @@ def development_vendor():
     cache = root / ".build" / "dependencies"
     cache.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(subprocess.check_output(["go", "env", "GOVERSION"], cwd=root))
-    for path in [root / "go.mod", root / "go.sum", PATCH, Path(__file__), *sorted(root.glob("*.go"))]:
+    patches = [path for _, path in PATCHES.values()]
+    for path in [root / "go.mod", root / "go.sum", *patches, Path(__file__), *sorted(root.glob("*.go"))]:
         key.update(hashlib.sha256(path.read_bytes()).digest())
     target = cache / key.hexdigest()
     with (cache / "lock").open("a") as lock, tempfile.TemporaryDirectory(dir=cache) as scratch:
