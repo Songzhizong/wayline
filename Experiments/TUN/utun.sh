@@ -42,7 +42,9 @@ if [[ $1 == *mihomo* ]]; then
     core="$PWD/../../WaylineCore"
     (cd "$core" && GOWORK=off GOPROXY=off python3 -I source.py --vendor)
     mkdir "$work/go"
-    cp "$core/go.mod" "$core/go.sum" mihomo/*.go ../../Packages/WaylineKit/Sources/CWaylineTUN/recovery.{c,h} channel.h "$work/go/"
+    shared=../../Packages/WaylineKit/Sources/CWaylineTUN
+    cp "$core/go.mod" "$core/go.sum" mihomo/*.go channel.h \
+        "$shared"/{recovery.c,recovery.h,split.h,eligibility.h,batch.h,address.h,CRoutes.h} "$work/go/"
     ln -s "$core/vendor" "$work/go/vendor"
     source_dir=$PWD
     (
