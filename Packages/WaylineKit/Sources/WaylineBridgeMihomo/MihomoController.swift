@@ -62,6 +62,12 @@ struct MihomoController: Sendable {
     struct Event: Decodable, Sendable {
         let id: UInt64
         let code: String
+        let message: String?
+        init(id: UInt64, code: String, message: String? = nil) {
+            self.id = id
+            self.code = code
+            self.message = message
+        }
     }
 
     func events() async throws -> [Event] {

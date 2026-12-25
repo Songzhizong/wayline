@@ -375,19 +375,19 @@
         }
       }
     },
-    "仅显示已保存的应用事件。可在高级设置中开启磁盘保存。" : {
+    "可在高级设置中开启磁盘保存，并选择是否保存内核日志。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only saved application events are displayed. You can turn on disk saving in the advanced settings."
+            "value" : "Enable disk logging in Advanced settings and choose whether to include core logs."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅显示已保存的应用事件。可在高级设置中开启磁盘保存。"
+            "value" : "可在高级设置中开启磁盘保存，并选择是否保存内核日志。"
           }
         }
       }
@@ -677,40 +677,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内核已重载配置"
-          }
-        }
-      }
-    },
-    "内核报告警告，已隐藏原始内容" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kernel report warning, the original content has been hidden"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内核报告警告，已隐藏原始内容"
-          }
-        }
-      }
-    },
-    "内核报告错误，已隐藏原始内容" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the core reports an error, and the original content has been hidden"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内核报告错误，已隐藏原始内容"
           }
         }
       }

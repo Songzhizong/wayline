@@ -15,10 +15,10 @@ public final class LogDisk {
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var reads = [UUID: Progress]()
-    // Records contain only fixed-size identifiers and enums. Include submitted batches
+    // Count fixed storage and UTF-8 payloads, including submitted batches
     // until the worker finishes, independently of main-actor callback delivery.
     private let outstanding = OSAllocatedUnfairLock(initialState: 0)
-    private static let limit = min(16_384, 2 * 1024 * 1024 / MemoryLayout<AppLogRecord>.stride)
+    private static let limit = min(16_384 * MemoryLayout<AppLogRecord>.stride, 2 * 1024 * 1024)
     public private(set) var dropped = 0
     @ObservationIgnored private var unreported = 0
     @ObservationIgnored var onOverflow: ((Int) -> Void)?
@@ -48,11 +48,12 @@ public final class LogDisk {
 
     func write(_ record: AppLogRecord, preferences: AdvancedSettings) {
         configure(preferences)
-        let reserve = record.event.level.rawValue < LogLevel.warning.rawValue ? 512 : 0
-        let ceiling = Self.limit - reserve
+        let reserve = record.level.rawValue < LogLevel.warning.rawValue ? 512 : 0
+        let ceiling = Self.limit - reserve * MemoryLayout<AppLogRecord>.stride
+        let bytes = MemoryLayout<AppLogRecord>.stride + record.messageBytes
         guard outstanding.withLock({ count in
-            guard count < ceiling else { return false }
-            count += 1
+            guard count + bytes <= ceiling else { return false }
+            count += bytes
             return true
         }) else {
             dropped += 1
@@ -81,9 +82,10 @@ public final class LogDisk {
 
     private func submit(_ records: [AppLogRecord], now: Date) {
         let size = records.count
+        let bytes = records.reduce(size * MemoryLayout<AppLogRecord>.stride) { $0 + $1.messageBytes }
         queue.async { [weak self, repository, preferences, generation, outstanding] in
             let result = Result { try repository.appendLogs(records, preferences: preferences, now: now) }
-            outstanding.withLock { $0 -= size }
+            outstanding.withLock { $0 -= bytes }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == generation else { return }
                 switch result {

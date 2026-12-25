@@ -154,7 +154,7 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.storage, .advanced, "数据管理", "应用数据", "数据目录 数据占用"),
         .init(.delays, .advanced, "数据管理", "清除测速缓存", "测速记录"),
         .init(.traffic, .advanced, "数据管理", "清除流量图历史", "流量统计"),
-        .init(.logs, .advanced, "数据管理", "清除应用日志", "清除日志"),
+        .init(.logs, .advanced, "数据管理", "清除磁盘日志", "清除日志"),
 
         .init(.backup, .advanced, "备份与恢复", "创建备份", "创建数据备份 导出设置"),
         .init(.restore, .advanced, "备份与恢复", "从备份恢复", "数据备份恢复 导入设置 JSON 设置恢复"),

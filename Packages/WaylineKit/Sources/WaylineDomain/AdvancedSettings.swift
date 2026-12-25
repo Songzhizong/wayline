@@ -7,6 +7,12 @@ public struct AdvancedSettings: Codable, Equatable, Sendable {
     public var appLevel = Level.info
     public var kernelLevel = Level.info
     public var saveToDisk = false
+    // Older settings enabled application events only.
+    private var includeKernelLogs: Bool?
+    public var saveKernelLogs: Bool {
+        get { includeKernelLogs == true }
+        set { includeKernelLogs = newValue ? true : nil }
+    }
     public var retentionDays = 7
     public var maxSizeMB = 100
     public var recordConnections = false

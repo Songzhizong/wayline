@@ -132,6 +132,7 @@ extension AppSession {
                   rule: "个人规则 · 开发网站", exit: "香港 01", raw: "dial tcp 192.0.2.1:443: i/o timeout"))
         add("[TCP] example.net:443 → 东京 02", .connection, .core)
         add("[TCP] api.example.org:443 → DIRECT", .connection, .core)
+        logs.recordMihomo("[TCP] dial example.org:443 via DIRECT: i/o timeout", level: .warning, preferences: p)
     }
 }
 

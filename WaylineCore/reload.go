@@ -71,7 +71,7 @@ func (rt *localRuntime) prepare(data []byte) (*runtimePlan, int) {
 		return nil, 400
 	}
 	next := new(runtimePlan)
-	if d := checkedConfig(data, next, rt.active); d != nil {
+	if d := checkedConfigWithLogs(data, next, rt.active, &rt.events); d != nil {
 		switch d.Code {
 		case "restart_required":
 			return nil, 409

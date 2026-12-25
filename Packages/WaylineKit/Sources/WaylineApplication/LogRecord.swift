@@ -57,7 +57,30 @@ public enum LogReason: Codable, Sendable, Equatable {
 
 /// Resource IDs are for live navigation only. The disk adapter replaces them with opaque fingerprints.
 public struct AppLogRecord: Sendable {
-    public let event: ApplicationEvent
+    public enum Content: Sendable {
+        case application(ApplicationEvent)
+        case mihomo(LogLevel, String)
+    }
+    public let content: Content
+    public var level: LogLevel {
+        switch content {
+        case .application(let event): event.level
+        case .mihomo(let level, _): level
+        }
+    }
+    public var category: LogCategory {
+        switch content {
+        case .application(let event): return event.category
+        case .mihomo(_, let text):
+            if text.hasPrefix("[DNS]") { return .dns }
+            if text.hasPrefix("[TCP]") || text.hasPrefix("[UDP]") { return .connection }
+            return .system
+        }
+    }
+    var messageBytes: Int {
+        if case .mihomo(_, let message) = content { return message.utf8.count }
+        return 0
+    }
     public let date: Date
     public let session: UUID?
     public let operation: UUID?
@@ -66,7 +89,7 @@ public struct AppLogRecord: Sendable {
 
     public init(_ event: ApplicationEvent, date: Date, session: UUID?, operation: UUID?,
                 resource: UUID? = nil, reason: LogReason? = nil) {
-        self.event = event
+        content = .application(event)
         self.date = date
         self.session = session
         self.operation = operation
@@ -74,11 +97,35 @@ public struct AppLogRecord: Sendable {
         self.reason = reason
     }
 
+    // Recheck untrusted history as well as live messages. Only the core knows
+    // configured secret values. Never include free-form text in safe output.
+    private static let runtimeName = try! NSRegularExpression(pattern: #"\bwl_(?:n|c|g|p|sr|rp)_[a-f0-9]{32}\b"#)
+    private static let sensitive = try! NSRegularExpression(
+        pattern: #"(?i)pass(word|wd|phrase)|token|secret|authorization|authentication|cookie|private[-_ ]?key|pre[-_ ]?shared[-_ ]?key|api[-_ ]?key|credential|bearer\s|basic\s|-----BEGIN|://|@|[?&][^ ]+=|\b(auth|psk|uuid|pwd|pass|key)\b|[a-z0-9_+/=-]{32,}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[[:cntrl:]]|密码|令牌|私钥"#)
+
+    public init(mihomo message: String, level: LogLevel, date: Date, session: UUID) {
+        let candidate = !message.isEmpty && message.utf8.count <= 4096 ? message : "[redacted]"
+        let checked = Self.runtimeName.stringByReplacingMatches(in: candidate, range: NSRange(candidate.startIndex..., in: candidate), withTemplate: " ")
+        let safe = Self.sensitive.firstMatch(in: checked, range: NSRange(checked.startIndex..., in: checked)) == nil
+        content = .mihomo(level, safe ? candidate : "[redacted]")
+        self.date = date
+        self.session = session
+        operation = nil
+        resource = nil
+        reason = nil
+    }
+
     func entry(id: Int, link: LogLink?) -> LogEvent {
-        let message = Bundle.main.localizedLabel(event.message.description, table: "Logs") + (reason.map { " · " + $0.title } ?? "")
-        return LogEvent(id: id, date: date, source: .app, level: event.level, category: event.category,
-                        message: message, operation: operation, link: link ?? event.destination, detail: nil,
-                        session: session, resource: resource)
+        switch content {
+        case .mihomo(let level, let text):
+            return LogEvent(id: id, date: date, source: .core, level: level, category: category,
+                            message: text, operation: nil, link: nil, detail: nil, session: session, isMihomo: true)
+        case .application(let event):
+            let message = Bundle.main.localizedLabel(event.message.description, table: "Logs") + (reason.map { " · " + $0.title } ?? "")
+            return LogEvent(id: id, date: date, source: .app, level: event.level, category: event.category,
+                            message: message, operation: operation, link: link ?? event.destination, detail: nil,
+                            session: session, resource: resource)
+        }
     }
 }
 

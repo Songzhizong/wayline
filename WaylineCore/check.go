@@ -25,6 +25,10 @@ func check(data []byte) *diagnostic { return checkedConfig(data, nil, nil) }
 // Both commands validate the exact graph returned by the upstream parser.
 // The caller must still enforce the stricter local-only runtime boundary.
 func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic) {
+	return checkedConfigWithLogs(data, output, live, nil)
+}
+
+func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *eventLog) (failure *diagnostic) {
 	defer func() {
 		if recover() != nil {
 			failure = &diagnostic{Code: "parser_failed"}
@@ -87,6 +91,9 @@ func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic)
 			return &diagnostic{Code: "unsafe_runtime"}
 		}
 		output.fixed = sha256.Sum256(settings)
+	}
+	if events != nil {
+		events.protect(root)
 	}
 	var parsed *config.Config
 	var err error

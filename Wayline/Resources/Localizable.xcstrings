@@ -6815,19 +6815,19 @@
         }
       }
     },
-    "清除应用日志" : {
+    "清除磁盘日志" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clear the application log"
+            "value" : "Clear Disk Logs"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清除应用日志"
+            "value" : "清除磁盘日志"
           }
         }
       }

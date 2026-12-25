@@ -56,15 +56,18 @@ public struct LogEvent: Identifiable, Sendable {
     public internal(set) var session: UUID?
     public internal(set) var resource: UUID?
 
+    public internal(set) var isMihomo = false
+
     func repeats(_ other: Self) -> Bool {
         // Legacy records have neither operation nor resource identity.
-        if id < 0 && operation == nil { return false }
-        return session == other.session && resource == other.resource && source == other.source && level == other.level && category == other.category &&
+        if id < 0 && operation == nil && !isMihomo { return false }
+        return isMihomo == other.isMihomo && session == other.session && resource == other.resource && source == other.source && level == other.level && category == other.category &&
         message == other.message && operation == other.operation && link == other.link && detail == other.detail
     }
 
     public func line(redacted: Bool) -> String {
         let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(date)
+        let message = redacted && isMihomo ? "[Mihomo]" : self.message
         let prefix = "\(stamp) [\(level.title)] [\(source.rawValue)] [\(category.rawValue)] \(message)"
         guard !redacted, let detail else { return prefix }
         return ([prefix] + detail.fields.filter { !$0.isEmpty }).joined(separator: " · ")
@@ -146,6 +149,13 @@ public final class LogJournal {
                                   resource: target, reason: reason)
         insert(record.entry(id: revision + 1, link: link))
         if preferences.saveToDisk { disk?.write(record, preferences: preferences) }
+    }
+
+    public func recordMihomo(_ message: String, level: LogLevel, preferences: AdvancedSettings) {
+        guard level.allowed(by: preferences.kernelLevel) else { return }
+        let record = AppLogRecord(mihomo: message, level: level, date: .now, session: session)
+        insert(record.entry(id: revision + 1, link: nil))
+        if preferences.saveToDisk && preferences.saveKernelLogs { disk?.write(record, preferences: preferences) }
     }
 
     public func clear() {

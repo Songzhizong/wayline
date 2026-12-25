@@ -65,11 +65,15 @@ type localRuntime struct {
 }
 
 func runtimeConfig(data []byte) (*runtimePlan, ports, string) {
+	return runtimeConfigWithLogs(data, nil)
+}
+
+func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, string) {
 	cfg := new(runtimePlan)
 	if len(data) == 0 || len(data) > maxConfig {
 		return nil, ports{}, "invalid_input"
 	}
-	if d := checkedConfig(data, cfg, nil); d != nil {
+	if d := checkedConfigWithLogs(data, cfg, nil, events); d != nil {
 		return nil, ports{}, d.Code
 	}
 	g := cfg.General
@@ -362,7 +366,9 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	defer signal.Stop(sig)
 	done := make(chan struct{})
 	go func() { var b [1]byte; _, _ = os.Stdin.Read(b[:]); close(done) }()
-	cfg, p, code := runtimeConfig(buf)
+	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, source: buf,
+		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
+	cfg, p, code := runtimeConfigWithLogs(buf, &rt.events)
 	if code != "" {
 		return code
 	}
@@ -379,8 +385,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		p = ports{}
 		instrumentRelays(cfg.Proxies)
 	}
-	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, ports: p, source: buf,
-		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
+	rt.ports = p
 	unsubscribe := rt.events.subscribe()
 	defer unsubscribe()
 	if !delayOnly {

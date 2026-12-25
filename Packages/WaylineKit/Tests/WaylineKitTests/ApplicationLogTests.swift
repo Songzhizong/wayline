@@ -16,6 +16,43 @@ import WaylinePersistence
     }
     private var date: Date { Date(timeIntervalSince1970: 1_735_689_600) }
 
+    @Test func mihomoLocalHistoryAndSafeCopy() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = LogJournal(repository: files)
+        let disk = try #require(journal.disk)
+        var options = try JSONDecoder().decode(AdvancedSettings.self, from: JSONEncoder().encode(prefs))
+        #expect(!options.saveKernelLogs)
+        options.appLevel = .silent
+        options.kernelLevel = .warning
+        journal.recordMihomo("memory only", level: .warning, preferences: options)
+        options.saveKernelLogs = true
+        journal.recordMihomo("below threshold", level: .info, preferences: options)
+        let message = "[TCP] dial example.org:443 via wl_g_0123456789abcdef0123456789abcdef[示例节点 01]: i/o timeout"
+        journal.recordMihomo(message, level: .warning, preferences: options)
+        journal.recordMihomo(message, level: .warning, preferences: options)
+        journal.recordMihomo("connection refused", level: .warning, preferences: options)
+        #expect(LogFilter().rows(journal.events).count == 3)
+        #expect(journal.events.count == 4)
+        let secrets = ["password=fixture", "Bearer fixture", "api_token: fixture", "private-key: fixture",
+                       "-----BEGIN PRIVATE KEY-----\nfixture", "https://user:fixture@example.org"]
+        for text in secrets { journal.recordMihomo(text, level: .error, preferences: options) }
+        #expect(journal.events.suffix(secrets.count).allSatisfy { !$0.line(redacted: false).contains("fixture") })
+        let history = try await disk.history()
+        #expect(!history.skipped)
+        #expect(history.events.count == 3 + secrets.count)
+        #expect(history.events.allSatisfy { $0.source == .core && $0.isMihomo })
+        #expect(LogFilter().rows(history.events).first?.all.count == 2)
+        for event in [journal.events[1], try #require(history.events.first)] {
+            #expect(event.line(redacted: false).contains(message))
+            #expect(!event.line(redacted: true).contains("example.org"))
+            #expect(!event.line(redacted: true).contains("示例节点"))
+        }
+        let url = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(!text.contains("fixture") && !text.contains("memory only"))
+        #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
+    }
+
     @Test func orderedHistoryAndIsolation() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let journal = LogJournal(repository: files)
@@ -404,7 +441,7 @@ extension ApplicationLogTests {
         #expect(await disk.finish())
         let saved = store.records.withLock { $0 }
         #expect(saved.count + disk.dropped == 20_001)
-        #expect(saved.last?.event == .rulesFailed)
+        guard case .application(.rulesFailed) = saved.last?.content else { Issue.record("Missing urgent event"); return }
         #expect(journal.events.filter { $0.message.contains("磁盘写入积压") }.count == 1)
     }
 

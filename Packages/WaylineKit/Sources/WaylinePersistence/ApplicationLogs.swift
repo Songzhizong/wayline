@@ -99,7 +99,12 @@ extension MaintenanceFiles: AppLogRepository {
     public func appendLogs(_ records: [AppLogRecord], preferences: AdvancedSettings, now: Date) throws -> Bool {
         guard preferences.saveToDisk else { return false }
         guard preferences.isValid else { throw CocoaError(.fileWriteUnknown) }
-        let lines = try records.filter { $0.event.level.allowed(by: preferences.appLevel) }.map { try WireLine($0).encoded() }
+        let lines = try records.filter { record in
+            switch record.content {
+            case .application: record.level.allowed(by: preferences.appLevel)
+            case .mihomo: preferences.saveKernelLogs && record.level.allowed(by: preferences.kernelLevel)
+            }
+        }.map { try WireLine($0).encoded() }
         let cutoff = String(now.addingTimeInterval(-Double(preferences.retentionDays - 1) * 86400).ISO8601Format().prefix(10))
         let limit = preferences.maxSizeMB * 1024 * 1024
         return try withLogs(create: !lines.isEmpty) { files, directory in
@@ -219,8 +224,8 @@ extension MaintenanceFiles: AppLogRepository {
                 }
                 chunk.append(carry)
                 let start = offset == 0 ? 0 : (chunk.firstIndex(of: 10).map { $0 + 1 } ?? chunk.count)
-                carry = chunk.prefix(min(start, 2048))
-                if start > 2048 { skipped = true }
+                carry = chunk.prefix(min(start, WireLine.maxBytes))
+                if start > WireLine.maxBytes { skipped = true }
                 for line in chunk[start...].split(separator: 10).reversed() {
                     guard let record = reader.decode(line) else { skipped = true; continue }
                     if let before, record.date > before { continue }
@@ -241,6 +246,8 @@ extension MaintenanceFiles: AppLogRepository {
 }
 
 private struct WireLine: Codable {
+    static let maxBytes = 32 * 1024
+    let message: String?
     let v: Int
     let time, level, category: String
     let event: String
@@ -250,11 +257,19 @@ private struct WireLine: Codable {
     private static let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     init(_ record: AppLogRecord) {
-        v = 2
         time = Self.format.format(record.date)
-        event = record.event.rawValue
-        level = String(describing: record.event.level)
-        category = String(describing: record.event.category)
+        level = String(describing: record.level)
+        category = String(describing: record.category)
+        switch record.content {
+        case .application(let value):
+            v = 2
+            event = value.rawValue
+            message = nil
+        case .mihomo(_, let text):
+            v = 3
+            event = "mihomo"
+            message = text
+        }
         session = record.session ?? UUID()
         operation = record.operation ?? UUID()
         reason = record.reason
@@ -275,12 +290,19 @@ private struct WireLine: Codable {
         private let decoder = JSONDecoder()
 
         func decode(_ line: Data) -> AppLogRecord? {
-            guard line.count <= 2048 else { return nil }
+            guard line.count <= WireLine.maxBytes else { return nil }
             if line.first == 123 {
-                guard let value = try? decoder.decode(WireLine.self, from: line), value.v == 2,
-                      let event = ApplicationEvent(rawValue: value.event),
-                      value.level == String(describing: event.level), value.category == String(describing: event.category),
+                guard let value = try? decoder.decode(WireLine.self, from: line),
                       let date = parse(value.time) else { return nil }
+                if value.v == 3, value.event == "mihomo",
+                   let message = value.message, message.utf8.count <= 4096,
+                   let level = LogLevel.allCases.first(where: { String(describing: $0) == value.level }) {
+                    let record = AppLogRecord(mihomo: message, level: level, date: date, session: value.session)
+                    return value.category == String(describing: record.category) ? record : nil
+                }
+                guard value.v == 2, value.message == nil,
+                      let event = ApplicationEvent(rawValue: value.event),
+                      value.level == String(describing: event.level), value.category == String(describing: event.category) else { return nil }
                 if case .http(let code) = value.reason, !(100...599).contains(code) { return nil }
                 return AppLogRecord(event, date: date, session: value.session, operation: value.operation,
                                     resource: value.resource, reason: value.reason)

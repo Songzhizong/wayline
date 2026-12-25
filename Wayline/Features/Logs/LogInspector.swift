@@ -63,12 +63,12 @@ extension LogsView {
                     .font(theme.fonts.cardTitle).foregroundStyle(theme.colors.ink, event.level.tint(theme))
                     .lineLimit(1)
                 Spacer()
-                WaylineCopyButton(title: String(localized: "复制")) {
-                    await Task.detached(priority: .userInitiated) {
-                        row.all.map { $0.line(redacted: false) }.joined(separator: "\n")
-                    }.value
-                }.id(event.id)
-                    .buttonStyle(.waylineGhost).controlSize(.small)
+                Menu {
+                    Button(String(localized: "复制完整记录", table: "Logs")) { copy([row.id], mode: .full) }
+                    Button(String(localized: "复制脱敏记录", table: "Logs")) { copy([row.id], mode: .safe) }
+                } label: {
+                    Label(String(localized: "复制"), systemImage: "doc.on.doc")
+                }.fixedSize().controlSize(.small)
                 Divider().frame(height: 15)
                 Button(String(localized: "关闭详情", table: "Logs"), systemImage: "xmark") { selection = []; focusRequest += 1 }
                     .buttonStyle(.waylineIcon).controlSize(.small).help(String(localized: "关闭详情", table: "Logs"))
@@ -106,10 +106,10 @@ extension LogsView {
                             }
                         }
                     }.textSelection(.enabled)
-                    if let detail, !detail.raw.isEmpty {
+                    if let raw = event.isMihomo ? event.message : detail?.raw, !raw.isEmpty {
                         HStack(spacing: 14) {
                             Text("原始消息", tableName: "Logs")
-                            Text(detail.raw).monospaced().textSelection(.enabled)
+                            Text(verbatim: raw).monospaced().fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
                             .background(theme.materials.control, in: RoundedRectangle(cornerRadius: 7))
                     }

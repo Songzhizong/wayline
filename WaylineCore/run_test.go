@@ -199,13 +199,13 @@ func TestPeerLookup(t *testing.T) {
 func TestBoundedEvents(t *testing.T) {
 	var events eventLog
 	for i := 0; i < 100; i++ {
-		events.observe(log.WARNING)
+		events.observe(log.Event{LogLevel: log.WARNING, Payload: "timeout"})
 	}
-	events.observe(log.DEBUG)
-	events.observe(log.INFO)
-	events.observe(log.ERROR)
+	events.observe(log.Event{LogLevel: log.DEBUG, Payload: "lookup"})
+	events.observe(log.Event{LogLevel: log.INFO, Payload: "connected"})
+	events.observe(log.Event{LogLevel: log.ERROR, Payload: "failed"})
 	rows := events.snapshot()
-	if len(rows) != 64 || rows[0] != (coreEvent{38, "warning"}) || rows[63] != (coreEvent{101, "error"}) {
+	if len(rows) != 66 || rows[0] != (coreEvent{38, "warning", "timeout"}) || rows[63].Code != "debug" || rows[64].Code != "info" || rows[65] != (coreEvent{103, "error", "failed"}) {
 		t.Fatal("event retention or severity mismatch")
 	}
 }
@@ -347,5 +347,27 @@ func TestTUNCommandScope(t *testing.T) {
 		if claim != s.claim || version != s.version || isTUNCommand(s.command) != (s.claim != "") {
 			t.Fatal("wrong TUN scope", s.command)
 		}
+	}
+}
+
+func TestLocalLogPrivacy(t *testing.T) {
+	var events eventLog
+	_, _, code := runtimeConfigWithLogs([]byte("mode: rule\nmixed-port: 8000\nauthentication: ['example:fixture-pass']\nrules: ['MATCH,REJECT']\n"), &events)
+	if code != "" {
+		t.Fatal(code)
+	}
+	for _, payload := range []string{"rejected fixture-pass", "Authorization: Bearer example", "https://example.org/path", "password = sample", "-----BEGIN PRIVATE KEY-----\nexample", "token: example", "private_key: example"} {
+		events.observe(log.Event{LogLevel: log.WARNING, Payload: payload})
+	}
+	for _, row := range events.snapshot() {
+		if row.Message != "[redacted]" {
+			t.Fatal("credential leaked")
+		}
+	}
+	const message = "[TCP] dial wl_g_0123456789abcdef0123456789abcdef example.org:443: i/o timeout"
+	events.observe(log.Event{LogLevel: log.WARNING, Payload: message})
+	rows := events.snapshot()
+	if rows[len(rows)-1].Message != message {
+		t.Fatal("lost diagnostic")
 	}
 }

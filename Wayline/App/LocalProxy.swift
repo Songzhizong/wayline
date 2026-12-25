@@ -591,12 +591,18 @@ final class LocalProxy {
                     case .configurationReloaded: text = "内核已重载配置"
                     case .selectionChanged: text = "内核已切换策略组成员"
                     case .connectionClosed: text = "内核已处理断开请求"
-                    case .warning: text = "内核报告警告，已隐藏原始内容"
-                    case .error: text = "内核报告错误，已隐藏原始内容"
+                    case .debug, .info, .warning, .error:
+                        let level: LogLevel = switch event.kind {
+                        case .debug: .debug
+                        case .warning: .warning
+                        case .error: .error
+                        default: .info
+                        }
+                        logs.recordMihomo(event.message ?? "[redacted]", level: level,
+                                          preferences: model.settings.settings.advanced)
+                        continue
                     }
-                    logs.append(text, .system, source: .core,
-                                level: event.kind == .error ? .error : event.kind == .warning ? .warning : .info,
-                                preferences: model.settings.settings.advanced)
+                    logs.append(text, .system, source: .core, preferences: model.settings.settings.advanced)
                 }
                 if !paused { model.connections.publish(sample.rows) }
                 if failures > 0 && message == String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime") { message = nil }

@@ -9,12 +9,12 @@ enum AdvancedSection: String, CaseIterable {
 }
 
 private enum MaintenanceAction: String, Identifiable {
-    case delays = "清除测速缓存", traffic = "清除流量图历史", logs = "清除应用日志", reset = "重置全局设置"
+    case delays = "清除测速缓存", traffic = "清除流量图历史", logs = "清除磁盘日志", reset = "重置全局设置"
     var id: Self { self }
     var detail: String {
         switch self {
         case .reset: String(localized: "通用、外观、本地代理、网络接管、内核和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。", table: "Settings")
-        case .logs: String(localized: "删除磁盘上的应用日志，保留本次会话记录和订阅更新历史。", table: "Settings")
+        case .logs: String(localized: "删除磁盘上的应用和内核日志，保留本次会话记录和订阅更新历史。", table: "Settings")
         case .delays: String(localized: "移除当前会话的节点测速结果，保留节点和收藏。", table: "Settings")
         case .traffic: String(localized: "清空当前概览中的历史流量曲线，不中断代理。", table: "Settings")
         }
@@ -165,6 +165,9 @@ struct AdvancedSettingsView: View {
                 level(String(localized: "应用日志级别", table: "Settings"), \.appLevel).setting(.appLevel)
                 level(String(localized: "内核日志级别", table: "Settings"), \.kernelLevel).setting(.kernelLevel)
                 toggle(String(localized: "保存日志到磁盘", table: "Settings"), \.saveToDisk).setting(.disk)
+                if prefs.saveToDisk {
+                    toggle(String(localized: "同时保存 Mihomo 内核日志", table: "Settings"), \.saveKernelLogs)
+                }
                 if !prefs.isValid { note(String(localized: "日志参数超出范围，请将无效项恢复为默认值。", table: "Settings")) }
                 if prefs.saveToDisk || !prefs.isValid {
                     toggle(String(localized: "自动清理过期日志", table: "Settings"), \.autoCleanup).setting(.cleanup)
@@ -189,7 +192,7 @@ struct AdvancedSettingsView: View {
                 }
                 Divider()
                 toggle(String(localized: "记录连接历史", table: "Settings"), \.recordConnections).setting(.records)
-                note(String(localized: "开启后保存应用事件、原因代码和匿名关联标识，可在日志页查看磁盘历史。关闭后保留已有文件。内核和系统服务事件不写入磁盘。", table: "Settings"))
+                note(String(localized: "磁盘默认只保存应用事件。内核日志可能包含域名、IP 和节点名称。关闭保存后已有文件仍会保留。", table: "Settings"))
                 if let issue = session.logs.disk?.issue { note(issue) }
             }.disabled(store.loadError != nil)
             WaylineSettingsSection(String(localized: "本地诊断", table: "Settings"), symbol: "stethoscope", spacing: theme.metrics.small) {
@@ -271,8 +274,8 @@ struct AdvancedSettingsView: View {
                 do {
                     try await session.logs.disk?.clear()
                     refresh()
-                    self.result = .init(String(localized: "已清除磁盘上的应用日志。", table: "Settings"), .success)
-                } catch { self.result = .init(String(localized: "无法清除应用日志。", table: "Settings"), .error) }
+                    self.result = .init(String(localized: "已清除磁盘日志。", table: "Settings"), .success)
+                } catch { self.result = .init(String(localized: "无法清除磁盘日志。", table: "Settings"), .error) }
             }
             return
         case .traffic:

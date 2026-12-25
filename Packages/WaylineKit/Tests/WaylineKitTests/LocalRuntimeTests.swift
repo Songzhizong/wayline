@@ -70,6 +70,8 @@ import WaylineRuntime
 }
 
 @Test func bridgeFiltersUnknownEventCodes() {
+    let warning = MihomoBridge.event(.init(id: 16, code: "warning", message: "example.org:443 timeout"))
+    #expect(warning?.kind == .warning && warning?.message == "example.org:443 timeout")
     let known = MihomoBridge.event(.init(id: 17, code: "listeners_ready"))
     #expect(known?.kind == .listenersReady && known?.id == 17)
     #expect(MihomoBridge.event(.init(id: 18, code: "unknown")) == nil)

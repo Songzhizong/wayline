@@ -73,11 +73,13 @@ public struct RuntimeStatus: Sendable {
 
 public struct CoreEvent: Sendable {
     public enum Kind: Sendable {
-        case listenersReady, configurationReloaded, selectionChanged, connectionClosed, warning, error
+        case listenersReady, configurationReloaded, selectionChanged, connectionClosed, debug, info, warning, error
     }
     public let id: UInt64
     public let kind: Kind
-    public init(id: UInt64, kind: Kind) {
+    public let message: String?
+    public init(id: UInt64, kind: Kind, message: String? = nil) {
+        self.message = message
         self.id = id
         self.kind = kind
     }

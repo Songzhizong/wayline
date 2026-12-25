@@ -579,11 +579,13 @@ public struct MihomoBridge: CoreBridge {
         case "reload": kind = .configurationReloaded
         case "selected": kind = .selectionChanged
         case "close": kind = .connectionClosed
+        case "debug": kind = .debug
+        case "info": kind = .info
         case "warning": kind = .warning
         case "error": kind = .error
         default: return nil
         }
-        return CoreEvent(id: item.id, kind: kind)
+        return CoreEvent(id: item.id, kind: kind, message: item.message)
     }
 
     static func connectionStart(_ stamp: String) -> Date? {

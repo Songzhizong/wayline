@@ -457,7 +457,7 @@ struct LogsView: View {
                               reset: .init { filter = LogFilter() })
         } else if archived {
             WaylineEmptyState(title: String(localized: "暂无磁盘日志", table: "Logs"), symbol: "doc.text",
-                              detail: String(localized: "仅显示已保存的应用事件。可在高级设置中开启磁盘保存。", table: "Logs"),
+                              detail: String(localized: "可在高级设置中开启磁盘保存，并选择是否保存内核日志。", table: "Logs"),
                               reset: filter.period != .session ? .init { filter = LogFilter() } : nil) {
                 Button(String(localized: "日志设置", table: "Logs")) { session.navigation.show(.disk) }
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
