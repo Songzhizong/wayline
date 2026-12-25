@@ -93,8 +93,8 @@ if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYL
     done
     if [[ "${1:-}" == --software-update || "${1:-}" == --server-checks ]]; then exit; fi
 fi
-if [[ "${1:-}" == --benchmark-proxies ]]; then
-    "$work/MenuSessionTests" --benchmark-proxies
+if [[ "${1:-}" == --benchmark-proxies || "${1:-}" == --dock-reopen ]]; then
+    "$work/MenuSessionTests" "$1"
     exit
 fi
 "$work/MenuSessionTests"

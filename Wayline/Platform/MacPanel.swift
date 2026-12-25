@@ -148,8 +148,9 @@ final class MacPanel: NSObject {
         opened()
         if let window = existing {
             if window.isMiniaturized { window.deminiaturize(nil) }
-            if !NSApp.isActive || !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
-            if let sheet = window.attachedSheet, !sheet.isKeyWindow { sheet.makeKeyAndOrderFront(nil) }
+            // A Dock reopen can arrive after activation. Key status doesn't imply frontmost order.
+            window.makeKeyAndOrderFront(nil)
+            window.attachedSheet?.makeKeyAndOrderFront(nil)
         } else {
             (open ?? createWindow)?()
         }

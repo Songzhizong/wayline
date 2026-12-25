@@ -12,6 +12,10 @@ private struct MenuSessionTests {
 
     static func main() async {
         do {
+            if CommandLine.arguments.contains("--dock-reopen") {
+                dockReopen()
+                return
+            }
             if CommandLine.arguments.contains("--configuration-burst"),
                let port = Int(CommandLine.arguments[2]), let web = Int(CommandLine.arguments[3]) {
                 _ = NSApplication.shared
@@ -56,6 +60,39 @@ private struct MenuSessionTests {
             print("菜单栏会话测试失败：\(error)")
             exit(1)
         }
+    }
+
+    // Run with an AppKit event loop so the main window can remain key behind
+    // a non-key window when the Dock sends the reopen event.
+    static func dockReopen() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let session = AppSession(environment: .preview)
+        let delegate = AppDelegate()
+        delegate.session = session
+        let frame = NSRect(x: 100, y: 100, width: 400, height: 300)
+        let main = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+        let cover = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        session.panel.attach(main) { fatalError("已挂载的主窗口不应重建") }
+        app.activate(ignoringOtherApps: true)
+        main.makeKeyAndOrderFront(nil)
+        Task { @MainActor in
+            do {
+                try await waitFor("测试窗口未激活") { app.isActive && main.isKeyWindow }
+                cover.orderFront(nil)
+                guard main.isKeyWindow, app.orderedWindows.first === cover else {
+                    throw Failure("未能遮挡仍持有键盘焦点的主窗口")
+                }
+                guard !delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true),
+                      app.orderedWindows.first === main else { throw Failure("点击 Dock 未置前主窗口") }
+                print("通过：Dock 重新置前被遮挡的主窗口")
+                exit(0)
+            } catch {
+                print(error)
+                exit(1)
+            }
+        }
+        app.run()
     }
 
     static func waitFor(_ message: String, until ready: () -> Bool) async throws {
