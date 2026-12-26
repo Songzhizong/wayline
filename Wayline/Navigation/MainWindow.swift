@@ -58,8 +58,8 @@ struct MainWindow: View {
             .toolbar {
                 if page == .proxies || page == .overview {
                     WaylinePageHeader(title: page.localizedTitle, compact: proxyLayout.compactToolbar) {
-                        activeConfiguration
                         if page == .proxies {
+                            activeConfiguration
                             ProxyToolbar(model: model, compact: proxyLayout.compactToolbar,
                                          showExit: proxyLayout.inlineExit && model.mode == .global)
                         }
@@ -68,6 +68,10 @@ struct MainWindow: View {
                 if page == .overview {
                     ToolbarItem {
                         Menu("更多操作", systemImage: "ellipsis.circle") {
+                            if !model.profile.isEmpty && model.choices.contains("") {
+                                Button("取消使用并直连") { model.profile = "" }
+                                Divider()
+                            }
                             Button("查看代理") { page = .proxies }
                             Button("查看连接") { page = .connections }
                         }.menuStyle(.button)
@@ -312,7 +316,6 @@ struct MainWindow: View {
                 OverviewView(model: model, activity: activity, openRules: { page = .rules },
                              openPorts: { session.navigation.show(.ports); page = .settings },
                              openProxies: { page = .proxies }, subscriptions: subscriptions, openProfile: {
-                                 if let id = model.current?.id { subscriptions.select(id) }
                                  page = .subscriptions
                              }, openConnections: { id in model.connectionJump = id; page = .connections })
                     .pageVisible(page == .overview)

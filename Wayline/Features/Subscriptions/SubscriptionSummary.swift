@@ -43,6 +43,44 @@ struct UsageBar: View {
     }
 }
 
+/// Callers only show a ring for a valid, positive quota.
+struct SubscriptionUsageRing: View {
+    @Environment(\.wayline) private var theme
+    let usage: Subscription.Usage
+    let diameter: CGFloat
+
+    var body: some View {
+        let ratio = usage.used / usage.total
+        let large = diameter >= 70
+        let stroke: CGFloat = large ? 8 : 4
+        let tint = ratio >= 1 ? theme.colors.error : ratio >= 0.9 ? theme.colors.warning : theme.colors.accent
+        let percent = ratio.formatted(.percent.precision(.fractionLength(0)))
+        ZStack {
+            Circle().stroke(theme.materials.divider, lineWidth: stroke)
+            if ratio > 0 {
+                Circle().trim(from: 0, to: min(ratio, 1))
+                    .stroke(tint, style: .init(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            VStack(spacing: 2) {
+                Text(percent).font(diameter >= 100 ? theme.fonts.itemTitle : large ? theme.fonts.cardTitle : theme.fonts.caption.bold())
+                if large { Text("已用", tableName: "Subscriptions").font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
+            }.lineLimit(1).minimumScaleFactor(0.6).padding(stroke)
+        }
+        .frame(width: diameter, height: diameter).padding(stroke / 2 + 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("已用", tableName: "Subscriptions")).accessibilityValue(percent)
+        .help(usage.amountDescription)
+    }
+}
+
+extension Subscription.Usage {
+    var amountDescription: String {
+        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
+        return String(localized: "已用 \(used.formatted(number)) / \(total.formatted(number)) GiB", table: "Subscriptions")
+    }
+}
+
 extension Subscription {
     var updateTimeSuffix: String {
         if isLocal { return String(localized: " 导入", table: "Subscriptions") }
@@ -58,6 +96,26 @@ extension Subscription {
         guard let last = history.first else { return .init(String(localized: "尚未更新", table: "Subscriptions"), .neutral) }
         if case .unchanged = last.result { return .init(String(localized: "无变化"), .neutral) }
         return .init(String(localized: "更新成功", table: "Subscriptions"), .success)
+    }
+}
+
+struct ActiveProfileBadge: View {
+    @Environment(\.wayline) private var theme
+
+    var body: some View {
+        let metrics = theme.metrics.badge.regular
+        HStack(spacing: metrics.gap) {
+            Image(systemName: "checkmark").accessibilityHidden(true)
+            Text("使用中")
+        }
+        .font(theme.fonts.compactBody.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, theme.metrics.medium)
+        .frame(minHeight: metrics.height)
+        .background(theme.colors.action, in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isSelected)
     }
 }
 

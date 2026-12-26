@@ -586,3 +586,22 @@ public final class SubscriptionStore {
         }
     }
 }
+
+extension SubscriptionStore {
+    public struct HistoryEntry: Identifiable {
+        public var id: UUID { event.id }
+        public let name: String
+        public let local: Bool
+        public let event: Subscription.Update
+    }
+
+    public func updateHistory(source: UUID? = nil, limit: Int = .max) -> [HistoryEntry] {
+        var entries = [HistoryEntry]()
+        for item in items where source == nil || source == item.id {
+            let name = displayLabel(for: item)
+            entries += item.history.prefix(limit).map { HistoryEntry(name: name, local: item.isLocal, event: $0) }
+        }
+        entries.sort { $0.event.date > $1.event.date }
+        return Array(entries.prefix(limit))
+    }
+}

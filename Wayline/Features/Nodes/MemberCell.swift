@@ -30,7 +30,8 @@ struct MemberColumns<Delay: View>: View {
     }
 }
 
-struct MemberCell: View {
+struct MemberCell<Actions: View>: View {
+    @ViewState private var hovered = false
     @Environment(\.wayline) private var theme
     let identity: MemberIdentity
     let added: Bool
@@ -44,6 +45,7 @@ struct MemberCell: View {
     let choose: () -> Void
     let inspect: () -> Void
     let browse: (String) -> Void
+    @ViewBuilder let actions: () -> Actions
     private var member: ProxyMember { identity.member }
 
     private var metadata: some View {
@@ -66,12 +68,12 @@ struct MemberCell: View {
     }
 
     private var card: some View {
-        HStack(spacing: 10) {
-            identity.icon(29).foregroundStyle(theme.colors.accent)
+        HStack(spacing: 8) {
+            identity.icon(26).foregroundStyle(theme.colors.accent)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 4) {
                     Text(verbatim: identity.title).font(theme.fonts.label).truncationMode(.middle)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: hovered ? 24 : 0)
                     if selected {
                         Image(systemName: "checkmark.circle.fill").font(theme.fonts.rowIcon)
                             .foregroundStyle(theme.colors.accent).accessibilityHidden(true)
@@ -81,7 +83,7 @@ struct MemberCell: View {
                     metadata
                     Spacer(minLength: 0)
                     if let node = member.node {
-                        MemberDelay(node: node, nodes: nodes, speed: speed)
+                        MemberDelay(node: node, nodes: nodes, speed: speed, inline: true)
                     }
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).frame(height: 23)
             }
@@ -96,8 +98,21 @@ struct MemberCell: View {
                 memberControl.waylineListRow(selected: selected, separator: separator, radius: theme.metrics.iconRadius)
             } else {
                 memberControl.waylineCardSurface(.compact, selected: selected)
+                    .overlay(alignment: .topTrailing) {
+                        if hovered {
+                            Menu(content: actions) {
+                                Image(systemName: "ellipsis")
+                            }
+                            .menuStyle(.button).menuIndicator(.hidden)
+                            .buttonStyle(.waylineIcon).controlSize(.small)
+                            .accessibilityLabel("更多操作").help("更多操作")
+                            .padding(.top, 6).padding(.trailing, selected ? 34 : 6)
+                        }
+                    }
+                    .onHover { hovered = $0 }
             }
         }
+        .contextMenu(menuItems: actions)
     }
 
     private var memberControl: some View {

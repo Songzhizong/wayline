@@ -30,12 +30,13 @@ private struct WaylineCardSurface: ViewModifier {
         let active = selected == true
         let border = style == .dialogList ? theme.materials.dialogBorder : theme.materials.cardBorder
         let outline = active ? theme.colors.accent : tint ?? border
-        let fill = active ? theme.colors.accent.opacity(theme.metrics.list.selection) : tint?.opacity(0.12)
+        let selection = style == .standard ? theme.materials.accentWash : theme.colors.accent.opacity(theme.metrics.list.selection)
+        let fill = active ? selection : tint?.opacity(0.12)
         // A single layout root lets LazyVGrid skip offscreen cells during large jumps.
         ZStack {
             if style == .list || style == .dialogList {
                 content.clipShape(shape)
-            } else if selected != nil {
+            } else if style == .compact && selected != nil {
                 content.modifier(CardInteraction(shape: shape))
             } else {
                 content

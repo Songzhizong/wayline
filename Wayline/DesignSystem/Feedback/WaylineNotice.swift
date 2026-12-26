@@ -22,12 +22,16 @@ struct WaylineNotice<Actions: View>: View {
     private let actions: Actions
 
     init(_ message: String, kind: Kind = .warning, title: String? = nil, inline: Bool = false,
-         @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+         @ViewBuilder actions: () -> Actions) {
         self.message = message
         self.title = title
         self.kind = kind
         self.inline = inline
         self.actions = actions()
+    }
+
+    init(_ message: String, kind: Kind = .warning, title: String? = nil, inline: Bool = false) where Actions == EmptyView {
+        self.init(message, kind: kind, title: title, inline: inline) { EmptyView() }
     }
 
     func dismissible(_ action: @escaping () -> Void) -> Self {

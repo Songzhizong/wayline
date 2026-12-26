@@ -9,9 +9,9 @@ extension MemberIdentity {
 
 extension MemberDelay {
     init(node: ProxyNode, nodes: NodesViewModel, speed: KernelSettings.SpeedTest,
-         untested: String = "—", compact: Bool = false) {
+         untested: String = "—", compact: Bool = false, inline: Bool = false) {
         self.init(text: nodes.delayText(node.id, untested: untested),
-                  level: nodes.latencyLevel(node.id, speed: speed), compact: compact)
+                  level: nodes.latencyLevel(node.id, speed: speed), compact: compact, inline: inline)
     }
 }
 

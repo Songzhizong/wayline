@@ -65,6 +65,11 @@ struct SubscriptionForm: View {
                         WaylineSettingsRow(title: String(localized: "更新间隔"), symbol: "clock", width: .short) {
                             IntervalPicker(hours: $hours)
                         }.disabled(!automatic).opacity(automatic ? 1 : 0.55)
+                        if let next = original?.item.nextUpdate, automatic, hours == original?.item.hours {
+                            Divider()
+                            WaylineInfoRow(String(localized: "下次更新", table: "Subscriptions"), value: subscriptionTime(next))
+                                .padding(.vertical, 8)
+                        }
                     }
                 }
             }

@@ -13,7 +13,19 @@ extension Dictionary where Key == String {
 
 /// Presentation only. Never persist names in session state or expose endpoint credentials.
 public struct ConfigurationCatalog: Identifiable, Sendable {
-    /// Identifies this immutable in-memory projection, including labels and overrides.
+    /// Counts for the source library include every row, even those unavailable as routing targets.
+    public struct Summary: Codable, Equatable, Sendable {
+        public let nodes, groups, rules, notices: Int
+
+        init(_ document: SourceDocument) {
+            nodes = document[.nodes].count
+            groups = document[.groups].count
+            rules = document[.rules].count
+            notices = document.notices.count
+        }
+    }
+
+    public let summary: Summary
     public let snapshotID = UUID()
     public let id: UUID
     public let label: String
@@ -67,6 +79,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
     }
 
     public init(_ doc: SourceDocument, label: String) {
+        summary = Summary(doc)
         id = doc.id
         version = doc.version
         overrideDigest = doc.overrideDigest
@@ -428,7 +441,7 @@ extension ConfigurationCatalog {
 }
 
 extension ConfigurationCatalog {
-    // Only the fields used by the menu and cross-configuration checks. Never serialize a SourceDocument.
+    // Store only the presentation index. Never serialize a SourceDocument.
     package struct Index: Codable {
         struct Group: Codable {
             let id: Int
@@ -436,6 +449,7 @@ extension ConfigurationCatalog {
             let fields: [String: String]
         }
         let overrideDigest: Data?
+        let summary: Summary
         let savedLinks: ConfigurationLinks
         let enabled: Bool
         let nodes, ownedNodes: [ProxyNode]
@@ -448,7 +462,7 @@ extension ConfigurationCatalog {
     }
 
     package var index: Index {
-        Index(overrideDigest: overrideDigest, savedLinks: savedLinks, enabled: links == savedLinks, nodes: nodes,
+        Index(overrideDigest: overrideDigest, summary: summary, savedLinks: savedLinks, enabled: links == savedLinks, nodes: nodes,
               ownedNodes: ownedNodes, dependencies: dependencies, providerOrder: providerOrder,
               ruleSets: ruleSets, providers: providers,
               groups: definitions.map { .init(id: $0.id, title: $0.title, type: $0.type, fields: $0.values) },
@@ -460,6 +474,7 @@ extension ConfigurationCatalog {
         self.version = version
         self.label = label
         self.revision = revision
+        summary = index.summary
         overrideDigest = index.overrideDigest
         savedLinks = index.savedLinks
         links = index.enabled ? savedLinks : ConfigurationLinks()

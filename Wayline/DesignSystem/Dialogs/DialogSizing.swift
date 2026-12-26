@@ -50,6 +50,7 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
     @ViewState private var footerHeight: CGFloat = 49
 
     let size: DialogSize
+    var surfaceTint: Color? = nil
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footer: () -> Footer
@@ -84,6 +85,7 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
         .frame(width: size.width(m))
         .frame(maxHeight: limit)
         .background(DialogSizer(height: fullHeight ? limit : min(limit, chrome + measured)))
+        .background { surfaceTint }
         .dialogSurface()
     }
 }

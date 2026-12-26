@@ -27,8 +27,10 @@ struct NodeForm: View {
     private var tls: Bool { settings.secure(values) }
     private var token: Bool { tokenMode ?? !(values["token"] ?? "").isEmpty }
     private var network: String { values["network"] ?? "" }
-    private let names = ["trojan": "Trojan", "ss": "Shadowsocks", "vmess": "VMess", "vless": "VLESS",
+    nonisolated static let protocolNames = ["trojan": "Trojan", "ss": "Shadowsocks", "vmess": "VMess", "vless": "VLESS",
                          "hysteria2": "Hysteria 2", "tuic": "TUIC", "socks5": "SOCKS5", "http": "HTTP", "anytls": "AnyTLS"]
+
+    private var names: [String: String] { Self.protocolNames }
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { values[key] ?? "" }, set: { next in

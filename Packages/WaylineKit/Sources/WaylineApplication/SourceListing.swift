@@ -1,6 +1,20 @@
 import Foundation
 import WaylineDomain
 
+public extension SourceRow {
+    var displayPort: String {
+        guard let value = values["port"], let port = UInt16(value), port > 0 else { return "—" }
+        return String(port)
+    }
+}
+
+public extension SourceDocument {
+    func displayServer(_ row: SourceRow) -> String {
+        guard let host = row.values["server"], !host.isEmpty else { return "—" }
+        return hidesName(host) || host.contains("@") ? "••••" : host
+    }
+}
+
 /// A filtered view of a single snapshot. Keep row IDs in merged order for editing.
 public struct SourceListing: Sendable {
     public enum Scope: Sendable { case all, original, custom, removed, prepend, append }
@@ -50,7 +64,9 @@ public struct SourceListing: Sendable {
                 guard type.isEmpty || category == type else { continue }
                 guard query.isEmpty || row.title.localizedCaseInsensitiveContains(query) ||
                         (kind != .rules && (category.localizedCaseInsensitiveContains(query) ||
-                                            row.detail.localizedCaseInsensitiveContains(query))) else { continue }
+                                            row.detail.localizedCaseInsensitiveContains(query))) ||
+                        (kind == .nodes && (document.displayServer(row).localizedCaseInsensitiveContains(query) ||
+                                            row.displayPort.contains(query))) else { continue }
                 rows.append(row)
             }
             if kind == .rules && scope != .removed && last != row.origin {

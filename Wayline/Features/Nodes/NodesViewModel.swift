@@ -70,6 +70,21 @@ final class NodesViewModel {
         return tested.contains(id) ? String(localized: "超时") : untested
     }
 
+    enum MeasurementStatus { case normal, slow, timeout, failure }
+
+    func measurementStatus(_ id: String, speed: KernelSettings.SpeedTest) -> MeasurementStatus? {
+        guard tested.contains(id), !pending.contains(id) else { return nil }
+        switch latencyLevel(id, speed: speed) {
+        case .fast: return .normal
+        case .medium, .slow: return .slow
+        case .unavailable:
+            let timeout = skipped.contains(id) ? connections[id] == .timedOut : !failed.contains(id)
+            return timeout ? .timeout : .failure
+        case nil:
+            return skipped.contains(id) && connections[id]?.positive == true ? .normal : nil
+        }
+    }
+
     struct MeasurementSummary {
         var normal = 0
         var slow = 0
@@ -80,25 +95,21 @@ final class NodesViewModel {
         var count: Int { normal + slow + timeouts + failures }
     }
 
-    func summary(for targets: some Sequence<ProxyNode>, speed: KernelSettings.SpeedTest) -> MeasurementSummary {
+    func summary(for targets: some Sequence<ProxyNode>, speed: KernelSettings.SpeedTest,
+                 retryScope: MeasurementStatus? = nil) -> MeasurementSummary {
         var result = MeasurementSummary()
-        let tested = self.tested
         guard !tested.isEmpty else { return result }
-        for node in targets where tested.contains(node.id) {
+        for node in targets {
             let id = node.id
-            switch latencyLevel(id, speed: speed) {
-            case .fast: result.normal += 1
-            case .medium, .slow: result.slow += 1
-            case .unavailable:
-                if skipped.contains(id) ? connections[id] == .timedOut : !failed.contains(id) {
-                    result.timeouts += 1
-                } else {
-                    result.failures += 1
-                }
+            guard let status = measurementStatus(id, speed: speed) else { continue }
+            switch status {
+            case .normal: result.normal += 1
+            case .slow: result.slow += 1
+            case .timeout: result.timeouts += 1
+            case .failure: result.failures += 1
+            }
+            if (status == .timeout || status == .failure) && (retryScope == nil || status == retryScope) {
                 result.retry.append(node)
-            case nil:
-                guard !pending.contains(id), skipped.contains(id), connections[id]?.positive == true else { continue }
-                result.normal += 1
             }
             if let date = testedAt[id], date > (result.latest ?? .distantPast) { result.latest = date }
         }

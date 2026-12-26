@@ -134,3 +134,17 @@ private func snapshot(_ text: String = "rules: ['MATCH,DIRECT']", indexed: Bool 
     #expect(repaired[.proxyProviders].last?.values["proxy"] == "Exit")
     #expect(repaired[.ruleProviders].last?.values["proxy"] == "Select")
 }
+
+@Test func sourceNodeSearchUsesOnlyDisplayedEndpoints() async throws {
+    let document = try snapshot("""
+    proxies:
+      - {name: A, type: http, server: login.example.org, port: 8443}
+      - {name: B, type: http, server: 'user@hidden.example.org', port: 8080}
+    """)
+    #expect(document.displayServer(document[.nodes][0]) == "login.example.org")
+    #expect(document.displayServer(document[.nodes][1]) == "••••")
+    for query in ["LOGIN.example", "8443", "hidden.example"] {
+        let result = try await SourceListing.make(document, kind: .nodes, scope: .all, type: "", query: query)
+        #expect(result.rows.map(\.title) == (query == "hidden.example" ? [] : ["A"]))
+    }
+}

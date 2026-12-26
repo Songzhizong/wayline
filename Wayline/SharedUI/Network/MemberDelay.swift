@@ -6,18 +6,20 @@ struct MemberDelay: View {
     let text: String
     let level: KernelSettings.SpeedTest.LatencyLevel?
     var compact = false
+    var inline = false
 
     var body: some View {
         let color = theme.colors.latencyColor(level)
         let solid = level == .unavailable
+        let plain = level == nil || (inline && !solid)
         let metrics = theme.metrics.badge[compact ? .compact : .regular]
         Text(verbatim: text)
             .font((compact ? theme.fonts.caption : theme.fonts.compactBody).weight(.semibold)).monospacedDigit()
             .foregroundStyle(solid ? Color.white : color)
-            .padding(.horizontal, level == nil ? 0 : metrics.latencyInset)
+            .padding(.horizontal, plain ? 0 : metrics.latencyInset)
             .frame(height: metrics.latencyHeight)
             .background(solid ? Color(nsColor: KernelSettings.SpeedTest.LatencyLevel.unavailable.menuFill)
-                : color.opacity(level == nil ? 0 : theme.metrics.badge.fill), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                : color.opacity(plain ? 0 : theme.metrics.badge.fill), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
             .fixedSize()
     }
 }

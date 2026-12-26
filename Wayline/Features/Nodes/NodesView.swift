@@ -12,6 +12,7 @@ struct NodesView: View {
     let browse: (String) -> Void
     var personalCommands: AnyView?
     @ViewState private var filter = MemberFilter()
+    @ViewState private var status: NodesViewModel.MeasurementStatus?
     @ViewState private var detail: ProxyMember?
     @ViewState private var locateSelection = false
     @ViewState private var filteredRows: FilteredRows?
@@ -26,14 +27,17 @@ struct NodesView: View {
         let group: ProxyGroup
         let filter: MemberFilter
         let delays: [String: Int]
+        let matchingIDs: Set<String>?
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.group === rhs.group && lhs.filter == rhs.filter && lhs.delays == rhs.delays
+            lhs.group === rhs.group && lhs.filter == rhs.filter && lhs.delays == rhs.delays &&
+                lhs.matchingIDs == rhs.matchingIDs
         }
     }
 
     private struct FilteredRows: Sendable {
         let request: FilterRequest
+        let scope: [ProxyMember]
         let members: [ProxyMember]
         let ids: Set<String>
         let nodeCount: Int
@@ -42,15 +46,27 @@ struct NodesView: View {
             self.request = request
             let group = request.group
             let ordered = request.filter.order == .original ? group.displayMembers : group.members
-            members = try request.filter.apply(to: ordered, delays: request.delays, checkCancellation: Task.checkCancellation)
+            scope = try request.filter.apply(to: ordered, delays: request.delays, checkCancellation: Task.checkCancellation)
+            if let matchingIDs = request.matchingIDs {
+                members = scope.filter { matchingIDs.contains($0.id) }
+            } else {
+                members = scope
+            }
             ids = Set(members.lazy.map(\.id))
             nodeCount = members.lazy.compactMap(\.node).count
         }
     }
 
     var body: some View {
-        let request = filter == MemberFilter() ? nil : FilterRequest(group: group, filter: filter,
-            delays: filter.order == .latency ? model.nodes.sortingDelays : [:])
+        // Keep a filtered batch in place until the last result is published, just like latency sorting.
+        let matchingIDs = status.map { status in
+            let nodes = model.nodes
+            if nodes.measuring { return filteredRows?.request.matchingIDs ?? [] }
+            let thresholds = speed
+            return nodes.tested.filter { nodes.measurementStatus($0, speed: thresholds) == status }
+        }
+        let request = filter == MemberFilter() && status == nil ? nil : FilterRequest(group: group, filter: filter,
+            delays: filter.order == .latency ? model.nodes.sortingDelays : [:], matchingIDs: matchingIDs)
         // Keep the grid mounted while a new query is running. Only settled
         // results can be selected, measured, or used as a scroll target.
         let result = request != nil && filteredRows?.request.group === group ? filteredRows : nil
@@ -67,7 +83,8 @@ struct NodesView: View {
                     WaylineNotice(message, kind: .error).dismissible { self.message = nil }
                         .padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.small)
                 }
-                MemberMeasurements(nodes: model.nodes, members: members, speed: speed, measure: measure)
+                MemberMeasurements(nodes: model.nodes, members: result?.scope ?? group.displayMembers, speed: speed,
+                                   measure: measure, controls: .init(status: $status, order: $filter.order))
                     .padding(.horizontal, theme.metrics.large)
                     .disabled(loading && !model.nodes.measuring)
                 if group.mode == .select && choice == nil && !group.members.isEmpty {
@@ -82,6 +99,7 @@ struct NodesView: View {
             }
             .onChange(of: group.id) {
                 filter = MemberFilter()
+                status = nil
                 message = nil
                 detail = nil
                 locateSelection = false
@@ -129,29 +147,32 @@ struct NodesView: View {
                                    manual: group.mode == .select, nodes: model.nodes,
                                    speed: speed,
                                    choose: { model.select(member, in: group, using: snapshot) },
-                                   inspect: { detail = member }, browse: browse)
-                        .id(member.id)
-                        .contextMenu {
-                            if group.mode == .select {
-                                Button(String(localized: "选用此成员", table: "Nodes")) { model.select(member, in: group, using: snapshot) }
-                            }
-                            if case .group(let child, _) = member {
-                                Button("查看策略组") { browse(child) }
-                            }
-                            if let node = member.node {
-                                Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
-                            }
-                            if member != .direct && member != .reject, let id = model.globalID(for: member) {
-                                Button("设为全局出口") {
-                                    model.chooseExit(id, for: snapshot.profile, from: snapshot.profile)
-                                }.disabled(!route.resolve(id).usable)
-                            }
-                            Button("查看详情") { detail = member }
+                                   inspect: { detail = member }, browse: browse) {
+                            memberActions(member)
                         }
+                        .id(member.id)
                     }
                 }.padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.large)
             }
         }
+    }
+
+    @ViewBuilder private func memberActions(_ member: ProxyMember) -> some View {
+        if group.mode == .select {
+            Button(String(localized: "选用此成员", table: "Nodes")) { model.select(member, in: group, using: snapshot) }
+        }
+        if case .group(let child, _) = member {
+            Button("查看策略组") { browse(child) }
+        }
+        if let node = member.node {
+            Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
+        }
+        if member != .direct && member != .reject, let id = model.globalID(for: member) {
+            Button("设为全局出口") {
+                model.chooseExit(id, for: snapshot.profile, from: snapshot.profile)
+            }.disabled(!route.resolve(id).usable)
+        }
+        Button("查看详情") { detail = member }
     }
 
     private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool) -> some View {
@@ -187,7 +208,7 @@ struct NodesView: View {
                 personalCommands
                 FavoriteCommands(model: model, data: snapshot, group: group)
                 Divider()
-                Button("清除筛选") { filter = MemberFilter() }
+                Button("清除筛选") { clearFilters(); filter.order = .original }
             } label: {
                 Image(systemName: "ellipsis")
             }.menuStyle(.button)
@@ -206,7 +227,7 @@ struct NodesView: View {
                 identity.icon(19)
                 Text(verbatim: identity.title(in: group)).fontWeight(.medium).truncationMode(.middle)
                 if let node = choice.node {
-                    MemberDelay(node: node, nodes: model.nodes, speed: speed)
+                    MemberDelay(node: node, nodes: model.nodes, speed: speed, inline: true)
                 }
                 Image(systemName: hidden ? "line.3.horizontal.decrease.circle" : "scope")
                     .foregroundStyle(theme.colors.accent).fixedSize()
@@ -218,6 +239,7 @@ struct NodesView: View {
     }
 
     private func clearFilters() {
+        status = nil
         filter.query = ""
         filter.transport = nil
         filter.source = nil

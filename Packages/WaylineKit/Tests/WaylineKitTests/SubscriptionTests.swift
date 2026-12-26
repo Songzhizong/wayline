@@ -34,3 +34,16 @@ import WaylineMock
     #expect(store.selected?.history.count == items[0].history.count + 1)
     #expect(store.selected?.history.first?.automatic == true)
 }
+
+@Test @MainActor func sourceHistoryMergesAndScopesUpdates() {
+    var items = MockEngine.subscriptions()
+    items[1].name = items[0].name
+    let store = SubscriptionStore(items: items) { _ in .timeout }
+    let recent = store.updateHistory(limit: 3)
+    #expect(recent.map(\.id) == [items[0].history[0].id, items[1].history[0].id, items[1].history[1].id])
+    #expect(recent.map(\.name) == [store.displayLabel(for: items[0]), store.displayLabel(for: items[1]), store.displayLabel(for: items[1])])
+    #expect(store.updateHistory(source: items[1].id).map(\.event) == items[1].history)
+    store.remove(items[1].id)
+    #expect(store.updateHistory(source: items[1].id).isEmpty)
+    #expect(store.updateHistory().first?.name == items[0].name)
+}

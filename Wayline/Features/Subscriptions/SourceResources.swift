@@ -18,6 +18,16 @@ enum SourceTab: String, CaseIterable {
 }
 
 extension ResourceKind {
+    var itemTitle: String {
+        switch self {
+        case .nodes: String(localized: "节点", table: "Subscriptions")
+        case .groups: String(localized: "策略组", table: "Subscriptions")
+        case .rules: String(localized: "规则", table: "Subscriptions")
+        case .proxyProviders: String(localized: "代理集合", table: "Subscriptions")
+        case .ruleProviders: String(localized: "规则集", table: "Subscriptions")
+        }
+    }
+
     var tab: SourceTab {
         switch self {
         case .nodes: .nodes
@@ -38,11 +48,28 @@ extension ResourceKind {
     }
 }
 
+extension SourceTab {
+    static let sections: [Self] = [.nodes, .groups, .rules, .raw]
+    var symbol: String { kind?.symbol ?? "chevron.left.forwardslash.chevron.right" }
+
+    func cardTitle(compact: Bool) -> String {
+        compact && self == .groups ? String(localized: "profiles.groups.short", defaultValue: "Groups", table: "Subscriptions") : localizedTitle
+    }
+
+    func cardCount(_ summary: ConfigurationCatalog.Summary?) -> String? {
+        switch self {
+        case .nodes: summary?.nodes.formatted()
+        case .groups: summary?.groups.formatted()
+        case .rules: summary?.rules.formatted()
+        default: nil
+        }
+    }
+}
+
 struct SourceNavigation: View {
     @Binding var tab: SourceTab
-
     let document: SourceDocument?
-    private let sections: [SourceTab] = [.overview, .nodes, .groups, .rules, .raw]
+    let compact: Bool
 
     private var section: SourceTab {
         switch tab {
@@ -54,17 +81,18 @@ struct SourceNavigation: View {
 
     private func title(_ value: SourceTab) -> String {
         guard let kind = value.kind, let document else { return value.localizedTitle }
-        return value.localizedTitle + "  " + document[kind].count.formatted()
+        return value.localizedTitle + " " + document[kind].count.formatted()
     }
 
     var body: some View {
         let selection = Binding(get: { section }, set: { tab = $0 })
-        WaylineSegments(title: String(localized: "配置内容", table: "Subscriptions"), values: sections, selection: selection) { title($0) }
-        if section == .nodes || section == .rules {
-            let entries: [SourceTab] = section == .nodes ? [.nodes, .proxyProviders] : [.rules, .ruleProviders]
-            WaylinePicker(title: String(localized: "配置内容", table: "Subscriptions"), selection: $tab,
-                          choices: entries.map { ($0, title($0)) }, style: .compact)
-        }
+        WaylineSegments(title: String(localized: "配置内容", table: "Subscriptions"),
+                        values: SourceTab.sections, selection: selection, label: title) { value in
+            HStack(spacing: 7) {
+                if !compact { Image(systemName: value.symbol).foregroundStyle(Color.accentColor) }
+                Text(title(value))
+            }
+        }.controlSize(.large)
     }
 }
 
@@ -142,6 +170,7 @@ struct ResourceList: View {
     let kind: ResourceKind
     let open: (SourceAction) -> Void
     let apply: (SourceChange) -> Void
+    @Binding var tab: SourceTab
     @Binding var collapsed: [SourceListing.Block.ID: Bool]
     @ViewState private var pages: [SourceListing.Block.ID: Int] = [:]
     private let pageSize = 100
@@ -164,6 +193,7 @@ struct ResourceList: View {
     private var typeChoices: [(String, String)] {
         [("", String(localized: "全部类型"))] + (listing?.types ?? []).map { type in
             switch kind {
+            case .nodes: (type, NodeForm.protocolNames[type] ?? type)
             case .groups: (type, GroupSettings.labels[type] ?? type)
             case .proxyProviders: (type, ProxyProviderSettings.labels[type] ?? String(localized: "未知"))
             default: (type, type)
@@ -175,65 +205,33 @@ struct ResourceList: View {
         rules ? [.all, .prepend, .original, .append, .removed] : [.all, .original, .custom, .removed]
     }
 
+    @ViewState private var inspected: SourceRow?
+    private var current: SourceRow? { loadedKey == key ? inspected : nil }
+
     var body: some View {
-        VStack(spacing: theme.metrics.medium) {
-            WaylineCard {
-                VStack(spacing: theme.metrics.small) {
-                    WaylineFilterBar {
-                        WaylineSearchField(title: String(localized: "搜索\(name)", table: "Subscriptions"), query: $query).waylineFilterSearch()
-                        if editable && !document.local {
-                            WaylinePicker(title: String(localized: "资源范围", table: "Subscriptions"), selection: $scope, choices: options.map {
-                                ($0, $0 == .all && rules ? String(localized: "全部规则", table: "Subscriptions") : $0.label)
-                            }, fillsWidth: false).fixedSize()
-                        }
-                        if kind == .ruleProviders {
-                            WaylineFilterMenu(title: behavior.isEmpty && filter.isEmpty ? String(localized: "全部类型") : String(localized: "已筛选"), style: .standard) {
-                                Picker(String(localized: "来源类型", table: "Subscriptions"), selection: $filter) {
-                                    Text("全部类型").tag("")
-                                    ForEach(listing?.types ?? [], id: \.self) { Text(RuleProviderSettings.labels[$0] ?? $0).tag($0) }
-                                }.pickerStyle(.inline)
-                                Divider()
-                                Picker("匹配方式", selection: $behavior) {
-                                    Text("全部匹配方式", tableName: "Subscriptions").tag("")
-                                    ForEach(RuleProviderSettings.behaviors, id: \.self) { Text(RuleProviderSettings.labels[$0] ?? $0).tag($0) }
-                                }.pickerStyle(.inline)
-                            }.fixedSize()
-                        } else {
-                            WaylinePicker(title: String(localized: "类型"), selection: $filter, choices: typeChoices,
-                                          fillsWidth: false).frame(maxWidth: 130)
-                        }
-                        if filtered { WaylineClearFilters(reset: clearFilters) }
-                        if editable && scope != .removed {
-                            Button(String(localized: "添加\(name)", table: "Subscriptions"), systemImage: "plus") { open(.record(kind, nil, copy: false)) }
-                                .buttonStyle(.waylineSecondary).controlSize(.regular)
-                        }
-                    }
-                    if loadedKey == key, !selected.isEmpty || scope == .removed {
-                        HStack {
-                            Text("已选 \(selected.count) 项", tableName: "Subscriptions")
-                            Spacer()
-                            if scope == .removed {
-                                Button(String(localized: "恢复所选", table: "Subscriptions")) { apply(.restore(kind, selected)) }.disabled(selected.isEmpty)
-                                    .buttonStyle(.waylineSecondary).controlSize(.small)
-                                Button(String(localized: "全部恢复", table: "Subscriptions")) {
-                                    apply(.restore(kind, Set((document.removed[kind] ?? []).indices)))
-                                }.disabled(listing?.rows.isEmpty != false || !filter.isEmpty || !query.isEmpty || !behavior.isEmpty)
-                                    .buttonStyle(.waylineSecondary).controlSize(.small)
-                            } else {
-                                Button(batchTitle, role: .destructive) { open(.delete(kind, selected)) }
-                                    .buttonStyle(.waylineSecondary).controlSize(.small)
-                            }
-                        }
-                    }
+        GeometryReader { frame in
+            let wide = frame.size.width >= 880
+            let width = min(350, max(300, frame.size.width * 0.34))
+            HStack(alignment: .top, spacing: theme.metrics.medium) {
+                table(width: frame.size.width - (wide && current != nil ? width + theme.metrics.medium : 0))
+                if wide, let current {
+                    inspector(current).frame(width: width)
                 }
             }
-            results
+            .overlay(alignment: .trailing) {
+                if !wide, let current {
+                    inspector(current).frame(width: width)
+                        .background(theme.colors.page, in: RoundedRectangle(cornerRadius: theme.metrics.cardRadius))
+                        .shadow(color: .black.opacity(0.14), radius: 8, x: -3)
+                }
+            }
         }
         .sheet(item: $managing) { group in MembershipEditor(model: model, document: document, group: group) }
         .task(id: token) {
             if rules { nodeTargets = Set(RuleChoices(document).nodes) }
         }
         .task(id: key) {
+            inspected = nil
             selected = []
             searchCollapsed = [:]
             if loadedKey.prefix(3) != key.prefix(3) { pages = [:] }
@@ -251,7 +249,139 @@ struct ResourceList: View {
         }
     }
 
-    @ViewBuilder private var results: some View {
+    private func inspector(_ row: SourceRow) -> some View {
+        SourceInspector(document: document, kind: kind, row: row, editable: editable, open: open,
+                        close: { inspected = nil }, manage: { managing = row })
+            .id(row.id)
+    }
+
+    private func table(width: CGFloat) -> some View {
+        let detailed = width >= 725
+        return WaylineCard(height: .fill) {
+            controls
+            if kind == .nodes { nodeHeader(detailed: detailed) }
+            WaylineScrollView {
+                results(detailed: detailed)
+            }.frame(maxHeight: .infinity)
+            if let listing, loadedKey == key {
+                theme.listDivider
+                Text("共 \(listing.rows.count) 项", tableName: "Subscriptions")
+                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+            }
+        }
+    }
+
+    @ViewBuilder private var listPicker: some View {
+        if kind != .groups {
+            let entries: [SourceTab] = (rules || kind == .ruleProviders) ? [.rules, .ruleProviders] : [.nodes, .proxyProviders]
+            WaylinePicker(title: String(localized: "配置内容", table: "Subscriptions"), selection: $tab,
+                          choices: entries.map { entry in
+                let label = entry == .nodes ? String(localized: "节点列表", table: "Subscriptions") : entry.localizedTitle
+                let count = entry.kind.map { document[$0].count } ?? 0
+                return (entry, entry == entries.first ? label : label + " " + count.formatted())
+            }, fillsWidth: false).fixedSize()
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: theme.metrics.small) {
+            WaylineFilterBar {
+                listPicker
+                WaylineSearchField(title: String(localized: "搜索\(name)", table: "Subscriptions"), query: $query).waylineFilterSearch()
+                if editable && !document.local {
+                    WaylinePicker(title: String(localized: "资源范围", table: "Subscriptions"), selection: $scope, choices: options.map {
+                        ($0, $0 == .all && rules ? String(localized: "全部规则", table: "Subscriptions") : $0.label)
+                    }, fillsWidth: false).fixedSize()
+                }
+                if kind == .ruleProviders {
+                    WaylineFilterMenu(title: behavior.isEmpty && filter.isEmpty ? String(localized: "全部类型") : String(localized: "已筛选"), style: .standard) {
+                        Picker(String(localized: "来源类型", table: "Subscriptions"), selection: $filter) {
+                            Text("全部类型").tag("")
+                            ForEach(listing?.types ?? [], id: \.self) { Text(RuleProviderSettings.labels[$0] ?? $0).tag($0) }
+                        }.pickerStyle(.inline)
+                        Divider()
+                        Picker("匹配方式", selection: $behavior) {
+                            Text("全部匹配方式", tableName: "Subscriptions").tag("")
+                            ForEach(RuleProviderSettings.behaviors, id: \.self) { Text(RuleProviderSettings.labels[$0] ?? $0).tag($0) }
+                        }.pickerStyle(.inline)
+                    }.fixedSize()
+                } else {
+                    WaylinePicker(title: String(localized: "类型"), selection: $filter, choices: typeChoices,
+                                  fillsWidth: false).frame(maxWidth: 130)
+                }
+                if filtered { WaylineClearFilters(reset: clearFilters) }
+                Button(String(localized: "资源详情", table: "Subscriptions"), systemImage: "sidebar.right") {
+                    inspected = current == nil ? listing?.rows.first : nil
+                }.buttonStyle(.waylineIcon).controlSize(.regular)
+                    .disabled(loadedKey != key || (current == nil && listing?.rows.first == nil))
+                    .help(String(localized: "资源详情", table: "Subscriptions"))
+            }
+            if loadedKey == key, !selected.isEmpty || scope == .removed {
+                HStack {
+                    Text("已选 \(selected.count) 项", tableName: "Subscriptions")
+                    Spacer()
+                    if scope == .removed {
+                        Button(String(localized: "恢复所选", table: "Subscriptions")) { apply(.restore(kind, selected)) }.disabled(selected.isEmpty)
+                            .buttonStyle(.waylineSecondary).controlSize(.small)
+                        Button(String(localized: "全部恢复", table: "Subscriptions")) {
+                            apply(.restore(kind, Set((document.removed[kind] ?? []).indices)))
+                        }.disabled(listing?.rows.isEmpty != false || !filter.isEmpty || !query.isEmpty || !behavior.isEmpty)
+                            .buttonStyle(.waylineSecondary).controlSize(.small)
+                    } else {
+                        Button(batchTitle, role: .destructive) { open(.delete(kind, selected)) }
+                            .buttonStyle(.waylineSecondary).controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private func nodeHeader(detailed: Bool) -> some View {
+        WaylineTableHeader {
+            HStack(spacing: theme.metrics.small) {
+                if editable {
+                    Toggle(String(localized: "全选", table: "Subscriptions"), isOn: Binding(get: {
+                        !selected.isEmpty && selected.count == listing?.rows.count
+                    }, set: { all in selected = all ? Set(listing?.rows.map(\.id) ?? []) : [] }))
+                    .waylineCheckbox(.compact).labelsHidden().disabled(loadedKey != key || listing?.rows.isEmpty != false)
+                }
+                nodeColumns(nil, detailed: detailed)
+                Color.clear.frame(width: 28, height: 1)
+            }
+        }
+    }
+
+    private func nodeColumns(_ row: SourceRow?, detailed: Bool) -> some View {
+        HStack(spacing: theme.metrics.small) {
+            if let row {
+                HStack(spacing: 6) {
+                    let name = MemberLabel.sourceNode(row.title)
+                    if name.region == .unknown {
+                        Image(systemName: "server.rack").foregroundStyle(theme.colors.accent).accessibilityHidden(true)
+                        Text(row.title).truncationMode(.middle)
+                    } else { name }
+                    if row.conflict { WaylineTag(String(localized: "名称冲突", table: "Subscriptions"), kind: .highlighted) }
+                    if NodeSettings(row.type).secure(row.values), row.values["skip-cert-verify"] == "true" {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
+                            .help(String(localized: "已跳过证书验证", table: "Subscriptions"))
+                    }
+                }.waylineColumn(.init())
+            } else {
+                Text("节点名称").waylineColumn(.init())
+            }
+            Text(row?.protocolName ?? String(localized: "协议")).waylineColumn(.init(110))
+            if detailed {
+                Text(row.map { document.displayServer($0) } ?? String(localized: "服务器", table: "Subscriptions"))
+                    .truncationMode(.middle).waylineColumn(.init())
+                Text(row.map { $0.displayPort } ?? String(localized: "端口")).monospacedDigit().waylineColumn(.init(56))
+            }
+            Text(row.map { $0.sourceLabel(local: document.local) } ?? String(localized: "来源"))
+                .foregroundStyle(row?.origin.custom == true && !document.local ? theme.colors.accent : theme.colors.muted)
+                .waylineColumn(.init(72))
+        }.lineLimit(1)
+    }
+
+    @ViewBuilder private func results(detailed: Bool) -> some View {
         if let listing {
             if listing.rows.isEmpty {
                 WaylineEmptyState(title: filtered ? String(localized: "没有匹配项") : String(localized: "暂无\(name)"),
@@ -260,15 +390,13 @@ struct ResourceList: View {
                 ScrollViewReader { proxy in
                     LazyVStack(spacing: 0) {
                         if listing.blocks.isEmpty {
-                            ForEach(listing.rows) { row in listRow(row, separator: row.id != listing.rows.last?.id) }
+                            ForEach(listing.rows) { row in listRow(row, separator: row.id != listing.rows.last?.id, detailed: detailed) }
                         } else {
                             ForEach(listing.blocks) { block in
                                 ruleSection(block, proxy: proxy)
                             }
                         }
                     }
-                    .padding(.horizontal, theme.metrics.large)
-                    .waylineListContainer()
                 }
                 .disabled(loadedKey != key)
             }
@@ -339,16 +467,16 @@ struct ResourceList: View {
         }
     }
 
-    @ViewBuilder private func listRow(_ row: SourceRow, separator: Bool) -> some View {
+    @ViewBuilder private func listRow(_ row: SourceRow, separator: Bool, detailed: Bool = false) -> some View {
         if sortable && row.origin.custom {
-            resourceRow(row, separator: separator).dropDestination(for: String.self) { strings, _ in
+            resourceRow(row, separator: separator, detailed: detailed).dropDestination(for: String.self) { strings, _ in
                 guard let value = strings.first, value.hasPrefix(token),
                       let from = Int(value.dropFirst(token.count)), from != row.id, canMove(row, to: from) else { return false }
                 apply(.moveRule(from, row.id))
                 return true
             }
         } else {
-            resourceRow(row, separator: separator)
+            resourceRow(row, separator: separator, detailed: detailed)
         }
     }
 
@@ -363,7 +491,7 @@ struct ResourceList: View {
         if row.origin == .removed {
             Button("恢复") { apply(.restore(kind, [row.id])) }
         } else if editable {
-            Button(String(localized: "复制为新\(name)", table: "Subscriptions")) { open(.record(kind, row, copy: true)) }
+            Button(String(localized: "复制为新\(kind.itemTitle)", table: "Subscriptions")) { open(.record(kind, row, copy: true)) }
             if rules && row.origin.custom {
                 Button("上移") { apply(.moveRule(row.id, row.id - 1)) }.disabled(!canMove(row, to: row.id - 1))
                 Button("下移") { apply(.moveRule(row.id, row.id + 1)) }.disabled(!canMove(row, to: row.id + 1))
@@ -381,7 +509,7 @@ struct ResourceList: View {
         }
     }
 
-    private func resourceRow(_ row: SourceRow, separator: Bool) -> some View {
+    private func resourceRow(_ row: SourceRow, separator: Bool, detailed: Bool) -> some View {
         HStack(spacing: theme.metrics.small) {
             if editable {
                 Toggle(String(localized: "选择第 \(row.id + 1) 项", table: "Subscriptions"), isOn: Binding(get: { selected.contains(row.id) }, set: {
@@ -394,28 +522,23 @@ struct ResourceList: View {
                         .draggable(token + String(row.id)).accessibilityLabel(String(localized: "拖动排序", table: "Subscriptions"))
                 } else { Image(systemName: "line.3.horizontal").hidden() }
             }
-            if !row.conflict {
+            if kind != .nodes && !row.conflict {
                 Text("\(row.id + 1)").monospacedDigit().font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                     .frame(minWidth: CGFloat(String(document[kind].count).count) * theme.metrics.small, alignment: .trailing)
             }
-            Button { open(.record(kind, row, copy: false)) } label: {
+            Button { inspected = row } label: {
                 HStack {
-                    if kind == .proxyProviders {
+                    if kind == .nodes {
+                        nodeColumns(row, detailed: detailed)
+                    } else if kind == .proxyProviders {
                         poolRow(row)
                     } else if rules && !row.yaml.isEmpty {
                         ruleText(row)
                     } else {
-                        Group {
-                            if kind == .nodes { MemberLabel.sourceNode(row.title) }
-                            else { Text(row.title).truncationMode(.middle) }
-                        }.font(theme.fonts.body.weight(.medium))
+                        Text(row.title).truncationMode(.middle).font(theme.fonts.body.weight(.medium))
                         Spacer()
                         if row.conflict { WaylineStatusBadge(.init(String(localized: "名称冲突", table: "Subscriptions"), .warning), style: .text, size: .compact) }
                         else if row.origin.custom && !document.local { WaylineTag(String(localized: "附加", table: "Subscriptions"), kind: .highlighted, inline: true) }
-                        if kind == .nodes, NodeSettings(row.type).secure(row.values), row.values["skip-cert-verify"] == "true" {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
-                                .help(String(localized: "已跳过证书验证", table: "Subscriptions")).accessibilityLabel(String(localized: "已跳过证书验证", table: "Subscriptions"))
-                        }
                         if let issue = row.groupIssue ?? row.providerIssue ?? row.providerWarning {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
                                 .help(issue).accessibilityLabel(issue)
@@ -446,7 +569,7 @@ struct ResourceList: View {
             }
         }
         .waylineListRow(kind == .proxyProviders ? .detailed : .comfortable,
-                        selected: selected.contains(row.id), separator: separator)
+                        selected: current?.id == row.id || selected.contains(row.id), separator: separator)
         .contextMenu { actions(row) }
     }
 

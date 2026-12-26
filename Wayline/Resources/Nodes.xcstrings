@@ -494,6 +494,23 @@
         }
       }
     },
+    "按延迟排序" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort by latency"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按延迟排序"
+          }
+        }
+      }
+    },
     "清除筛选并定位当前选择" : {
       "extractionState" : "manual",
       "localizations" : {
