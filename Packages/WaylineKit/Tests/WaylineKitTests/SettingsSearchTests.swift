@@ -43,6 +43,8 @@ import WaylineDomain
     #expect(ids("language") == [.language])
     #expect(ids("程序坞") == [.dock])
     #expect(ids("dock 图标").first == .dock)
+    #expect(ids("GitHub Releases") == [.changes])
+    #expect(ids("发布页") == [.changes])
     #expect(ids("诊断") == [.diagnostics])
     #expect(ids("内核 静默启动").isEmpty)
     #expect(ids("   ").isEmpty)

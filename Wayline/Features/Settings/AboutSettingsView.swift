@@ -62,13 +62,7 @@ struct AboutSettingsView: View {
     let session: AppSession
     private var info: BuildInfo { BuildInfo(core: session.overview.core.descriptor) }
     private var updates: SoftwareUpdate { session.softwareUpdate }
-    @ViewState private var sheet: Detail?
-
-    private enum Detail: String, Identifiable {
-        case changes = "更新记录", licenses = "开源许可"
-        var id: Self { self }
-        var icon: String { self == .changes ? "clock.arrow.circlepath" : "doc.text" }
-    }
+    @ViewState private var showingLicenses = false
 
     var body: some View {
         WaylineScrollView {
@@ -83,16 +77,24 @@ struct AboutSettingsView: View {
                 environment.setting(.environment)
                 WaylineCard {
                     VStack(spacing: 0) {
-                        detailButton(.changes).setting(.changes)
+                        Link(destination: WaylineReleases.page) {
+                            WaylineSettingsRow(title: SettingItem[.changes].title, symbol: "clock.arrow.circlepath") {
+                                Text(verbatim: "GitHub ↗").font(theme.fonts.settingStatus).foregroundStyle(theme.colors.accent)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).setting(.changes)
                         Divider()
-                        detailButton(.licenses).setting(.licenses)
+                        Button { showingLicenses = true } label: {
+                            WaylineSettingsRow(title: SettingItem[.licenses].title, symbol: "doc.text") {
+                                Text(verbatim: "Mihomo · Yams · LibYAML · DB-IP")
+                                    .foregroundStyle(theme.colors.muted).font(theme.fonts.settingStatus)
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(SettingItem[.licenses].title).setting(.licenses)
                     }
                 }
             }.padding(20)
         }
-        .sheet(item: $sheet) { detail in
-            dialog(detail)
-        }
+        .sheet(isPresented: $showingLicenses) { licensesDialog }
     }
 
     private var identity: some View {
@@ -122,7 +124,6 @@ struct AboutSettingsView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Link(String(localized: "发布页 ↗", table: "Settings"), destination: WaylineReleases.page).fixedSize()
                 }.setting(.update)
                 Divider()
                 WaylineSettingsRow(title: String(localized: "自动更新")) {
@@ -151,7 +152,7 @@ struct AboutSettingsView: View {
         case .current: String(localized: "当前版本已是最新或高于公开版本。", table: "Settings")
         case .newer(let version), .installable(let version, _): String(localized: "发现新版本 \(version)", table: "Settings")
         case .unavailable: String(localized: "没有可访问的公开正式版本。", table: "Settings")
-        case .invalidVersion: String(localized: "无法比较版本，请查看发布页。", table: "Settings")
+        case .invalidVersion: String(localized: "无法比较版本，请查看更新记录。", table: "Settings")
         case .rateLimited: String(localized: "GitHub 请求过于频繁，请稍后重试。", table: "Settings")
         case .failed: String(localized: "检查失败，请稍后重试。", table: "Settings")
         }
@@ -173,53 +174,32 @@ struct AboutSettingsView: View {
         }
     }
 
-    private func detailButton(_ item: Detail) -> some View {
-        Button { sheet = item } label: {
-            WaylineSettingsRow(title: item.localizedTitle, symbol: item.icon) {
-                Text(item == .changes ? info.version : "Mihomo · Yams · LibYAML · DB-IP")
-                    .foregroundStyle(theme.colors.muted).font(theme.fonts.settingStatus)
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(item.localizedTitle)
-    }
-
-    private func dialog(_ item: Detail) -> some View {
-        FrostDialog(size: .standard, title: item.localizedTitle,
-                    subtitle: item == .changes ? String(localized: "当前构建 · \(info.version)（\(info.build)）", table: "Settings") : String(localized: "Wayline 使用的开源组件", table: "Settings"),
-                    symbol: item.icon, primary: String(localized: "完成"), submit: { sheet = nil }) {
-            switch item {
-            case .changes:
-                DialogSection(title: String(localized: "当前版本", table: "Settings")) {
-                    Text("概览和菜单栏共享运行状态，可切换配置和默认代理模式。", tableName: "Settings")
-                    Text("配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。", tableName: "Settings")
-                    Text("全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。", tableName: "Settings")
+    private var licensesDialog: some View {
+        FrostDialog(size: .standard, title: SettingItem[.licenses].title,
+                    subtitle: String(localized: "Wayline 使用的开源组件", table: "Settings"),
+                    symbol: "doc.text", primary: String(localized: "完成"), submit: { showingLicenses = false }) {
+            DialogSection(title: "WaylineCore · GPLv3") {
+                Link("Mihomo v1.19.36 ↗", destination: URL(string: "https://github.com/MetaCubeX/mihomo/tree/v1.19.36")!)
+                Text("WaylineCore 包含 Mihomo，按 GNU 通用公共许可证第 3 版分发，不提供担保。", tableName: "Settings")
+                    .font(theme.fonts.compactBody)
+                if let source = Bundle.main.url(forResource: "WaylineCore-source", withExtension: "tar.gz") {
+                    Button(String(localized: "在访达中显示源码和许可", table: "Settings")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([source])
+                    }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                } else {
+                    Link(String(localized: "GNU GPL 第 3 版 ↗", table: "Settings"), destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!)
                 }
-                WaylineNotice(String(localized: "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 和 IPv6 流量。", table: "Settings"), kind: .info)
-                Link(String(localized: "在 GitHub 查看发布记录 ↗", table: "Settings"), destination: WaylineReleases.page)
-            case .licenses:
-                DialogSection(title: "WaylineCore · GPLv3") {
-                    Link("Mihomo v1.19.36 ↗", destination: URL(string: "https://github.com/MetaCubeX/mihomo/tree/v1.19.36")!)
-                    Text("WaylineCore 包含 Mihomo，按 GNU 通用公共许可证第 3 版分发，不提供担保。", tableName: "Settings")
-                        .font(theme.fonts.compactBody)
-                    if let source = Bundle.main.url(forResource: "WaylineCore-source", withExtension: "tar.gz") {
-                        Button(String(localized: "在访达中显示源码和许可", table: "Settings")) {
-                            NSWorkspace.shared.activateFileViewerSelecting([source])
-                        }.buttonStyle(.waylineSecondary).controlSize(.regular)
-                    } else {
-                        Link(String(localized: "GNU GPL 第 3 版 ↗", table: "Settings"), destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!)
-                    }
-                }
-                DialogSection(title: String(localized: "内置 GeoIP 数据库", table: "Settings")) {
-                    Link("IP to Country Lite · DB-IP.com ↗", destination: URL(string: "https://db-ip.com/db/download/ip-to-country-lite")!)
-                    Link("CC BY 4.0 ↗", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
-                    Text("仅解压并重命名，数据内容未修改。", tableName: "Settings").font(theme.fonts.compactBody)
-                }
-                DialogSection {
-                    Link("Yams 6.2.1 ↗", destination: URL(string: "https://github.com/jpsim/Yams")!)
-                    Link("LibYAML ↗", destination: URL(string: "https://github.com/yaml/libyaml")!)
-                }
-                Text(OpenSourceNotices.mit).font(theme.fonts.compactBody).textSelection(.enabled)
             }
+            DialogSection(title: String(localized: "内置 GeoIP 数据库", table: "Settings")) {
+                Link("IP to Country Lite · DB-IP.com ↗", destination: URL(string: "https://db-ip.com/db/download/ip-to-country-lite")!)
+                Link("CC BY 4.0 ↗", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                Text("仅解压并重命名，数据内容未修改。", tableName: "Settings").font(theme.fonts.compactBody)
+            }
+            DialogSection {
+                Link("Yams 6.2.1 ↗", destination: URL(string: "https://github.com/jpsim/Yams")!)
+                Link("LibYAML ↗", destination: URL(string: "https://github.com/yaml/libyaml")!)
+            }
+            Text(OpenSourceNotices.mit).font(theme.fonts.compactBody).textSelection(.enabled)
         }
     }
 }

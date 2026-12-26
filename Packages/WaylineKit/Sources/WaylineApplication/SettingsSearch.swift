@@ -162,9 +162,9 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.reset, .advanced, "备份与恢复", "重置全局设置", "重置应用偏好 设置恢复"),
 
         .init(.version, .about, "Wayline", "应用版本", "构建号 复制版本信息"),
-        .init(.update, .about, "Wayline", "检查更新", "GitHub 发布页"),
+        .init(.update, .about, "Wayline", "检查更新"),
         .init(.environment, .about, "Wayline", "运行环境", "macOS CPU 架构 WaylineHelper"),
-        .init(.changes, .about, "Wayline", "更新记录"),
+        .init(.changes, .about, "Wayline", "更新记录", "GitHub Releases 发布页"),
         .init(.licenses, .about, "Wayline", "开源许可", "Yams LibYAML DB-IP CC-BY"),
     ]
 

@@ -2421,23 +2421,6 @@
         }
       }
     },
-    "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Global settings support startup, appearance, local proxy, system proxy, TUN and kernel preferences, and provide local diagnosis and data backup."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全局设置支持启动、外观、本地代理、系统代理、TUN 与内核偏好，并提供本地诊断和数据备份。"
-          }
-        }
-      }
-    },
     "全选" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3828,23 +3811,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Finder 中显示"
-          }
-        }
-      }
-    },
-    "在 GitHub 查看发布记录 ↗" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View the release records on GitHub ↗"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 GitHub 查看发布记录 ↗"
           }
         }
       }
@@ -5834,40 +5800,6 @@
         }
       }
     },
-    "当前构建 · %@（%@）" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Current construction · %@ (%@)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前构建 · %@（%@）"
-          }
-        }
-      }
-    },
-    "当前版本" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The current version"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前版本"
-          }
-        }
-      }
-    },
     "当前版本已是最新或高于公开版本。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7291,19 +7223,19 @@
         }
       }
     },
-    "无法比较版本，请查看发布页。" : {
+    "无法比较版本，请查看更新记录。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to compare versions, please check the release page."
+            "value" : "Unable to compare versions. See Release Notes."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法比较版本，请查看发布页。"
+            "value" : "无法比较版本，请查看更新记录。"
           }
         }
       }
@@ -8033,6 +7965,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新未完成，仍可使用当前版本。"
+          }
+        }
+      }
+    },
+    "更新记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release Notes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新记录"
           }
         }
       }
@@ -9070,23 +9019,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "检测端口"
-          }
-        }
-      }
-    },
-    "概览和菜单栏共享运行状态，可切换配置和默认代理模式。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The overview and the menu bar share the running status, and you can switch between the configuration and the default proxy mode."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "概览和菜单栏共享运行状态，可切换配置和默认代理模式。"
           }
         }
       }
@@ -12500,23 +12432,6 @@
         }
       }
     },
-    "配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The configuration source supports remote subscription, local YAML copy, resource overwriting and update history."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置来源支持远程订阅、本地 YAML 副本、资源覆写与更新历史。"
-          }
-        }
-      }
-    },
     "重启并更新" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13022,23 +12937,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复上次正常退出时的本地代理、系统代理和 TUN 开关状态。异常退出后暂停恢复一次。"
-          }
-        }
-      }
-    },
-    "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 和 IPv6 流量。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System Proxy affects apps that use the system settings. TUN can capture IPv4 and IPv6 traffic."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 和 IPv6 流量。"
           }
         }
       }
