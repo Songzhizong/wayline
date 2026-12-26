@@ -53,7 +53,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Application | Domain |
 | Persistence | Domain、Application、Yams |
 | RuntimeAPI | Domain、Application |
-| CoreSPI | Domain、RuntimeAPI |
+| CoreSPI | Domain、Application、RuntimeAPI |
 | Runtime、Mock | 各自依赖 Domain、Application、RuntimeAPI、CoreSPI |
 | BridgeMihomo | Domain、Application、RuntimeAPI、CoreSPI、CWaylineHTTP、Yams |
 

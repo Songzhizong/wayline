@@ -50,6 +50,10 @@ import WaylinePersistence
         measured.append(node.id)
         return try await base.latencyMilliseconds(for: node)
     }
+    func measureChain(_ node: ProxyNode, address: String, timeout: Int, revision: UUID) async throws -> ChainMeasurement {
+        measured.append(node.id)
+        return try await base.measureChain(node, address: address, timeout: timeout, revision: revision)
+    }
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
         try await base.checkService(target, revision: revision)
     }

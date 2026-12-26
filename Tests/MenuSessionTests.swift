@@ -127,7 +127,8 @@ private struct MenuSessionTests {
             if CommandLine.arguments.contains("--server-checks") {
                 _ = NSApplication.shared
                 try await serverChecks()
-                print("通过：个人服务器测速与列表")
+                try await chainChecks()
+                print("通过：个人服务器与代理链测速和列表")
                 return
             }
             if CommandLine.arguments.contains("--software-update") {
@@ -1437,6 +1438,7 @@ private extension WaylineMenu {
                 case "hk2": return 300
                 case "jp1": return 301
                 case "de": throw RuntimeFailure.unavailable
+                case "uk": throw RuntimeFailure.communication
                 case "fr": return nil
                 default: try await Task.sleep(for: .milliseconds(180)); return 50
                 }
@@ -1460,9 +1462,9 @@ private extension WaylineMenu {
         guard DelayLabel(nodes: nodes, id: "hk", speed: speed).tint == .fast,
               DelayLabel(nodes: nodes, id: "hk2", speed: speed).tint == .fast,
               DelayLabel(nodes: nodes, id: "jp1", speed: speed).tint == .medium,
-              DelayLabel(nodes: nodes, id: "de", speed: speed).tint == .unavailable,
+              DelayLabel(nodes: nodes, id: "de", speed: speed).tint == nil,
               DelayLabel(nodes: nodes, id: "fr", speed: speed).tint == .unavailable,
-              nodes.delayText("de") == "失败", nodes.delayText("fr") == "超时",
+              nodes.delayText("de") == "未执行", nodes.delayText("fr") == "超时", nodes.delayText("uk") == "失败",
               session.panel.activity.closed, tracking else { throw MenuSessionTests.Failure("节点结果或菜单状态不符") }
         guard let next = group.members.first(where: { $0.node != nil && $0.id != snapshot.selected(group)?.id }) else {
             throw MenuSessionTests.Failure("缺少可切换节点")
@@ -1473,7 +1475,7 @@ private extension WaylineMenu {
         }
         let reopened = NSMenu()
         populate(reopened, group: group, snapshot: model.proxies)
-        guard nodes.delays["hk"] == 100, nodes.needsRetry("de"), nodes.delayText("fr") == "超时",
+        guard nodes.delays["hk"] == 100, !nodes.needsRetry("de"), nodes.delayText("fr") == "超时",
               reopened.items.contains(where: { $0.accessibilityLabel()?.hasSuffix("，100 ms") == true }) else {
             throw MenuSessionTests.Failure("切换节点后代理页或重新展开的菜单丢失测速结果")
         }
@@ -1491,7 +1493,7 @@ private extension WaylineMenu {
                   colors.latencyColor(nodes.latencyLevel("jp1", speed: speed)) == colors.warning,
                   colors.latencyColor(nodes.latencyLevel("hk2", speed: custom)) == colors.error,
                   colors.latencyColor(nodes.latencyLevel("fr", speed: speed)) == colors.error,
-                  colors.latencyColor(nodes.latencyLevel("de", speed: speed)) == colors.error,
+                  colors.latencyColor(nodes.latencyLevel("de", speed: speed)) == colors.muted,
                   colors.latencyColor(nodes.latencyLevel("untested", speed: speed)) == colors.muted
             else { throw MenuSessionTests.Failure("节点列表延迟颜色不一致") }
         }
@@ -1499,7 +1501,7 @@ private extension WaylineMenu {
         let retry = nodes.summary(for: group.members.compactMap(\.node), speed: speed).retry
         _ = try await nodes.measure(retry, concurrency: speed.concurrency)
         try await MenuSessionTests.waitFor("代理页重测后菜单入口未恢复") { test.isAccessibilityEnabled() }
-        guard nodes.delays["de"] == 25, nodes.delays["fr"] == 25,
+        guard nodes.delayText("de") == "未执行", nodes.delays["uk"] == 25, nodes.delays["fr"] == 25,
               nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("代理页重测范围错误") }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
         _ = test.accessibilityPerformPress()
@@ -1547,13 +1549,13 @@ private extension WaylineMenu {
         menuNeedsUpdate(list)
         let rows = list.items.filter { $0.image != nil }
         guard rows.count == 3,
-              rows[0].state == .on, rows[0].image?.accessibilityDescription == "美国",
+              rows[0].state == .on, rows[0].image?.accessibilityDescription == ServerRegion.country("US").regionLabel,
               rows[0].image?.size.width == 15, ExitFlag.image(for: "US")?.size == originalSize,
               rows[1].attributedTitle?.string.hasPrefix("香港示例节点 01 · B\t") == true,
               rows[2].attributedTitle?.string.hasPrefix("香港示例节点 01 · A\t") == true,
-              rows[2].image?.accessibilityDescription == "香港",
+              rows[2].image?.accessibilityDescription == ServerRegion.country("HK").regionLabel,
               list.item(withTitle: ProxyMember.direct.name)?.image == nil,
-              list.items.last?.title == "在代理页面中查看…" else {
+              list.items.last?.title == String(localized: "在代理页面中查看…", table: "MenuBar") else {
             throw MenuSessionTests.Failure("策略组菜单的置顶、选中、同名来源或地区图标有误")
         }
         let flag = rows[0].image

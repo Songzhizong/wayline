@@ -155,11 +155,22 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     }
 
     public func latencyMilliseconds(for node: ProxyNode) async throws -> Int? {
+        try await measure { try await bridge.latencyMilliseconds(for: node, in: $0) }
+    }
+
+    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, revision: UUID) async throws -> ChainMeasurement {
+        try await measure { live in
+            guard live.status.revision == revision else { throw RuntimeFailure.unavailable }
+            return try await bridge.measureChain(node, address: address, timeout: timeout, in: live)
+        }
+    }
+
+    private func measure<T: Sendable>(_ run: (Bridge.State) async throws -> T) async throws -> T {
         guard let live = active, !changing else { throw RuntimeFailure.unavailable }
         let stamp = operation
         try Task.checkCancellation()
-        let result: Result<Int?, Error>
-        do { result = .success(try await bridge.latencyMilliseconds(for: node, in: live)) }
+        let result: Result<T, Error>
+        do { result = .success(try await run(live)) }
         catch { result = .failure(RuntimeFailure.sanitized(error)) }
         // A late rejection or timeout is no more current than a late success.
         try Task.checkCancellation()

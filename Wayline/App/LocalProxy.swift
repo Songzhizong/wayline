@@ -308,6 +308,20 @@ final class LocalProxy {
         guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
         // Decide per target. A chain in the same list must not move loaded
         // nodes to a different adapter, connection pool or resolver.
+        if usingTUN {
+            // The temporary core cannot bypass TUN. Only use this revision's installed
+            // adapters, even when other members of the batch are unavailable.
+            guard let revision = status?.revision else { throw RuntimeFailure.unavailable }
+            let timeout = test?.timeout ?? model.settings.settings.kernel.speedTest.timeout
+            let loaded = outlets
+            return NodeMeasurement(latency: { [engine] node in
+                guard test == nil, loaded[node.id] != nil else { throw RuntimeFailure.unavailable }
+                return try await engine.latencyMilliseconds(for: node)
+            }, chain: { [engine] node, address in
+                guard loaded[node.id] != nil else { throw RuntimeFailure.unavailable }
+                return try await engine.measureChain(node, address: address, timeout: timeout, revision: revision)
+            })
+        }
         let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
         let temporary = nodes.filter {
             test != nil || status == nil || outlets[$0.id] == nil ||

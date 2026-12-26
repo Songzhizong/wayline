@@ -49,12 +49,13 @@ final class NodesViewModel {
     func cancelMeasurement() { batch?.cancel() }
 
     func needsRetry(_ id: String) -> Bool {
+        if connections[id] == .notRun { return false }
         if skipped.contains(id) { return connections[id]?.positive == false && connections[id] != .unsupported }
         return tested.contains(id) && delays[id] == nil
     }
 
     func latencyLevel(_ id: String, speed: KernelSettings.SpeedTest) -> KernelSettings.SpeedTest.LatencyLevel? {
-        guard !pending.contains(id) else { return nil }
+        guard !pending.contains(id), connections[id] != .notRun else { return nil }
         if let ms = delays[id] { return speed.latencyLevel(milliseconds: ms) }
         if skipped.contains(id), !needsRetry(id) { return nil }
         return tested.contains(id) ? .unavailable : nil
@@ -64,7 +65,7 @@ final class NodesViewModel {
         if active.contains(id) { return String(localized: "测速中", table: "Nodes") }
         if pending.contains(id) { return String(localized: "等待中") }
         if skipped.contains(id) { return connections[id]?.localizedTitle ?? String(localized: "未执行") }
-        if connections[id] == .notRun { return String(localized: "不可用") }
+        if connections[id] == .notRun { return String(localized: "未执行") }
         if failed.contains(id) { return String(localized: "失败") }
         if let ms = delays[id] { return "\(ms) ms" }
         return tested.contains(id) ? String(localized: "超时") : untested
@@ -140,7 +141,7 @@ final class NodesViewModel {
     func clearPersonalDelays() {
         chainResults.removeAll()
         cancelMeasurement()
-        connections.removeAll()
+        connections = connections.filter { !$0.key.hasPrefix("personal:") }
         personal?.clearResolved()
         skipped.removeAll()
         failed = failed.filter { !$0.hasPrefix("personal:") }
@@ -221,7 +222,7 @@ final class NodesViewModel {
                 throw CancellationError()
             } catch {
                 // A broken target configuration must not suppress independent endpoint probes.
-                guard !Task.isCancelled, nodes.contains(where: { servers[$0.id] != nil }) else { throw error }
+                try Task.checkCancellation()
                 probe = nil
             }
             let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit, seconds: test?.timeout ?? timeout())
@@ -253,7 +254,7 @@ final class NodesViewModel {
                     do {
                         try Task.checkCancellation()
                         if let address = addresses[node.id] {
-                            guard let check = probe?.chain else { return (node.id, .failed) }
+                            guard let check = probe?.chain else { return (node.id, .unavailable) }
                             return (node.id, .chain(address, try await check(node, address)))
                         }
                         if let server, server.preferences.mode == .connection {
@@ -295,13 +296,14 @@ final class NodesViewModel {
                     failure = latency == nil && !result.timedOut
                 case .failed, .unavailable:
                     chainResults[id] = nil
-                    failure = true
-                    if case .unavailable = result { connection = ServerProbe(.notRun) }
+                    if case .failed = result { failure = true }
+                    else { connection = ServerProbe(.notRun) }
                 case .measured(let ms):
                     latency = ms
                 }
+                connections[id] = connection?.state
                 if servers[id] != nil {
-                    connections[id] = connection?.state ?? (latency == nil ? .unconfirmed : .reachable)
+                    if connection == nil { connections[id] = latency == nil ? .unconfirmed : .reachable }
                     personal?.remember(connection?.ip, for: id)
                 }
                 if latency != nil || connection?.state.positive == true { count += 1 }

@@ -94,7 +94,7 @@ struct MihomoProxies {
                 throw CompilationDiagnostic("invalid_chain", String(localized: "代理链节点引用不完整。", table: "Runtime"), resource: id)
             }
             let exit = try names.resolve(last)
-            var paths = [Node]()
+            var compiled = RuntimeNames.Chain(mode: chain.mode)
             for token in hops.dropLast() {
                 let relay = try names.resolve(token)
                 guard relay != exit, let first = proxies[relay], first["dialer-proxy"] == nil,
@@ -105,11 +105,12 @@ struct MihomoProxies {
                 node["name"] = YAML.string(path)
                 node["dialer-proxy"] = YAML.string(relay)
                 proxies[path] = node
-                paths.append(YAML.string(path))
+                compiled.paths.append(.init(relay: token, name: path))
             }
+            names.chains[id] = compiled
             if chain.mode != .fixed {
                 // The listener-free measurement core only runs explicit HEAD requests.
-                var fields = ["name": YAML.string(name), "proxies": YAML.list(paths),
+                var fields = ["name": YAML.string(name), "proxies": YAML.list(compiled.paths.map { YAML.string($0.name) }),
                               "type": YAML.string(measurement ? "select" : chain.mode.rawValue),
                               "empty-fallback": YAML.string("REJECT")]
                 if !measurement {

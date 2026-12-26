@@ -164,7 +164,7 @@ cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
 if [[ "${1:-}" == --overview || "${1:-}" == --dns-handoff || "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYLINE_CAPTURE_PREVIEW:-}" ]]; then
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
-    if [[ "${1:-}" == --overview ]]; then
+    if [[ "${1:-}" == --overview || "${1:-}" == --server-checks ]]; then
         cp "$work"/Service-*.svg "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"
     elif [[ -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
         cp "$work"/Service-*.svg "$app/Resources/"

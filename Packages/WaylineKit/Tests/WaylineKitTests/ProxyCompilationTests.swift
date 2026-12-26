@@ -297,7 +297,7 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
 }
 
 @Test(arguments: [PersonalLibrary.Chain.Mode.fallback, .automatic])
-func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) throws {
+func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throws {
     let a = try compilationDocument("proxies: [{name: Same, type: http, server: first.invalid, port: 8080}]")
     let b = try compilationDocument("proxies: [{name: Same, type: http, server: second.invalid, port: 8080}]")
     let exit = PersonalLibrary.Entry(yaml: "{name: Exit, type: socks5, server: exit.invalid, port: 1080}")
@@ -321,7 +321,7 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) throws {
     #expect(group["empty-fallback"]?.string == "REJECT")
     #expect(group["lazy"]?.bool == false)
     #expect(paths.count == 2)
-    #expect(paths == result.names.chainPaths[key])
+    #expect(paths == result.names.chains[key]?.paths.map(\.name))
     let proxies = try #require(root["proxies"]?.sequence)
     for (path, host) in zip(paths, ["second.invalid", "first.invalid"]) {
         let node = try #require(proxies.first { $0["name"]?.string == path })
@@ -334,9 +334,36 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) throws {
     let manual = try MihomoCompiler.compile(input, measurement: true)
     let manualRoot = try YAML.parse(String(decoding: manual.yaml, as: UTF8.self))
     #expect(manualRoot["proxy-groups"]?.sequence?.first?["type"]?.string == "select")
-    #expect(manual.names.chainPaths == result.names.chainPaths)
+    #expect(manual.names.chains == result.names.chains)
+    let relays = try #require(input.configuration.dependencies[key]).dropLast()
+    let target = "https://example.org/test?source=manual"
+    var sampled = [String]()
+    let response = try await result.names.measureChain(key, address: target) { path in
+        sampled.append(path)
+        return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: path == paths[0] ? 50 : 10)
+    }
+    #expect(sampled == paths)
+    #expect(response.responses == Dictionary(uniqueKeysWithValues: zip(relays, [50, 10])))
+    #expect(response.responseMS == (mode == .fallback ? 50 : 10))
+    let recovered = try await result.names.measureChain(key, address: target) { path in
+        ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: path == paths[1] ? 15 : nil)
+    }
+    #expect(recovered.responseMS == 15)
+    let timeout = try await result.names.measureChain(key, address: target) { path in
+        ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: path == paths[0])
+    }
+    #expect(timeout.responseMS == nil && timeout.timedOut)
+    var hidden = result.names
+    hidden.hideHealthDependencies([key])
+    await #expect(throws: RuntimeFailure.unavailable) {
+        try await hidden.measureChain(key, address: target) { _ in
+            Issue.record("Hidden health dependencies must not be probed")
+            throw RuntimeFailure.invalid
+        }
+    }
+
     let partial = try compilationInput(others: [a], library: library, mode: .global, pin: key)
-    #expect(try MihomoCompiler.compile(partial).names.chainPaths[key] == [paths[1]])
+    #expect(try MihomoCompiler.compile(partial).names.chains[key]?.paths.map(\.name) == [paths[1]])
     #expect(throws: (any Error).self) { try compilationInput(library: library, mode: .global, pin: key) }
 }
 

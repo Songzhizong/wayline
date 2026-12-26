@@ -178,7 +178,7 @@ private extension MenuSessionTests {
         let stopLatency = stopTime.duration(to: .now)
         try await systemCapture(port: port)
         print("AppSession menu start \(startLatency), rule save to applied \(editLatency), menu stop \(stopLatency)")
-        try FileHandle.standardOutput.write(contentsOf: Data("PASS signed AppSession: cold start, light/dark layout, menu, apply, restart, port replacement, simulated capture, stop\n".utf8))
+        try FileHandle.standardOutput.write(contentsOf: Data("PASS signed AppSession: simulated TUN chain measurement, cold start, light/dark layout, menu, apply, restart, port replacement, simulated capture, stop\n".utf8))
     }
 }
 
@@ -210,16 +210,17 @@ private extension MenuSessionTests {
             }
             var path = PersonalLibrary.Chain(name: "Loopback", relay: library.endpoints[0], exit: library.endpoints[1])
             path.testAddress = "http://127.0.0.1:34567/chain-test"
-            library.chains = [path]
+            let unloaded = PersonalLibrary.Chain(name: "Unloaded", relay: library.endpoints[1], exit: library.endpoints[0])
+            library.chains = [path, unloaded]
             var rule = PersonalRule()
             rule.name = "Sample"
             rule.addresses = ["example.org"]
-            rule.exit = .personal(library.servers[0].id)
+            rule.exit = .personal(path.id)
             return try library.replacingRules([rule])
         }
         let session = AppSession(environment: environment)
         let model = session.overview
-        try await waitFor("回环代理链未加载") { model.personal.catalog?.chains.count == 1 && model.effective != nil }
+        try await waitFor("回环代理链未加载") { model.personal.catalog?.chains.count == 2 && model.effective != nil }
         guard let chain = model.personal.catalog?.chains.first else { throw Failure("缺少回环代理链") }
         try await verifyMixedMeasurement(session, runtime: runtime, chain: chain)
     }
@@ -264,6 +265,37 @@ private extension MenuSessionTests {
             guard try await partial.latency(server) != nil, partial.chain == nil else {
                 throw Failure("临时内核准备失败影响了已加载节点")
             }
+            guard let unloaded = model.personal.catalog?.chains.last,
+                  local.outlets[chain.id] != nil, local.outlets[unloaded.id] == nil else {
+                throw Failure("隔离代理链加载范围不符")
+            }
+            // Only simulate the app's TUN state. Both HTTP CONNECTs and the final HEAD use loopback.
+            local.simulateTUN(.managedByTUN)
+            defer { local.simulateTUN(.off) }
+            runtime.measured.removeAll()
+            let batch = [unloaded, chain, server]
+            let measured = try await model.nodes.measure(batch, concurrency: 3)
+            let speed = model.settings.settings.kernel.speedTest
+            let summary = model.nodes.summary(for: batch, speed: speed)
+            guard measured == 2, runtime.measured.sorted() == [server.id, chain.id].sorted(),
+                  let live = model.nodes.chainResults[chain.id], live.result.responseMS != nil,
+                  live.result.relayMS == nil, live.result.exitMS == nil,
+                  model.nodes.delayText(unloaded.id) == String(localized: "未执行"),
+                  summary.count == 2, summary.retry.isEmpty, DNSChannel.snapshot() == routes else {
+                throw Failure("TUN 混合测速未复用主内核或误报未加载的链路")
+            }
+            let wrongTarget = "http://127.0.0.1:34567/missing"
+            _ = try await model.nodes.measure([chain], concurrency: 1, chainOverride: wrongTarget)
+            guard model.nodes.failed.contains(chain.id), model.nodes.chainResults[chain.id]?.address == wrongTarget else {
+                throw Failure("主内核忽略链路测速目标或未报告真实请求失败")
+            }
+            var draft = speed
+            draft.url = wrongTarget
+            guard try await model.nodes.measure([chain], concurrency: 1, test: draft) == 1,
+                  model.nodes.chainResults[chain.id]?.address == live.address else {
+                throw Failure("链路自定义目标被草稿全局地址覆盖")
+            }
+            local.simulateTUN(.off)
             // A non-responsive session resolver must not block TUN teardown.
             // Suspend only this disposable app's own isolated worker.
             let pid = await resolver.pid

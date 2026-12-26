@@ -122,7 +122,7 @@ public struct MihomoBridge: CoreBridge {
             guard known, let first = chain.first, let ids = output.names.reverse[first],
                   let id = ids.first(where: { labels[$0] != nil }), let name = labels[id] else { return .unknown }
             // An internal path and its parent group represent the same user-facing chain.
-            let parent = output.names.chainPaths[id] == nil ? nil : output.names.forward[id]
+            let parent = output.names.chains[id] == nil ? nil : output.names.forward[id]
             let hops = chain.compactMap { key -> String? in
                 if key == parent && key != first { return nil }
                 return output.names.reverse[key]?.compactMap { labels[$0] }.first
@@ -462,7 +462,6 @@ public struct MihomoBridge: CoreBridge {
               input.settings.proxy.credentialID == nil else { throw RuntimeFailure.invalid }
         let output = try MihomoCompiler.compile(input, measurement: true)
         let names = output.names.forward
-        let modes = Dictionary(uniqueKeysWithValues: input.library.chains.map { (PersonalLibrary.key($0.id), $0.mode) })
         let controller = try await process.start(yaml: output.yaml, delayOnly: true)
         do {
             let state = try await controller.configs()
@@ -480,34 +479,15 @@ public struct MihomoBridge: CoreBridge {
                       ServiceTarget("测速", address).valid, let target = URL(string: address) else { throw RuntimeFailure.invalid }
                 return try await latency(name, target)
             }, chain: { node, address in
-                // URLTest returns only the total. The chain view also needs the two hop timings.
-                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
-                      ServiceTarget("测速", address).valid else { throw RuntimeFailure.invalid }
-                func sample(_ path: String) async throws -> ChainMeasurement {
-                    let report = try await controller.check(.init(address: address, method: "HEAD", proxy: path,
-                        timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
+                try await output.names.measureChain(aliases[node.id] ?? node.id, address: address) { path in
+                    let report = try await Self.probe {
+                        try await controller.check(.init(address: address, method: "HEAD", proxy: path,
+                            timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
+                    }
                     return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
                         responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
                         timedOut: report.failure == "timeout")
                 }
-                let id = aliases[node.id] ?? node.id
-                guard let paths = output.names.chainPaths[id] else { return try await sample(name) }
-                // Summarize this batch only. Never change the live group's selection or health history.
-                var responses = [String: Int]()
-                var summary: ChainMeasurement?
-                var timeout = false
-                for (relay, path) in zip(input.configuration.dependencies[id] ?? [], paths) {
-                    try Task.checkCancellation()
-                    let result = try await sample(path)
-                    timeout = timeout || result.timedOut
-                    guard let ms = result.responseMS else { continue }
-                    responses[relay] = ms
-                    if summary == nil || (modes[id] == .automatic && ms < (summary?.responseMS ?? .max)) {
-                        summary = result
-                    }
-                }
-                return ChainMeasurement(relayMS: summary?.relayMS, exitMS: summary?.exitMS,
-                    responseMS: summary?.responseMS, timedOut: summary == nil && timeout, responses: responses)
             }, close: { [process] in await process.stop() })
         } catch {
             await process.stop()
@@ -521,15 +501,39 @@ public struct MihomoBridge: CoreBridge {
         return try await Self.measure(live.controller, generation: live.generation, name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
     }
 
+    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, in live: Active) async throws -> ChainMeasurement {
+        guard (1...60).contains(timeout), let url = URL(string: address) else { throw RuntimeFailure.invalid }
+        return try await live.candidate.output.names.measureChain(node.id, address: address) { path in
+            // Native URLTest has no per-hop timings. Measure each installed adapter, never its selector.
+            try await Self.probe {
+                do {
+                    let ms = try await live.controller.delay(name: path, url: url, generation: live.generation, timeout: timeout * 1000)
+                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: ms)
+                } catch ControllerError.rejected(502) {
+                    // Failure of one path must not suppress the other relays.
+                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil)
+                } catch ControllerError.rejected(504) {
+                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: true)
+                }
+            }
+        }
+    }
+
     private static func measure(_ controller: MihomoController, generation: Int, name: String, url: URL, timeout: Int) async throws -> Int? {
-        do { return try await controller.delay(name: name, url: url, generation: generation, timeout: timeout) }
-        // Only these rejections precede URLTest. A 502 cannot identify the failing hop.
+        try await probe {
+            do { return try await controller.delay(name: name, url: url, generation: generation, timeout: timeout) }
+            catch ControllerError.rejected(504) { return nil }
+        }
+    }
+
+    private static func probe<T>(_ request: () async throws -> T) async throws -> T {
+        do { return try await request() }
+        // These controller rejections precede the actual request through the proxy.
         catch ControllerError.invalidRequest, ControllerError.rejected(400), ControllerError.rejected(403) {
             throw RuntimeFailure.invalid
         } catch ControllerError.rejected(404), ControllerError.rejected(503) {
             throw RuntimeFailure.unavailable
-        } catch ControllerError.rejected(504) { return nil }
-        catch { throw RuntimeFailure.sanitized(error) }
+        } catch { throw RuntimeFailure.sanitized(error) }
     }
 
     public func exitLookup(_ query: ExitQuery, in live: Active) async throws -> ExitReply {

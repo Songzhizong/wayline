@@ -644,8 +644,8 @@ private extension MenuSessionTests {
         let count = try await nodes.measure(all, concurrency: 2)
         let unavailable = nodes.summary(for: all, speed: speed)
         guard count == 1, await calls.drain() == ["connection": 1], nodes.connections[last] == .port,
-              all.prefix(3).allSatisfy({ nodes.connections[$0.id] == .notRun && nodes.delayText($0.id) == String(localized: "不可用") }),
-              unavailable.retry == Array(all.prefix(3)), unavailable.failures == 3, unavailable.timeouts == 0,
+              all.prefix(3).allSatisfy({ nodes.connections[$0.id] == .notRun && nodes.delayText($0.id) == String(localized: "未执行") }),
+              unavailable.retry.isEmpty, unavailable.failures == 0, unavailable.timeouts == 0,
               model.personal.resolved.isEmpty, model.personal.region(all[3]) == .unknown else {
             throw Failure("目标准备失败影响了独立检测，或将旧地址当成本次入口")
         }
@@ -671,9 +671,9 @@ private extension MenuSessionTests {
             NodeMeasurement(latency: { _ in await calls.record("global"); return 91 },
                             custom: { _, _ in await calls.record("custom"); return 43 })
         }
-        _ = try await nodes.measure(unavailable.retry, concurrency: 1)
+        _ = try await nodes.measure(Array(all.prefix(3)), concurrency: 1)
         guard await calls.drain() == ["global": 2, "custom": 1], nodes.connections[first] == .reachable,
-              nodes.summary(for: all, speed: speed).retry == [all[3]] else { throw Failure("重测未按失败列表实际发起请求") }
+              nodes.summary(for: all, speed: speed).retry == [all[3]] else { throw Failure("重新测速未按目标实际发起请求") }
         nodes.prepare = { _, _ in throw CancellationError() }
         do { _ = try await nodes.measure(all, concurrency: 1); throw Failure("准备阶段取消被误报为失败") }
         catch is CancellationError {}
@@ -798,9 +798,20 @@ private extension MenuSessionTests {
         _ = try await nodes.measure(all, concurrency: 3, chainOverride: "https://override.example/")
         guard nodes.chainResults.count == 3, nodes.chainResults.values.allSatisfy({
             $0.address == "https://override.example/" && $0.result.relayMS == 54 && $0.result.exitMS == nil
-        }), nodes.delayText(all[0].id) == "超时", model.personal.value.chains.map(\.testAddress) == saved else {
+        }), nodes.delayText(all[0].id) == String(localized: "超时"), model.personal.value.chains.map(\.testAddress) == saved else {
             throw Failure("统一测速覆盖了目标或丢失部分耗时")
         }
+        nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 42 }) }
+        _ = try await nodes.measure(all, concurrency: 2)
+        let speed = model.settings.settings.kernel.speedTest
+        guard nodes.chainResults.isEmpty, nodes.summary(for: all, speed: speed).count == 0,
+              all.allSatisfy({ nodes.delayText($0.id) == String(localized: "未执行") &&
+                  !nodes.failed.contains($0.id) && !nodes.needsRetry($0.id) &&
+                  DelayLabel(nodes: nodes, id: $0.id, speed: speed).tint == nil }) else {
+            throw Failure("缺少链路探测时误报失败或保留旧测速结果")
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        try capture(host, "chains-skipped")
         window.setContentSize(.init(width: 920, height: 790))
         if ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil {
             let group = SourceRow(id: 0, title: "选择节点", type: "select", detail: "",
@@ -900,7 +911,7 @@ private extension MenuSessionTests {
         let speed = model.settings.settings.kernel.speedTest
         let badge = MemberDelay(node: targets[0], nodes: nodes, speed: speed, compact: true)
         let timeout = MemberDelay(node: targets[5], nodes: nodes, speed: speed)
-        guard badge.text == "38 ms", badge.level == .fast, timeout.text == "超时", timeout.level == .unavailable else {
+        guard badge.text == "38 ms", badge.level == .fast, timeout.text == String(localized: "超时"), timeout.level == .unavailable else {
             throw Failure("紧凑和标准延迟徽章未沿用同一测速分级")
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 828, height: 610),

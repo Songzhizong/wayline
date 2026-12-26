@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "WaylineApplication", dependencies: ["WaylineDomain"]),
         .target(name: "WaylinePersistence", dependencies: ["WaylineDomain", "WaylineApplication", "Yams"]),
         .target(name: "WaylineRuntimeAPI", dependencies: ["WaylineDomain", "WaylineApplication"]),
-        .target(name: "WaylineCoreSPI", dependencies: ["WaylineDomain", "WaylineRuntimeAPI"]),
+        .target(name: "WaylineCoreSPI", dependencies: ["WaylineDomain", "WaylineApplication", "WaylineRuntimeAPI"]),
         .target(name: "WaylineMock", dependencies: ["WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineApplication", "WaylineDomain"]),
         .testTarget(name: "WaylineKitTests", dependencies: ["WaylineProxyService",
             "WaylineSystemProxy", "WaylineDomain", "WaylineApplication", "WaylinePersistence", "WaylineMock", "WaylineRuntimeAPI", "WaylineCoreSPI", "WaylineBridgeMihomo", "WaylineRuntime", "Yams"

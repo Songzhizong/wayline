@@ -262,7 +262,9 @@ struct KernelSettingsView: View {
         guard !targets.isEmpty else { result = String(localized: "所选范围内没有节点。", table: "Settings"); return }
         do {
             let count = try await model.nodes.measure(targets, concurrency: test.concurrency, test: test)
-            result = String(localized: "已测 \(targets.count) 个节点，\(count) 个可用，\(targets.count - count) 个超时或失败。", table: "Settings")
+            let summary = model.nodes.summary(for: targets, speed: test)
+            let missed = targets.count - summary.count
+            result = String(localized: "已测 \(summary.count) 个节点，\(count) 个可用，\(summary.timeouts + summary.failures) 个超时或失败，\(missed) 个未执行。", table: "Settings")
         } catch { result = String(localized: "测速未完成，请检查运行状态和节点是否已加载。") }
     }
 

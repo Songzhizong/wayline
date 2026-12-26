@@ -30,13 +30,20 @@ struct RuntimeNames: Sendable {
 
     // Internal candidates share their public chain identity in diagnostics.
     // They are never individually addressable as rule or DNS targets.
-    private(set) var chainPaths = [String: [String]]()
+    struct Chain: Sendable, Equatable {
+        struct Path: Sendable, Equatable {
+            let relay, name: String
+        }
+        let mode: PersonalLibrary.Chain.Mode
+        var paths = [Path]()
+    }
+    var chains = [String: Chain]()
+
     mutating func registerPath(chain: String, relay: String) throws -> String {
         let id = chain + ":via:" + relay
         let name = try register(id, prefix: "c")
         forward[id] = nil
         reverse[name] = [chain]
-        chainPaths[chain, default: []].append(name)
         return name
     }
 

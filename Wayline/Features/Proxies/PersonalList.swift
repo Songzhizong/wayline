@@ -217,7 +217,7 @@ struct PersonalList: View {
         } else if personal.servers[node.id]?.preferences.mode == .connection {
             WaylineStatusBadge(.init(String(localized: "已关闭"), .neutral), style: .text)
         } else if !nodes.pending.contains(node.id), nodes.connections[node.id] == .notRun {
-            WaylineStatusBadge(.init(String(localized: "不可用"), .warning), style: .text)
+            WaylineStatusBadge(.init(String(localized: "未执行"), .neutral), style: .text)
                 .help(String(localized: "测速配置或出口不可用，未发起请求。", table: "Proxies"))
         } else {
             MemberDelay(node: node, nodes: nodes, speed: model.settings.settings.kernel.speedTest,
@@ -246,7 +246,7 @@ struct PersonalList: View {
                         else if stale { WaylineStatusBadge(.init(String(localized: "未测速"), .neutral), style: .text) }
                         else { MemberDelay(node: node, nodes: nodes, speed: speed, untested: String(localized: "未测速")) }
                     }
-                        .help(String(localized: "经两跳代理发送 HEAD 请求，计时至收到响应头。含建连时间，不跟随重定向。", table: "Proxies"))
+                        .help(String(localized: "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。", table: "Proxies"))
                     more(node)
                 }
                 ChainDiagram(personal: personal, chain: chain, relay: relay, exit: exit, target: ChainTarget.display(address),

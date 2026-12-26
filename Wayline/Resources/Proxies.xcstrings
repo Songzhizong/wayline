@@ -1731,19 +1731,19 @@
         }
       }
     },
-    "经两跳代理发送 HEAD 请求，计时至收到响应头。含建连时间，不跟随重定向。" : {
+    "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send the HEAD request through the two-hop proxy, and time it to receive the response head. Including the time of construction, do not follow the redirection."
+            "value" : "Sends a HEAD request through both hops without following redirects. With TUN, the main core reports total latency only. Unified delay uses the second request when available. Per-hop times appear as —."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "经两跳代理发送 HEAD 请求，计时至收到响应头。含建连时间，不跟随重定向。"
+            "value" : "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。"
           }
         }
       }

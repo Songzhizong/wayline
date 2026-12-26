@@ -108,6 +108,7 @@ public protocol RuntimeService: ProxyEngine {
     func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
                restart: Bool, isCurrent: @escaping @Sendable () async -> Bool) async throws -> RuntimeStatus
     func stop() async
+    func measureChain(_ node: ProxyNode, address: String, timeout: Int, revision: UUID) async throws -> ChainMeasurement
     func close(_ ids: Set<UUID>) async throws
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult

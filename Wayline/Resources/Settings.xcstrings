@@ -5256,19 +5256,19 @@
         }
       }
     },
-    "已测 %lld 个节点，%lld 个可用，%lld 个超时或失败。" : {
+    "已测 %lld 个节点，%lld 个可用，%lld 个超时或失败，%lld 个未执行。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tested %lld nodes. %lld responded and %lld timed out or failed."
+            "value" : "Tested %lld nodes. %lld responded, %lld timed out or failed, and %lld were skipped."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已测 %lld 个节点，%lld 个可用，%lld 个超时或失败。"
+            "value" : "已测 %lld 个节点，%lld 个可用，%lld 个超时或失败，%lld 个未执行。"
           }
         }
       }
