@@ -1,4 +1,4 @@
 interface:
   display_name: "Wayline 代码评审"
   short_description: "只读评审 Wayline 代码变更，核对缺陷证据与修复回归范围"
-  default_prompt: "使用 $code-review 只读评审当前 Wayline 变更，列出有证据的问题和验证缺口。"
+  default_prompt: "使用 $code-review 只读评审当前 Wayline 变更，核对用户影响、已有保障和实现必要性。报告有证据的缺陷及影响结论的验证缺口。"
