@@ -184,7 +184,7 @@ struct ChainEditor: View {
         let index = Dictionary(choices.map { ($0.id, $0.node) }, uniquingKeysWith: { first, _ in first })
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(ordered ? String(localized: "中转优先级", table: "Proxies") : String(localized: "全链路响应"))
+                Text(ordered ? String(localized: "中转优先级", table: "Proxies") : String(localized: "链路延迟", table: "Proxies"))
                     .font(theme.fonts.label)
                 Spacer()
                 Text(String(localized: "已选 \(relays.count)", table: "Proxies")).foregroundStyle(theme.colors.muted)

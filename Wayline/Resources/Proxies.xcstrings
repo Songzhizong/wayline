@@ -330,7 +330,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The time it takes for the transit proxy to establish the channel to the exit. It can't be timed in segments."
+            "value" : "Time the relay takes to open a connection to the exit. A dash means this stage could not be timed separately."
           }
         },
         "zh-Hans" : {
@@ -347,7 +347,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transit construction company"
+            "value" : "Relay setup"
           }
         },
         "zh-Hans" : {
@@ -364,7 +364,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After the transit channel is ready, the time it takes for the outbound proxy to complete the dialing. It can't be timed in segments."
+            "value" : "Time the exit takes to connect once the relay is ready. A dash means this stage could not be timed separately."
           }
         },
         "zh-Hans" : {
@@ -651,7 +651,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "outbound construction company"
+            "value" : "Exit setup"
           }
         },
         "zh-Hans" : {
@@ -736,7 +736,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Front transit · "
+            "value" : "Relay · "
           }
         },
         "zh-Hans" : {
@@ -1160,7 +1160,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for proxy chains or nodes"
+            "value" : "Filter chains"
           }
         },
         "zh-Hans" : {
@@ -1380,7 +1380,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Final outbound · "
+            "value" : "Exit · "
           }
         },
         "zh-Hans" : {
@@ -1601,7 +1601,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speed measurement target"
+            "value" : "Test target"
           }
         },
         "zh-Hans" : {
@@ -1731,19 +1731,104 @@
         }
       }
     },
-    "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。" : {
+    "链路延迟" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sends a HEAD request through both hops without following redirects. With TUN, the main core reports total latency only. Unified delay uses the second request when available. Per-hop times appear as —."
+            "value" : "Chain latency"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。"
+            "value" : "链路延迟"
+          }
+        }
+      }
+    },
+    "由 Mihomo 测量整条代理链的延迟。开启统一延迟时，优先显示第二次请求的耗时。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mihomo measures latency through the entire chain. With unified delay enabled, it uses the second request when available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Mihomo 测量整条代理链的延迟。开启统一延迟时，优先显示第二次请求的耗时。"
+          }
+        }
+      }
+    },
+    "分跳诊断" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnose hops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分跳诊断"
+          }
+        }
+      }
+    },
+    "取消诊断" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel diagnosis"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消诊断"
+          }
+        }
+      }
+    },
+    "首次响应 %lld ms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First response %lld ms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次响应 %lld ms"
+          }
+        }
+      }
+    },
+    "单独发送 HEAD 请求，记录中转和出口建连耗时。诊断结果不影响链路延迟。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send a separate HEAD request to time the relay and exit connections. This leaves the chain latency unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单独发送 HEAD 请求，记录中转和出口建连耗时。诊断结果不影响链路延迟。"
           }
         }
       }
@@ -2364,7 +2449,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link speed test"
+            "value" : "Test latency"
           }
         },
         "zh-Hans" : {

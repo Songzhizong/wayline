@@ -158,10 +158,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         try await measure { try await bridge.latencyMilliseconds(for: node, in: $0) }
     }
 
-    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, revision: UUID) async throws -> ChainMeasurement {
+    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind, revision: UUID) async throws -> ChainMeasurement {
         try await measure { live in
             guard live.status.revision == revision else { throw RuntimeFailure.unavailable }
-            return try await bridge.measureChain(node, address: address, timeout: timeout, in: live)
+            return try await bridge.measureChain(node, address: address, timeout: timeout, kind: kind, in: live)
         }
     }
 

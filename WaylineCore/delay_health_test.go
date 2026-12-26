@@ -36,9 +36,8 @@ func delayPlan(t *testing.T, source string) *runtimePlan {
 // the provider API so timers cannot change the sample count during a test.
 func delayRuntime(t *testing.T, temporary bool, cfg *runtimePlan) *localRuntime {
 	t.Helper()
-	if temporary {
-		instrumentRelays(cfg.Proxies)
-	} else {
+	instrumentRelays(cfg.Proxies)
+	if !temporary {
 		cfg.observeServices()
 	}
 	prev, providers := tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)

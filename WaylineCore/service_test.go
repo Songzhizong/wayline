@@ -165,19 +165,52 @@ func TestChainTiming(t *testing.T) {
 		}
 		proxies[x.name] = p
 	}
+	cfg := &runtimePlan{Config: &config.Config{Proxies: proxies}}
 	instrumentRelays(proxies)
-	old, providers := tunnel.UpdateProxies(proxies, nil)
-	defer tunnel.UpdateProxies(old, providers)
-	rt := &localRuntime{delayOnly: true, active: &runtimePlan{Config: &config.Config{Proxies: proxies}}}
-	rt.ready.Store(true)
-	spec := serviceRequest{Address: "http://127.0.0.1:34567/health", Method: "HEAD", Proxy: "wl_chain", Timeout: 2}
-	result := rt.service(context.Background(), spec)
-	if result.Code != 204 || result.RelayMS < 15 || result.ExitMS < 30 || result.Milliseconds < result.RelayMS+result.ExitMS {
-		t.Fatalf("missing stages %+v", result)
+	rt := serviceTestRuntime(t, cfg)
+	spec := serviceRequest{Address: "http://127.0.0.1:34567/health", Method: "HEAD", Proxy: "wl_chain", Timeout: 60}
+	probe := func(request serviceRequest, status int) serviceResponse {
+		t.Helper()
+		body, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		rt.handle(nil, w, httptest.NewRequest("POST", "/wayline/probe", bytes.NewReader(body)))
+		if w.Code != status || len(rt.measurements) != 0 {
+			t.Fatalf("unexpected probe status %d or leaked measurement", w.Code)
+		}
+		var result serviceResponse
+		if status == 200 && json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatal("invalid diagnostic response")
+		}
+		return result
 	}
-	failExit.Store(true)
-	result = rt.service(context.Background(), spec)
-	if result.Failure == "" || result.RelayMS < 15 || result.ExitMS != 0 {
-		t.Fatalf("bad partial result %+v", result)
+	bad := spec
+	bad.Generation++
+	probe(bad, 503)
+	bad = spec
+	bad.Proxy = "wl_relay"
+	probe(bad, 403)
+	bad.Proxy = "DIRECT"
+	probe(bad, 403)
+	bad = spec
+	bad.Follow = true
+	probe(bad, 403)
+	for _, temporary := range []bool{false, true} {
+		rt.delayOnly = temporary
+		failExit.Store(false)
+		result := probe(spec, 200)
+		if result.Code != 204 || result.RelayMS < 15 || result.ExitMS < 30 || result.Milliseconds < result.RelayMS+result.ExitMS {
+			t.Fatalf("missing stages %+v", result)
+		}
+		failExit.Store(true)
+		result = probe(spec, 200)
+		if result.Failure == "" || result.RelayMS < 15 || result.ExitMS != 0 {
+			t.Fatalf("bad partial result %+v", result)
+		}
+		if len(proxies["wl_chain"].DelayHistory()) != 0 || len(proxies["wl_relay"].DelayHistory()) != 0 {
+			t.Fatal("diagnosis changed health history")
+		}
 	}
 }

@@ -21,7 +21,7 @@ struct MemberMeasurements: View {
                     WaylineLoadingState(String(localized: "正在测速", table: "Nodes"), style: .inline)
                     Text("测速中  \(nodes.total - nodes.pending.count) / \(nodes.total)", tableName: "Nodes").monospacedDigit()
                     Spacer()
-                    Button("取消测速") { nodes.cancelMeasurement() }.foregroundStyle(theme.colors.accent)
+                    Button("取消测速") { nodes.cancelBatch() }.foregroundStyle(theme.colors.accent)
                 }.frame(height: 24)
             } else {
                 let summary = nodes.summary(for: members.lazy.compactMap(\.node), speed: speed, retryScope: controls?.status)

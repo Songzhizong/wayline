@@ -71,7 +71,7 @@ public protocol CoreBridge: CoreDefinition {
     func didActivate(_ state: State)
     func stop() async
     func latencyMilliseconds(for node: ProxyNode, in state: State) async throws -> Int?
-    func measureChain(_ node: ProxyNode, address: String, timeout: Int, in state: State) async throws -> ChainMeasurement
+    func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind, in state: State) async throws -> ChainMeasurement
     func close(_ id: UUID, in state: State) async throws
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, in state: State) async throws -> ServiceResult
@@ -81,7 +81,7 @@ public protocol CoreBridge: CoreDefinition {
 public extension CoreBridge {
     var tunGrant: TUNGrant? { nil }
     func didActivate(_ state: State) {}
-    func measureChain(_ node: ProxyNode, address: String, timeout: Int, in state: State) async throws -> ChainMeasurement {
+    func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind, in state: State) async throws -> ChainMeasurement {
         throw RuntimeFailure.unavailable
     }
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply { throw RuntimeFailure.unavailable }

@@ -158,6 +158,35 @@ func allowedDelay(s string) bool {
 	return err == nil && port != 0
 }
 
+// Both native delay and explicit hop diagnostics borrow a proxy from one
+// generation. A graph change cancels them before publishing new adapters.
+func (rt *localRuntime) beginMeasurement(ctx context.Context, cancel context.CancelFunc, generation uint64, name string) (C.Proxy, int) {
+	rt.gate.Lock()
+	defer rt.gate.Unlock()
+	if generation != rt.generation || !rt.ready.Load() || ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, http.StatusGatewayTimeout
+		}
+		return nil, http.StatusServiceUnavailable
+	}
+	proxy := tunnel.Proxies()[name]
+	if proxy == nil {
+		return nil, http.StatusNotFound
+	}
+	if rt.measurements == nil {
+		rt.measurements = make(map[context.Context]context.CancelFunc)
+	}
+	rt.measurements[ctx] = cancel
+	return proxy, http.StatusOK
+}
+
+func (rt *localRuntime) endMeasurement(ctx context.Context, generation uint64) bool {
+	rt.gate.Lock()
+	defer rt.gate.Unlock()
+	delete(rt.measurements, ctx)
+	return rt.generation == generation && rt.ready.Load() && !errors.Is(ctx.Err(), context.Canceled)
+}
+
 // Measure the user-selected target through the selected outbound.
 // A slow node must never hold a configuration lock or a private HTTP slot.
 func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name string) {
@@ -186,38 +215,18 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(ms)*time.Millisecond)
 	defer cancel()
-	rt.gate.Lock()
-	if generation != rt.generation || !rt.ready.Load() || ctx.Err() != nil {
-		rt.gate.Unlock()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			w.WriteHeader(http.StatusGatewayTimeout)
-		} else {
-			w.WriteHeader(http.StatusServiceUnavailable)
-		}
+	proxy, status := rt.beginMeasurement(ctx, cancel, generation, name)
+	if status != http.StatusOK {
+		w.WriteHeader(status)
 		return
 	}
-	proxy := tunnel.Proxies()[name]
-	if proxy == nil {
-		rt.gate.Unlock()
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	if rt.measurements == nil {
-		rt.measurements = make(map[context.Context]context.CancelFunc)
-	}
-	rt.measurements[ctx] = cancel
-	rt.gate.Unlock()
 	// URLTest writes both overall and per-URL health, even on cancellation.
 	// Give this sample its own history. The loaded adapter (including any
 	// connection pool or group) is borrowed and must not be closed here.
 	delay, err := adapter.NewProxy(proxy.Adapter()).URLTest(ctx, target, nil)
-	rt.gate.Lock()
-	delete(rt.measurements, ctx)
-	current := rt.generation == generation
-	rt.gate.Unlock()
 	var timeout net.Error
 	switch {
-	case !current || !rt.ready.Load() || errors.Is(ctx.Err(), context.Canceled):
+	case !rt.endMeasurement(ctx, generation):
 		w.WriteHeader(http.StatusServiceUnavailable)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) ||
 		(errors.As(err, &timeout) && timeout.Timeout()):
@@ -277,7 +286,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		rt.delay(w, r, strings.TrimPrefix(base, "/proxies/"))
 		return
 	}
-	if rt.delayOnly && path == "/wayline/probe" && r.Method == http.MethodPost {
+	if path == "/wayline/probe" && r.Method == http.MethodPost {
 		rt.checkService(w, r)
 		return
 	}

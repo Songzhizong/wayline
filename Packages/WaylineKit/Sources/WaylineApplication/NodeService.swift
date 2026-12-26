@@ -35,8 +35,9 @@ public struct NodeService: Sendable {
     }
 }
 
-/// Durations of one proxied HEAD. A failed request may have completed a stage.
+/// Native delay and one-shot hop diagnostics are independent samples.
 public struct ChainMeasurement: Sendable {
+    public enum Kind: Sendable { case latency, hops }
     public let relayMS, exitMS, responseMS: Int?
     public let timedOut: Bool
     /// Full HEAD response times keyed by the configured relay identity.
@@ -56,12 +57,12 @@ public struct ChainMeasurement: Sendable {
 public struct NodeMeasurement: Sendable {
     public let latency: @Sendable (ProxyNode) async throws -> Int?
     public let custom: (@Sendable (ProxyNode, String) async throws -> Int?)?
-    public let chain: (@Sendable (ProxyNode, String) async throws -> ChainMeasurement)?
+    public let chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)?
     public let close: @Sendable () async -> Void
 
     public init(latency: @escaping @Sendable (ProxyNode) async throws -> Int?,
                 custom: (@Sendable (ProxyNode, String) async throws -> Int?)? = nil,
-                chain: (@Sendable (ProxyNode, String) async throws -> ChainMeasurement)? = nil,
+                chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)? = nil,
                 close: @escaping @Sendable () async -> Void = {}) {
         self.latency = latency
         self.custom = custom

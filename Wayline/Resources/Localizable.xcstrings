@@ -1478,23 +1478,6 @@
         }
       }
     },
-    "全链路响应" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chain response"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全链路响应"
-          }
-        }
-      }
-    },
     "公钥" : {
       "extractionState" : "manual",
       "localizations" : {

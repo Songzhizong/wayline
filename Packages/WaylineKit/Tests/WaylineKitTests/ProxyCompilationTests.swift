@@ -350,9 +350,9 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     }
     #expect(recovered.responseMS == 15)
     let timeout = try await result.names.measureChain(key, address: target) { path in
-        ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: path == paths[0])
+        ChainMeasurement(relayMS: path == paths[0] ? 32 : 90, exitMS: nil, responseMS: nil, timedOut: path == paths[0])
     }
-    #expect(timeout.responseMS == nil && timeout.timedOut)
+    #expect(timeout.responseMS == nil && timeout.timedOut && timeout.relayMS == 32)
     var hidden = result.names
     hidden.hideHealthDependencies([key])
     await #expect(throws: RuntimeFailure.unavailable) {

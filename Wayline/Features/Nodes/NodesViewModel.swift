@@ -33,6 +33,14 @@ final class NodesViewModel {
     @ObservationIgnored weak var personal: PersonalModel?
     @ObservationIgnored var globalTestAddress: () -> String = { KernelSettings.SpeedTest.defaultURL }
     private(set) var chainResults = [String: (address: String, result: ChainMeasurement)]()
+    struct HopDiagnostic {
+        let address: String
+        let result: ChainMeasurement?
+        let date = Date()
+    }
+    private(set) var diagnostics = [String: HopDiagnostic]()
+    private(set) var diagnosing: String?
+    @ObservationIgnored private var diagnostic: Task<Void, Never>?
     @ObservationIgnored var timeout: () -> Int = { 5 }
     @ObservationIgnored var probeServer: ServerProbe.Run = { _, _ in ServerProbe(.unsupported) }
     private(set) var connections = [String:ServerProbe.State]()
@@ -46,7 +54,44 @@ final class NodesViewModel {
     @ObservationIgnored var prepare: (([ProxyNode], KernelSettings.SpeedTest?) async throws -> NodeMeasurement)?
     @ObservationIgnored private var batch: Task<Int, Error>?
 
-    func cancelMeasurement() { batch?.cancel() }
+    func cancelMeasurement() {
+        cancelBatch()
+        cancelDiagnostic()
+    }
+
+    func cancelBatch() { batch?.cancel() }
+    func cancelDiagnostic() { diagnostic?.cancel() }
+
+    // A diagnostic has its own lifetime. Never publish it as a delay or change retry eligibility.
+    func diagnose(_ node: ProxyNode, address: String) async {
+        guard diagnosing == nil else { return }
+        diagnosing = node.id
+        defer { diagnosing = nil; diagnostic = nil }
+        let task = Task {
+            let probe: NodeMeasurement?
+            do { probe = try await prepare?([node], nil) }
+            catch is CancellationError { return }
+            catch { probe = nil }
+            let result: ChainMeasurement?
+            do {
+                try Task.checkCancellation()
+                result = try await probe?.chain?(node, address, .hops)
+            } catch is CancellationError {
+                await probe?.close()
+                return
+            } catch RuntimeFailure.invalid, RuntimeFailure.unavailable {
+                result = nil
+            } catch {
+                result = ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil)
+            }
+            await probe?.close()
+            guard !Task.isCancelled else { return }
+            diagnostics[node.id] = HopDiagnostic(address: address, result: result)
+            scheduleExpiration()
+        }
+        diagnostic = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
 
     func needsRetry(_ id: String) -> Bool {
         if connections[id] == .notRun { return false }
@@ -118,13 +163,16 @@ final class NodesViewModel {
     }
 
     private func scheduleExpiration() {
-        guard expiration == nil, let oldest = testedAt.values.min() else { return }
+        guard expiration == nil else { return }
+        let oldest = [testedAt.values.min(), diagnostics.values.map(\.date).min()].compactMap { $0 }.min()
+        guard let oldest else { return }
         let delay = max(0, oldest.addingTimeInterval(cacheLifetime).timeIntervalSinceNow)
         expiration = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
             expiration = nil
             let cutoff = Date().addingTimeInterval(-cacheLifetime)
+            diagnostics = diagnostics.filter { $0.value.date > cutoff }
             for (id, date) in testedAt where date <= cutoff {
                 delays[id] = nil
                 testedAt[id] = nil
@@ -140,6 +188,7 @@ final class NodesViewModel {
 
     func clearPersonalDelays() {
         chainResults.removeAll()
+        diagnostics.removeAll()
         cancelMeasurement()
         connections = connections.filter { !$0.key.hasPrefix("personal:") }
         personal?.clearResolved()
@@ -155,6 +204,7 @@ final class NodesViewModel {
         expiration?.cancel()
         expiration = nil
         chainResults.removeAll()
+        diagnostics.removeAll()
         cancelMeasurement()
         connections.removeAll()
         personal?.clearResolved()
@@ -214,7 +264,7 @@ final class NodesViewModel {
                 else {
                     probe = NodeMeasurement(latency: { [service] in try await service.latency(for: $0) },
                         custom: { [service] node, _ in try await service.latency(for: node) },
-                        chain: { [service] node, _ in
+                        chain: { [service] node, _, _ in
                             ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: try await service.latency(for: node))
                         })
                 }
@@ -255,7 +305,7 @@ final class NodesViewModel {
                         try Task.checkCancellation()
                         if let address = addresses[node.id] {
                             guard let check = probe?.chain else { return (node.id, .unavailable) }
-                            return (node.id, .chain(address, try await check(node, address)))
+                            return (node.id, .chain(address, try await check(node, address, .latency)))
                         }
                         if let server, server.preferences.mode == .connection {
                             guard let endpoint = server.endpoint else { return (node.id, .connection(ServerProbe(.unsupported))) }

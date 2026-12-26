@@ -29,7 +29,7 @@ struct MemberDetails: View {
                     }
                     hop(String(localized: "最终出口"), chain.exit)
                 }
-                WaylineInfoRow(chain == nil ? String(localized: "延迟", table: "Nodes") : String(localized: "全链路响应")) {
+                WaylineInfoRow(chain == nil ? String(localized: "延迟", table: "Nodes") : String(localized: "链路延迟", table: "Proxies")) {
                     if invalid {
                         WaylineStatusBadge(.init(String(localized: "引用失效"), .warning), style: .text)
                     } else {

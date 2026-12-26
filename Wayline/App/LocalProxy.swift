@@ -316,43 +316,43 @@ final class LocalProxy {
                      make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
         // A rejected update can leave an older graph serving the same IDs.
         guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
-        // Decide per target. A chain in the same list must not move loaded
-        // nodes to a different adapter, connection pool or resolver.
-        if usingTUN {
-            // The temporary core cannot bypass TUN. Only use this revision's installed
-            // adapters, even when other members of the batch are unavailable.
-            guard let revision = status?.revision else { throw RuntimeFailure.unavailable }
-            let timeout = test?.timeout ?? model.settings.settings.kernel.speedTest.timeout
-            let loaded = outlets
-            return NodeMeasurement(latency: { [engine] node in
-                guard test == nil, loaded[node.id] != nil else { throw RuntimeFailure.unavailable }
-                return try await engine.latencyMilliseconds(for: node)
-            }, chain: { [engine] node, address in
-                guard loaded[node.id] != nil else { throw RuntimeFailure.unavailable }
-                return try await engine.measureChain(node, address: address, timeout: timeout, revision: revision)
-            })
+        let revision = status?.revision
+        let timeout = test?.timeout ?? model.settings.settings.kernel.speedTest.timeout
+        let temporary = nodes.filter { node in
+            guard revision != nil, outlets[node.id] != nil else { return true }
+            // Loaded chains accept the requested URL and timeout on the live adapter.
+            if chainHops[node.id] != nil { return false }
+            return test != nil || model.personal.servers[node.id]?.preferences.mode == .custom
         }
-        let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
-        let temporary = nodes.filter {
-            test != nil || status == nil || outlets[$0.id] == nil ||
-                chains.contains($0.id) || model.personal.servers[$0.id]?.preferences.mode == .custom
-        }
-        let live = NodeMeasurement(latency: { [engine] in try await engine.latencyMilliseconds(for: $0) })
-        if temporary.isEmpty { return live }
         let targets = Set(temporary.map(\.id))
-        let probe: NodeMeasurement
-        do {
-            probe = try await temporaryMeasurement(temporary, model: model, test: test, make: make)
-        } catch {
-            try Task.checkCancellation()
-            guard !(error is CancellationError), temporary.count < nodes.count else { throw error }
-            // Keep independent live probes usable. Never retry a missing target on the live graph.
-            probe = NodeMeasurement(latency: { _ in throw RuntimeFailure.unavailable })
+        let probe: NodeMeasurement?
+        if temporary.isEmpty || usingTUN {
+            // A separate process cannot bypass TUN. Never fall back to the live graph
+            // for an unavailable temporary target.
+            probe = nil
+        } else {
+            do {
+                probe = try await temporaryMeasurement(temporary, model: model, test: test, make: make)
+            } catch {
+                try Task.checkCancellation()
+                guard !(error is CancellationError), temporary.count < nodes.count else { throw error }
+                probe = nil
+            }
         }
-        if temporary.count == nodes.count { return probe }
-        return NodeMeasurement(latency: { node in
-            try await (targets.contains(node.id) ? probe : live).latency(node)
-        }, custom: probe.custom, chain: probe.chain, close: probe.close)
+        return NodeMeasurement(latency: { [engine] node in
+            if targets.contains(node.id) {
+                guard let probe else { throw RuntimeFailure.unavailable }
+                return try await probe.latency(node)
+            }
+            return try await engine.latencyMilliseconds(for: node)
+        }, custom: probe?.custom, chain: { [engine] node, address, kind in
+            if targets.contains(node.id) {
+                guard let check = probe?.chain else { throw RuntimeFailure.unavailable }
+                return try await check(node, address, kind)
+            }
+            guard let revision else { throw RuntimeFailure.unavailable }
+            return try await engine.measureChain(node, address: address, timeout: timeout, kind: kind, revision: revision)
+        }, close: { await probe?.close() })
     }
 
     private func temporaryMeasurement(_ nodes: [ProxyNode], model: OverviewModel, test: KernelSettings.SpeedTest?,

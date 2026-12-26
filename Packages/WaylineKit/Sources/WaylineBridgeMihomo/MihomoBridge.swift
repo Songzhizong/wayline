@@ -489,16 +489,9 @@ public struct MihomoBridge: CoreBridge {
                 guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
                       ServiceTarget("测速", address).valid, let target = URL(string: address) else { throw RuntimeFailure.invalid }
                 return try await latency(name, target)
-            }, chain: { node, address in
-                try await output.names.measureChain(aliases[node.id] ?? node.id, address: address) { path in
-                    let report = try await Self.probe {
-                        try await controller.check(.init(address: address, method: "HEAD", proxy: path,
-                            timeout: test.timeout, generation: state.generation, follow: false), measurement: true)
-                    }
-                    return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
-                        responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
-                        timedOut: report.failure == "timeout")
-                }
+            }, chain: { node, address, kind in
+                try await Self.measureChain(aliases[node.id] ?? node.id, address: address, timeout: test.timeout,
+                    kind: kind, names: output.names, controller: controller, generation: state.generation)
             }, close: { [process] in await process.stop() })
         } catch {
             await process.stop()
@@ -512,13 +505,26 @@ public struct MihomoBridge: CoreBridge {
         return try await Self.measure(live.controller, generation: live.generation, name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
     }
 
-    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, in live: Active) async throws -> ChainMeasurement {
+    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind,
+                             in live: Active) async throws -> ChainMeasurement {
+        try await Self.measureChain(node.id, address: address, timeout: timeout, kind: kind,
+            names: live.candidate.output.names, controller: live.controller, generation: live.generation)
+    }
+
+    private static func measureChain(_ id: String, address: String, timeout: Int, kind: ChainMeasurement.Kind,
+                                     names: RuntimeNames, controller: MihomoController, generation: Int) async throws -> ChainMeasurement {
         guard (1...60).contains(timeout), let url = URL(string: address) else { throw RuntimeFailure.invalid }
-        return try await live.candidate.output.names.measureChain(node.id, address: address) { path in
-            // Native URLTest has no per-hop timings. Measure each installed adapter, never its selector.
-            try await Self.probe {
+        return try await names.measureChain(id, address: address) { path in
+            try await probe {
+                if kind == .hops {
+                    let report = try await controller.check(.init(address: address, method: "HEAD", proxy: path,
+                        timeout: timeout, generation: generation, follow: false), measurement: true)
+                    return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
+                        responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
+                        timedOut: report.failure == "timeout")
+                }
                 do {
-                    let ms = try await live.controller.delay(name: path, url: url, generation: live.generation, timeout: timeout * 1000)
+                    let ms = try await controller.delay(name: path, url: url, generation: generation, timeout: timeout * 1000)
                     return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: ms)
                 } catch ControllerError.rejected(502) {
                     // Failure of one path must not suppress the other relays.

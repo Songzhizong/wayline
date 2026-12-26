@@ -14,18 +14,26 @@ extension RuntimeNames {
 
         var responses = [String: Int]()
         var summary: ChainMeasurement?
-        var timeout = false
+        var failure: ChainMeasurement?
         for path in chain.paths {
             try Task.checkCancellation()
             let result = try await sample(path.name)
-            timeout = timeout || result.timedOut
-            guard let ms = result.responseMS else { continue }
+            guard let ms = result.responseMS else {
+                // If every path fails, keep the stages from one matching failure.
+                // Preserve the usual timeout precedence without mixing different paths.
+                if failure == nil || (result.timedOut && failure?.timedOut == false) ||
+                    (failure?.timedOut == result.timedOut && failure?.relayMS == nil && result.relayMS != nil) {
+                    failure = result
+                }
+                continue
+            }
             responses[path.relay] = ms
             if summary == nil || (chain.mode == .automatic && ms < (summary?.responseMS ?? .max)) {
                 summary = result
             }
         }
+        if summary == nil, let failure { return failure }
         return ChainMeasurement(relayMS: summary?.relayMS, exitMS: summary?.exitMS,
-            responseMS: summary?.responseMS, timedOut: summary == nil && timeout, responses: responses)
+            responseMS: summary?.responseMS, responses: responses)
     }
 }

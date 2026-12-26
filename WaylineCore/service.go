@@ -37,7 +37,7 @@ type serviceResponse struct {
 	Body                         []byte `json:",omitempty"`
 }
 
-// Only the listener-free measurement process installs these wrappers. Mihomo
+// Only explicit hop diagnostics attach a timing key to their context. Mihomo
 // looks up dialer-proxy by name for each dial. The context keeps concurrent
 // requests through the same relay independent.
 type measuredRelay struct{ C.Proxy }
@@ -148,8 +148,9 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	var spec serviceRequest
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	d.DisallowUnknownFields()
+	probe := r.URL.Path == "/wayline/probe"
 	maxTimeout := 30
-	if rt.delayOnly {
+	if probe {
 		maxTimeout = maxNodeTimeoutSeconds
 	}
 	if d.Decode(&spec) != nil || d.Decode(&struct{}{}) != io.EOF ||
@@ -163,10 +164,9 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	// The listener-free process only accepts explicit non-redirecting checks on
-	// compiled proxies. Never permit direct, rule-routed or exit-lookup requests.
+	// Probes only accept explicit, non-redirecting HEAD requests.
 	slots := rt.services
-	if rt.delayOnly {
+	if probe {
 		if !strings.HasPrefix(spec.Proxy, "wl_") || spec.Method != "HEAD" || spec.Follow || spec.ExitLookup {
 			w.WriteHeader(403)
 			return
@@ -180,12 +180,33 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	result := rt.service(r.Context(), spec)
-	_ = json.NewEncoder(w).Encode(result)
+	if probe && !rt.delayOnly {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		proxy, status := rt.beginMeasurement(ctx, cancel, spec.Generation, spec.Proxy)
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		relay := proxy.ProxyInfo().DialerProxy
+		if relay == "" {
+			rt.endMeasurement(ctx, spec.Generation)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		result := rt.service(context.WithValue(ctx, timingKey{}, &chainTiming{name: relay}), spec)
+		if !rt.endMeasurement(ctx, spec.Generation) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(rt.service(r.Context(), spec))
 }
 
 // The live tunnel owns both rule routing and explicit SpecialProxy routing.
-// The listener-free chain probe needs a direct adapter call for hop timing.
+// Explicit hop diagnostics use the installed adapter to observe both dial boundaries.
 func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, addr string, route chan serviceResponse, trace *serviceTrace) (net.Conn, error) {
 	m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "Wayline", SpecialProxy: spec.Proxy}
 	if m.SetRemoteAddress(addr) != nil || m.DstPort == 0 {
@@ -196,7 +217,8 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		rt.gate.RUnlock()
 		return nil, unavailable
 	}
-	if !rt.delayOnly {
+	timing, _ := ctx.Value(timingKey{}).(*chainTiming)
+	if !rt.delayOnly && timing == nil {
 		if trace != nil {
 			trace.cfg = rt.active
 			m.RawSrcAddr = trace
@@ -233,7 +255,7 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		return nil, unavailable
 	}
 	conn, err := proxy.DialContext(ctx, m)
-	if timing, ok := ctx.Value(timingKey{}).(*chainTiming); ok {
+	if timing != nil {
 		timing.finish(conn, err)
 	}
 	if err != nil {
@@ -248,7 +270,7 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 func (rt *localRuntime) service(parent context.Context, spec serviceRequest) serviceResponse {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(spec.Timeout)*time.Second)
 	defer cancel()
-	var timing *chainTiming
+	timing, _ := ctx.Value(timingKey{}).(*chainTiming)
 	if rt.delayOnly {
 		// A measurement plan is immutable, with no reload endpoint.
 		if p := rt.active.Proxies[spec.Proxy]; p != nil && p.ProxyInfo().DialerProxy != "" {
@@ -272,7 +294,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		// A fresh transport per hop: no ambient HTTP proxy, cookies, system
 		// fallback or connection pooling across routes. INNER has no app identity.
 		var trace *serviceTrace
-		if !spec.ExitLookup && !rt.delayOnly {
+		if !spec.ExitLookup && !rt.delayOnly && timing == nil {
 			trace = &serviceTrace{ctx: ctx, start: sampleStart, secure: req.URL.Scheme == "https"}
 			req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 				TLSHandshakeDone: func(_ tls.ConnectionState, e error) {

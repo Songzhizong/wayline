@@ -977,17 +977,30 @@ private extension MenuSessionTests {
         nodes.globalTestAddress = { global }
         guard model.settings.update({ $0.kernel.speedTest.url = global }) else { throw Failure("全局地址无效") }
         nodes.prepare = { _, _ in
-            NodeMeasurement(latency: { _ in throw Failure("未使用链路测速") }, chain: { node, address in
+            NodeMeasurement(latency: { _ in throw Failure("未使用链路测速") }, chain: { node, address, kind in
                 guard let i = all.firstIndex(where: { $0.id == node.id }) else { throw Failure("未知代理链") }
                 if address == "https://override.example/" {
-                    return ChainMeasurement(relayMS: 54, exitMS: nil, responseMS: nil, timedOut: true)
+                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: true)
                 }
                 guard address == saved[i] ?? global else { throw Failure("目标不匹配") }
-                return ChainMeasurement(relayMS: 32, exitMS: [168,48,165][i], responseMS: [2014,102,218][i])
+                if kind == .hops {
+                    if i == 1 { return ChainMeasurement(relayMS: 54, exitMS: nil, responseMS: nil, timedOut: true) }
+                    return ChainMeasurement(relayMS: 32, exitMS: 168, responseMS: 2014)
+                }
+                return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: [271,102,218][i])
             })
         }
         let count = try await nodes.measure(all, concurrency: 2)
         guard count == 3, nodes.chainResults[all[2].id]?.address == global else { throw Failure("未按各自目标测速") }
+        await nodes.diagnose(all[0], address: saved[0] ?? global)
+        await nodes.diagnose(all[1], address: saved[1] ?? global)
+        guard nodes.diagnostics[all[0].id]?.result?.exitMS == 168,
+              nodes.diagnostics[all[1].id]?.result?.relayMS == 54,
+              nodes.diagnostics[all[1].id]?.result?.timedOut == true,
+              nodes.delays[all[0].id] == 271, nodes.delays[all[1].id] == 102,
+              nodes.chainResults[all[0].id]?.result.relayMS == nil, !nodes.needsRetry(all[1].id) else {
+            throw Failure("分跳诊断未独立保留结果或影响了常规测速")
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 680),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1015,14 +1028,32 @@ private extension MenuSessionTests {
         try await memberChecks(model, chain: all[0], capture: capture)
         _ = try await nodes.measure(all, concurrency: 3, chainOverride: "https://override.example/")
         guard nodes.chainResults.count == 3, nodes.chainResults.values.allSatisfy({
-            $0.address == "https://override.example/" && $0.result.relayMS == 54 && $0.result.exitMS == nil
-        }), nodes.delayText(all[0].id) == String(localized: "超时"), model.personal.value.chains.map(\.testAddress) == saved else {
+            $0.address == "https://override.example/" && $0.result.relayMS == nil && $0.result.exitMS == nil
+        }), nodes.diagnostics[all[1].id]?.result?.relayMS == 54,
+           nodes.delayText(all[0].id) == String(localized: "超时"), model.personal.value.chains.map(\.testAddress) == saved else {
             throw Failure("统一测速覆盖了目标或丢失部分耗时")
+        }
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { _ in 42 }, chain: { _, _, _ in
+                try await Task.sleep(for: .seconds(5))
+                throw Failure("未取消诊断")
+            })
+        }
+        let diagnostic = Task { await nodes.diagnose(all[0], address: global) }
+        try await waitFor("未启动独立诊断") { nodes.diagnosing == all[0].id }
+        nodes.cancelBatch()
+        guard nodes.diagnosing == all[0].id else { throw Failure("取消测速影响了分跳诊断") }
+        nodes.cancelDiagnostic()
+        await diagnostic.value
+        guard nodes.diagnosing == nil, nodes.diagnostics[all[0].id]?.result?.exitMS == 168 else {
+            throw Failure("取消分跳诊断清除了上次结果")
         }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 42 }) }
         _ = try await nodes.measure(all, concurrency: 2)
         let speed = model.settings.settings.kernel.speedTest
-        guard nodes.chainResults.isEmpty, nodes.summary(for: all, speed: speed).count == 0,
+        await nodes.diagnose(all[0], address: saved[0] ?? global)
+        guard let skipped = nodes.diagnostics[all[0].id], skipped.result == nil,
+              nodes.chainResults.isEmpty, nodes.summary(for: all, speed: speed).count == 0,
               all.allSatisfy({ nodes.delayText($0.id) == String(localized: "未执行") &&
                   !nodes.failed.contains($0.id) && !nodes.needsRetry($0.id) &&
                   DelayLabel(nodes: nodes, id: $0.id, speed: speed).tint == nil }) else {

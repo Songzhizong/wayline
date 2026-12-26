@@ -534,8 +534,8 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	// owns no inbound sockets, even if the configured ports are occupied.
 	if delayOnly {
 		p = ports{}
-		instrumentRelays(cfg.Proxies)
 	}
+	instrumentRelays(cfg.Proxies)
 	rt.ports = p
 	unsubscribe := rt.events.subscribe()
 	defer unsubscribe()

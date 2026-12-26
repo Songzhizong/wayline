@@ -49,7 +49,7 @@ struct PersonalList: View {
                     Spacer(minLength: 0)
                     WaylinePicker(title: String(localized: "统一测速目标", table: "Proxies"), selection: $batchTarget.choice, choices: ChainTarget.choices(batch: true),
                                   style: .compact, fillsWidth: false)
-                        .fixedSize().disabled(model.nodes.measuring)
+                        .fixedSize().disabled(model.nodes.measuring || model.nodes.diagnosing != nil)
                         .help(String(localized: "临时统一测速目标，不修改已保存的代理链。", table: "Proxies"))
                 } else {
                     let protocols = Set(all.map(\.transport)).sorted()
@@ -58,7 +58,7 @@ struct PersonalList: View {
                                   fillsWidth: false, placeholder: transport ?? String(localized: "全部协议"))
                 }
                 Button {
-                    if model.nodes.measuring { model.nodes.cancelMeasurement() }
+                    if model.nodes.measuring { model.nodes.cancelBatch() }
                     else { measure(rows) }
                 } label: {
                     Label(model.nodes.measuring ? String(localized: "取消检测") : paths ? String(localized: "链路测速", table: "Proxies") : rows.count == all.count ? String(localized: "全部检测") : String(localized: "检测筛选结果", table: "Proxies"),
@@ -71,7 +71,7 @@ struct PersonalList: View {
                 WaylineNotice(notice, kind: .error).dismissible { self.notice = nil }
             }
             if paths && batchTarget.choice == .custom {
-                ChainTargetField(target: $batchTarget).disabled(model.nodes.measuring)
+                ChainTargetField(target: $batchTarget).disabled(model.nodes.measuring || model.nodes.diagnosing != nil)
             }
             if rows.isEmpty {
                 WaylineEmptyState(title: all.isEmpty ? String(localized: "暂无\(page.localizedTitle)") : String(localized: "没有匹配的\(page.localizedTitle)", table: "Proxies"),
@@ -234,23 +234,50 @@ struct PersonalList: View {
             let sample = nodes.chainResults[node.id]
             let invalid = personal.catalog?.unresolved.contains(node.id) == true
             let stale = sample != nil && sample?.address != address && !nodes.pending.contains(node.id)
-            let result = invalid || stale || nodes.pending.contains(node.id) ? nil : sample?.result
+            let running = nodes.diagnosing == node.id
+            let diagnostic = invalid || running ? nil : nodes.diagnostics[node.id].flatMap { $0.address == address ? $0 : nil }
             VStack(spacing: theme.metrics.medium) {
                 HStack(spacing: theme.metrics.small) {
                     MemberLabel(chain.name, region: personal.memberRegion(node), size: 21)
                         .font(theme.fonts.cardTitle).help(chain.name)
                     Spacer(minLength: 0)
-                    Text("全链路响应").font(theme.fonts.body).foregroundStyle(theme.colors.muted)
+                    Text("链路延迟", tableName: "Proxies").font(theme.fonts.body).foregroundStyle(theme.colors.muted)
                     Group {
                         if invalid { WaylineStatusBadge(.init(String(localized: "引用失效"), .warning), style: .text) }
                         else if stale { WaylineStatusBadge(.init(String(localized: "未测速"), .neutral), style: .text) }
                         else { MemberDelay(node: node, nodes: nodes, speed: speed, untested: String(localized: "未测速")) }
                     }
-                        .help(String(localized: "经两跳代理发送 HEAD 请求，不跟随重定向。TUN 下使用主内核测速，开启统一延迟时优先显示第二次请求耗时，分跳耗时显示为 —。", table: "Proxies"))
+                        .help(String(localized: "由 Mihomo 测量整条代理链的延迟。开启统一延迟时，优先显示第二次请求的耗时。", table: "Proxies"))
                     more(node)
                 }
                 ChainDiagram(personal: personal, chain: chain, relay: relay, exit: exit, target: ChainTarget.display(address),
-                             result: result, speed: speed)
+                             result: diagnostic?.result, speed: speed)
+                HStack(spacing: theme.metrics.medium) {
+                    Spacer(minLength: 0)
+                    if let diagnostic {
+                        Group {
+                            if let result = diagnostic.result {
+                                if let ms = result.responseMS {
+                                    Text("首次响应 \(ms) ms", tableName: "Proxies")
+                                } else {
+                                    Text(result.timedOut ? String(localized: "超时") : String(localized: "失败"))
+                                }
+                            } else {
+                                Text("未执行")
+                            }
+                        }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    }
+                    Button {
+                        if running { nodes.cancelDiagnostic() }
+                        else { Task { await nodes.diagnose(node, address: address) } }
+                    } label: {
+                        Label(running ? String(localized: "取消诊断", table: "Proxies") : String(localized: "分跳诊断", table: "Proxies"),
+                              systemImage: running ? "stop.circle" : "stethoscope")
+                    }
+                    .buttonStyle(.waylineSecondary).controlSize(.small)
+                    .disabled(!running && (invalid || !batchTarget.valid || nodes.diagnosing != nil))
+                    .help(String(localized: "单独发送 HEAD 请求，记录中转和出口建连耗时。诊断结果不影响链路延迟。", table: "Proxies"))
+                }
             }
             .padding(.horizontal, theme.metrics.large).padding(.vertical, theme.metrics.cardVertical)
             .contentShape(Rectangle())
