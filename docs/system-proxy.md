@@ -19,7 +19,7 @@ Build 10 及更早版本可能存在内嵌服务和 root 所有的应用。先�
 - [ServiceInstaller](../Wayline/App/ServiceInstaller.swift) 由 AppEnvironment 注入。仅前台明确安装、启动缺失任务或移除服务时请求管理员授权。验证应用、内核及 Helper 的签名标识与固定叶证书。在 root 私有暂存目录复核二进制、摘要、权限和固定清单。主应用仍属安装用户。
 - 清单 `/Library/LaunchDaemons/local.wayline.helper.plist` 为 root 所有，0644。程序 `/Library/Wayline/WaylineHelper` 和 `/Library/Wayline/WaylineCore` 均为 root 所有，0755。安装时生成独立 UUID，记录安装用户与应用路径。清单指定固定参数、Mach 服务及 AssociatedBundleIdentifiers。只向系统域提交这一份清单，交由 launchd 启动和故障重启。
 - [HelperClient](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift) 区分文件缺失、安装不完整、系统限制和待核验。使用 SMAppService.statusForLegacyPlist(at:) 读取有效状态。仅引导或明确发起的授权等待每两秒查询，离开、跳过或维护时结束。无后台提权、全局数据库读取或修复。只有 SMAppService.mainApp 管理登录启动。
-- 每次 [XPC 操作](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift)校验签名、用户或 root 身份、随机数、进程身份、安装 UUID 和对应协议。v2 处理系统代理和维护，v3 处理独立 DNS，v5 管理托管内核，v6 管理 TUN 会话。旧 v4 不再用于启停。健康检查和托管启动校验已安装的 Helper 与 Core，接管还要求系统明确允许。普通用户本地代理不要求安装服务。
+- 每次 [XPC 操作](../Packages/WaylineKit/Sources/WaylineSystemProxy/HelperClient.swift)校验签名、用户或 root 身份、随机数、进程身份、安装 UUID 和对应协议。v2 处理系统代理和维护，v3 处理独立 DNS，v5 管理托管内核，v6 管理 TUN 会话，v7 只更新托管内核。旧 v4 不再用于启停。健康检查和托管启动校验已安装的 Helper 与 Core，接管还要求系统明确允许。普通用户本地代理不要求安装服务。
 
 ### 基础 TUN
 
@@ -87,8 +87,9 @@ sudo /Library/Wayline/WaylineHelper --recover
 
 ## 更新与卸载
 
-- 当前版本发起[在线升级](distribution.md#github-release-与在线升级)时，先比对新版与已安装 Helper 和托管 Core 的签名代码、证书、标识和 launchd 配置。匹配时先恢复系统网络并停止旧内核，保留原服务安装 UUID。当前版本在在线更新和[本地覆盖安装](distribution.md#本地自用-dmg)后核对该 UUID 和首次设置记录，按[代理启动策略](settings-center.md#代理启动策略)决定是否接管。旧版传来的恢复参数也只用于核对服务身份。接管前仍需通过端口、权限和运行时检查。
-- 正式版 Helper 和 Core 仅重新签名时，正常退出原应用后即可覆盖更新。新版按应用的签名证书和服务标识验证包内及已安装的两个程序，逐架构校验签名并比较 CodeDirectory 摘要，再完成原有的 XPC 握手和恢复检查。通过后复用已授权的服务。若 Helper 或 Core 的代码、架构、签名权限或签名身份发生变化，替换前可在原应用的「设置 → 高级 → 系统服务 → 更多（…）」中选择「为手动升级移除服务…」。较早版本的入口是「应用管理」中的「准备更新…」。已覆盖且提示服务版本不符时，可在首次设置或高级设置选择“重新安装”。应用先核对旧服务的恢复状态并移除，再安装新版和检查连接。旧服务协议不兼容时，需用原版恢复并移除。旧版的 Helper 文件校验记录不能证明新增的跨权限托管路径已通过实机验收。
+- 当前版本发起[在线升级](distribution.md#在线升级)时，先比对新版与已安装 Helper 和托管 Core 的签名代码、证书、标识和 launchd 配置。Helper 与清单一致且内核验签通过时，恢复系统网络并停止旧内核，保留原服务安装 UUID。当前版本在在线更新和[本地覆盖安装](distribution.md#本地自用-dmg)后核对该 UUID 和首次设置记录，按[代理启动策略](settings-center.md#代理启动策略)决定是否接管。旧版传来的恢复参数也只用于核对服务身份。接管前仍需通过端口、权限和运行时检查。
+- **独立更新托管内核。** 在线升级和本地 `--install` 在仅 Core 变化时，先替换应用，由新位置的签名应用通过[独立入口](../Wayline/App/UpdateLaunch.swift)向已授权的 Helper 发送内核数据。应用核对服务安装 UUID、后台权限、签名和包内摘要。[Helper](../Packages/WaylineKit/Sources/WaylineHelper/CoreUpdate.swift) 只在原内核退出、代理与 DNS 租约结束、恢复通过后写入受保护目录的固定暂存文件，校验发布证书、内核标识、架构和可执行类型，原子交换后复验，失败则换回。应用替换回滚时再按旧包同步。正常启动、接管和健康检查仍要求包内与已安装内核的签名代码一致。首次升级到支持该接口的 Helper 仍需重新授权。直接在 Finder 拖入应用不执行该同步步骤。
+- 正式版 Helper 和 Core 仅重新签名时，正常退出原应用后即可覆盖更新。新版按应用的签名证书和服务标识验证包内及已安装的两个程序，逐架构校验签名并比较 CodeDirectory 摘要，再完成原有的 XPC 握手和恢复检查。通过后复用已授权的服务。若 Helper 或任务清单变化，或通过 Finder 手动替换含不同 Core 的应用，替换前可在原应用的「设置 → 高级 → 系统服务 → 更多（…）」中选择「为手动升级移除服务…」。较早版本的入口是「应用管理」中的「准备更新…」。已覆盖且提示服务版本不符时，可在首次设置或高级设置选择“重新安装”。应用先核对旧服务的恢复状态并移除，再安装新版和检查连接。旧服务协议不兼容时，需用原版恢复并移除。旧版的 Helper 文件校验记录不能证明新增的跨权限托管路径已通过实机验收。
 - 「为手动升级移除服务…」先校验当前包，生成并验证用户应用支持目录下的 `Previous-Wayline.zip`（0600），仅保留一份。备份失败保留现状。随后记录当前运行类型、停止接管和内核、移除特权服务并核验退出。保留登录项和数据。若旧服务已移除，即使最初选择了「稍后设置」，新版也会等待重新授权，验证成功后执行所选启动策略。
 - “移除服务”只移除系统任务和服务文件。“卸载 Wayline”还会注销登录项并将应用移到废纸篓。默认保留个人数据，只有主动勾选并再次确认才清除用户数据和偏好。外部备份保留。取消或某一步失败时，已经完成的步骤不会自动逆转。
 - 移除前先确认恢复。活动服务必须通过认证的 drain 检查。未运行的服务只能在管理员复核任务和进程均不存在、身份匹配、恢复记录不存在后移除。仅卸载指定清单，等待进程退出，再次核对恢复目录。存在异常文件、恢复未完成、签名或来源不匹配时停止。不会根据 PID 杀进程。

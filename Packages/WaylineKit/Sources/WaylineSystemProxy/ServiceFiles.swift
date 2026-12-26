@@ -27,31 +27,30 @@ extension ServiceFiles {
     /// Refuse a stale Core even if the Helper and XPC protocol still match.
     public static func verifyManagedInstallation() throws {
         guard installation(owner: getuid()) != nil else { throw HelperFailure.installation }
-        try verifyImages(for: Bundle.main.bundleURL)
+        if try needsCoreUpdate(for: Bundle.main.bundleURL) { throw HelperFailure.version }
     }
 
-    private static func verifyImages(for app: URL) throws {
+    private static func needsCoreUpdate(for app: URL) throws -> Bool {
         let helpers = app.appending(path: "Contents/Helpers")
         try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
                               bundled: helpers.appending(path: HelperIdentity.name),
                               requirement: HelperIdentity.requirement(client: false))
         try requireInstalledCore()
-        try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.coreExecutable),
-                              bundled: helpers.appending(path: "WaylineCore"),
-                              requirement: HelperIdentity.requirement(client: false, core: true))
+        let pin = try HelperIdentity.requirement(client: false, core: true)
+        let installed = try verifiedHashes(at: URL(fileURLWithPath: HelperIdentity.coreExecutable), requirement: pin)
+        return try verifiedHashes(at: helpers.appending(path: "WaylineCore"), requirement: pin) != installed
     }
 
     /// Return the protected installation that the staged release can continue using.
-    public static func reusableInstallation(for app: URL) throws -> UUID? {
+    public static func reusableInstallation(for app: URL) throws -> (id: UUID, updateCore: Bool)? {
         guard let id = installation(owner: getuid()) else { return nil }
         let resources = app.appending(path: "Contents/Resources/" + HelperIdentity.label + ".plist")
         guard try Data(contentsOf: resources) == Data(contentsOf: URL(fileURLWithPath: HelperIdentity.plist)) else {
             return nil
         }
         do {
-            try verifyImages(for: app)
+            return (id, try needsCoreUpdate(for: app))
         } catch HelperFailure.version { return nil }
-        return id
     }
 }
 

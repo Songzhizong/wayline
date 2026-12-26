@@ -76,6 +76,12 @@ extension AppInstallation {
 }
 SWIFT
             ;;
+        Wayline/App/UpdateLaunch.swift)
+            # Record which bundle is live when each sync is requested. No real service.
+            sed '/^        func run(in app: URL) throws {$/,/^        }$/c\
+        func run(in app: URL) throws { try UpdateLaunchFixture.sync(app, installation) }
+' "$file" > "$work/UpdateLaunch.swift"
+            grep -q 'try UpdateLaunchFixture.sync' "$work/UpdateLaunch.swift" ;;
         Wayline/App/OnlineUpdate.swift)
             # Exercise the actual swap and setup migration without launching an application.
             sed 's/try launcher.run()/try UpdateLaunchFixture.check(launcher, app: destination, service: service)/' "$file" > "$work/OnlineUpdate.swift"

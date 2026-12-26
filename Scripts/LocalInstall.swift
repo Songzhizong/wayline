@@ -73,26 +73,31 @@ enum LocalInstall {
         throw Failure(reason: "无法确认新版启动，请检查应用状态。")
     }
 
-    static func checkService(_ app: URL, binary: URL, plist: URL, leaf: String) throws {
+    @discardableResult
+    static func checkService(_ app: URL, binary: URL, plist: URL, leaf: String) throws -> Bool {
         let core = binary.deletingLastPathComponent().appending(path: "WaylineCore")
-        guard [binary, core, plist].contains(where: { files.fileExists(atPath: $0.path) }) else { return }
-        func matches(_ installed: URL, id: String) -> Bool {
+        guard [binary, core, plist].contains(where: { files.fileExists(atPath: $0.path) }) else { return false }
+        func matches(_ installed: URL, id: String) -> Bool? {
             let bundled = app.appending(path: "Contents/Helpers/" + installed.lastPathComponent)
             let pin = "identifier \"\(id)\" and certificate leaf = H\"\(leaf)\""
             guard let expected = try? ServiceFiles.verifiedHashes(at: bundled, requirement: pin),
-                  let actual = try? ServiceFiles.verifiedHashes(at: installed, requirement: pin) else { return false }
+                  let actual = try? ServiceFiles.verifiedHashes(at: installed, requirement: pin) else { return nil }
             return actual == expected
         }
         let config = app.appending(path: "Contents/Resources/local.wayline.helper.plist")
         guard files.contentsEqual(atPath: config.path, andPath: plist.path),
-              matches(binary, id: HelperIdentity.label), matches(core, id: HelperIdentity.coreID) else {
+              matches(binary, id: HelperIdentity.label) == true, files.fileExists(atPath: core.path) else {
             throw Failure(reason: """
-            已安装的系统服务或内核与本地包不匹配，已停止安装。
+            需要更换系统服务，已停止安装。首次升级到支持独立更新内核的 Helper 需要重新授权。
             请在原应用中选择「设置 → 高级 → 系统服务 → 更多（…）→ 为手动升级移除服务…」。
             较早版本请在「设置 → 高级 → 应用管理」中选择「准备更新…」。
             等待应用退出后，安装已生成的本地 DMG，再按提示重新授权。
             """)
         }
+        guard let sameCore = matches(core, id: HelperIdentity.coreID) else {
+            throw Failure(reason: "内核签名或标识校验失败，已停止安装。请核对原服务和安装包。")
+        }
+        return !sameCore
     }
 
     static func install(_ args: [String], app: URL, support: URL, library: URL,
@@ -118,21 +123,25 @@ enum LocalInstall {
         let verify = URL(fileURLWithPath: "Scripts/verify-release.sh").path
         try UpdateArchive.run(verify, [candidate.path, leaf, arch])
         try UpdateArchive.run(verify, [app.path, leaf, arch])
-        func checkCurrent() throws {
+        func checkCurrent() throws -> Bool {
             guard try identity(app) == original else { throw Failure(reason: "构建期间原应用已更换，停止安装。") }
-            try checkService(candidate, binary: library.appending(path: "Wayline/WaylineHelper"),
-                             plist: library.appending(path: "LaunchDaemons/local.wayline.helper.plist"), leaf: leaf)
+            return try checkService(candidate, binary: library.appending(path: "Wayline/WaylineHelper"),
+                                    plist: library.appending(path: "LaunchDaemons/local.wayline.helper.plist"), leaf: leaf)
         }
-        try checkCurrent()
+        let updateCore = try checkCurrent()
         let service = try serviceInstallation()
+        var sync: UpdateLaunch.CoreSync?
+        if updateCore {
+            guard let service else { throw Failure(reason: "系统服务已变更，停止替换。") }
+            sync = .init(installation: service, appRequirement: requirement)
+        }
         let wasRunning = !running(app).isEmpty
         try quit(app)
         let setup = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
         do {
             print("正在备份旧应用和正式数据…")
             try backup(app: app, data: data, destination: saved, requirement: requirement)
-            try checkCurrent()
-            guard try serviceInstallation() == service else { throw Failure(reason: "系统服务已变更，停止替换。") }
+            guard try checkCurrent() == updateCore, try serviceInstallation() == service else { throw Failure(reason: "系统服务已变更，停止替换。") }
             guard running(app).isEmpty else { throw Failure(reason: "检测到应用重新启动，停止替换。") }
             try swap(candidate, app)
         } catch {
@@ -141,6 +150,10 @@ enum LocalInstall {
         }
         var transferred: SetupMode?
         do {
+            if let sync {
+                print("正在通过已授权的系统服务更新内核…")
+                try sync.run(in: app)
+            }
             let next = InstalledFile(path: app.path).installationID
             transferred = try setup.transfer(to: next, reusingService: service != nil)
             try start(app, service)
@@ -150,6 +163,8 @@ enum LocalInstall {
             try swap(candidate, app)
             cleanup = true
             if let transferred { try setup.finish(transferred) }
+            do { try sync?.run(in: app) }
+            catch { throw Failure(reason: "已还原原应用，但未能确认系统内核已恢复。请在原应用中检查系统服务。") }
             if wasRunning { try? start(app, nil) }
             throw Failure(reason: "新版未启动，已还原原应用。数据备份保留在 WaylineBuild/LocalBackup。")
         }

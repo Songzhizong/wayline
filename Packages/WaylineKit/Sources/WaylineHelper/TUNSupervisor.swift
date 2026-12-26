@@ -82,10 +82,11 @@ final class TUNSupervisor: @unchecked Sendable {
         }
     }
 
-    func whenIdle(proxyOwner: pid_t? = nil, drain: Bool = false, _ body: () -> Int) -> Int {
+    func whenIdle(proxyOwner: pid_t? = nil, drain: Bool = false, replacingCore: Bool = false, _ body: () -> Int) -> Int {
         gate.withLock {
             reap()
-            guard !drain || managed == nil,
+            if replacingCore, let drainedUntil, .now < drainedUntil { return HelperFailure.busy.rawValue }
+            guard managed == nil || (!drain && !replacingCore),
                   active == nil || proxyOwner == managed?.client,
                   proxyOwner == nil || managed == nil || managed?.client == proxyOwner else {
                 return HelperFailure.busy.rawValue

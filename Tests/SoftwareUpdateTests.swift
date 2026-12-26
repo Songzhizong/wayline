@@ -3,6 +3,15 @@ import WaylineMock
 import WaylineSystemProxy
 
 enum UpdateLaunchFixture {
+    static func sync(_ app: URL, _ service: UUID) throws {
+        let dir = app.deletingLastPathComponent()
+        let expected = try String(contentsOf: dir.appending(path: "service"), encoding: .utf8)
+        guard service.uuidString == expected else { throw CocoaError(.fileReadCorruptFile) }
+        let id = InstalledFile(path: app.path).installationID
+        try Data(id.uuidString.utf8).write(to: dir.appending(path: "synced"))
+        if FileManager.default.fileExists(atPath: app.appending(path: "reject").path) { throw CancellationError() }
+    }
+
     static func check(_ launcher: Process, app: URL, service: UUID?) throws {
         let args = UpdateLaunch.arguments(for: app, service: service)
         guard launcher.arguments?.suffix(args.count).elementsEqual(args) == true else {
@@ -33,8 +42,9 @@ private extension MenuSessionTests {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let files = FileManager.default
         defer { try? files.removeItem(at: root) }
-        for (mode, service, rollback): (SetupMode, UUID?, Bool) in [
-            (.system, UUID(), true), (.system, UUID(), false), (.system, nil, false), (.local, nil, false)
+        for (mode, service, rollback, updateCore): (SetupMode, UUID?, Bool, Bool) in [
+            (.system, UUID(), true, false), (.system, UUID(), false, false), (.system, nil, false, false),
+            (.local, nil, false, false), (.system, UUID(), false, true), (.system, UUID(), true, true)
         ] {
             let dir = root.appending(path: UUID().uuidString)
             let app = dir.appending(path: rollback ? "Rollback.app" : "Wayline.app")
@@ -45,11 +55,19 @@ private extension MenuSessionTests {
             let new = InstalledFile(path: staged.path).installationID
             let setup = SetupRecord(root: dir, installation: old)
             try setup.finish(mode)
+            var sync: UpdateLaunch.CoreSync?
+            if updateCore, let service {
+                sync = .init(installation: service, appRequirement: "fixture")
+                try Data(service.uuidString.utf8).write(to: dir.appending(path: "service"))
+                if rollback { try Data().write(to: staged.appending(path: "reject")) }
+            }
             do {
-                try OnlineUpdate.replace(app, with: staged, setup: setup, service: service)
+                try OnlineUpdate.replace(app, with: staged, setup: setup, service: service, sync: sync)
                 if rollback { throw Failure("更新启动失败后未回滚") }
             } catch is CancellationError where rollback {}
             let current = InstalledFile(path: app.path).installationID
+            let synced = try? String(contentsOf: dir.appending(path: "synced"), encoding: .utf8)
+            guard synced == (updateCore ? current.uuidString : nil) else { throw Failure("托管内核与更新后的应用不一致") }
             let expected = mode == .system && service == nil ? nil : mode
             guard current == (rollback ? old : new), SetupRecord(root: dir, installation: current).completed == expected else {
                 throw Failure("更新后首次设置记录与安装或服务状态不符")

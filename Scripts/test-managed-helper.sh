@@ -14,6 +14,8 @@ leaf="$(python3 -I Scripts/signing.py)"
 src=Packages/WaylineKit/Sources
 if [[ $# == 0 ]]; then
     xcrun clang -Wall -Werror Tests/Helper/Core.c -o "$core"
+    xcrun clang -Wall -Werror -O2 Tests/Helper/Core.c -o "$work/next"
+    codesign -f --options runtime --timestamp=none -s "$leaf" -i local.wayline.fixture.core "$work/next"
 else
     python3 -IB - "$work" <<'PY'
 from pathlib import Path
@@ -33,7 +35,7 @@ chmod 755 "$core"
 {
     cat "$src"/WaylineNetworkValues/ProxyExceptions.swift
     cat "$src"/WaylineProxyService/{HelperProtocol,ServiceFiles,ProxyPlan,HelperLease,Transaction,TransactionBackend,TransactionJournal}.swift
-    cat "$src"/WaylineHelper/{ListenerOwner,ManagedCore,TUNSupervisor}.swift
+    cat "$src"/WaylineHelper/{ListenerOwner,ManagedCore,CoreUpdate,TUNSupervisor}.swift
     sed '/^@main enum Daemon/,$d' "$src"/WaylineHelper/Daemon.swift
     sed '/^public actor HelperClient/,$d' "$src"/WaylineSystemProxy/HelperClient.swift
     cat Tests/Helper/Managed.swift

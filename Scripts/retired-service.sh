@@ -68,7 +68,7 @@ fi
     die '系统任务清单与此版本不符，已停止。'
 shopt -s nullglob dotglob
 for f in "$root"/*; do
-    case "${f##*/}" in owner|installation|application|WaylineHelper|WaylineCore|Recovery) ;; *) die '安装目录含未识别文件，已停止。';; esac
+    case "${f##*/}" in owner|installation|application|WaylineHelper|WaylineCore|WaylineCore.update|Recovery) ;; *) die '安装目录含未识别文件，已停止。';; esac
 done
 if ! absent "$root/Recovery"; then
     protected "$root/Recovery" 700 dir
@@ -83,6 +83,7 @@ if [[ -d "$root/Recovery" ]]; then
     if [[ -f "$root/Recovery/transaction.lock" ]]; then unlink "$root/Recovery/transaction.lock"; fi
     rmdir "$root/Recovery"
 fi
+if ! absent "$core.update"; then unlink "$core.update"; fi
 if ! absent "$core"; then unlink "$core"; fi
 for f in "$plist" "$helper" "$root"/{installation,application,owner}; do unlink "$f"; done
 rmdir "$root"

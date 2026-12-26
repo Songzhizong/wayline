@@ -23,7 +23,7 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
     func handshake(_ nonce: String, version: Int, reply: @escaping @Sendable (String, Int, Int32, String) -> Void) {
         guard nonce.utf8.count == 36, UUID(uuidString: nonce) != nil,
               [HelperIdentity.version, HelperIdentity.dnsVersion, HelperIdentity.coreVersion,
-               HelperIdentity.tunVersion].contains(version) else {
+               HelperIdentity.tunVersion, HelperIdentity.updateCoreVersion].contains(version) else {
             reply("", HelperIdentity.version, 0, "")
             return
         }
@@ -92,6 +92,21 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
         guard consume(HelperIdentity.coreVersion), let id = UUID(uuidString: session),
               id.uuidString == session, pid > 1 else { return reply(HelperFailure.invalid.rawValue) }
         reply(supervisor.stop(id, pid: self.pid, child: pid))
+    }
+
+    func updateCore(_ image: Data, reply: @escaping @Sendable (Int) -> Void) {
+        guard consume(HelperIdentity.updateCoreVersion), !image.isEmpty, image.count <= 256 << 20 else {
+            return reply(HelperFailure.invalid.rawValue)
+        }
+        reply(supervisor.whenIdle(replacingCore: true) {
+            guard dnsLease.idle else { return HelperFailure.busy.rawValue }
+            let status = lease.health(drain: false)
+            guard status == 0 else { return status }
+            do {
+                try CoreUpdate.install(image)
+                return 0
+            } catch { return ((error as? HelperFailure) ?? .service).rawValue }
+        })
     }
 
     func health(reply: @escaping @Sendable (Int) -> Void) {

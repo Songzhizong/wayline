@@ -31,7 +31,8 @@ enum OnlineUpdate {
                            imageRequirement: HelperIdentity.diskImageRequirement())
     }
 
-    static func replace(_ destination: URL, with staged: URL, setup: SetupRecord?, service: UUID?) throws {
+    static func replace(_ destination: URL, with staged: URL, setup: SetupRecord?, service: UUID?,
+                        sync: UpdateLaunch.CoreSync? = nil) throws {
         guard renamex_np(staged.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
             throw CocoaError(.fileWriteNoPermission)
         }
@@ -41,6 +42,7 @@ enum OnlineUpdate {
             + UpdateLaunch.arguments(for: destination, service: service)
         var transferred: SetupMode?
         do {
+            try sync?.run(in: destination)
             let next = InstalledFile(path: destination.path).installationID
             transferred = try setup?.transfer(to: next, reusingService: service != nil)
             try launcher.run()
@@ -49,6 +51,7 @@ enum OnlineUpdate {
                 throw CocoaError(.fileWriteUnknown)
             }
             if let transferred { try setup?.finish(transferred) }
+            try sync?.run(in: destination)
             throw error
         }
     }

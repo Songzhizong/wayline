@@ -39,7 +39,7 @@ old_config="$(shasum -a 256 < "$old/$plist")"
 new_config="$(shasum -a 256 < "$app/$plist")"
 result="可沿用已有授权"
 changed=false
-if [[ "$previous" != "$leaf" || "$before" != "$after" || "$core_before" != "$core_after" || "$old_config" != "$new_config" ]]; then
+if [[ "$previous" != "$leaf" || "$before" != "$after" || "$old_config" != "$new_config" ]]; then
     changes=()
     if [[ "$previous" != "$leaf" ]]; then changes+=("发布证书（需用旧版移除服务并手动安装）"); fi
     if [[ "$before" != "$after" ]]; then changes+=("Helper 签名代码"); fi
@@ -47,6 +47,8 @@ if [[ "$previous" != "$leaf" || "$before" != "$after" || "$core_before" != "$cor
     if [[ "$old_config" != "$new_config" ]]; then changes+=("launchd 配置"); fi
     result="${changes[*]}已变，使用系统服务的用户升级时需要重新授权"
     changed=true
+elif [[ "$core_before" != "$core_after" ]]; then
+    result="仅 WaylineCore 签名代码变化，在线升级和本地安装可由现有 Helper 独立更新内核"
 fi
 summary="$arch · $(basename "$prior") · $result (Helper $before → $after, Core $core_before → $core_after)"
 echo "$summary"

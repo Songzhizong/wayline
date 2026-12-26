@@ -227,7 +227,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
+// Run the signed maintenance command without creating a window, app session
+// or a second proxy instance while the old GUI is finishing an online update.
 @main
+enum WaylineEntry {
+    @MainActor static func main() {
+        #if !DEBUG
+        if CommandLine.arguments.dropFirst().first == UpdateLaunch.syncKey {
+            guard CommandLine.arguments.count == 3, let id = UUID(uuidString: CommandLine.arguments[2]) else { exit(64) }
+            Task.detached {
+                do {
+                    try await HelperClient.synchronizeCore(installation: id)
+                    exit(EXIT_SUCCESS)
+                } catch { exit(EXIT_FAILURE) }
+            }
+            dispatchMain()
+        }
+        #endif
+        WaylineApp.main()
+    }
+}
+
 struct WaylineApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow

@@ -3,8 +3,8 @@ import Foundation
 import ServiceManagement
 import WaylineSystemProxy
 
-/// The only privilege boundary is a foreground, user-initiated maintenance
-/// action. No shell commands, paths or credentials are accepted over XPC.
+/// Only foreground service management requests administrator authorization.
+/// No shell commands, paths or credentials are accepted over XPC.
 @MainActor enum ServiceInstaller {
     static func perform(_ operation: ServiceOperation) throws {
         guard Bundle.main.bundlePath == HelperIdentity.app, getuid() >= 501,
@@ -175,7 +175,7 @@ import WaylineSystemProxy
             if case .remove(_, let confirmed) = operation { drained = confirmed } else { drained = false }
             return existing + """
             if test \(retired ? 1 : 0) = 1 && test "$job:$proc" != 113:1; then echo still-loaded; exit 0; fi
-            test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) ! -name WaylineCore -print -quit)"
+            test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name owner ! -name installation ! -name application ! -name Recovery ! -name \(HelperIdentity.name) ! -name WaylineCore ! -name WaylineCore.update -print -quit)"
             safe_to_remove() {
                 if ! absent \(HelperIdentity.tunDirectory)/session || ! absent /private/var/run/\(HelperIdentity.label).core; then
                     echo recovery-pending
@@ -214,6 +214,7 @@ import WaylineSystemProxy
             unlink "$plist"
             unlink "$program"
             if ! absent "$core"; then unlink "$core"; fi
+            if ! absent "$core.update"; then unlink "$core.update"; fi
             unlink "$root/installation"
             unlink "$root/application"
             unlink "$root/owner"

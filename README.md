@@ -87,6 +87,8 @@ Use the menu bar to switch profiles and nodes or toggle individual rules. When m
 
 Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable automatic updates. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
 
+Once the installed helper supports independent core updates, in-app updates and local installs with `--install` retain authorization when only the core changes.
+
 **If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app. In earlier versions, choose **Prepare to update…** under **Application management**.
 
 ## Scope and privacy

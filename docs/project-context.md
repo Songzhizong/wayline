@@ -31,7 +31,7 @@ Wayline 是面向个人使用的 macOS 原生代理与分流客户端，支持 m
 ## 仍在讨论或待验证
 
 - 子规则 `sub-rules` 的独立管理范围未定。双跳链已验证本机回环转发，跨配置的真实远端路径仍需单独核对。
-- [正式候选隔离验收](research/runtime-validation.md#build-17-冷启动竞态与正式候选)覆盖冷启动和双架构安装包。Helper 代码变化后使用系统服务需重新授权，跨机安装与实际网络恢复待验。
+- [正式候选隔离验收](research/runtime-validation.md#build-17-冷启动竞态与正式候选)覆盖冷启动和双架构安装包。首次升级到支持独立更新内核的 Helper 需重新授权。仅内核变化时本地安装和在线升级可复用服务，真实授权环境中的跨版本升级、跨机安装与网络恢复待验。
 - [Mihomo 三轮隔离验收](research/mihomo-round-three.md)覆盖测速、DNS、集合与规则。自动组拨号仍可能影响选路。该轮未验证真实系统接管和 VPN 切换。
 - [系统代理实机记录](research/system-proxy-validation.md)区分旧版网络恢复、开发版热切换与 Build 11 服务生命周期。跨签名移除、跨机升级、异常恢复和长期稳定性不能从单机结果推断。
 - [网络实验](research/macos-network.md)覆盖单机路由观察。[DNS 实测](research/dns-validation.md)验证了特定网络的系统解析与停用恢复。VPN 分域、真实出口和 TUN 共存仍需按环境核实。线上发布与真实接管中的跨版本更新尚未完整验证。

@@ -122,8 +122,34 @@ private final class MemoryBackend: ProxyBackend {
         defer { fixtureListener.invalidate(); withExtendedLifetime(agent) {} }
 
         #if MANAGED_RUNTIME
+        // Send an actual signed Mihomo image through NSXPC before launching it.
+        let binary = URL(fileURLWithPath: HelperIdentity.coreExecutable)
+        let image = try Data(contentsOf: binary)
+        try await request(.updateCore(image))
+        let installed = try Data(contentsOf: binary)
+        precondition(installed == image)
         try await verifyRuntime(store)
         #else
+        let target = URL(fileURLWithPath: HelperIdentity.coreExecutable)
+        let original = try Data(contentsOf: target)
+        let next = try Data(contentsOf: work.appending(path: "next"))
+        precondition(original != next)
+        try await reject(.updateCore(Data()), .invalid)
+        try await reject(.updateCore(Data(contentsOf: work.appending(path: "check"))), .identity)
+        var damaged = next
+        damaged[damaged.count / 2] ^= 1
+        try await reject(.updateCore(damaged), .identity)
+        let dns = UUID()
+        try await request(.dns(dns, getpid(), 53))
+        try await reject(.updateCore(next), .busy)
+        try await request(.dns(dns, getpid(), 0))
+        let untouched = try Data(contentsOf: target)
+        precondition(untouched == original)
+        try await request(.updateCore(next))
+        let replaced = try Data(contentsOf: target)
+        precondition(replaced == next && mode(target.path) == 0o755)
+        precondition(!FileManager.default.fileExists(atPath: target.path + ".update"))
+        try ServiceFiles.verifyCore()
         // The signed Core receives exclusively the staged country snapshot,
         // controlled process environment and live stdin/stdout channels.
         let country = Data(repeating: 42, count: 256 << 10)
@@ -146,6 +172,7 @@ private final class MemoryBackend: ProxyBackend {
         precondition(snapshot == country && !ManagedCore.recover(requirement: requirement))
         try await reject(launch, .busy)
         try await reject(.drain, .busy)
+        try await reject(.updateCore(original), .busy)
         try await reject(.stopCore(id, pipes.pid + 1), .expired)
         try await reject(.stopCore(UUID(), pipes.pid), .expired)
         try echo(pipes.input, pipes.output, "P")
@@ -243,6 +270,10 @@ private final class MemoryBackend: ProxyBackend {
         precondition(ManagedCore.recover(requirement: requirement))
         let remaining = try FileManager.default.contentsOfDirectory(atPath: work.path + "/run")
         precondition(remaining.isEmpty)
+        try await request(.updateCore(original))
+        let restored = try Data(contentsOf: target)
+        precondition(restored == original)
+        print("PASS signed Core update, rollback, rejected images and busy leases")
         print("PASS managed Core XPC pipes, independent leases, listener identity, stale stops, crash and orphan recovery")
         #endif
     }

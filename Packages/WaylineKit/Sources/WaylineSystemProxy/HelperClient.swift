@@ -1,9 +1,11 @@
 import WaylineProxyService
+import CryptoKit
 import Foundation
 import ServiceManagement
 import os
 
 private enum Command: Sendable {
+    case updateCore(Data)
     case launchCore(UUID, Data), stopCore(UUID, Int32)
     case tun(UUID, TUNOperation)
     case dns(UUID,Int32,Int), health, drain, start(UUID, Data), stop(UUID), verify(UUID)
@@ -37,12 +39,17 @@ private final class Exchange: @unchecked Sendable {
         connection.resume()
         return try await withCheckedThrowingContinuation { callback in
             continuation.withLock { $0 = callback }
-            let timeout: Double = if case .tun(_, .stop) = command { 26 } else { 10 }
+            let timeout: Double = switch command {
+            case .tun(_, .stop): 26
+            case .updateCore: 60
+            default: 10
+            }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in finish(.timeout) }
             guard let remote = connection.remoteObjectProxyWithErrorHandler({ [self] _ in finish(.unavailable) })
                     as? WaylineHelperProtocol else { return finish(.unavailable) }
             let nonce = UUID().uuidString
             let expected = switch command {
+            case .updateCore: HelperIdentity.updateCoreVersion
             case .launchCore, .stopCore: HelperIdentity.coreVersion
             case .tun: HelperIdentity.tunVersion
             case .dns: HelperIdentity.dnsVersion
@@ -70,6 +77,7 @@ private final class Exchange: @unchecked Sendable {
                 case .stopCore(let id, let pid): remote.stopCore(id.uuidString, pid: pid, reply: reply)
                 case .tun(let id, let op): remote.tun(id.uuidString, operation: op.rawValue, reply: reply)
                 case .dns(let id, let pid, let port): remote.dns(id.uuidString, pid: pid, port: port, reply: reply)
+                case .updateCore(let image): remote.updateCore(image, reply: reply)
                 case .health: remote.health(reply: reply)
                 case .drain: remote.drain(reply: reply)
                 case .start(let id, let data): remote.start(id.uuidString, plan: data, reply: reply)
@@ -119,7 +127,7 @@ public actor HelperClient {
         let state = registration
         let target = try state.target()
         switch command {
-        case .launchCore, .stopCore: throw HelperFailure.invalid
+        case .updateCore, .launchCore, .stopCore: throw HelperFailure.invalid
         case .tun(_, .start):
             try state.requirePermission()
             try ServiceFiles.verifyManagedInstallation()
@@ -142,6 +150,24 @@ public actor HelperClient {
             if case .pending = registration { throw HelperFailure.approval }
             throw HelperFailure.unavailable
         }
+    }
+
+    /// Only the newly installed, signed app supplies the bytes. No client paths
+    /// are opened with root privileges, even when the upgrade came from a script.
+    public static func synchronizeCore(installation: UUID) async throws {
+        let app = Bundle.main.bundleURL
+        guard getuid() != 0, getuid() == geteuid(), app.path == HelperIdentity.app,
+              let service = try ServiceFiles.reusableInstallation(for: app),
+              service.id == installation else { throw HelperFailure.installation }
+        guard service.updateCore else { return }
+        let state = SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: HelperIdentity.plist))
+        try ServiceRegistration.resolve(absent: false, installation: installation, status: state).requirePermission()
+        let image = try Data(contentsOf: app.appending(path: "Contents/Helpers/WaylineCore"))
+        let digest = try Data(contentsOf: app.appending(path: "Contents/Resources/Core.sha256"))
+        guard Data(SHA256.hash(data: image)) == digest else { throw HelperFailure.identity }
+        try await Exchange().run(.updateCore(image), installation: installation)
+        guard ServiceFiles.installation(owner: getuid()) == installation else { throw HelperFailure.changed }
+        try ServiceFiles.verifyManagedInstallation()
     }
 
     public func verifyTUNInstallation() async throws {

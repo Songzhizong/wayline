@@ -247,7 +247,7 @@ final class AppInstallation {
                     session.softwareUpdate.discardInvalidPackage()
                     throw error
                 }
-                reusableService = try await Task.detached { try ServiceFiles.reusableInstallation(for: verified) }.value
+                reusableService = try await Task.detached { try ServiceFiles.reusableInstallation(for: verified)?.id }.value
                 candidate = verified
                 guard !session.hasChanges else {
                     message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings")
@@ -366,10 +366,16 @@ final class AppInstallation {
         }
         if let candidate {
             guard watched?.isOriginal == true, !session.hasChanges else { throw HelperFailure.changed }
+            var sync: UpdateLaunch.CoreSync?
             if let reusableService {
-                guard try ServiceFiles.reusableInstallation(for: candidate) == reusableService else { throw HelperFailure.changed }
+                guard let current = try ServiceFiles.reusableInstallation(for: candidate),
+                      current.id == reusableService else { throw HelperFailure.changed }
+                if current.updateCore {
+                    sync = try .init(installation: current.id, appRequirement: HelperIdentity.requirement(client: true))
+                }
             }
-            try OnlineUpdate.replace(Bundle.main.bundleURL, with: candidate, setup: record, service: reusableService)
+            try OnlineUpdate.replace(Bundle.main.bundleURL, with: candidate, setup: record,
+                                     service: reusableService, sync: sync)
             monitor?.cancel()
         }
         // Manual preparation exits without a staged candidate.

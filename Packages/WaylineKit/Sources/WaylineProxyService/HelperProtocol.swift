@@ -26,6 +26,7 @@ public enum HelperIdentity {
     // Never ask a legacy v4 daemon to start its external-FD worker.
     public static let coreVersion = 5
     public static let tunVersion = 6
+    public static let updateCoreVersion = 7
     public static let executable = root + "/" + name
     public static let coreExecutable = root + "/WaylineCore"
     public static let plist = "/Library/LaunchDaemons/" + label + ".plist"
@@ -66,6 +67,7 @@ public enum HelperIdentity {
     func launchCore(_ session: String, country: Data,
                     reply: @escaping @Sendable (Int, Int32, FileHandle?, FileHandle?, FileHandle?) -> Void)
     func stopCore(_ session: String, pid: Int32, reply: @escaping @Sendable (Int) -> Void)
+    func updateCore(_ image: Data, reply: @escaping @Sendable (Int) -> Void)
     func health(reply: @escaping @Sendable (Int) -> Void)
     func drain(reply: @escaping @Sendable (Int) -> Void)
 }

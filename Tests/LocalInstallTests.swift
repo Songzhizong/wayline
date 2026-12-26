@@ -16,6 +16,7 @@ enum LocalInstallTests {
         let original = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
         try original.finish(.system)
         let serviceID = UUID()
+        try serviceID.uuidString.write(to: root.appending(path: "expected-id"), atomically: true, encoding: .utf8)
         let launch = UpdateLaunch.arguments(for: app, service: serviceID)
         precondition(launch == [app.path, "--args", "-WaylineUpdateService", serviceID.uuidString])
         precondition(UpdateLaunch.matchesService(launch, installed: serviceID))
@@ -40,14 +41,20 @@ enum LocalInstallTests {
                 try start(installed)
             }
         }
+        let oldCore = try Data(contentsOf: core)
         var failed = false
         do {
-            try run(install) { _ in
+            try run(install) { installed in
+                let synced = try Data(contentsOf: core)
+                let bundled = try Data(contentsOf: installed.appending(path: "Contents/Helpers/WaylineCore"))
+                precondition(synced == bundled && synced != oldCore)
                 failed = true
                 throw CocoaError(.fileReadUnknown)
             }
             fatalError("expected rollback")
         } catch is LocalInstall.Failure {}
+        let restoredCore = try Data(contentsOf: core)
+        precondition(restoredCore == oldCore)
         let restored = try LocalInstall.identity(app)
         precondition(failed && id == restored && original.completed == .system)
         let backup = root.appending(path: "WaylineBuild/LocalBackup")
@@ -58,7 +65,8 @@ enum LocalInstallTests {
             try UpdateArchive.run("/usr/bin/unzip", ["-tqq", file.path])
         }
         let helper = app.appending(path: "Contents/Helpers/WaylineHelper")
-        try LocalInstall.checkService(app, binary: helper, plist: plist, leaf: args[3])
+        let needsUpdate = try LocalInstall.checkService(app, binary: helper, plist: plist, leaf: args[3])
+        precondition(!needsUpdate)
         try files.removeItem(at: core)
         do {
             try LocalInstall.checkService(app, binary: binary, plist: plist, leaf: args[3])
@@ -76,6 +84,9 @@ enum LocalInstallTests {
             fatalError("accepted changed service")
         } catch is LocalInstall.Failure {}
         try run(install) { installed in
+            let synchronized = try Data(contentsOf: core)
+            let bundled = try Data(contentsOf: installed.appending(path: "Contents/Helpers/WaylineCore"))
+            precondition(synchronized == bundled && synchronized != oldCore)
             let info = try Data(contentsOf: installed.appending(path: "Contents/Info.plist"))
             let values = try PropertyListSerialization.propertyList(from: info, format: nil) as! [String: Any]
             precondition(values["WaylineLocalBuild"] as? String == args[6])

@@ -76,7 +76,8 @@ cat >> "$work/Check.swift" <<'SWIFT'
             do {
                 try ServiceFiles.verifyCore()
                 let current = try ServiceFiles.reusableInstallation(for: URL(fileURLWithPath: HelperIdentity.app))
-                print(current == id ? "reusable" : "changed")
+                guard let current, current.id == id else { print("changed"); return }
+                print(current.updateCore ? "update-core" : "reusable")
             } catch HelperFailure.version { print("legacy") }
               catch HelperFailure.identity { print("invalid") }
             return
@@ -154,6 +155,7 @@ expect_blocked 113 1
 mv "$work/id" "$root/installation"
 # The legacy layout has no Core. It must remain removable.
 cp -Rp "$root" "$work/saved"
+touch "$root/WaylineCore.update"
 [[ "$(JOB=113 PROC=1 /bin/sh "$work/remove")" == ok ]]
 [[ -d "$app" && ! -e "$root" && ! -e "$work/System/LaunchDaemons/$manifest" ]]
 mv "$work/saved" "$root"
@@ -181,7 +183,7 @@ unlink "$root/WaylineCore"
 cp /usr/bin/false "$root/WaylineCore"
 chmod 755 "$root/WaylineCore"
 codesign -f -s "$leaf" --timestamp=none -i "$core_id" "$root/WaylineCore"
-check_core changed
+check_core update-core
 unlink "$root/WaylineCore"
 cp "$app/Contents/Helpers/WaylineCore" "$root/WaylineCore"
 check_core reusable
@@ -234,6 +236,7 @@ if [[ $1 == release ]]; then
     touch "$managed"
     if try_cli 113 "$leaf"; then exit 1; fi
     unlink "$managed"
+    touch "$root/WaylineCore.update"
     try_cli 113 "$leaf"
     [[ -d "$app" && ! -e "$root" && ! -e "$work/System/LaunchDaemons/$manifest" ]]
     try_cli 113 "$leaf"
@@ -250,6 +253,7 @@ expect_blocked 113 0 still-loaded
 touch "$root/Recovery/recovery.plist"
 expect_blocked 113 1 recovery-pending
 unlink "$root/Recovery/recovery.plist"
+touch "$root/WaylineCore.update"
 [[ "$(JOB=113 PROC=1 /bin/sh "$work/remove")" == ok ]]
 [[ -d "$app" && ! -e "$root" && ! -e "$work/System/LaunchDaemons/$manifest" ]]
 echo "PASS $1 managed Core identity, upgrade compatibility, legacy removal and recovery checks"
