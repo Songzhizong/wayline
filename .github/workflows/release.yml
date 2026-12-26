@@ -148,7 +148,7 @@ jobs:
             fi
             echo '### 安装与首次打开'
             echo
-            echo 'Wayline 使用自签名，未经 Apple 公证。下载与你的 Mac 芯片匹配的 DMG 和同名的 `.dmg.sha256` 文件，放在同一目录。确认来源可信，在该目录运行对应的一行，核对镜像名称和 `OK` 结果。'
+            echo "Wayline 使用自签名，未经 Apple 公证。下载与你的 Mac 芯片匹配的 DMG 和同名的 \`.dmg.sha256\` 文件，放在同一目录。确认来源可信，在该目录运行对应的一行，核对镜像名称和 \`OK\` 结果。"
             echo
             echo '```sh'
             for checksum in Wayline-*.dmg.sha256; do
