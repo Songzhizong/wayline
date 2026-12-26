@@ -70,11 +70,9 @@ struct ChainEditor: View {
         let items = input.items
         let mine = personal
         let choices = mine + items.flatMap { external[$0.id] ?? [] }
-        let first = choices.first { $0.id == relay }
-        let last = choices.first { $0.id == exit }
-        let available = Set(choices.map(\.id))
-        let valid = last != nil && selected.count >= (mode == .fixed ? 1 : 2)
-            && selected.allSatisfy(available.contains)
+        let index = Dictionary(choices.map { ($0.id, $0.node) }, uniquingKeysWith: { first, _ in first })
+        let valid = exit.flatMap { index[$0] } != nil && selected.count >= (mode == .fixed ? 1 : 2)
+            && selected.allSatisfy { index[$0] != nil }
             && Set((selected + [exit].compactMap { $0 }).map(model.value.resolvedHop)).count == selected.count + 1
         FrostDialog(size: .editor, title: chain == nil ? String(localized: "新建代理链", table: "Proxies") : String(localized: "编辑代理链", table: "Proxies"),
                     subtitle: "", symbol: "point.3.connected.trianglepath.dotted", error: error, busy: model.busy,
@@ -94,7 +92,7 @@ struct ChainEditor: View {
             }
             if target.choice == .custom { ChainTargetField(target: $target) }
             HStack(spacing: theme.metrics.medium) {
-                tile(true, first)
+                tile(true, index)
                 if mode == .fixed {
                     Button {
                         if let relay, let exit {
@@ -111,7 +109,7 @@ struct ChainEditor: View {
                 } else {
                     Image(systemName: "arrow.right").foregroundStyle(theme.colors.accent).frame(width: 36)
                 }
-                tile(false, last)
+                tile(false, index)
             }
             Divider()
             HStack {
@@ -143,7 +141,7 @@ struct ChainEditor: View {
                 table(choices)
                 if multi {
                     Divider()
-                    selectionPanel(choices).frame(width: 258)
+                    selectionPanel(index).frame(width: 258)
                 }
             }.frame(height: 240)
                 .background(theme.materials.dialogField)
@@ -179,9 +177,8 @@ struct ChainEditor: View {
         return sample.result.responses
     }
 
-    private func selectionPanel(_ choices: [Choice]) -> some View {
+    private func selectionPanel(_ index: [Hop: ProxyNode]) -> some View {
         let ordered = mode == .fallback
-        let index = Dictionary(choices.map { ($0.id, $0.node) }, uniquingKeysWith: { first, _ in first })
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(ordered ? String(localized: "中转优先级", table: "Proxies") : String(localized: "链路延迟", table: "Proxies"))
@@ -284,10 +281,11 @@ struct ChainEditor: View {
         searchFocused = true
     }
 
-    private func tile(_ first: Bool, _ choice: Choice?) -> some View {
+    private func tile(_ first: Bool, _ index: [Hop: ProxyNode]) -> some View {
         let selected = first == editingRelay
         let hop = first ? relay : exit
-        let node = choice?.node ?? hop.flatMap { model.catalog?.endpoint($0) }
+        let choice = hop.flatMap { index[$0] }
+        let node = choice ?? hop.flatMap { model.catalog?.endpoint($0) }
         let shape = RoundedRectangle(cornerRadius: theme.metrics.groupRadius)
         return Button { activate(first) } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -295,8 +293,9 @@ struct ChainEditor: View {
                     .foregroundStyle(selected ? theme.colors.accent : theme.colors.muted)
                 HStack(spacing: theme.metrics.medium) {
                     if first && mode != .fixed {
-                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.title2)
-                            .foregroundStyle(.white).frame(width: 36, height: 36).background(theme.colors.accent, in: Circle())
+                        ChainRelayIcon(regions: relays.prefix(2).map { hop in
+                            (index[hop] ?? model.catalog?.endpoint(hop)).map(model.region) ?? .unknown
+                        }, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(mode.title).font(theme.fonts.cardTitle)
                             Text(summary).foregroundStyle(theme.colors.muted)

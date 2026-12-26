@@ -7,13 +7,10 @@ struct ChainTarget {
     var choice: Choice
     var custom = ""
 
-    static let presets: [ServiceTarget] = {
-        var google = ServiceTarget("Google", "https://www.gstatic.com/generate_204")
-        google.icon = "google"
-        var cloudflare = ServiceTarget("Cloudflare", "https://cp.cloudflare.com/generate_204")
-        cloudflare.icon = "cloud"
-        return [google, cloudflare] + ServiceTarget.presets[1...4]
-    }()
+    static let presets: [ServiceTarget] = [
+        ServiceTarget("Google", "https://www.gstatic.com/generate_204"),
+        ServiceTarget("Cloudflare", "https://cp.cloudflare.com/generate_204")
+    ] + ServiceTarget.presets[1...4]
 
     init(choice: Choice) { self.choice = choice }
 
@@ -34,8 +31,22 @@ struct ChainTarget {
     var valid: Bool { address.map { ServiceTarget(String(localized: "测速"), $0).valid } ?? true }
 
     static func display(_ address: String) -> ServiceTarget {
-        if let preset = presets.first(where: { $0.address == address }) { return preset }
-        return ServiceTarget(URLComponents(string: address)?.host ?? String(localized: "自定义"), address)
+        let host = URLComponents(string: address)?.host
+        var target = presets.first { $0.address == address }
+            ?? ServiceTarget(host ?? String(localized: "自定义"), address)
+        target.icon = switch host?.lowercased() {
+        case "cp.cloudflare.com", "cloudflare.com", "www.cloudflare.com", "cloudflare-dns.com": "cloudflare"
+        case "www.gstatic.com", "gstatic.com", "google.com", "www.google.com", "dns.google": "google"
+        case "github.com", "www.github.com", "api.github.com": "github"
+        case "chatgpt.com", "chat.openai.com", "openai.com", "www.openai.com", "api.openai.com": "openai"
+        case "youtube.com", "www.youtube.com", "youtu.be": "youtube"
+        case "claude.ai", "www.claude.ai": "claude"
+        case "gitlab.com", "www.gitlab.com": "gitlab"
+        case "dns.alidns.com": "ali"
+        case "doh.pub": "tencent"
+        default: nil
+        }
+        return target
     }
 
     static func choices(batch: Bool) -> [(Choice, String)] {

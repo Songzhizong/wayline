@@ -2,6 +2,37 @@ import SwiftUI
 import WaylineApplication
 import WaylineDomain
 
+struct ChainRelayIcon: View {
+    let regions: [ServerRegion]
+    let size: CGFloat
+
+    var body: some View {
+        if regions.count >= 2 {
+            let diameter = size * 31 / 39
+            let dx = size * 9 / 39
+            let dy = (size - diameter) / 2
+            let gap = size * 2 / 39
+            ZStack {
+                ServerRegionIcon(region: regions[1], size: diameter)
+                    .mask {
+                        Path { path in
+                            let bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+                            path.addRect(bounds)
+                            path.addEllipse(in: bounds.offsetBy(dx: -2 * dx, dy: 2 * dy)
+                                .insetBy(dx: -gap, dy: -gap))
+                        }.fill(style: FillStyle(eoFill: true))
+                    }
+                    .offset(x: dx, y: -dy)
+                ServerRegionIcon(region: regions[0], size: diameter)
+                    .offset(x: -dx, y: dy)
+            }
+            .frame(width: diameter + 2 * dx, height: size)
+        } else {
+            ServerRegionIcon(region: regions.first ?? .unknown, size: size)
+        }
+    }
+}
+
 struct ChainDiagram: View {
     @Environment(\.wayline) private var theme
     let personal: PersonalModel
@@ -22,9 +53,7 @@ struct ChainDiagram: View {
             let gap = max(0, step - size - 28)
             let y: CGFloat = 24
             Group {
-                Image(systemName: "laptopcomputer").resizable().scaledToFit()
-                    .frame(width: size + 6, height: size)
-                    .foregroundStyle(theme.colors.ink)
+                WaylineLaptop(size: size)
                     .position(x: left, y: y)
                 connector(String(localized: "中转建连", table: "Proxies"), result?.relayMS, width: gap)
                     .position(x: left + 0.5 * step, y: y)
@@ -32,8 +61,9 @@ struct ChainDiagram: View {
                 Group {
                     if chain.mode == .fixed { ServerRegionIcon(region: personal.region(relay), size: size) }
                     else {
-                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.title2)
-                            .foregroundStyle(.white).frame(width: size, height: size).background(theme.colors.accent, in: Circle())
+                        ChainRelayIcon(regions: chain.relays.prefix(2).map { hop in
+                            personal.catalog?.endpoint(hop).map(personal.region) ?? .unknown
+                        }, size: size)
                     }
                 }.position(x: left + step, y: y)
                 connector(String(localized: "出口建连", table: "Proxies"), result?.exitMS, width: gap)
@@ -43,8 +73,16 @@ struct ChainDiagram: View {
                     .position(x: left + 2 * step, y: y)
                 arrow(dotted: true).frame(width: gap)
                     .position(x: left + 2.5 * step, y: y)
-                ServiceIcon(item: target, size: size)
-                    .position(x: width - right, y: y)
+                Group {
+                    if let icon = ServiceIcon.brandImage(target.icon) {
+                        icon
+                    } else {
+                        SpeedTestGauge(size: size)
+                    }
+                }
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+                .position(x: width - right, y: y)
             }
             Group {
                 caption(String(localized: "本机"), "", compact)

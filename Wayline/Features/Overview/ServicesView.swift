@@ -282,19 +282,27 @@ struct ServiceIcon: View {
     var size: CGFloat = 32
     @Environment(\.wayline) private var theme
     static let brands = ["google", "github", "openai", "youtube", "claude", "gitlab"]
-    private static let images = Dictionary(uniqueKeysWithValues: brands.compactMap { name -> (String, NSImage)? in
+    private static let artwork = brands + ["cloudflare", "ali", "tencent"]
+    private static let images = Dictionary(uniqueKeysWithValues: artwork.compactMap { name -> (String, NSImage)? in
         guard let url = Bundle.main.url(forResource: "Service-" + name, withExtension: "svg"),
               let icon = NSImage(contentsOf: url) else { return nil }
         return (name, icon)
     })
 
+    static func brandImage(_ name: String?) -> (some View)? {
+        let brand = name ?? ""
+        return images[brand].map { icon in
+            Image(nsImage: icon).resizable().scaledToFit()
+                .background(["github", "openai"].contains(brand) ? Color.white : .clear, in: Circle())
+        }
+    }
+
     var body: some View {
         let preset = ServiceTarget.presets.prefix(Self.brands.count).firstIndex { $0.address == item.address }
         let brand = item.icon ?? preset.map { Self.brands[$0] } ?? ""
         Group {
-            if let icon = Self.images[brand] {
-                Image(nsImage: icon).resizable().scaledToFit()
-                    .background(["github", "openai"].contains(brand) ? Color.white : .clear, in: Circle())
+            if let icon = Self.brandImage(brand) {
+                icon
             } else {
                 Image(systemName: ["server.rack", "network", "cloud", "building.2"].contains(brand) ? brand : "globe")
                     .resizable().scaledToFit().foregroundStyle(theme.colors.accent)

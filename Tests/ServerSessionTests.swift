@@ -1014,6 +1014,27 @@ private extension MenuSessionTests {
 
 private extension MenuSessionTests {
     static func chainChecks() async throws {
+        let targets: [(String, String?)] = [
+            (KernelSettings.SpeedTest.defaultURL, "cloudflare"),
+            ("https://CP.CLOUDFLARE.COM:443/check", "cloudflare"),
+            ("https://gitlab.com/", "gitlab"),
+            ("https://speed.example.org/check?host=www.google.com", nil),
+            ("https://cp.cloudflare.com.example.org/generate_204", nil)
+        ]
+        for (address, brand) in targets {
+            let target = ChainTarget.display(address)
+            guard target.address == address, target.icon == brand,
+                  (ServiceIcon.brandImage(target.icon) != nil) == (brand != nil) else {
+                throw Failure("代理链测速目标图标匹配错误或改变了测速地址")
+            }
+        }
+        for preset in ChainTarget.presets {
+            let target = ChainTarget.display(preset.address)
+            guard target.name == preset.name, ServiceIcon.brandImage(target.icon) != nil else {
+                throw Failure("代理链预设测速目标缺少名称或品牌图标")
+            }
+        }
+
         var environment = AppEnvironment.preview
         environment.previewLibrary = {
             var value = PersonalLibrary()
