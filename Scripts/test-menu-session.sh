@@ -138,12 +138,14 @@ SWIFT
 extension DNSDiagnostics {
     func testDetails(_ row: DNSRecord) -> some View { details(row) }
 
-    init(model: DNSModel, examples: [DNSRecord], https: Bool = false) {
+    init(model: DNSModel, examples: [DNSRecord], mode: DNSHTTPSMode, checks: [String: DNSProbeAttempt]) {
         self.init(model: model, domain: "example.org", create: { _ in preconditionFailure("Unexpected rule creation") })
         _kind = .init(initialValue: examples.first?.kind ?? "A")
         _rows = .init(initialValue: examples)
         _selected = .init(initialValue: examples.first?.id)
-        _https = .init(initialValue: https)
+        precondition(https == .off)
+        _https = .init(initialValue: mode)
+        _checks = .init(initialValue: checks)
         _outletLabels = .init(initialValue: ["group": "示例策略组", "node": "示例节点 01"])
     }
 }

@@ -137,3 +137,58 @@ func TestDNSDialReplyPreservesTunnelBytes(t *testing.T) {
 		t.Fatal("reply consumed tunnel data")
 	}
 }
+
+func TestDNSHTTPSIsolation(t *testing.T) {
+	cmd := dnsCommand{Op: "https", Domain: "verify.example.org", Addresses: []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.0.1", "fe80::1", "invalid"}}
+	got := cmd.verifyHTTPS(t.Context(), nil, 0)
+	if !got.OK || len(got.Web) != len(cmd.Addresses) || len(got.Records) != 0 {
+		t.Fatal("incomplete independent results")
+	}
+	for _, item := range got.Web {
+		if item.Failure != "skipped" || item.Code != 0 || item.MS != 0 {
+			t.Fatal("non-public target was dialed")
+		}
+	}
+	cmd.Follow = true
+	if cmd.verifyHTTPS(t.Context(), nil, 0).OK {
+		t.Fatal("missing live graph fell back to direct")
+	}
+	cmd.Follow = false
+	cmd.Config.Protected = "example.org"
+	if cmd.verifyHTTPS(t.Context(), nil, 0).OK {
+		t.Fatal("private name admitted")
+	}
+	cmd.Config.Protected = ""
+	cmd.Config.egress = &dnsExit{index: 1, valid: func() bool { return false }}
+	cmd.Addresses = []string{"192.0.2.10", "2001:db8::1"}
+	for _, item := range cmd.verifyHTTPS(t.Context(), nil, 0).Web {
+		if item.Failure == "" || item.Stage != "tcp" {
+			t.Fatal("revoked direct exit was used")
+		}
+	}
+}
+
+func TestDNSHTTPSResponse(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodHead || r.URL.Path != "/" {
+			t.Error("unexpected request")
+		}
+		w.Header().Set("Location", "/redirect")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, server.URL+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := httpsResponse(server.Client().Transport.(*http.Transport), req)
+	if calls.Load() != 1 || info.Code != 302 || info.Failure != "" {
+		t.Fatalf("redirect followed or lost: %+v", info)
+	}
+	info = httpsResponse(&http.Transport{}, req)
+	if calls.Load() != 1 || info.Failure != "certificate" || info.Stage != "tls" {
+		t.Fatalf("certificate failure lost: %+v", info)
+	}
+}

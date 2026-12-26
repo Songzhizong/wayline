@@ -8,7 +8,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,11 +23,13 @@ type dnsCommand struct {
 	Network                           dnsNetwork
 	Routes                            map[string]string
 	Tests                             []dnsServer
-	HTTPS                             bool
+	HTTPS, Follow                     bool
+	Addresses                         []string
 }
 type dnsResult struct {
 	Port, Count, Hits, Size int
 	Records                 []dnsEntry
+	Web                     []dnsAttemptInfo `json:",omitempty"`
 	OK                      bool
 }
 
@@ -150,32 +154,91 @@ func (cmd *dnsCommand) probeContext(parent context.Context) []dnsEntry {
 	return entries
 }
 
+// The Hosts editor still validates its first draft address inline.
 func (c *dnsConfig) httpsProbe(ctx context.Context, name, ip string, report *dnsReport) string {
-	addr := net.ParseIP(ip)
-	if addr == nil || addr.IsPrivate() || !addr.IsGlobalUnicast() || addr.IsLoopback() {
+	info := c.checkHTTPS(ctx, name, ip, nil, 0)
+	switch info.Failure {
+	case "skipped":
 		return "跳过 HTTPS"
-	}
-	trace := report.begin(dnsServer{Route: "direct"}, "tcp")
-	t := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		address := net.JoinHostPort(ip, "443")
-		d, err := c.egress.dialer(address)
-		if err != nil {
-			return nil, err
-		}
-		return d.DialContext(ctx, "tcp", address)
-	}}
-	req, err := http.NewRequestWithContext(ctx, "HEAD", "https://"+name+"/", nil)
-	if err != nil {
+	case "invalid":
 		return "域名无效"
-	}
-	resp, err := t.RoundTrip(trace.request(req))
-	if err != nil {
-		info := trace.snapshot(err)
+	case "":
+		return fmt.Sprintf("TLS ✓ · HTTP %d", info.Code)
+	default:
 		report.HTTPS = &info
 		return "HTTPS 失败"
 	}
-	resp.Body.Close()
-	return fmt.Sprintf("TLS ✓ · HTTP %d", resp.StatusCode)
+}
+
+// Each bounded batch preserves input order, including skipped addresses.
+// Only the live controller can supply a rule-routed dial.
+func (cmd *dnsCommand) verifyHTTPS(parent context.Context, rt *localRuntime, generation uint64) dnsResult {
+	if cmd.Config.Network.Conflict || len(cmd.Addresses) == 0 || len(cmd.Addresses) > 6 ||
+		cmd.Follow != (rt != nil) || cmd.HTTPS || len(cmd.Tests) != 0 {
+		return dnsResult{}
+	}
+	if _, protected := cmd.Config.private(cmd.Domain); protected {
+		return dnsResult{}
+	}
+	results := make([]dnsAttemptInfo, len(cmd.Addresses))
+	var group sync.WaitGroup
+	for i, ip := range cmd.Addresses {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			ctx, cancel := context.WithTimeout(parent, dnsAttempt)
+			defer cancel()
+			results[i] = cmd.Config.checkHTTPS(ctx, cmd.Domain, ip, rt, generation)
+		}()
+	}
+	group.Wait()
+	return dnsResult{OK: true, Web: results}
+}
+
+func (c *dnsConfig) checkHTTPS(ctx context.Context, name, ip string, rt *localRuntime, generation uint64) dnsAttemptInfo {
+	addr, err := netip.ParseAddr(ip)
+	addr = addr.Unmap()
+	if err != nil || addr.Zone() != "" || addr.IsPrivate() || !addr.IsGlobalUnicast() {
+		return dnsAttemptInfo{Failure: "skipped"}
+	}
+	if _, valid := dns.IsDomainName(name); !valid || !strings.Contains(name, ".") || strings.ContainsAny(name, " /\\\r\n:@?#%") {
+		return dnsAttemptInfo{Failure: "invalid"}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+name+"/", nil)
+	if err != nil {
+		return dnsAttemptInfo{Failure: "invalid"}
+	}
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
+		address := netip.AddrPortFrom(addr, 443).String()
+		if rt != nil {
+			// INNER returns a pipe immediately. Keep the original request
+			// context alive for the actual Mihomo dial behind that pipe.
+			pin := &serviceTrace{ctx: ctx, target: addr}
+			return rt.serviceDial(ctx, serviceRequest{Generation: generation}, req.URL.Hostname()+":443", make(chan serviceResponse, 1), pin)
+		}
+		// The DNS upstream socket policy is IPv4-only. HTTPS can also
+		// verify AAAA answers bound to the same verified physical interface.
+		d := new(net.Dialer)
+		if c.egress != nil {
+			if !c.egress.current() {
+				return nil, unavailable
+			}
+			d = dnsInterfaceDialer(c.egress.index, addr.Is6())
+		}
+		return d.DialContext(ctx, "tcp", address)
+	}}
+	return httpsResponse(transport, req)
+}
+
+func httpsResponse(transport *http.Transport, req *http.Request) dnsAttemptInfo {
+	trace := &dnsTrace{start: time.Now(), info: dnsAttemptInfo{Stage: "tcp"}}
+	resp, err := transport.RoundTrip(trace.request(req))
+	info := trace.snapshot(err)
+	if err == nil {
+		resp.Body.Close()
+		info.Code = resp.StatusCode
+	}
+	return info
 }
 
 func newDNS() *dnsEngine {
@@ -292,6 +355,12 @@ func serveDNS(out io.Writer, session string) {
 			}
 			continue
 		}
+		if cmd.Op == "https" {
+			if cmd.Follow || enc.Encode(cmd.verifyHTTPS(context.Background(), nil, 0)) != nil {
+				return
+			}
+			continue
+		}
 		if cmd.Op == "probe" {
 			enc.Encode(dnsResult{Records: cmd.probe(), OK: true})
 			return
@@ -371,7 +440,7 @@ func serveDNS(out io.Writer, session string) {
 		if cmd.Canary != "" {
 			e.canary = cmd.Canary
 		}
-		data := dnsResult{port, e.queries, e.hits, len(e.cache), e.entries, true}
+		data := dnsResult{Port: port, Count: e.queries, Hits: e.hits, Size: len(e.cache), Records: e.entries, OK: true}
 		e.entries = nil
 		e.mu.Unlock()
 		if enc.Encode(data) != nil {

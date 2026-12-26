@@ -501,10 +501,9 @@ private struct MenuSessionTests {
               DNSPage.latencyStatus(enabled: false, value: 22).tone == .neutral,
               DNSPage.latencyStatus(enabled: true, value: nil).tone == .neutral,
               DNSPage.latencyStatus(enabled: true, value: -2).tone == .error,
-              DNSPage.diagnosticStatus("NOERROR · TLS ✓ · HTTP 200").tone == .success,
-              DNSPage.diagnosticStatus("NOERROR · TLS ✓ · HTTP 403").tone == .warning,
-              DNSPage.diagnosticStatus("NOERROR · 跳过 HTTPS").tone == .neutral,
-              DNSPage.diagnosticStatus("NOERROR · HTTPS 失败").tone == .error,
+              DNSPage.diagnosticStatus("NOERROR").tone == .success,
+              DNSPage.diagnosticStatus("NXDOMAIN").tone == .warning,
+              DNSPage.diagnosticStatus("SERVFAIL").tone == .error,
               LogLevel.info.tone == .primary, LogLevel.fatal.tone == .error,
               DNSPage.latencyStatus(enabled: true, value: 0) == .init("0 ms", .success)
         else { throw Failure("启停或 DNS 状态与实际结果不符") }

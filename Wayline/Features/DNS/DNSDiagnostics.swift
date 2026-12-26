@@ -11,7 +11,8 @@ struct DNSDiagnostics: View {
     @FocusState private var editingDomain: Bool
     @ViewState private var kind = "A"
     @ViewState private var compare = false
-    @ViewState private var https = true
+    @ViewState private var https = DNSHTTPSMode.off
+    @ViewState private var checks = [String: DNSProbeAttempt]()
     @ViewState private var testing = false
     @ViewState private var request: Task<Void, Never>?
     @ViewState private var error: String?
@@ -36,19 +37,34 @@ struct DNSDiagnostics: View {
                 HStack(spacing: theme.metrics.section) {
                     DNSDiagnosticOption(title: String(localized: "明文查询本地 DNS", table: "DNS"),
                         explanation: String(localized: "同时向本地网络 DNS 明文查询此域名", table: "DNS"), isOn: $compare)
-                    DNSDiagnosticOption(title: String(localized: "直连首个 IP 验证 HTTPS", table: "DNS"),
-                        explanation: String(localized: "直连各结果的首个 IP，校验证书并请求 HTTPS 首页", table: "DNS"), isOn: $https)
+                    Divider().frame(height: 16)
+                    Text("HTTPS 验证", tableName: "DNS").fixedSize()
+                    WaylineSegments(title: String(localized: "HTTPS 验证", table: "DNS"),
+                                    values: DNSHTTPSMode.allCases, selection: $https, label: { $0.title }) {
+                        Text($0.title)
+                    }
+                    .controlSize(.small)
+                    .frame(maxWidth: 368)
+                    .help(String(localized: "跟随分流使用当前代理规则，直连验证直接连接目标 IP。两种方式都用原域名校验证书。", table: "DNS"))
                 }
             }
             if let system {
                 WaylineNotice(String(localized: "系统 Hosts 已固定地址 \(system.addresses)。使用系统解析的应用可能跳过下方结果。", table: "DNS"))
             }
             if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
+                let summary = DNSComparisonSummary(rows)
                 VStack(alignment: .leading, spacing: theme.metrics.small) {
-                    DNSComparison(rows: rows, selected: $selected)
-                    verdict
+                    DNSComparison(rows: rows, summary: summary, selected: $selected)
+                    details(row)
                 }
-                details(row)
+                if summary.targets.isEmpty {
+                    WaylineNotice(String(localized: "未获取地址。请检查查询类型、出口、内网路由和上游可用性。", table: "DNS"))
+                } else if https != .off && !protectedResult {
+                    DNSHTTPSComparison(mode: https, targets: summary.targets, results: checks, testing: testing)
+                } else if rows.count > 1 {
+                    Label(String(localized: "地址差异可能来自 CDN 调度，不能仅凭 IP 判断 DNS 污染。", table: "DNS"),
+                          systemImage: "info.circle").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                }
             }
         } footer: {
             DialogFooter(error: error) {
@@ -104,31 +120,25 @@ struct DNSDiagnostics: View {
         let paths = attempts.map { $0.path(labels: outletLabels) }
         let shared = Set(paths).count == 1 && Set(attempts.map(\.confirmed)).count == 1
         let builtIn = attempts.isEmpty && row.builtinRule == true && ["Hosts", "IPv6 已关闭"].contains(row.rule)
-        let checkedHTTPS = row.status.contains("HTTPS 失败") || row.status.contains("TLS ✓")
-        return VStack(alignment: .leading, spacing: theme.metrics.medium) {
+        return VStack(alignment: .leading, spacing: theme.metrics.small) {
             HStack(spacing: theme.metrics.medium) {
-                Text("连接详情", tableName: "DNS").font(theme.fonts.section).fixedSize()
-                Text(verbatim: row.diagnosticSource).foregroundStyle(theme.colors.muted)
+                if shared, let first = attempts.first {
+                    outlet(first)
+                } else if builtIn {
+                    if row.rule == "Hosts" {
+                        Text("命中 Hosts，未连接上游", tableName: "DNS")
+                    } else {
+                        Text(row.ruleTitle)
+                    }
+                } else {
+                    Text(verbatim: row.diagnosticSource)
+                }
                 Spacer(minLength: 0)
-                WaylineStatusBadge(.init(DNSRecord.statusTitle(row.status), row.diagnosticResult.tone),
-                                   style: .inline, marker: .symbol).fixedSize()
                 if !row.address.isEmpty {
-                    Divider().frame(height: 14)
                     Text("TTL \(row.ttl) 秒", tableName: "DNS").monospacedDigit()
                         .foregroundStyle(theme.colors.muted).fixedSize()
                 }
             }
-            if !attempts.isEmpty || builtIn || checkedHTTPS {
-                theme.listDivider
-            }
-            if builtIn {
-                if row.rule == "Hosts" {
-                    Text("命中 Hosts，未连接上游", tableName: "DNS")
-                } else {
-                    Text(row.ruleTitle)
-                }
-            }
-            if shared, let first = attempts.first { outlet(first) }
             ForEach(attempts.indices, id: \.self) { index in
                 let attempt = attempts[index]
                 if !shared { outlet(attempt) }
@@ -149,18 +159,10 @@ struct DNSDiagnostics: View {
                     }
                 }
             }
-            if let web = row.probe?.https {
-                Text("直连 HTTPS · \(web.failureTitle)", tableName: "DNS").foregroundStyle(theme.colors.error)
-            }
-            if checkedHTTPS {
-                Text("仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。", tableName: "DNS").foregroundStyle(theme.colors.muted)
-            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(theme.fonts.body)
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
-        .padding(.vertical, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
-        .waylineCardSurface(.dialogList)
     }
 
     private func outlet(_ attempt: DNSProbeAttempt) -> some View {
@@ -172,20 +174,10 @@ struct DNSDiagnostics: View {
         }
     }
 
-    @ViewBuilder private var verdict: some View {
-        let baseline = compare ? rows.first { $0.transport == "UDP/TCP" && $0.builtinRule != true } : nil
-        let secure = rows.filter { ["DoH","DoT","DoQ"].contains($0.transport) && $0.status.contains("TLS ✓") }
-        if let baseline, baseline.status.contains("HTTPS 失败"), !secure.isEmpty,
-           secure.allSatisfy({ Set($0.address.dnsWords).isDisjoint(with:baseline.address.dnsWords) }) {
-            WaylineNotice(String(localized: "疑似 DNS 污染。本地 DNS 返回的地址无法完成 HTTPS 请求，加密 DNS 结果可连接。也可能是网络路径差异。", table: "DNS"))
-        } else if rows.allSatisfy({ $0.address.isEmpty }) {
-            WaylineNotice(String(localized: "未获取地址。请检查查询类型、出口、内网路由和上游可用性。", table: "DNS"))
-        } else {
-            Label(String(localized: "地址差异可能来自 CDN 调度，不能仅凭 IP 判断 DNS 污染。", table: "DNS"),
-                  systemImage: "info.circle")
-                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-        }
+    private var protectedResult: Bool {
+        local || rows.contains { $0.builtinRule == true && $0.rule == "内网保护" }
     }
+
     private func newRule() {
         var rule = DNSRule()
         rule.domains = name; rule.name = name
@@ -201,6 +193,7 @@ struct DNSDiagnostics: View {
         request = nil
         testing = false
         rows = []
+        checks = [:]
         outletLabels = [:]
         selected = nil
         error = nil
@@ -219,11 +212,23 @@ struct DNSDiagnostics: View {
             do {
                 let labels = DNSProbeReport.labels(routes: model.routes, outlets: model.outlets,
                                                    chainHops: model.local?.chainHops ?? [:])
-                let result = try await model.probe(name, kind: kind, servers: servers, https: https)
+                let result = try await model.probe(name, kind: kind, servers: servers)
                 guard !Task.isCancelled else { return }
                 outletLabels = labels
                 rows = result
                 selected = rows.first?.id
+                checks = [:]
+                guard https != .off, !protectedResult else { return }
+                do {
+                    let addresses = DNSComparisonSummary(result).targets.map(\.ip)
+                    try await model.verifyHTTPS(name, addresses: addresses, mode: https) { ip, check in
+                        checks[ip] = check
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self.error = (error as? DNSIssue)?.localizedDescription
+                        ?? String(localized: "HTTPS 验证未完成，请检查代理和网络后重试。", table: "DNS")
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 let reason = error is DNSIssue || error is DNSOutletUnavailable
@@ -235,17 +240,11 @@ struct DNSDiagnostics: View {
 }
 
 extension DNSPage {
-    /// Diagnostics append the optional HTTPS probe to the DNS result.
     nonisolated static func diagnosticStatus(_ result: String) -> WaylineStatus {
         let title = DNSRecord.statusTitle(result)
         if result == "NOERROR" { return .init(title, .success) }
         if result == "出口或服务器不可用" { return .init(String(localized: "不可用"), .error) }
         if result == "已保护" || result == "NXDOMAIN" { return .init(title, .warning) }
-        guard result.hasPrefix("NOERROR · ") else { return .init(title, .error) }
-        if result.hasSuffix("跳过 HTTPS") { return .init(title, .neutral) }
-        if result.hasPrefix("NOERROR · TLS ✓ · HTTP "), let code = Int(result.suffix(3)) {
-            return .init(title, (200..<400).contains(code) ? .success : .warning)
-        }
         return .init(title, .error)
     }
 }

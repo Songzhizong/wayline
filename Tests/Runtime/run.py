@@ -238,6 +238,15 @@ def dns_routes():
         with subprocess.Popen(['/usr/bin/sandbox-exec', '-p', SANDBOX, binary, 'dns'],
                               cwd=links, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as worker:
+            # The standalone verifier returns its own ordered results, never DNS rows.
+            verification = dict(op='https', domain='verify.example.org', addresses=['::1', HOST])
+            worker.stdin.write(json.dumps(verification).encode() + b'\n')
+            worker.stdin.flush()
+            assert select.select([worker.stdout], [], [], 7)[0], 'HTTPS worker timeout'
+            verified = json.loads(worker.stdout.readline())
+            assert verified['OK'] and not verified['Records']
+            assert [item['Failure'] for item in verified['Web']] == ['skipped', 'skipped']
+
             def query(version, route, expected):
                 before = len(lab.dns_paths)
                 server = dict(Transport='TCP', Route='sample', Address=f'{HOST}:{lab.dns}')

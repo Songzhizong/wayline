@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http/httptrace"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type serviceTrace struct {
 	ctx      context.Context
 	cfg      *runtimePlan
 	selected func()
+	target   netip.Addr
 	start    time.Time
 	secure   bool
 

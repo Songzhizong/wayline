@@ -477,8 +477,6 @@
         }
       }
     },
-
-
     "共 %lld 台 · 已启用 %lld 台" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -700,7 +698,6 @@
         }
       }
     },
-
     "复制域名" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -752,7 +749,6 @@
         }
       }
     },
-
     "仅保存在内存中" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -770,7 +766,6 @@
         }
       }
     },
-
     "本次查询已取消" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2037,23 +2032,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅按分域规则与默认 DNS 解析，跳过内置国内域名列表。"
-          }
-        }
-      }
-    },
-    "仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only the HTTPS homepage was tested. No authenticated WebSocket handshake was attempted."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。"
           }
         }
       }
@@ -3500,7 +3478,6 @@
         }
       }
     },
-
     "暂无数据" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4232,40 +4209,6 @@
         }
       }
     },
-    "疑似 DNS 污染。本地 DNS 返回的地址无法完成 HTTPS 请求，加密 DNS 结果可连接。也可能是网络路径差异。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suspected DNS pollution. The address returned by the local DNS cannot complete the HTTPS request, and the encrypted DNS results can be connected. It may also be the difference in network path."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "疑似 DNS 污染。本地 DNS 返回的地址无法完成 HTTPS 请求，加密 DNS 结果可连接。也可能是网络路径差异。"
-          }
-        }
-      }
-    },
-    "直连 HTTPS · %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Direct HTTPS · %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直连 HTTPS · %@"
-          }
-        }
-      }
-    },
     "直连出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4279,23 +4222,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直连出口"
-          }
-        }
-      }
-    },
-    "直连各结果的首个 IP，校验证书并请求 HTTPS 首页" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Test HTTPS and verify the certificate at each first IP address"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直连各结果的首个 IP，校验证书并请求 HTTPS 首页"
           }
         }
       }
@@ -4368,7 +4294,6 @@
         }
       }
     },
-
     "系统 Hosts 已固定地址 %@。使用系统解析的应用可能跳过下方结果。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4670,23 +4595,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解析失败时"
-          }
-        }
-      }
-    },
-    "解析对比" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "DNS Results"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "解析对比"
           }
         }
       }
@@ -5625,40 +5533,6 @@
         }
       }
     },
-    "直连首个 IP 验证 HTTPS" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Test HTTPS directly on the first IP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直连首个 IP 验证 HTTPS"
-          }
-        }
-      }
-    },
-    "连接详情" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connection Details"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接详情"
-          }
-        }
-      }
-    },
     "TTL %lld 秒" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5693,23 +5567,6 @@
         }
       }
     },
-    "%lld 项成功" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld successful"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 项成功"
-          }
-        }
-      }
-    },
     "%lld / %lld 项成功" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5723,23 +5580,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld / %lld 项成功"
-          }
-        }
-      }
-    },
-    "%lld 组地址" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Address sets: %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 组地址"
           }
         }
       }
@@ -5876,6 +5716,329 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法确认 DNS 操作是否完成，请检查当前会话后重试。"
+          }
+        }
+      }
+    },
+    "不验证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不验证"
+          }
+        }
+      }
+    },
+    "直连验证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直连验证"
+          }
+        }
+      }
+    },
+    "跟随分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随分流"
+          }
+        }
+      }
+    },
+    "HTTPS 验证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS Check"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 验证"
+          }
+        }
+      }
+    },
+    "请先启动本地代理，再使用跟随分流验证。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the local proxy to check HTTPS using routing rules."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先启动本地代理，再使用跟随分流验证。"
+          }
+        }
+      }
+    },
+    "HTTPS 验证未完成，请检查代理和网络后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS checks were interrupted. Check the proxy and network, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 验证未完成，请检查代理和网络后重试。"
+          }
+        }
+      }
+    },
+    "跟随分流使用当前代理规则，直连验证直接连接目标 IP。两种方式都用原域名校验证书。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Rules uses current routing rules. Direct connects to each IP directly. Both check the certificate against the original domain."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随分流使用当前代理规则，直连验证直接连接目标 IP。两种方式都用原域名校验证书。"
+          }
+        }
+      }
+    },
+    "DNS 解析" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Resolution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 解析"
+          }
+        }
+      }
+    },
+    "%lld 个唯一 IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unique IPs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个唯一 IP"
+          }
+        }
+      }
+    },
+    "已跳过" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过"
+          }
+        }
+      }
+    },
+    "HTTPS 跟随分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS via Routing Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 跟随分流"
+          }
+        }
+      }
+    },
+    "HTTPS 直连验证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct HTTPS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 直连验证"
+          }
+        }
+      }
+    },
+    "%lld 项失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项失败"
+          }
+        }
+      }
+    },
+    "目标 IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target IP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标 IP"
+          }
+        }
+      }
+    },
+    "验证结果" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证结果"
+          }
+        }
+      }
+    },
+    "HTTPS 耗时" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS Time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 耗时"
+          }
+        }
+      }
+    },
+    "验证中…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证中…"
+          }
+        }
+      }
+    },
+    "每个 IP 仅验证一次。按当前规则分流，验证失败不影响 DNS 解析结果。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each IP is checked once using current rules. HTTPS failures do not affect DNS results."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个 IP 仅验证一次。按当前规则分流，验证失败不影响 DNS 解析结果。"
+          }
+        }
+      }
+    },
+    "每个 IP 仅验证一次。直连失败不影响 DNS 解析结果。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each IP is checked once. Direct connection failures do not affect DNS results."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个 IP 仅验证一次。直连失败不影响 DNS 解析结果。"
           }
         }
       }

@@ -70,8 +70,10 @@ public struct DNSRequest: Encodable, Sendable {
     public var canary = "", domain = "", kind = "A"
     public var tests: [DNSServer] = []
     public var https = false
+    public var addresses: [String] = []
+    public var follow = false
     private enum CodingKeys: String, CodingKey {
-        case op, version, canary, config, network, routes, domain, kind, tests, https
+        case op, version, canary, config, network, routes, domain, kind, tests, https, addresses, follow
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -89,6 +91,10 @@ public struct DNSRequest: Encodable, Sendable {
         try fields.encode(kind, forKey: .kind)
         try fields.encode(tests, forKey: .tests)
         try fields.encode(https, forKey: .https)
+        if op == "https" {
+            try fields.encode(addresses, forKey: .addresses)
+            try fields.encode(follow, forKey: .follow)
+        }
     }
 
     public init(_ op: String, config: DNSSettings, network: DNSNetwork, routes: DNSRoutes) {
@@ -159,12 +165,14 @@ public struct DNSResponse: Decodable, Sendable {
     public let ok: Bool
     public let port, count, hits, size: Int
     public let records: [DNSRecord]?
+    public let web: [DNSProbeAttempt]?
     public let cursor, revision: UInt64?
     public let recording: Bool?
     let tunFailure: String?
     enum CodingKeys: String, CodingKey {
         case cursor = "Cursor", revision = "Revision", recording = "Recording"
         case tunFailure = "TUNFailure"
+        case web = "Web"
         case ok = "OK", port = "Port", count = "Count", hits = "Hits", size = "Size", records = "Records"
     }
 }
@@ -202,7 +210,7 @@ public actor DNSProcess {
 
     func send(_ request: DNSRequest, tunGrant: TUNGrant?) async throws -> DNSResponse {
         try Task.checkCancellation()
-        if request.op == "start" || request.op == "probe" || (request.op == "measure" && child == nil) {
+        if request.op == "start" || request.op == "probe" || (["measure", "https"].contains(request.op) && child == nil) {
             try launch(tunGrant)
             ownsListeners = request.op == "start"
         }
@@ -226,7 +234,7 @@ public actor DNSProcess {
         let timeout: Int = switch request.op {
         case "probe": request.https ? 20 : 15
         case "check": 15
-        case "measure": 7
+        case "measure", "https": 7
         default: 4
         }
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))

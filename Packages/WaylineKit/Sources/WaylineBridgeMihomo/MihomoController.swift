@@ -290,10 +290,10 @@ struct MihomoController: Sendable {
         return result
     }
 
-    func probeTUNDNS(_ id: UUID, routes: DNSRoutes, revision: UInt64,
+    func probeDNS(_ id: UUID?, routes: DNSRoutes, revision: UInt64,
                      query: DNSRequest, proxy: String? = nil) async throws -> DNSResponse {
         struct Probe: Encodable {
-            let session: UUID
+            let session: UUID?
             let version: String
             let revision: UInt64
             let query: DNSRequest

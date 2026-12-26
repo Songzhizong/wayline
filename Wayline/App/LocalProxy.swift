@@ -188,7 +188,7 @@ final class LocalProxy {
             dns.observeTUNDNS(probe: { [weak self] paths, revision, query, proxy in
                 guard let self else { throw CancellationError() }
                 try await self.verifyTUNNetwork()
-                let result = try await tunBridge.probeTUNDNS(grant.id, routes: paths, revision: revision, query: query, proxy: proxy)
+                let result = try await tunBridge.probeDNS(grant.id, routes: paths, revision: revision, query: query, proxy: proxy)
                 try await self.verifyTUNNetwork()
                 return result
             }) { paths, operation, cursor in

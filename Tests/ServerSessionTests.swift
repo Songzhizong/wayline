@@ -11,9 +11,19 @@ private extension MenuSessionTests {
         var recording = false
         var size = 1
         var cursor: UInt64 = 0
+        var checks = [Bool]()
         func probe(_ query: DNSRequest, revision: UInt64) throws -> DNSResponse {
-            guard self.revision == revision, query.network.service == "Wi-Fi", query.domain == "example.com",
-                  let server = query.tests.first else { throw DNSIssue("fixture") }
+            guard self.revision == revision, query.network.service == "Wi-Fi", query.domain == "example.com" else { throw DNSIssue("fixture") }
+            if !query.addresses.isEmpty {
+                guard query.addresses == ["192.0.2.12"], query.tests.isEmpty, !query.https else { throw DNSIssue("fixture") }
+                checks.append(query.follow)
+                let json = """
+                {"OK":true,"Port":0,"Count":0,"Hits":0,"Size":0,
+                 "Web":[{"Server":"","Route":"","Stage":"response","Failure":"","MS":90,"Code":200}]}
+                """
+                return try JSONDecoder().decode(DNSResponse.self, from: Data(json.utf8))
+            }
+            guard let server = query.tests.first else { throw DNSIssue("fixture") }
             let json = """
             {"OK":true,"Port":0,"Count":0,"Hits":0,"Size":0,
              "Records":[{"Name":"example.com","Kind":"A","Rule":"Sample","Source":"DNS A",
@@ -471,6 +481,16 @@ private extension MenuSessionTests {
             guard try files.read() == next else { throw Failure("记录偏好未落盘") }
             let rows = try await active.probe("example.com", servers: [DNSServer("policy")], https: true)
             guard rows.first?.address == "192.0.2.12" else { throw Failure("未使用当前会话诊断") }
+            var web = [String]()
+            for mode in DNSHTTPSMode.allCases {
+                try await active.verifyHTTPS("example.com", addresses: ["192.0.2.12"], mode: mode) { ip, check in
+                    if check.code == 200 { web.append(ip) }
+                }
+            }
+            try await active.verifyHTTPS("example.org", addresses: ["192.0.2.12"], mode: .rules) { _, _ in
+                preconditionFailure("protected")
+            }
+            guard await service.checks == [true, false], web.count == 2 else { throw Failure("TUN HTTPS 验证模式错误") }
             var measured = Set<String>()
             try await active.measure(["direct", "main"], server: next.servers[0], config: next) { id, row in
                 if row?.route == id && row?.ms == 25 { measured.insert(id) }
@@ -684,18 +704,34 @@ private extension MenuSessionTests {
                            answer("Google", ips, 96), answer("阿里 DNS", "203.0.113.20", 24),
                            answer("腾讯 DNS", "203.0.113.20", 32)]
         let normal = DNSComparisonSummary(results)
-        let mixed = try [answer("A", "192.0.2.11, 192.0.2.10", 0, status: "NOERROR · HTTPS 失败"),
-                         answer("B", ips, 12, status: "NOERROR · TLS ✓ · HTTP 200"),
-                         answer("C", "", 2, status: "NXDOMAIN"), answer("D", "", 3)]
+        let mixed = try [answer("A", "192.0.2.11, 192.0.2.10, 192.0.2.11", 0),
+                         answer("B", ips, 12), answer("C", "", 2, status: "NXDOMAIN"), answer("D", "", 3)]
         let partial = DNSComparisonSummary(mixed)
-        guard normal.groups == 2, normal.successes == 5, normal.maximum == 96,
-              partial.groups == 1, partial.successes == 1, mixed.last?.diagnosticResult.tone == .neutral else {
-            throw Failure("DNS 诊断汇总未区分地址集合、空响应和 HTTPS 失败")
+        guard normal.targets.map(\.ip) == ["192.0.2.10","192.0.2.11","203.0.113.20"],
+              normal.targets.map({ $0.sources.count }) == [3,3,2], normal.successes == 5, normal.maximum == 96,
+              partial.targets.map(\.ip) == ["192.0.2.11","192.0.2.10"], partial.targets.first?.sources == ["A","B"],
+              partial.successes == 2, mixed.last?.diagnosticResult.tone == .neutral else {
+            throw Failure("DNS 来源、地址去重或空响应统计不符")
         }
+        func check(_ ms: Int, _ code: Int, _ failure: String = "") throws -> DNSProbeAttempt {
+            let json = """
+            {"Server":"","Route":"","Stage":"tls","Failure":"\(failure)","MS":\(ms),"Code":\(code)}
+            """
+            return try JSONDecoder().decode(DNSProbeAttempt.self, from: Data(json.utf8))
+        }
+        let web = try ["192.0.2.10": check(168, 200), "192.0.2.11": check(192, 200),
+                       "203.0.113.20": check(245, 0, "closed")]
+        guard web["203.0.113.20"]?.httpsResult.tone == .warning, web["192.0.2.10"]?.httpsResult.tone == .success,
+              try check(1, 403).httpsResult.tone == .warning, try check(0, 0, "skipped").httpsResult.tone == .neutral
+        else { throw Failure("HTTPS 状态错误") }
         let long = try answer("Cloudflare", "2001:db8:1:2:3:4:5:6, 2001:db8:7:8:9:a:b:c", 12000, policy: true)
-        for (name, rows, appearance) in [("comparison", results, NSAppearance.Name.aqua),
-                                         ("partial", mixed, .darkAqua), ("ipv6", [long], .aqua)] {
-            let dialog = NSHostingView(rootView: DNSDiagnostics(model: dns, examples: rows, https: name == "partial")
+        for (name, rows, appearance, mode) in [("comparison", results, NSAppearance.Name.aqua, DNSHTTPSMode.off),
+                                         ("direct", results, .darkAqua, .direct),
+                                         ("partial", mixed, .darkAqua, .rules), ("ipv6", [long], .aqua, .rules)] {
+            let checks = try Dictionary(uniqueKeysWithValues: DNSComparisonSummary(rows).targets.map {
+                ($0.ip, try web[$0.ip] ?? check(96, 200))
+            })
+            let dialog = NSHostingView(rootView: DNSDiagnostics(model: dns, examples: rows, mode: mode, checks: checks)
                 .waylineTheme(.standard))
             window.appearance = NSAppearance(named: appearance)
             window.contentView = dialog
@@ -725,7 +761,7 @@ private extension MenuSessionTests {
                 try capture(dialog, "dns-reset")
             }
         }
-        print("PASS DNS comparison, unordered address sets, empty responses and HTTPS failures")
+        print("PASS DNS comparison, IP and source deduplication, empty responses and independent HTTPS modes")
 
         let empty = AppSession(environment: .preview)
         try await waitFor("空服务器目录未载入") { empty.overview.personal.catalog?.servers.isEmpty == true }

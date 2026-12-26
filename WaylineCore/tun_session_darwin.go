@@ -464,23 +464,23 @@ func (rt *localRuntime) tunDNSCommand(ctx context.Context, cmd tunDNSCommand) (t
 
 // Snapshot the installed resolver, including its verified physical interface
 // and live adapters. Never hold the graph lock across a network operation.
-func (rt *localRuntime) probeSnapshot(id, version string, revision uint64) (dnsConfig, context.Context) {
+func (rt *localRuntime) probeSnapshot(id, version string, revision uint64) (dnsConfig, context.Context, uint64) {
 	rt.gate.RLock()
 	defer rt.gate.RUnlock()
 	session := dailyResolver.current.Load()
 	if !rt.ready.Load() || rt.daily == nil || session == nil || id != rt.tunSession ||
 		version == "" || version != rt.dnsLinks.version || revision != rt.daily.revision || !managedGrant(id) {
-		return dnsConfig{}, nil
+		return dnsConfig{}, nil, 0
 	}
 	e := session.policy.Load()
 	if e == nil {
-		return dnsConfig{}, nil
+		return dnsConfig{}, nil, 0
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cfg := *e.cfg
 	cfg.pool = nil
-	return cfg, e.pending.Context
+	return cfg, e.pending.Context, rt.generation
 }
 
 func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
@@ -495,12 +495,44 @@ func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := input.Query
+	web := q.Op == "https"
 	if _, valid := dns.IsDomainName(q.Domain); !valid || !strings.Contains(q.Domain, ".") || strings.ContainsAny(q.Domain, " /\\\r\n") ||
-		(q.Op != "measure" && q.Op != "probe") || len(q.Tests) == 0 || len(q.Tests) > 32 {
+		(web && input.Proxy != "") || (!web && ((q.Op != "measure" && q.Op != "probe") || len(q.Tests) == 0 || len(q.Tests) > 32)) {
 		w.WriteHeader(400)
 		return
 	}
-	cfg, pending := rt.probeSnapshot(input.Session, input.Version, input.Revision)
+	// Without TUN only rule-routed HTTPS belongs in the live core.
+	// Standalone DNS and direct verification use a short-lived worker.
+	if web && q.Follow && input.Session == "" && input.Revision == 0 {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		rt.gate.Lock()
+		if !rt.ready.Load() || rt.delayOnly || rt.tunSession != "" || rt.daily != nil ||
+			input.Version == "" || input.Version != rt.dnsLinks.version {
+			rt.gate.Unlock()
+			w.WriteHeader(409)
+			return
+		}
+		generation := rt.generation
+		if rt.measurements == nil {
+			rt.measurements = make(map[context.Context]context.CancelFunc)
+		}
+		rt.measurements[ctx] = cancel
+		rt.gate.Unlock()
+		q.Config.Network = q.Network
+		result := q.verifyHTTPS(ctx, rt, generation)
+		rt.gate.Lock()
+		delete(rt.measurements, ctx)
+		current := rt.ready.Load() && rt.generation == generation && rt.tunSession == "" && ctx.Err() == nil
+		rt.gate.Unlock()
+		if !current {
+			w.WriteHeader(409)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+		return
+	}
+	cfg, pending, generation := rt.probeSnapshot(input.Session, input.Version, input.Revision)
 	if pending == nil || pending.Err() != nil || !cfg.currentVersion() {
 		w.WriteHeader(409)
 		return
@@ -540,7 +572,13 @@ func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	q.Config = cfg
 	var result dnsResult
-	if q.Op == "measure" {
+	if web {
+		var router *localRuntime
+		if q.Follow {
+			router = rt
+		}
+		result = q.verifyHTTPS(ctx, router, generation)
+	} else if q.Op == "measure" {
 		result = q.measureContext(ctx)
 	} else {
 		result = dnsResult{OK: true, Records: q.probeContext(ctx)}

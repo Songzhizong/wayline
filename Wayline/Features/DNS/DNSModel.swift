@@ -23,6 +23,7 @@ final class DNSModel {
         overview?.dnsOutlets = ids.subtracting(["", "main", "direct"])
     }
     let protectedCore: ProtectedCore?
+    private let bridge: MihomoBridge?
     private let process: DNSProcess
     private var task: Task<Bool,Never>?
     private var pausedScope: String?
@@ -195,6 +196,7 @@ final class DNSModel {
         files = environment.dnsFiles
         helper = environment.dnsHelper
         self.overview = overview
+        bridge = environment.tunBridge
         protectedCore = environment.protectedCore
         process = DNSProcess(protectedCore: environment.protectedCore)
         makeDNSMeasurement = environment.makeDNSMeasurement
@@ -763,6 +765,55 @@ final class DNSModel {
     private static func describe(_ error: Error) -> String {
         if error is DNSIssue || error is HelperFailure { return error.localizedDescription }
         return String(localized: "无法启动或更新 DNS，请检查配置、内核签名和系统服务版本。", table: "DNS")
+    }
+
+    // Keep DNS results visible while the independent HTTPS batches complete.
+    func verifyHTTPS(_ name: String, addresses: [String], mode: DNSHTTPSMode,
+                     receive: (String, DNSProbeAttempt) -> Void) async throws {
+        guard mode != .off, !addresses.isEmpty else { return }
+        guard !preview, DNSSettings.domain(name) else { throw DNSOutletUnavailable() }
+        let state = try probeNetwork()
+        guard !settings.isProtected(name, network: state) else { return }
+        let context = probeContext
+        let paths = routeSnapshot
+        let worker = DNSProcess(protectedCore: protectedCore)
+        var query = DNSRequest("https", config: settings, network: state, routes: paths)
+        query.domain = name
+        query.follow = mode == .rules
+        func checkContext() throws {
+            try Task.checkCancellation()
+            guard context == probeContext, paths == routeSnapshot, local?.applying != true,
+                  try probeNetwork() == state else { throw DNSOutletUnavailable() }
+        }
+        do {
+            var remaining = addresses[...]
+            while !remaining.isEmpty {
+                try checkContext()
+                query.addresses = Array(remaining.prefix(6))
+                let result: DNSResponse
+                if tunMode {
+                    guard let tunProbe else { throw DNSIssue(restriction) }
+                    result = try await tunProbe(paths, context.revision, query, nil)
+                } else if query.follow {
+                    guard let bridge, local?.status != nil else {
+                        throw DNSIssue(String(localized: "请先启动本地代理，再使用跟随分流验证。", table: "DNS"))
+                    }
+                    result = try await bridge.probeDNS(nil, routes: paths, revision: 0, query: query, proxy: nil)
+                } else {
+                    result = try await worker.send(query)
+                }
+                try checkContext()
+                guard result.ok, let checks = result.web, checks.count == query.addresses.count else {
+                    throw DNSOutletUnavailable()
+                }
+                for (ip, check) in zip(query.addresses, checks) { receive(ip, check) }
+                remaining = remaining.dropFirst(checks.count)
+            }
+        } catch {
+            await worker.stop()
+            throw error
+        }
+        await worker.stop()
     }
 
     func probe(_ value: String, kind: String = "A", servers: [DNSServer], https: Bool = false,

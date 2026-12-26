@@ -36,6 +36,14 @@ func (p serviceObserver) DialContext(ctx context.Context, m *C.Metadata) (C.Conn
 	stop := context.AfterFunc(trace.ctx, cancel)
 	defer stop()
 	defer cancel()
+	if trace.target.IsValid() {
+		// Match both the original hostname and the candidate IP. Once
+		// Mihomo has selected the outbound, even a remote-resolving proxy
+		// must receive the numeric target. TLS still uses the URL hostname.
+		pinned := m.Clone()
+		pinned.Host, pinned.DstIP, pinned.RawDstAddr = "", trace.target, nil
+		return p.Proxy.DialContext(dialCtx, pinned)
+	}
 	return trace.dial(dialCtx, p.Proxy, m)
 }
 

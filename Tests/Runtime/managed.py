@@ -167,6 +167,27 @@ def session_dns(session, version, op='stats', status=200, **fields):
     return run.api('/wayline/tun/dns/session', 'POST', dict(session=session, version=version, op=op, **fields), status)
 
 
+def check_https(version, expected, session=None):
+    endpoint = '/wayline/tun/dns/probe'
+    query = dict(op='https', domain='verify.example.org', follow=True,
+                 addresses=['203.0.113.20', '127.0.0.1', '2001:db8::12'])
+    body = dict(version=version, query=query)
+    if session:
+        body.update(session=session, revision=1)
+        run.api(endpoint, 'POST', dict(body, revision=0), 409)
+        run.api(endpoint, 'POST', dict(version=version, query=query), 409)
+        direct = dict(query, follow=False, addresses=['127.0.0.1'])
+        assert run.api(endpoint, 'POST', dict(body, query=direct))['Web'][0]['Failure'] == 'skipped'
+    run.api(endpoint, 'POST', dict(body, version='stale'), 409)
+    before = len(run.lab.https_hellos)
+    count = len(run.lab.dns_paths)
+    results = run.api(endpoint, 'POST', body)['Web']
+    assert [r['Failure'] for r in results] == ['closed', 'skipped', 'closed'], results
+    assert results[0]['Stage'] == 'tls'
+    assert sorted(run.lab.https_hellos[before:]) == [(expected, '2001:db8::12'), (expected, '203.0.113.20')]
+    assert len(run.lab.dns_paths) == count
+
+
 def check_dns(expected, *, pooled=False):
     count = len(run.lab.dns_paths)
     with connect(run.mixed) as client:
@@ -217,6 +238,7 @@ def exercise(binary, work, *, pooled, service=None):
                  'empty-fallback': 'REJECT', 'default-selected': 'A'},
                 {'name': 'Outer', 'type': 'select', 'proxies': ['Pick'],
                  'empty-fallback': 'REJECT', 'default-selected': 'Pick'}]
+        config['rules'][:0] = ['DOMAIN,verify.example.org,Pick', 'DST-PORT,443,REJECT']
         session = str(uuid.uuid4()).upper()
         root = (service or work) / ('wl-' + session)
         private = root / 'private'
@@ -262,6 +284,8 @@ def exercise(binary, work, *, pooled, service=None):
                     for turn in range(3):
                         before = run.api('/configs')
                         assert not before['tun']['enable']
+                        if turn == 0:
+                            check_https(before['wayline-dns-version'], 'A')
                         ident = str(uuid.uuid4()).upper()
                         put('/wayline/tun', ident, 409)
                         if service:
@@ -303,6 +327,8 @@ def exercise(binary, work, *, pooled, service=None):
                                 row = run.api(endpoint, 'POST', probe)['Records'][0]
                                 assert row['Route'] == 'sample' and row['Status'] == 'NOERROR'
                                 assert run.lab.dns_paths[count:] == ['A' if turn == 0 else 'B']
+                            if turn == 0:
+                                check_https(version, 'A', ident)
                             # Measure a candidate on the opposite path without changing Pick.
                             candidate = dict(policy['Servers'][0], Route='temporary')
                             node = dict(name='Candidate', type='socks5', server=HOST,

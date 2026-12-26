@@ -200,6 +200,9 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		if trace != nil {
 			trace.cfg = rt.active
 			m.RawSrcAddr = trace
+			if trace.target.IsValid() {
+				m.DstIP = trace.target
+			}
 		}
 		client, server := net.Pipe()
 		conn := &serviceConn{Conn: server, metadata: m, route: route}

@@ -313,8 +313,19 @@ private final class MemoryBackend: ProxyBackend {
                 var query = DNSRequest("probe", config: settings, network: .init(), routes: routes)
                 query.domain = host.name
                 query.tests = [DNSServer("policy")]
-                let result = try await api.probeTUNDNS(session, routes: routes, revision: 2, query: query)
+                let result = try await api.probeDNS(session, routes: routes, revision: 2, query: query)
                 guard result.records?.first?.address == host.addresses else { fatalError("TUN policy probe") }
+                guard result.records?.first?.status == "NOERROR", result.web == nil else { fatalError("unexpected HTTPS") }
+                var web = DNSRequest("https", config: settings, network: .init(), routes: routes)
+                web.domain = host.name
+                web.addresses = [host.addresses]
+                for follow in [true, false] {
+                    web.follow = follow
+                    let verified = try await api.probeDNS(session, routes: routes, revision: 2, query: web)
+                    guard verified.records == nil, verified.web?.first?.failure == "skipped" else {
+                        fatalError("unexpected loopback HTTPS")
+                    }
+                }
                 for name in ["rule", "direct", "node", "dns-ready"] {
                     var info = stat()
                     guard lstat(Child.linkDirectory! + "/" + name, &info) != 0, errno == ENOENT else {

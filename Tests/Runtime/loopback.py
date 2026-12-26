@@ -61,6 +61,7 @@ class Lab(ExitStack):
         super().__init__()
         self.receipts = {}
         self.attempts = []
+        self.https_hellos = []
         self.paths = {}
         self.relays = {}
         self.registry = threading.Lock()
@@ -153,6 +154,14 @@ class Lab(ExitStack):
                 command = read(client, 3)[1]
                 host, number = destination(client)
                 self.attempts.append((name, command, host, number))
+                if command == 1 and number == 443 and host in ('203.0.113.20', '2001:db8::12'):
+                    # No outbound connection. Observe the original SNI then interrupt TLS.
+                    client.sendall(b'\5\0\0' + address(HOST, port(client)))
+                    header = read(client, 5)
+                    hello = read(client, int.from_bytes(header[3:], 'big'))
+                    if header[0] == 22 and b'verify.example.org' in hello:
+                        self.https_hellos.append((name, host))
+                    return
                 if name == 'dead':
                     client.sendall(b'\5\5\0' + address(HOST, port(client)))
                     return

@@ -360,10 +360,10 @@ public struct MihomoBridge: CoreBridge {
         return try await process.liveController().tunDNS(id, routes: routes, operation: operation, after: after)
     }
 
-    public func probeTUNDNS(_ id: UUID, routes: DNSRoutes, revision: UInt64,
+    public func probeDNS(_ id: UUID?, routes: DNSRoutes, revision: UInt64,
                             query: DNSRequest, proxy: String?) async throws -> DNSResponse {
         guard await process.daily?.grant.id == id else { throw RuntimeFailure.unavailable }
-        return try await process.liveController().probeTUNDNS(id, routes: routes, revision: revision, query: query, proxy: proxy)
+        return try await process.liveController().probeDNS(id, routes: routes, revision: revision, query: query, proxy: proxy)
     }
 
     public func detachTUN(_ id: UUID) async {
