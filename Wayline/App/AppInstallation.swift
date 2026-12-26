@@ -215,7 +215,7 @@ final class AppInstallation {
         return previous
     }
 
-    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, reviewBackground: Bool = false, update: PreparedUpdate? = nil) async {
+    func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, update: PreparedUpdate? = nil) async {
         guard !busy, !removed, !preview, let capture = session.overview.local?.capture, !capture.managing,
               let root else { return }
         guard !session.hasChanges else { message = String(localized: "请先保存或放弃未保存的设置。", table: "Settings"); return }
@@ -340,10 +340,8 @@ final class AppInstallation {
                                  reusableService: reusableService, candidate: candidate)
             }
             busy = false
-            if uninstall {
-                if reviewBackground { session.startup.openLoginItems() }
-                await exitAfterDismissal()
-            } else { ApplicationExit.requestExit() }
+            if uninstall { await exitAfterDismissal() }
+            else { ApplicationExit.requestExit() }
         } catch is CancellationError {
             message = String(localized: "已取消管理员授权，应用和数据已保留。", table: "Settings")
         } catch {

@@ -522,7 +522,7 @@ private extension MenuSessionTests {
                 throw Failure("服务退出状态判定错误")
             }
         }
-        await installation.maintain(session, uninstall: true, deleteData: true, reviewBackground: true)
+        await installation.maintain(session, uninstall: true, deleteData: true)
         guard !installation.removed, panel.attachedSheet === sheet else { throw Failure("隔离环境卸载保护失效") }
     }
 }

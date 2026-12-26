@@ -1235,23 +1235,6 @@
         }
       }
     },
-    "macOS 可能保留后台活动记录。卸载只移除 Wayline 的任务和文件。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS may keep background activity records. Uninstall only removes the tasks and files of Wayline."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 可能保留后台活动记录。卸载只移除 Wayline 的任务和文件。"
-          }
-        }
-      }
-    },
     "macOS 版本" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3107,7 +3090,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unload cargo"
+            "value" : "Uninstall"
           }
         },
         "zh-Hans" : {
@@ -3165,23 +3148,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "卸载前会先恢复系统代理设置，默认保留个人数据。"
-          }
-        }
-      }
-    },
-    "卸载后打开“登录项与扩展”" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open \"Login Items and Extensions\" after uninstalling"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "卸载后打开“登录项与扩展”"
           }
         }
       }
@@ -4755,7 +4721,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restore the system proxy, log out of the background service and remove the login items. The administrator's confirmation is required to remove the system service."
+            "value" : "Wayline will restore your system proxy settings, unregister its background service, and remove its login item. Removing the system service requires administrator approval."
           }
         },
         "zh-Hans" : {

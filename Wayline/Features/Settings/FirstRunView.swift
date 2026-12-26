@@ -155,7 +155,6 @@ struct RemovalDialog: View {
     let installation: AppInstallation
     @ViewState private var erase = false
     @ViewState private var confirmErase = false
-    @ViewState private var reviewBackground = false
 
     var body: some View {
         FrostDialog(size: .standard, title: String(localized: "卸载 Wayline？", table: "Settings"),
@@ -164,12 +163,6 @@ struct RemovalDialog: View {
                     destructive: true, cancel: { dismiss() }, primary: String(localized: "卸载", table: "Settings"), submit: {
             if erase { confirmErase = true } else { remove() }
         }) {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(String(localized: "卸载后打开“登录项与扩展”", table: "Settings"), isOn: $reviewBackground).waylineCheckbox()
-                Text("macOS 可能保留后台活动记录。卸载只移除 Wayline 的任务和文件。", tableName: "Settings")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Divider()
             Toggle(String(localized: "同时删除这台 Mac 上的 Wayline 个人数据", table: "Settings"), isOn: $erase).waylineCheckbox()
             Text(erase ? String(localized: "将永久删除订阅、个人代理、认证、规则、设置、应用内日志和更新备份。外部导出的文件保持不变。", table: "Settings")
                  : String(localized: "默认保留订阅、个人规则、代理凭据和设置，重新安装后可以继续使用。", table: "Settings"))
@@ -184,6 +177,6 @@ struct RemovalDialog: View {
     }
 
     private func remove() {
-        Task { await installation.maintain(session, uninstall: true, deleteData: erase, reviewBackground: reviewBackground) }
+        Task { await installation.maintain(session, uninstall: true, deleteData: erase) }
     }
 }
