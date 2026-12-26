@@ -322,7 +322,8 @@ struct ProxiesView: View {
         let value = member.map(group.displayName) ?? data.selectionLabel(group)
         let label = member.map { MemberIdentity($0, personal: personal).label(in: group) } ?? MemberLabel(value)
         let active = page == nil && group.id == current?.id
-        return HStack(spacing: 4) {
+        let starWidth = theme.metrics.button(.small, fonts: theme.fonts).height
+        return ZStack(alignment: .trailing) {
             Button { open(group.id) } label: {
                 HStack(spacing: theme.metrics.small) {
                     // Only separate an existing leading emoji for alignment. Keep the full grapheme
@@ -341,18 +342,21 @@ struct ProxiesView: View {
                             .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                     }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(minHeight: theme.metrics.list.detailed).contentShape(Rectangle())
-            }.buttonStyle(.waylineRow).accessibilityAddTraits(active ? .isSelected : [])
+                .padding(.trailing, favorite ? starWidth + 4 : 0)
+                .padding(.horizontal, 10)
+                .frame(minHeight: theme.metrics.list.detailed)
+            }.buttonStyle(.waylineRow)
+                .clipShape(RoundedRectangle(cornerRadius: theme.metrics.fieldRadius))
+                .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityLabel(Text(verbatim: group.name)).accessibilityValue(Text(verbatim: value))
                 .help(group.name + " · " + value)
             if favorite {
                 Button { model.toggleFavorite(group.id, using: data) } label: {
                     Image(systemName: "star.fill").foregroundStyle(theme.colors.warning)
                 }.buttonStyle(.waylineIcon).controlSize(.small).accessibilityLabel("取消收藏")
-                    .help("取消收藏")
+                    .help("取消收藏").padding(.trailing, 10)
             }
         }
-        .padding(.horizontal, 10)
         .waylineListRow(.detailed, selected: active, radius: theme.metrics.fieldRadius)
         .contextMenu {
             Button("设为全局出口") { model.chooseExit("group:" + group.id, for: data.profile, from: data.profile) }

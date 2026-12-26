@@ -239,6 +239,64 @@ private extension MenuSessionTests {
         try dns.save(original)
     }
 
+    static func checkGroupRow(_ model: OverviewModel, in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        let layout = ProxyLayout(width: 1040)
+        let host = NSHostingView(rootView: ProxiesView(model: model, layout: layout)
+            .background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard))
+        host.sizingOptions = []
+        window.contentView = host
+        window.setContentSize(.init(width: 1040, height: 540))
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获策略组") }
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let inset = WaylineTheme.standard.metrics.medium
+        let right = layout.groupWidth - inset
+        // Locate the selected row by its accent fill in the empty leading inset.
+        func rowCenter() throws -> Int {
+            host.cacheDisplay(in: host.bounds, to: image)
+            let rows = (0..<image.pixelsHigh).filter { y in
+                guard let color = image.colorAt(x: Int((inset + 5) * scale), y: y) else { return false }
+                return color.blueComponent - color.redComponent > 0.08
+            }
+            guard !rows.isEmpty else { throw Failure("未找到选中的策略组") }
+            return rows[rows.count / 2]
+        }
+        let y = try rowCenter()
+        func color(_ x: CGFloat) -> NSColor? { image.colorAt(x: Int(x * scale), y: y) }
+        let target = right - 24
+        let normal = color(target)
+        func send(_ type: NSEvent.EventType, at y: Int) {
+            let point = host.convert(NSPoint(x: target, y: CGFloat(y) / scale), to: nil)
+            window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        }
+        send(.leftMouseDown, at: y)
+        try await Task.sleep(for: .milliseconds(100))
+        host.cacheDisplay(in: host.bounds, to: image)
+        try capture(host, window.appearance?.name == .aqua ? "group-pressed" : "group-pressed-dark")
+        send(.leftMouseUp, at: y)
+        let pressed = color(target)
+        guard pressed != normal, pressed == color(inset + 5), pressed == color(right - 5) else {
+            throw Failure("策略组按下背景未覆盖整行")
+        }
+        guard let group = model.proxies.groups.first, model.browsing[model.profile] == group.id else {
+            throw Failure("点击未打开策略组")
+        }
+        // After favoriting, the same horizontal position belongs to the star.
+        model.browsing[model.profile] = nil
+        model.toggleFavorite(group.id, using: model.proxies)
+        try await Task.sleep(for: .milliseconds(300))
+        let starY = try rowCenter()
+        send(.leftMouseDown, at: starY)
+        send(.leftMouseUp, at: starY)
+        guard model.proxies.favorites.isEmpty, model.browsing[model.profile] == nil else {
+            throw Failure("星标未独立取消收藏")
+        }
+    }
+
     static func serverChecks() async throws {
         var environment = AppEnvironment.preview
         environment.runtime = RuntimeSession(bridge: MockBridge())
@@ -354,6 +412,10 @@ private extension MenuSessionTests {
         try await checkServerResults(model, all: all) { name in
             host.layoutSubtreeIfNeeded()
             try capture(host, name)
+        }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            try await checkGroupRow(model, in: window, capture: capture)
         }
 
         guard let local = model.local else { throw Failure("缺少隔离的本地会话") }

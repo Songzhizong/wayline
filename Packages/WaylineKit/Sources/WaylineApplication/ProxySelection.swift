@@ -24,11 +24,6 @@ public struct ProxySelection: Sendable {
         favorites = ids.filter { seen.insert($0).inserted }.compactMap { id in groups.first { $0.id == id } }
     }
 
-    /// The main shortcut stays first without changing the user's favorite order.
-    public func shortcuts(primary: String) -> [ProxyGroup] {
-        groups.filter { $0.id == primary } + favorites.filter { $0.id != primary }
-    }
-
     public func moving(_ id: String, to target: String) -> [String]? {
         var ids = favorites.map(\.id)
         guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target), from != to else { return nil }

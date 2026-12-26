@@ -315,7 +315,7 @@ struct MainWindow: View {
             if page == .overview || activity.retainedPage == .overview {
                 OverviewView(model: model, activity: activity, openRules: { page = .rules },
                              openPorts: { session.navigation.show(.ports); page = .settings },
-                             openProxies: { page = .proxies }, subscriptions: subscriptions, openProfile: {
+                             subscriptions: subscriptions, openProfile: {
                                  page = .subscriptions
                              }, openConnections: { id in model.connectionJump = id; page = .connections })
                     .pageVisible(page == .overview)

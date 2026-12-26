@@ -6,10 +6,8 @@ struct DistributionSummary: View {
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
     let open: (UUID?) -> Void
-    let openProxies: () -> Void
     let openRules: () -> Void
     let paused: Bool
-    @ViewState private var showingGroups = false
 
     struct Counts {
         var rows = 0
@@ -28,23 +26,8 @@ struct DistributionSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            WaylineCardHeader(String(localized: "流量分流", table: "Overview"), size: .compact) {
-                Button { showingGroups = true } label: {
-                    HStack(spacing: 4) {
-                        Text("常用策略组")
-                        Image(systemName: "chevron.down").imageScale(.small)
-                    }
-                }
-                .buttonStyle(.waylineGhost)
-                .popover(isPresented: $showingGroups) {
-                    GroupControls(model: model, openProxies: {
-                        showingGroups = false
-                        openProxies()
-                    }, compact: false)
-                    .padding(theme.metrics.large).frame(width: 440)
-                    .onExitCommand { showingGroups = false }
-                }
-            }
+            WaylineCardHeader(String(localized: "流量分流", table: "Overview"), size: .compact)
+                .frame(minHeight: theme.metrics.button(.small, fonts: theme.fonts).height)
             Spacer(minLength: 0)
             Button(action: openRules) {
                 HStack {

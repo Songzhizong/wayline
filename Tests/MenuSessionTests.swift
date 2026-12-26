@@ -806,7 +806,7 @@ private struct MenuSessionTests {
             if count == 4 { overview.profile = samples[3].id.uuidString }
             if count == 2 { overview.mode = .global }
             let view = OverviewView(model: overview, activity: preview.panel.activity, openRules: {}, openPorts: {},
-                                    openProxies: {}, subscriptions: preview.subscriptions, openProfile: {}, openConnections: { _ in })
+                                    subscriptions: preview.subscriptions, openProfile: {}, openConnections: { _ in })
             let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
             host.sizingOptions = []
             window.contentView = host
@@ -866,7 +866,7 @@ private struct MenuSessionTests {
             window.contentView?.layoutSubtreeIfNeeded()
         }
         let view = OverviewView(model: model, activity: session.panel.activity, openRules: {}, openPorts: {},
-                                openProxies: {}, subscriptions: session.subscriptions, openProfile: {}, openConnections: { _ in })
+                                subscriptions: session.subscriptions, openProfile: {}, openConnections: { _ in })
         let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
         window.contentView = host
         window.orderBack(nil)

@@ -88,7 +88,7 @@ private func snapshot(_ state: SessionState) -> ProxySelection {
     #expect(group.selection(preferred: nil)?.node?.source == "B")
 }
 
-@Test func favoriteMovesAndShortcutsKeepChoices() throws {
+@Test func favoriteMovesKeepChoices() throws {
     var state = SessionState()
     let primary = Policy.primary.rawValue
     let initial = snapshot(state)
@@ -101,14 +101,13 @@ private func snapshot(_ state: SessionState) -> ProxySelection {
     #expect(up == ["game", primary, "media"])
     initial.saveFavorites(up, state: &state)
     let updated = snapshot(state)
-    #expect(updated.shortcuts(primary: primary).map(\.id) == [primary, "game", "media"])
     #expect(updated.favorites.map(\.id) == up)
     #expect(updated.moving("game", to: "game") == nil)
     #expect(updated.moving("unknown", to: "game") == nil)
     #expect(updated.moving("game", to: "auto") == nil)
     #expect(updated.resolved(primary)?.id == "jp2")
     updated.saveFavorites([], state: &state)
-    #expect(snapshot(state).shortcuts(primary: primary).map(\.id) == [primary])
+    #expect(snapshot(state).favorites.isEmpty)
     state.mockProfile = "工作方案"
     let before = state
     updated.saveFavorites(up, state: &state)

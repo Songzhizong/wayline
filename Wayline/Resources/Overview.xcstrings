@@ -1325,23 +1325,6 @@
         }
       }
     },
-    "在代理页收藏策略组" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Star a group in Proxies to see it here."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在代理页收藏策略组"
-          }
-        }
-      }
-    },
     "地区及组织未知" : {
       "extractionState" : "manual",
       "localizations" : {
