@@ -65,7 +65,7 @@ struct ConnectionFilterMenu: NSViewRepresentable {
             let region = rows.first?.exit.region
             let icon = rows.allSatisfy { $0.exit.region == region } ? region?.menuImage : nil
             let title = icon == nil ? name : MemberIdentity.displayName(name)
-            exits.command(title, checked: filter.exit == name) { filter.exit = name }.image = icon
+            exits.command(title, icon: icon, checked: filter.exit == name) { filter.exit = name }
         }
         choices(String(localized: "应用归属", table: "Connections"), $filter.identified, [(String(localized: "已识别"), true), (String(localized: "未知应用", table: "Connections"), false)])
         menu.command(String(localized: "仅看失败连接", table: "Connections")) {

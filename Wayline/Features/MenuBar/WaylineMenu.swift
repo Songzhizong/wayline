@@ -364,11 +364,11 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         let exits = menu.branch(String(localized: "全局出口"), value: current.title, valueIcon: current.region?.menuImage)
         func add(_ title: String, _ id: String?, to parent: NSMenu, icon: NSImage? = nil) {
             let key = route.profile
-            parent.command(title, checked: route.pin == id,
+            parent.command(title, icon: icon, checked: route.pin == id,
                            enabled: panel.canNavigateFromMenu && route.resolve(id ?? route.automatic).usable) {
                 guard model.mode == .global else { return }
                 model.chooseExit(id, for: key, from: key)
-            }.image = icon
+            }
         }
         func addNode(_ node: ProxyNode, to parent: NSMenu) {
             let label = MemberIdentity(.node(node), personal: model.personal)
@@ -435,11 +435,11 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         for member in group.displayMembers {
             let label = MemberIdentity(member, personal: model.personal).label(in: group)
             let name = label.title
-            let row = submenu.command(name, checked: current?.id == member.id, enabled: group.mode == .select) {
+            let row = submenu.command(name, icon: label.region?.menuImage, checked: current?.id == member.id,
+                                      enabled: group.mode == .select) {
                 model.select(member, in: group, using: snapshot)
             }
             if let node = member.node {
-                row.image = label.region?.menuImage
                 measurement?.append(row, name: name, id: node.id)
             }
         }

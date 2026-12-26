@@ -18,10 +18,21 @@ private final class MenuAction: NSObject {
     }
 
     @discardableResult
-    func command(_ title: String, key: String = "", checked: Bool = false, enabled: Bool = true,
+    func command(_ title: String, key: String = "", icon: NSImage? = nil, checked: Bool = false, enabled: Bool = true,
                  perform: @escaping @MainActor () -> Void) -> NSMenuItem {
         let target = MenuAction(perform)
         let row = addItem(withTitle: title, action: #selector(MenuAction.invoke(_:)), keyEquivalent: key)
+        if let icon {
+            row.image = icon
+            // Region icons identify the exit. AppKit can hide them even in builds linked with SDK 26.
+            if #available(macOS 27, *) {
+                #if canImport(AppKit, _version: 2775)
+                row.preferredImageVisibility = .visible
+                #else
+                row.setValue(1, forKey: "preferredImageVisibility") // NSMenuItemImageVisibilityVisible
+                #endif
+            }
+        }
         row.representedObject = target
         row.target = target
         row.isEnabled = enabled

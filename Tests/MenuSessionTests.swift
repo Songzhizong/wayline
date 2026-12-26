@@ -982,6 +982,16 @@ private struct MenuSessionTests {
         }
     }
 
+    // A non-nil image can still be hidden. Check that AppKit allocates an image column.
+    static func verifyVisibleIcon(_ item: NSMenuItem) throws {
+        guard let row = item.copy() as? NSMenuItem, row.image != nil else { throw Failure("菜单缺少地区图标") }
+        let menu = NSMenu()
+        menu.addItem(row)
+        let width = menu.size.width
+        row.image = nil
+        guard menu.size.width < width else { throw Failure("菜单未显示地区图标") }
+    }
+
     static func connectionExitMenuChecks() throws {
         let name = "🇯🇵 东京 01"
         let exits: [Connection.Exit] = [.direct, .init(.proxy, name), .init(.proxy, name),
@@ -1024,6 +1034,8 @@ private struct MenuSessionTests {
               let chain = menu.item(withTitle: "示例链路 A"), chain.image != nil,
               menu.item(withTitle: "DIRECT")?.image == nil, menu.item(withTitle: "同名")?.image == nil
         else { throw Failure("连接出口筛选未正确合并名称或显示地区") }
+        try verifyVisibleIcon(tokyo)
+        try verifyVisibleIcon(chain)
         menu.performActionForItem(at: menu.index(of: chain))
         guard selection.filter.exit == "示例链路 A" else { throw Failure("出口切换未生效") }
         menu.performActionForItem(at: menu.index(of: tokyo))
@@ -1566,5 +1578,14 @@ private extension WaylineMenu {
               rows[0].attributedTitle?.containsAttachments == true else {
             throw MenuSessionTests.Failure("刷新测速徽章丢失菜单旗帜或勾选状态")
         }
+        for row in rows { try MenuSessionTests.verifyVisibleIcon(row) }
+
+        globalMenu(GlobalRoute(selection: snapshot, sources: [], library: model.personal.catalog,
+                               primary: "group:" + group.id, pin: nil))
+        guard let exits = menu.items.last?.submenu, let automatic = exits.items.first, automatic.state == .on,
+              let personal = exits.item(withTitle: String(localized: "我的代理"))?.submenu?.item(withTitle: chain.name)
+        else { throw MenuSessionTests.Failure("全局出口缺少跟随主要出口或个人代理链") }
+        try MenuSessionTests.verifyVisibleIcon(automatic)
+        try MenuSessionTests.verifyVisibleIcon(personal)
     }
 }
