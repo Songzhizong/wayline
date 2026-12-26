@@ -1,5 +1,4 @@
 import SwiftUI
-import WaylineDomain
 import WaylineApplication
 import WaylineSystemProxy
 
@@ -7,20 +6,15 @@ struct FirstRunView: View {
     @Environment(\.wayline) private var theme
     let session: AppSession
     let installation: AppInstallation
-    @ViewState private var checking = true
     @ViewState private var working = false
-    @ViewState private var edit: SetupPort?
-    @ViewState private var port = ""
-    @ViewState private var available: Bool?
     @ViewState private var error: String?
-    private var store: SettingsStore { session.overview.settings }
     private var capture: SystemCapture? { session.overview.local?.capture }
     private var connected: Bool { capture?.connected == true }
     private var pending: Bool { capture?.needsApproval == true && installation.servicePrepared }
     private var running: Bool { installation.busy || capture?.managing == true }
-    private var locked: Bool { checking || working || running }
+    private var locked: Bool { working || running }
     private var failure: String? { installation.message ?? (pending || connected ? nil : capture?.warning) }
-    private var autoFinish: Bool { connected && !locked && edit == nil && error == nil }
+    private var autoFinish: Bool { connected && !locked && error == nil }
 
     private var title: String {
         if capture?.management == .reinstall { return String(localized: "正在重新安装服务", table: "Settings") }
@@ -33,7 +27,7 @@ struct FirstRunView: View {
     }
 
     private var subtitle: String {
-        if installation.reauthorizing, failure == nil, edit == nil, !pending {
+        if installation.reauthorizing, failure == nil, !pending {
             return String(localized: "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。", table: "Settings")
         }
         if running { return String(localized: "完成验证后将自动继续。此时不会接管网络。", table: "Settings") }
@@ -42,7 +36,6 @@ struct FirstRunView: View {
         if capture?.lastFailure == .incompatibleProtocol { return String(localized: "你可以先使用本地代理。", table: "Settings") }
         if failure != nil { return String(localized: "系统代理尚未启用。你可以重试，或先使用本地代理。", table: "Settings") }
         if pending { return String(localized: "请在“登录项与扩展”允许 WaylineHelper 在后台运行。\n批准后会自动检查服务连接。", table: "Settings") }
-        if edit != nil { return String(localized: "默认端口已被占用，请确认替代端口。", table: "Settings") }
         return String(localized: "setup.welcome.description", defaultValue: "The service runs the proxy core, manages System Proxy and TUN,\nand helps restore your network if Wayline quits unexpectedly.", table: "Settings")
     }
 
@@ -71,26 +64,23 @@ struct FirstRunView: View {
             }.frame(maxWidth: .infinity)
         } content: {
             status
-            if let edit, !running { portRow(edit) }
         } footer: {
             DialogFooter(error: error) {
                 HStack(spacing: theme.metrics.medium) {
                     if !running && !connected {
-                        Button { submit(skip: true) } label: { Text("稍后设置", tableName: "Settings").frame(minWidth: 110) }
+                        Button { finish(.local) } label: { Text("稍后设置", tableName: "Settings").frame(minWidth: 110) }
                             .buttonStyle(.waylineSecondary).controlSize(.large).keyboardShortcut(.cancelAction)
                             .disabled(locked)
                     }
                     if capture?.lastFailure != .incompatibleProtocol {
-                        Button { submit(skip: false) } label: { Text(primary).frame(minWidth: 110) }
+                        Button { submit() } label: { Text(primary).frame(minWidth: 110) }
                             .buttonStyle(.waylinePrimary).controlSize(.large).keyboardShortcut(.defaultAction)
-                            .disabled(locked || (edit != nil && available != true))
+                            .disabled(locked)
                     }
                 }
             }
         }
         .interactiveDismissDisabled()
-        .task { await inspect() }
-        .task(id: port) { await checkInput() }
         .task(id: pending) { if pending { installation.awaitApprovalIfNeeded(session) } }
         .task(id: autoFinish) {
             guard autoFinish else { return }
@@ -100,8 +90,8 @@ struct FirstRunView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if running || checking || working {
-            WaylineLoadingState(running ? String(localized: "请稍候，无需重复操作", table: "Settings") : String(localized: "正在检查本地端口…", table: "Settings"), style: .local)
+        if locked {
+            WaylineLoadingState(String(localized: "请稍候，无需重复操作", table: "Settings"), style: .local)
                 .setupRow(theme.colors.accent)
         } else if connected {
             WaylineStatusBadge(.init(String(localized: "服务连接正常", table: "Settings"), .success), style: .inline, marker: .symbol)
@@ -115,68 +105,22 @@ struct FirstRunView: View {
                 Button("重新检查") { Task { await capture?.manage(.check) } }
                     .buttonStyle(.waylineGhost).controlSize(.small)
             }.setupRow(theme.colors.warning)
-        } else if edit == nil {
+        } else {
             Label(installation.servicePrepared ? String(localized: "服务已安装，请检查连接", table: "Settings") : String(localized: "安装服务需要管理员确认，完成后自动核验连接", table: "Settings"), systemImage: "checkmark.shield.fill")
                 .setupRow(theme.colors.accent)
         }
     }
 
-    private func portRow(_ edit: SetupPort) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
-            Text("\(String(edit.original.mixedPort.port)) 已占用，改用", tableName: "Settings")
-            WaylineNumberField(title: String(localized: "混合代理端口"), text: $port, bounds: 1...65535,
-                               fallback: edit.suggestion, prompt: String(localized: "端口"), invalid: available == false)
-            Spacer()
-            if let available {
-                Label(available ? String(localized: "可用") : String(localized: "不可用"), systemImage: available ? "checkmark.circle.fill" : "xmark.circle")
-                    .foregroundStyle(available ? theme.colors.success : theme.colors.error)
-            } else { WaylineLoadingState(String(localized: "检测端口中"), style: .inline) }
-        }.setupRow(theme.colors.ink).disabled(working)
-    }
-
-    private func inspect() async {
-        defer { checking = false }
-        let settings = store.settings.proxy
-        if let report = await store.inspectPorts(ListenerPorts(settings), suggest: true),
-           let choice = SetupPort(report, current: settings) {
-            edit = choice
-            port = String(choice.suggestion)
-        }
-    }
-
-    private func checkInput() async {
-        guard let edit else { return }
-        available = nil
-        error = nil
-        guard let next = edit.candidate(port, current: store.settings.proxy) else { available = false; return }
-        do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-        let report = await store.inspectPorts(ListenerPorts(next))
-        if !Task.isCancelled { available = report?.results[.mixed] == .available }
-    }
-
-    private func submit(skip: Bool) {
+    private func submit() {
         guard !locked else { return }
+        if connected { finish(.system); return }
+        if pending { installation.openApproval(session); return }
         let action: SystemCapture.Action = capture?.canReinstall == true ? .reinstall : shouldActivate ? .activate : .register
         working = true
         error = nil
         Task {
             defer { working = false }
-            if let edit, !skip || available == true {
-                guard let next = edit.candidate(port, current: store.settings.proxy),
-                      await store.inspectPorts(ListenerPorts(next))?.results[.mixed] == .available,
-                      edit.original == store.settings.proxy, !session.proxyEditor.changed,
-                      next == edit.original || store.saveProxy(next, newLogin: nil) else {
-                    error = String(localized: "端口已变化或无法保存，请选择可用端口后重试。", table: "Settings")
-                    return
-                }
-                session.proxyEditor.load(next)
-                self.edit = nil
-            }
-            if skip { finish(.local) }
-            else if connected { finish(.system) }
-            else if pending { installation.openApproval(session) }
-            else { await installation.manageService(action, in: session) }
+            await installation.manageService(action, in: session)
         }
     }
 

@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-import WaylineDomain
 import WaylineApplication
 import WaylineSystemProxy
 
@@ -78,14 +77,6 @@ import WaylineSystemProxy
     #expect(try files.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
 }
 
-@Test func setupSuggestedPortsRejectStaleReport() {
-    var proxy = ProxySettings()
-    let report = PortReport(listeners: ListenerPorts(proxy), results: [.mixed:.occupied], suggestions: [.mixed:7893])
-    #expect(SetupRecord.suggested(report, current: proxy)?.mixedPort.port == 7893)
-    proxy.mixedPort.port = 8123
-    #expect(SetupRecord.suggested(report, current: proxy) == nil)
-}
-
 @Test @MainActor func cleanupStopsAtFirstFailure() async {
     for failure in 0...4 {
         var calls = [Int]()
@@ -114,21 +105,4 @@ import WaylineSystemProxy
     try files.moveItem(at: app, to: folder.appending(path: "previous"))
     try files.createDirectory(at: app, withIntermediateDirectories: false)
     #expect(InstalledFile(path: app.path).installationID != first)
-}
-
-@Test func setupOnlyOffersAnEditablePortForARealConflict() throws {
-    let proxy = ProxySettings()
-    let ports = ListenerPorts(proxy)
-    for result in [PortAvailability.available, .denied, .unknown] {
-        #expect(SetupPort(PortReport(listeners: ports, results: [.mixed: result], suggestions: [:]), current: proxy) == nil)
-    }
-    let report = PortReport(listeners: ports, results: [.mixed: .occupied], suggestions: [.mixed: 7893])
-    let edit = try #require(SetupPort(report, current: proxy))
-    #expect(edit.suggestion == 7893)
-    #expect(edit.candidate("8888", current: proxy)?.mixedPort.port == 8888)
-    for bad in ["", "0", "65536", "+8080", "80.0"] { #expect(edit.candidate(bad, current: proxy) == nil) }
-    var changed = proxy
-    changed.allowLan = true
-    #expect(edit.candidate("7893", current: changed) == nil)
-    #expect(SetupPort(report, current: changed) == nil)
 }

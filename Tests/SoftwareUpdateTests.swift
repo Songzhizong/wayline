@@ -1,4 +1,5 @@
 
+import WaylineMock
 import WaylineSystemProxy
 
 enum UpdateLaunchFixture {
@@ -56,6 +57,29 @@ private extension MenuSessionTests {
         }
     }
 
+    static func deferFirstSetupChecks() async throws {
+        let installation = AppInstallation(preview: true)
+        var environment = AppEnvironment.preview
+        environment.installation = installation
+        let proxy = ProxySettings()
+        environment.portChecker = MockPortChecker([proxy.mixedPort.port: .occupied])
+        let session = AppSession(environment: environment)
+        let view = NSHostingView(rootView: FirstRunView(session: session, installation: installation).waylineTheme(.standard))
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = view
+        panel.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(350))
+        guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
+              view.performKeyEquivalent(with: escape) else { throw Failure("首次设置无法使用 Esc 稍后设置") }
+        try await waitFor("稍后设置未进入本地模式") { !installation.presenting && installation.mode == .local }
+        guard session.overview.settings.settings.proxy == proxy else { throw Failure("稍后设置修改了代理端口") }
+    }
+
     static func updateAuthorizationChecks() async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let files = FileManager.default
@@ -71,7 +95,7 @@ private extension MenuSessionTests {
             var environment = AppEnvironment.isolatedRuntime(capture: capture)
             environment.installation = installation
             environment.settingsRepository = SettingsFiles(directory: root)
-            environment.portChecker = AppEnvironment.preview.portChecker
+            environment.portChecker = installation.reauthorizing ? MockPortChecker([ProxySettings().mixedPort.port: .occupied]) : MockPortChecker()
             let result = AppSession(environment: environment)
             result.overview.power.connectLocal {} stop: {}
             result.overview.power.acquire = {}
@@ -145,12 +169,16 @@ private extension MenuSessionTests {
         try await waitFor("重新授权后没有按上次状态启动") {
             !next.presenting && panel.attachedSheet == nil && power.capturing
         }
+        guard reopened.overview.settings.settings.proxy == before.overview.settings.settings.proxy else {
+            throw Failure("重新授权修改了代理端口")
+        }
         guard !installation().presenting else { throw Failure("授权成功后仍重复引导") }
         power.stop()
         await power.waitUntilStopped()
     }
 
     static func softwareUpdateChecks() async throws {
+        try await deferFirstSetupChecks()
         try await updateAuthorizationChecks()
         try replacementChecks()
         let cache = URL.temporaryDirectory.appending(path: UUID().uuidString)

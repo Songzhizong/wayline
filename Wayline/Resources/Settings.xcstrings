@@ -253,23 +253,6 @@
         }
       }
     },
-    "%@ 已占用，改用" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Port %@ is in use. Use"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 已占用，改用"
-          }
-        }
-      }
-    },
     "%@ 版本" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9329,23 +9312,6 @@
         }
       }
     },
-    "正在检查本地端口…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking local ports…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在检查本地端口…"
-          }
-        }
-      }
-    },
     "正在移除" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10343,23 +10309,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "端口参数无效，无法判断启动条件。"
-          }
-        }
-      }
-    },
-    "端口已变化或无法保存，请选择可用端口后重试。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The port changed or could not be saved. Choose an available port and try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "端口已变化或无法保存，请选择可用端口后重试。"
           }
         }
       }
@@ -13005,23 +12954,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认始终尝试识别新连接的进程。选择自动时，仅在分流规则需要时查找进程。"
-          }
-        }
-      }
-    },
-    "默认端口已被占用，请确认替代端口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The default port is in use. Choose another port to continue."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认端口已被占用，请确认替代端口。"
           }
         }
       }
