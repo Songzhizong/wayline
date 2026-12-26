@@ -88,7 +88,7 @@ proxies:
             #expect(plan.members[plan.fallback]?.contains(other.nodes[0].id) == false)
         } else { #expect(plan.versions[doc.id] == nil) }
     }
-    #expect(throws: ConfigurationComposer.Issue.personal(1)) { try combine(library: library, mode: .direct) }
+    #expect(throws: ConfigurationComposer.Issue.personal(2)) { try combine(library: library, mode: .direct) }
     let paused = try combine(library: library, mode: .direct, paused: true)
     #expect(paused.personal.isEmpty && paused.dependencies.isEmpty && paused.fallback == "builtin:DIRECT")
     #expect(throws: ConfigurationComposer.Issue.global) { try combine(doc, mode: .global, pin: "missing") }
@@ -252,7 +252,7 @@ proxies:
     rule.addresses = ["test.example"]
     rule.exit = .personal(lib.groups[0].id)
     let active = try lib.replacingRules([rule])
-    #expect(throws: ConfigurationComposer.Issue.personal(1)) { try combine(library: active, mode: .direct) }
+    #expect(throws: ConfigurationComposer.Issue.personal(2)) { try combine(library: active, mode: .direct) }
     #expect(try combine(library: active, mode: .direct, paused: true).personal.isEmpty)
 }
 

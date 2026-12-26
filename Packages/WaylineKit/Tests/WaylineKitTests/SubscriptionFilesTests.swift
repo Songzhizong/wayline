@@ -1278,6 +1278,8 @@ dns: {enable: true}
     let detail = try await store.document(for: item)
     #expect(updated.mergedText == detail.mergedText)
     #expect(updated.mergeBlocked == detail.mergeBlocked)
+    #expect(updated.parsedRules.map(\.raw) == updated[.rules].map(\.yaml))
+    #expect(try ConfigurationRules(updated).rows.map(\.target) == ConfigurationRules(detail).rows.map(\.target))
 }
 
 @Test @MainActor func plainCatalogTracksSourceAndOverrideChanges() async throws {
@@ -1305,6 +1307,8 @@ dns: {enable: true}
     let hit = try await store.catalog(for: item)
     #expect(try Data(contentsOf: file) == stored)
     #expect(hit.nodes == first.nodes)
+    #expect(hit.summary == first.summary)
+    #expect(hit.summary.nodes == 1 && hit.summary.groups == 1 && hit.summary.rules == 1)
     let full = try await store.document(for: item)
     #expect(hit.personalEndpoints.map(\.values) == full.personalEndpoints.map(\.values))
     #expect(hit.savedLinks == first.savedLinks)
@@ -1322,6 +1326,7 @@ dns: {enable: true}
     try stored.write(to: file)
     let changed = try await store.catalog(for: item)
     #expect(changed.primary == nil)
+    #expect(changed.summary.rules == 0)
     #expect(changed.revision == store.revisions[item.id])
     let merged = try await repo.document(item, cacheForEditing: false)
     #expect(!merged.damagedOverrides)

@@ -7,6 +7,7 @@ struct RuleSheet: Identifiable {
     let revision: UUID
     var after: UUID?
     var fromConnection = false
+    var ranges: [RuleAddressRange] = []
     var editingPorts = false
 }
 
@@ -18,6 +19,7 @@ struct PersonalRuleEditor: View {
     @ViewState private var draft: PersonalRule
     @ViewState private var entry = ApplicationEntry()
     @ViewState private var hosts: String
+    @ViewState private var selectedRange: RuleAddressRange?
     @ViewState private var error: String?
     @ViewState private var saving = false
     @ViewState private var includeApp = true
@@ -33,7 +35,8 @@ struct PersonalRuleEditor: View {
         _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.rule)))
         if request.fromConnection {
             _includeApp = State(initialValue: !request.rule.applications.isEmpty)
-            _includeHost = State(initialValue: request.rule.applications.isEmpty)
+            _includeHost = State(initialValue: !request.rule.addresses.isEmpty)
+            _selectedRange = State(initialValue: request.ranges.first)
             _includePort = State(initialValue: false)
         }
         _hosts = State(initialValue: request.rule.addresses.joined(separator: "\n"))
@@ -65,12 +68,11 @@ struct PersonalRuleEditor: View {
     @ViewState private var review: PersonalRule?
 
     var body: some View {
-        let existing = personal.value.rules.contains { $0.id == draft.id }
         let limit = theme.metrics.dialogLimit(available)
         let height = min(78, max(54, (limit - 528) / 2))
         let busy = saving || personal.busy
         ScrollViewReader { scroll in
-            FrostDialog(size: .large, title: existing ? String(localized: "编辑个人规则", table: "Rules") : String(localized: "添加个人规则", table: "Rules"),
+            FrostDialog(size: .large, title: editorTitle,
                         subtitle: "", symbol: "slider.horizontal.3", tint: theme.colors.mint,
                         headerAccessory: AnyView(Toggle("启用", isOn: $draft.enabled).waylineSwitch(.compact)),
                         helpContent: AnyView(help), footerAccessory: AnyView(exitField),
@@ -135,14 +137,49 @@ struct PersonalRuleEditor: View {
         }
     }
 
+    private var editorTitle: String {
+        if request.fromConnection { return String(localized: "创建个人规则", table: "Connections") }
+        return personal.value.editableRules.contains { $0.id == draft.id }
+            ? String(localized: "编辑个人规则", table: "Rules") : String(localized: "添加个人规则", table: "Rules")
+    }
+
+    private func selectRange(_ choice: RuleAddressRange) {
+        let previous = selectedRange?.addresses ?? []
+        var values = PersonalRule.values(hosts)
+        if values.starts(with: previous) { values.removeFirst(previous.count) }
+        let selected = choice.addresses
+        values.removeAll { selected.contains($0) }
+        hosts = (selected + values).joined(separator: "\n")
+        selectedRange = choice
+        includeHost = true
+    }
+
     private func addresses(height: CGFloat) -> some View {
         let report = RuleInputReport(hosts: includeHost ? hosts : "")
         return VStack(alignment: .leading, spacing: 6) {
-            RuleFieldLabel(field: .hosts, include: request.fromConnection ? $includeHost : nil)
+            HStack {
+                RuleFieldLabel(field: .hosts, include: request.fromConnection ? $includeHost : nil)
+                if request.ranges.count > 1 {
+                    Spacer()
+                    WaylinePickerMenu(style: .compact) {
+                        ForEach(request.ranges, id: \.self) { choice in
+                            Button { selectRange(choice) } label: {
+                                if includeHost && selectedRange == choice && PersonalRule.values(hosts).starts(with: choice.addresses) {
+                                    Label(choice.menuTitle, systemImage: "checkmark")
+                                } else { Text(verbatim: choice.menuTitle) }
+                            }
+                        }
+                    } label: { Text("选择域名范围", tableName: "Connections") }
+                }
+            }
             RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.168.1.0/24",
                           text: $hosts, field: .hosts, focus: $focus, invalid: report.issue != nil)
                 .frame(height: height).disabled(!includeHost)
             RuleFeedback(report: report)
+            if includeHost, let selectedRange, let hint = selectedRange.hint,
+               PersonalRule.values(hosts).starts(with: selectedRange.addresses) {
+                Text(hint).font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
+            }
         }
     }
 
@@ -251,7 +288,7 @@ struct PersonalRuleEditor: View {
     }
 
     private func persist(_ rule: PersonalRule) {
-        var rows = personal.value.rules
+        var rows = personal.value.editableRules
         if let index = rows.firstIndex(where: { $0.id == rule.id }) { rows[index] = rule }
         else if let after = request.after, let index = rows.firstIndex(where: { $0.id == after }) {
             rows.insert(rule, at: index + 1)

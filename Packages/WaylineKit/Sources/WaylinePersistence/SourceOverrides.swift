@@ -42,7 +42,8 @@ struct SourceOverrides: Codable {
         row.type == "MATCH" || row.type == "FINAL"
     }
 
-    func merge(_ raw: SourceDocument, parsed: Node? = nil, previewOnly: Bool = false) throws -> SourceDocument {
+    func merge(_ raw: SourceDocument, parsed: Node? = nil, previewOnly: Bool = false,
+               retainRules: Bool = false) throws -> SourceDocument {
         let active = enabled && !previewOnly
         var result = raw
         if let links { result.links = links }
@@ -181,7 +182,8 @@ struct SourceOverrides: Codable {
                 for row in rows { paused[kind, default: [:]][row.key(kind).sourceKey] = row.id }
             }
             let positions = origins[.rules] ?? []
-            result = try SourceYAML.document(merged, id: raw.id, version: raw.version, parsed: checked, hiddenNames: raw.hiddenNames,
+            result = try SourceYAML.document(merged, id: raw.id, version: raw.version, parsed: checked,
+                                             retainRules: retainRules, hiddenNames: raw.hiddenNames,
                                              cachedPool: { index in
                 // An untouched original with an unchanged index has the same immutable payload.
                 guard let rows = origins[.proxyProviders], rows.indices.contains(index),

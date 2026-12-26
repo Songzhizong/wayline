@@ -35,19 +35,53 @@
         }
       }
     },
-    "%lld 个连接 · %lld 个应用" : {
+    "%lld 个应用" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld connections · %lld applications"
+            "value" : "%lld applications"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个连接 · %lld 个应用"
+            "value" : "%lld 个应用"
+          }
+        }
+      }
+    },
+    "1 个应用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 application"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个应用"
+          }
+        }
+      }
+    },
+    "1 个连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个连接"
           }
         }
       }
@@ -203,6 +237,23 @@
         }
       }
     },
+    "不包含 %@ 本身。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doesn’t include %@ itself."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不包含 %@ 本身。"
+          }
+        }
+      }
+    },
     "个人规则 %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -220,6 +271,23 @@
         }
       }
     },
+    "个人规则已暂停，恢复后才会匹配。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal rules are paused. Resume them to apply this rule."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则已暂停，恢复后才会匹配。"
+          }
+        }
+      }
+    },
     "中转节点" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -233,6 +301,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中转节点"
+          }
+        }
+      }
+    },
+    "主域名及所有子域名" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domain and all subdomains"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主域名及所有子域名"
           }
         }
       }
@@ -301,6 +386,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅显示此目标"
+          }
+        }
+      }
+    },
+    "仅此 IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This IP only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅此 IP"
+          }
+        }
+      }
+    },
+    "仅此域名" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This domain only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅此域名"
           }
         }
       }
@@ -401,6 +520,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部 %lld"
+          }
+        }
+      }
+    },
+    "全部展开" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部展开"
+          }
+        }
+      }
+    },
+    "全部收起" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部收起"
           }
         }
       }
@@ -512,7 +665,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create personal rules"
+            "value" : "Create Personal Rule"
           }
         },
         "zh-Hans" : {
@@ -529,7 +682,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create personal rules…"
+            "value" : "Create Personal Rule…"
           }
         },
         "zh-Hans" : {
@@ -557,6 +710,57 @@
         }
       }
     },
+    "加入已有规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Existing Rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入已有规则"
+          }
+        }
+      }
+    },
+    "加入已有规则…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Existing Rule…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入已有规则…"
+          }
+        }
+      }
+    },
+    "加入规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入规则"
+          }
+        }
+      }
+    },
     "匹配依据" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -574,6 +778,40 @@
         }
       }
     },
+    "原规则匹配任意地址。添加后仅匹配所选范围，请在编辑器中确认。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This rule currently matches any address. Review the change in the editor to limit it to the selected scope."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原规则匹配任意地址。添加后仅匹配所选范围，请在编辑器中确认。"
+          }
+        }
+      }
+    },
+    "原规则匹配任意应用。添加后仅匹配所选应用，请在编辑器中确认。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This rule currently matches any app. Review the change in the editor to limit it to the selected app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原规则匹配任意应用。添加后仅匹配所选应用，请在编辑器中确认。"
+          }
+        }
+      }
+    },
     "只断开选定的连接，应用可能重新连接。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -587,6 +825,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只断开选定的连接，应用可能重新连接。"
+          }
+        }
+      }
+    },
+    "同时匹配 %@ 和 *.%@。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matches both %@ and *.%@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时匹配 %@ 和 *.%@。"
+          }
+        }
+      }
+    },
+    "同时断开当前连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also disconnect this connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时断开当前连接"
           }
         }
       }
@@ -642,23 +914,6 @@
         }
       }
     },
-    "查看代理绕过列表" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View Proxy Bypass List"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看代理绕过列表"
-          }
-        }
-      }
-    },
     "实际进程" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -672,6 +927,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实际进程"
+          }
+        }
+      }
+    },
+    "将所选地址加入个人规则「%@」" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add the selected address to the personal rule “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将所选地址加入个人规则「%@」"
+          }
+        }
+      }
+    },
+    "展开分组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开分组"
+          }
+        }
+      }
+    },
+    "已保存「%@」。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存「%@」。"
+          }
+        }
+      }
+    },
+    "已将 %@ 加入「%@」。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %@ to “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %@ 加入「%@」。"
+          }
+        }
+      }
+    },
+    "已撤销规则更改。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule change undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已撤销规则更改。"
           }
         }
       }
@@ -777,6 +1117,74 @@
         }
       }
     },
+    "所有子域名" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All subdomains"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有子域名"
+          }
+        }
+      }
+    },
+    "拦截目标" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block Target"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截目标"
+          }
+        }
+      }
+    },
+    "拦截目标…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block Target…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截目标…"
+          }
+        }
+      }
+    },
+    "拦截范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block scope"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截范围"
+          }
+        }
+      }
+    },
     "指定出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -811,6 +1219,23 @@
         }
       }
     },
+    "按当前连接信息，其他条件可能不匹配。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other conditions may not match this connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按当前连接信息，其他条件可能不匹配。"
+          }
+        }
+      }
+    },
     "搜索应用、地址、规则或出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -841,6 +1266,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索连接"
+          }
+        }
+      }
+    },
+    "撤销" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
+    "收起分组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起分组"
           }
         }
       }
@@ -909,6 +1368,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "断开此应用的所有连接…"
+          }
+        }
+      }
+    },
+    "断开组内 %lld 条连接…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Group (%lld)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开组内 %lld 条连接…"
           }
         }
       }
@@ -994,6 +1470,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂停视图刷新，不影响网络"
+          }
+        }
+      }
+    },
+    "暂无可加入的普通规则。可从此连接创建规则，或通过「拦截目标」加入拦截名单。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other rules are available. Create a rule from this connection or choose “Block Destination” to add it to the blocklist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可加入的普通规则。可从此连接创建规则，或通过「拦截目标」加入拦截名单。"
           }
         }
       }
@@ -1116,6 +1609,23 @@
         }
       }
     },
+    "查看代理绕过列表" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Proxy Bypass List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看代理绕过列表"
+          }
+        }
+      }
+    },
     "查看使用的代理" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1184,6 +1694,74 @@
         }
       }
     },
+    "此规则已停用，保存后仍保持停用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This rule is disabled and will stay disabled after saving."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此规则已停用，保存后仍保持停用。"
+          }
+        }
+      }
+    },
+    "此连接可能优先匹配「%@」。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection may match “%@” first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接可能优先匹配「%@」。"
+          }
+        }
+      }
+    },
+    "此连接缺少可用的匹配条件。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching conditions are available for this connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接缺少可用的匹配条件。"
+          }
+        }
+      }
+    },
+    "每次添加一类条件，保留规则的其他设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add one type of condition and keep the other settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次添加一类条件，保留规则的其他设置。"
+          }
+        }
+      }
+    },
     "没有匹配的连接" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1235,6 +1813,23 @@
         }
       }
     },
+    "添加条件" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add condition"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加条件"
+          }
+        }
+      }
+    },
     "清空最近结束" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1248,6 +1843,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空最近结束"
+          }
+        }
+      }
+    },
+    "确认拦截" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认拦截"
           }
         }
       }
@@ -1354,19 +1966,19 @@
         }
       }
     },
-    "规则已保存。已有连接保留原路径，新连接在配置生效后按启用顺序匹配规则。" : {
+    "规则已包含所选范围，无需重复添加。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The rules have been saved. The existing connection will keep the original path, and the new connection will match the rules in the order of activation after the configuration takes effect."
+            "value" : "This rule already covers the selected scope."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "规则已保存。已有连接保留原路径，新连接在配置生效后按启用顺序匹配规则。"
+            "value" : "规则已包含所选范围，无需重复添加。"
           }
         }
       }
@@ -1625,6 +2237,57 @@
         }
       }
     },
+    "适用于所有应用和端口，覆盖所有代理模式。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to all apps and ports in every proxy mode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于所有应用和端口，覆盖所有代理模式。"
+          }
+        }
+      }
+    },
+    "选择域名范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Domain Scope"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择域名范围"
+          }
+        }
+      }
+    },
+    "选择规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择规则"
+          }
+        }
+      }
+    },
     "速率" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1638,6 +2301,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "速率"
+          }
+        }
+      }
+    },
+    "配置生效后，新连接将按规则顺序匹配。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New connections follow rule priority once the configuration takes effect."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置生效后，新连接将按规则顺序匹配。"
           }
         }
       }

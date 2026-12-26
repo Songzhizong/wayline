@@ -119,7 +119,7 @@ import WaylineDomain
             Request(xcode, "developer.apple.com", "Apple", 640),
             Request(xcode, "github.com", "开发工具", 78),
             Request(music, "music.apple.com", "Apple", 96),
-            Request(browser, "www.wikipedia.org", "MATCH", 86),
+            Request(browser, "api.ads.region.example.org", "MATCH", 86),
             Request(browser, "cdn.example.org", "DomainKeyword", 19, udp: true),
             Request(chrome, "www.youtube.com", "YouTube", 821, udp: true),
             Request(chrome, "tracker.example.org", "MATCH", 0),

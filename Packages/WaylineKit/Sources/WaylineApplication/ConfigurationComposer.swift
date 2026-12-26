@@ -7,6 +7,16 @@ extension SourceDocument {
     package func ruleOrigin(_ row: SourceRow) -> ResourceOrigin {
         local && row.origin == .added ? .original : row.origin
     }
+
+    package func parsedRule(at index: Int) -> ParsedRule {
+        let row = self[.rules][index]
+        // FINAL depends on the row's origin and position after merging.
+        if parsedRules.indices.contains(index), parsedRules[index].type != "FINAL",
+           parsedRules[index].raw.utf8.elementsEqual(row.yaml.utf8) {
+            return parsedRules[index]
+        }
+        return ParsedRule(row.yaml, scope: ruleOrigin(row).custom ? .routing : .source)
+    }
 }
 
 /// Conditions stay in their original document. An index is meaningful only for this exact revision.
@@ -49,7 +59,7 @@ public struct ConfigurationRules: Sendable {
         var pending = [String]()
         var required = Set<String>()
         var truncated = false
-        func bind(_ list: [ParsedRule], main: Bool) throws -> ([Binding], String?) {
+        func bind(_ list: some RandomAccessCollection<ParsedRule>, main: Bool) throws -> ([Binding], String?) {
             var result = [Binding]()
             for (i, rule) in list.enumerated() {
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
@@ -75,9 +85,7 @@ public struct ConfigurationRules: Sendable {
             }
             return (result, nil)
         }
-        let rules = doc.parsedRules.count == doc[.rules].count ? doc.parsedRules : doc[.rules].map {
-            ParsedRule($0.yaml, scope: doc.ruleOrigin($0).custom ? .routing : .source)
-        }
+        let rules = doc[.rules].indices.lazy.map(doc.parsedRule(at:))
         (rows, fallback) = try bind(rules, main: true)
         fallbackIndex = fallback == nil ? nil : rows.count
         var nested = [String: [Binding]]()
@@ -344,7 +352,7 @@ public enum ConfigurationComposer {
                 try collect(target)
                 prefix.append(.init(id: rule.id, target: target))
             } catch {
-                throw Issue.personal((library.rules.firstIndex { $0.id == rule.id } ?? 0) + 1)
+                throw Issue.personal((library.editableRules.firstIndex { $0.id == rule.id } ?? 0) + 1)
             }
         }
         for id in required.sorted() { try Task.checkCancellation(); try collect(id) }

@@ -20,7 +20,7 @@ final class RuleMenu {
             if personal.confirmPause { panel.presentFromMenu(.rules) }
         }
         menu.divide()
-        for rule in personal.value.rules {
+        for rule in personal.configuredRules {
             let toggle: @MainActor () -> Void = { [weak self, id = rule.id] in self?.toggle(id) }
             let item = menu.command(rule.name, perform: toggle)
             item.view = MenuCommandView(rule.name, style: .rule, action: toggle)
@@ -49,7 +49,7 @@ final class RuleMenu {
             }
             master.state = !personal.paused && personal.failure == nil ? .on : .off
             master.isEnabled = panel.canNavigateFromMenu && personal.failure == nil && !personal.busy
-            let rules = personal.value.rules
+            let rules = personal.configuredRules
             guard rows.elementsEqual(rules, by: { $0.id == $1.id }) else {
                 menu.cancelTracking()
                 return

@@ -255,7 +255,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
         // Bump the format when catalog semantics or validation rules change. Bind the
         // index to the exact source bytes, including missing vs empty overrides.
-        var context = Data("Wayline.catalog.v8/\(item.id)/\(version)/\(item.isLocal)/".utf8)
+        var context = Data("Wayline.catalog.v9/\(item.id)/\(version)/\(item.isLocal)/".utf8)
         context.append(contentsOf: SHA256.hash(data: source))
         context.append(contentsOf: SHA256.hash(data: Data(label.utf8)))
         if let changes { context.append(contentsOf: SHA256.hash(data: changes)) }
@@ -335,11 +335,11 @@ public struct SubscriptionFiles: SubscriptionRepository {
         let merging = overrides.enabled && !overrides.isEmpty
         let raw = try SourceYAML.document(text, id: item.id, version: version, parsed: root,
                                           bindings: decoded.links, indexReferences: !merging,
-                                          retainRules: cache || merging)
+                                          retainRules: !cacheForEditing || cache || merging)
         if cache { snapshot.raw.withLock { $0 = raw } }
         var result: SourceDocument
         do {
-            result = try overrides.merge(raw, parsed: root)
+            result = try overrides.merge(raw, parsed: root, retainRules: !cacheForEditing)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -364,8 +364,9 @@ public struct SubscriptionFiles: SubscriptionRepository {
             result.links = decoded.links
             result.enabled = true
         }
-        // Parsed rules belong to the raw merge cache, not the displayed document.
-        result.parsedRules = []
+        // Reuse the indexed rules for binding and compilation on the same
+        // background snapshot. The editor only needs its separate raw cache.
+        if cacheForEditing { result.parsedRules = [] }
         result.overrideDigest = digest
         return result
     }

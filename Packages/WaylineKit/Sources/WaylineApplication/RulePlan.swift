@@ -10,7 +10,7 @@ public struct RulePlan: Sendable {
     public let globalTarget: String?
     public init(_ rules: [PersonalRule], paused: Bool, mode: RoutingMode, global: GlobalRoute? = nil) {
         globalTarget = mode == .global && global?.result.usable == true ? global?.target : nil
-        personal = paused ? [] : rules.filter(\.enabled)
+        personal = paused ? [] : rules.filter(\.participatesInRouting)
         self.mode = mode
     }
 

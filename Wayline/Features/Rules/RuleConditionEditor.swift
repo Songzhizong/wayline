@@ -54,7 +54,7 @@ struct RuleConditionEditor: View {
                 draft.addresses = PersonalRule.values(addresses)
             }
             let updated = try request.condition.replacing(in: request.rule, with: draft)
-            var rows = model.personal.value.rules
+            var rows = model.personal.value.editableRules
             guard let index = rows.firstIndex(of: request.rule) else { throw SourceIssue.stale }
             guard !updated.enabled || !model.outlet(updated.exit).invalid else {
                 error = String(localized: "请先修复失效出口或停用规则。", table: "Rules")

@@ -14,6 +14,27 @@ rules:
   - 'MATCH,Work'
 """
 
+@Test func clearingBlocklistRestoresUnmodifiedMihomoRulesInEveryMode() throws {
+    let doc = try compilationDocument(routingProfile)
+    let id = ConfigurationCatalog.identity(doc, doc[.nodes][0], .nodes)
+    let original = PersonalLibrary()
+    var list = try #require(original.editableRules.first)
+    list.addresses = ["login.example.org"]
+    let blocked = try original.replacingRules([list])
+    let cleared = try blocked.replacingRules(original.editableRules)
+    for mode in RoutingMode.allCases {
+        func rows(_ library: PersonalLibrary) throws -> [String] {
+            let input = try compilationInput(doc, library: library, mode: mode, pin: id)
+            let output = try MihomoCompiler.compile(input)
+            let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+            return try #require(root["rules"]?.array(of: String.self))
+        }
+        let baseline = try rows(original)
+        #expect(try rows(blocked) == ["DOMAIN,login.example.org,REJECT"] + baseline)
+        #expect(try rows(cleared) == baseline)
+    }
+}
+
 @Test func compiledRuleOrderAndTransportProtection() throws {
     let doc = try compilationDocument(routingProfile)
     var rule = PersonalRule()
@@ -252,26 +273,17 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     rule.addresses = ["login.example.org"]
     rule.exit = .direct
     let library = try PersonalLibrary().replacingRules([rule])
-    let grant = TUNGrant(id: UUID(), scope: .dailyIPv4)
-    let input = try compilationInput(doc, library: library, target: .tun(grant))
-    let yaml = String(decoding: try MihomoCompiler.compile(input).yaml, as: UTF8.self)
+    let input = try compilationInput(doc, library: library)
+    let shared = RuntimeConfiguration(configuration: input.configuration, documents: input.documents,
+                                      library: library, settings: input.settings, target: .localOnly, dynamicTUN: true)
+    let yaml = String(decoding: try MihomoCompiler.compile(shared).yaml, as: UTF8.self)
     let tree = try YAML.parse(yaml)
-    #expect(!yaml.contains(grant.id.uuidString) && !yaml.contains("file-descriptor"))
-    #expect(tree["tun"]?["enable"]?.bool == false && tree["ipv6"]?.bool == false)
+    #expect(!yaml.contains("file-descriptor"))
+    #expect(tree["tun"]?["enable"]?.bool == false && tree["ipv6"]?.bool == true)
     #expect(tree["sniffer"]?["enable"]?.bool == true && tree["sniffer"]?["override-destination"]?.bool == false)
     let rows = try #require(tree["rules"]?.array(of: String.self))
     #expect(rows.first?.contains("login.example.org") == true)
     #expect(rows[1].contains("IN-TYPE,TUN"))
     #expect(rows.lastIndex(where: { $0.contains("IN-TYPE,TUN") })! < rows.firstIndex(where: { $0.contains("example.invalid") })!)
-    let shared = RuntimeConfiguration(configuration: input.configuration, documents: input.documents,
-                                      library: library, settings: input.settings, target: .localOnly, dynamicTUN: true)
-    let live = try YAML.parse(String(decoding: try MihomoCompiler.compile(shared).yaml, as: UTF8.self))
-    #expect(live["tun"]?["enable"]?.bool == false)
-    #expect(live["rules"]?.array(of: String.self) == rows)
-    #expect(live["sniffer"]?["skip-src-address"]?.array(of: String.self) == ["127.0.0.0/8", "::1/128"])
-    var unsupported = AppSettings()
-    unsupported.tun.strictRoute = true
-    #expect(throws: CompilationDiagnostic.self) {
-        try MihomoCompiler.compile(compilationInput(doc, settings: unsupported, target: .tun(grant)))
-    }
+    #expect(tree["sniffer"]?["skip-src-address"]?.array(of: String.self) == ["127.0.0.0/8", "::1/128"])
 }

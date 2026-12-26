@@ -187,7 +187,7 @@ extension PersonalRule.Application {
         switch self {
         case .bundle: String(localized: "整个应用", table: "Rules")
         case .executable: String(localized: "可执行文件", table: "Rules")
-        case .name: "进程名"
+        case .name: String(localized: "进程名")
         case .namePattern: String(localized: "进程名通配", table: "Rules")
         case .pathPattern: String(localized: "路径通配", table: "Rules")
         }
@@ -266,6 +266,6 @@ struct RuleInputReport {
             if counts[type] == nil { order.append(type) }
             counts[type, default: 0] += 1
         }
-        return ([String(localized: "\(types.count) 项")] + order.map { String(localized: "\(counts[$0, default: 0]) 个") + $0 }).joined(separator: " · ")
+        return ([String(localized: "\(types.count) 项")] + order.map { String(localized: "\(counts[$0, default: 0]) 个\($0)", table: "Rules") }).joined(separator: " · ")
     }
 }

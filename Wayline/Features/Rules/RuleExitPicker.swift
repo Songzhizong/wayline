@@ -18,7 +18,7 @@ extension OverviewModel {
 
     var ruleStatus: String {
         if personal.failure != nil { return String(localized: "读取失败", table: "Rules") }
-        let rules = personal.value.rules
+        let rules = personal.configuredRules
         guard !rules.isEmpty else { return String(localized: "未设置") }
         let rows = rules.filter(\.enabled)
         if personal.paused { return String(localized: "已暂停 \(rows.count)/\(rules.count)", table: "Rules") }
@@ -225,21 +225,23 @@ struct RuleOutletCard: View {
                 }
             }.lineLimit(2).truncationMode(.middle)
             Spacer(minLength: 0)
-            Button { open = true } label: {
-                WaylinePickerLabel(style: .compact) { Text(rule.exit == nil ? String(localized: "选择出口") : String(localized: "更换出口", table: "Rules")) }
-            }.buttonStyle(WaylinePickerButtonStyle(style: .compact)).fixedSize()
-                .popover(isPresented: $open) {
-                    RuleExitChoices(model: model, selection: rule.exit, context: rule.name) { next in
-                        open = false
-                        if next != rule.exit { choose(next) }
+            if !rule.supportsQuickBlock {
+                Button { open = true } label: {
+                    WaylinePickerLabel(style: .compact) { Text(rule.exit == nil ? String(localized: "选择出口") : String(localized: "更换出口", table: "Rules")) }
+                }.buttonStyle(WaylinePickerButtonStyle(style: .compact)).fixedSize()
+                    .popover(isPresented: $open) {
+                        RuleExitChoices(model: model, selection: rule.exit, context: rule.name) { next in
+                            open = false
+                            if next != rule.exit { choose(next) }
+                        }
                     }
-                }
+            }
         }
         .padding(.horizontal, compact ? theme.metrics.medium : theme.metrics.cardInset)
         .padding(.vertical, compact ? theme.metrics.small : theme.metrics.medium)
         .frame(minHeight: compact ? 60 : 76)
         .waylineCardSurface(.compact, tint: compact || invalid ? color : nil)
         .contentShape(Rectangle())
-        .onTapGesture { open = true }
+        .onTapGesture { if !rule.supportsQuickBlock { open = true } }
     }
 }

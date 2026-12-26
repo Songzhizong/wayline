@@ -1,6 +1,13 @@
 import SwiftUI
 import WaylineDomain
 
+extension PersonalRule {
+    var addressCountTitle: String {
+        addresses.count == 1 ? String(localized: "1 个地址", table: "Rules")
+            : String(localized: "\(addresses.count) 个地址", table: "Rules")
+    }
+}
+
 struct RuleDetail<Actions: View>: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
@@ -22,19 +29,25 @@ struct RuleDetail<Actions: View>: View {
                 if let warning { WaylineNotice(warning) }
                 Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
                 RuleOutletCard(model: model, rule: rule, choose: choose)
-                HStack {
-                    Text("匹配条件").font(theme.fonts.cardTitle).fixedSize()
-                    Spacer()
-                    Text("以下条件需同时满足", tableName: "Rules").font(theme.fonts.compactBody)
-                        .foregroundStyle(theme.colors.muted).multilineTextAlignment(.trailing)
+                if !rule.supportsQuickBlock {
+                    HStack {
+                        Text("匹配条件").font(theme.fonts.cardTitle).fixedSize()
+                        Spacer()
+                        Text("以下条件需同时满足", tableName: "Rules").font(theme.fonts.compactBody)
+                            .foregroundStyle(theme.colors.muted).multilineTextAlignment(.trailing)
+                    }
+                    .padding(.top, theme.metrics.small)
                 }
-                .padding(.top, theme.metrics.small)
                 VStack(spacing: 0) {
-                    applications
-                    theme.listDivider
+                    if !rule.supportsQuickBlock {
+                        applications
+                        theme.listDivider
+                    }
                     addresses
-                    theme.listDivider
-                    portRow
+                    if !rule.supportsQuickBlock {
+                        theme.listDivider
+                        portRow
+                    }
                 }
                 .padding(.horizontal, theme.metrics.large)
                 .waylineCardSurface(.compact)
@@ -57,15 +70,17 @@ struct RuleDetail<Actions: View>: View {
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize()
             }
             Spacer(minLength: 0)
-            Button(action: edit) {
-                ViewThatFits(in: .horizontal) {
-                    Label(String(localized: "编辑规则", table: "Rules"), systemImage: "pencil").fixedSize()
-                    Image(systemName: "pencil")
+            if !rule.supportsQuickBlock {
+                Button(action: edit) {
+                    ViewThatFits(in: .horizontal) {
+                        Label(String(localized: "编辑规则", table: "Rules"), systemImage: "pencil").fixedSize()
+                        Image(systemName: "pencil")
+                    }
                 }
+                .buttonStyle(.waylineSecondary).controlSize(.regular).layoutPriority(-1)
+                .accessibilityLabel(String(localized: "编辑规则", table: "Rules"))
+                .help(String(localized: "编辑规则", table: "Rules"))
             }
-            .buttonStyle(.waylineSecondary).controlSize(.regular).layoutPriority(-1)
-            .accessibilityLabel(String(localized: "编辑规则", table: "Rules"))
-            .help(String(localized: "编辑规则", table: "Rules"))
             Menu(content: actions) { Image(systemName: "ellipsis") }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary).controlSize(.regular)
                 .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
@@ -93,8 +108,9 @@ struct RuleDetail<Actions: View>: View {
     }
 
     private var addresses: some View {
-        group(String(localized: "目标地址"), symbol: "globe", info: rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules"),
-              add: .address(nil)) {
+        let info = rule.isEmptyBlocklist ? String(localized: "名单为空，不会拦截任何连接。", table: "Rules")
+            : rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules")
+        return group(String(localized: "目标地址"), symbol: "globe", info: info, add: .address(nil)) {
             ForEach(Array(rule.addresses.enumerated()), id: \.offset) { index, address in
                 let network = address.contains("/") || ServerRegion.isIP(address)
                 let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :

@@ -52,6 +52,57 @@
         }
       }
     },
+    " 条规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 条"
+          }
+        }
+      }
+    },
+    "%lld 个%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld × %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个%@"
+          }
+        }
+      }
+    },
+    "%lld 个地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld addresses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个地址"
+          }
+        }
+      }
+    },
     "* 匹配任意个字符，? 匹配一个字符。路径通配区分大小写，不跨 /。开头加 = 可精确匹配原文。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65,6 +116,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "* 匹配任意个字符，? 匹配一个字符。路径通配区分大小写，不跨 /。开头加 = 可精确匹配原文。"
+          }
+        }
+      }
+    },
+    "1 个地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个地址"
           }
         }
       }
@@ -86,23 +154,6 @@
         }
       }
     },
-    "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” matches all of this traffic first. Move this rule above it to give it priority."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。"
-          }
-        }
-      }
-    },
     "「%@」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -116,6 +167,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「%@」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。"
+          }
+        }
+      }
+    },
+    "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” matches all of this traffic first. Move this rule above it to give it priority."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。"
           }
         }
       }
@@ -269,6 +337,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从上到下匹配已启用的规则，命中第一条后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。"
+          }
+        }
+      }
+    },
+    "从拦截名单移除「%@」。名单为空时不会拦截任何连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@” from the blocklist. An empty blocklist blocks no connections."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从拦截名单移除「%@」。名单为空时不会拦截任何连接。"
           }
         }
       }
@@ -664,6 +749,23 @@
         }
       }
     },
+    "名单为空，不会拦截任何连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An empty list blocks nothing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名单为空，不会拦截任何连接。"
+          }
+        }
+      }
+    },
     "复制规则…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -698,19 +800,19 @@
         }
       }
     },
-    "尚无个人规则" : {
+    "将移除全部 %lld 个地址，保留名单及其设置。空名单不会拦截任何连接。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Personal Rules"
+            "value" : "This removes every address (%lld) and keeps the list and its settings. An empty list blocks nothing."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚无个人规则"
+            "value" : "将移除全部 %lld 个地址，保留名单及其设置。空名单不会拦截任何连接。"
           }
         }
       }
@@ -897,6 +999,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖动排序，或按 ⌥↑ / ⌥↓"
+          }
+        }
+      }
+    },
+    "拦截名单" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocklist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截名单"
+          }
+        }
+      }
+    },
+    "拦截名单只能按目标地址拒绝连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The blocklist can only reject connections by destination."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截名单只能按目标地址拒绝连接。"
+          }
+        }
+      }
+    },
+    "拦截名单可以清空，但不能删除。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can clear the blocklist, but you can’t delete it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截名单可以清空，但不能删除。"
           }
         }
       }
@@ -1088,23 +1241,6 @@
         }
       }
     },
-    "未命中个人规则时使用" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used when no personal rule matches"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未命中个人规则时使用"
-          }
-        }
-      }
-    },
     "未匹配的流量按「其他流量」设置分流。暂停个人规则时，这项设置适用于全部已接管的流量。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1118,6 +1254,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未匹配的流量按「其他流量」设置分流。暂停个人规则时，这项设置适用于全部已接管的流量。"
+          }
+        }
+      }
+    },
+    "未命中个人规则时使用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used when no personal rule matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命中个人规则时使用"
           }
         }
       }
@@ -1366,7 +1519,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traffic outlet"
+            "value" : "Outbound"
           }
         },
         "zh-Hans" : {
@@ -1428,19 +1581,53 @@
         }
       }
     },
-    "添加规则，为应用、目标地址或端口指定出口。" : {
+    "清空名单" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a rule to choose an outbound for an app, destination, or port."
+            "value" : "Clear Blocklist"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加规则，为应用、目标地址或端口指定出口。"
+            "value" : "清空名单"
+          }
+        }
+      }
+    },
+    "清空名单…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Blocklist…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空名单…"
+          }
+        }
+      }
+    },
+    "清空拦截名单？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear the blocklist?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空拦截名单？"
           }
         }
       }
@@ -1740,7 +1927,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Satisfy any item in the group, and satisfy it at the same time between groups"
+            "value" : "Match any item in each group and all groups together"
           }
         },
         "zh-Hans" : {
@@ -1791,7 +1978,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit personal rules"
+            "value" : "Edit Personal Rule"
           }
         },
         "zh-Hans" : {

@@ -177,6 +177,19 @@ func ruleLocationsFromIsolatedCore() async throws {
     }
 }
 
+@Test func indexedRulesFollowTheCurrentRows() throws {
+    var doc = try SourceYAML.document("rules: ['DOMAIN,example.org,DIRECT','FINAL,REJECT']",
+                                      id: UUID(), version: UUID(), retainRules: true)
+    let original = try MihomoCompiler.compile(compilationInput(doc))
+    let changed = try compilationDocument("rules: ['DOMAIN,login.example.org,REJECT','FINAL,REJECT']")
+    doc.resources[.rules] = changed[.rules]
+    let output = try MihomoCompiler.compile(compilationInput(doc))
+    #expect(output.yaml != original.yaml)
+    #expect(output.yaml == (try MihomoCompiler.compile(compilationInput(changed))).yaml)
+    doc.resources[.rules]?[1].origin = .append
+    #expect(throws: SourceIssue.self) { try ConfigurationRules(doc) }
+}
+
 @Test func localEditableRowsKeepTheirFilePositions() throws {
     var doc = try compilationDocument("rules: ['NETWORK,UDP,REJECT','DOMAIN,example.org,REJECT','FINAL,DIRECT']")
     doc.local = true

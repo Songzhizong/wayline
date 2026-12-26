@@ -115,6 +115,7 @@ public struct ConnectionContext {
 }
 
 @Observable @MainActor public final class ConnectionStore {
+    public private(set) var sampledAt = Date()
     public private(set) var active = [Connection]()
     public private(set) var recent = [Connection]()
     public var overviewConnections: [Connection] {
@@ -133,6 +134,7 @@ public struct ConnectionContext {
     }
 
     public func publish(_ snapshot: [Connection], at date: Date = .now) {
+        sampledAt = date
         let remaining = Set(snapshot.map(\.id))
         archive(active.filter { !remaining.contains($0.id) }, at: date)
         active = snapshot.filter { $0.ended == nil }

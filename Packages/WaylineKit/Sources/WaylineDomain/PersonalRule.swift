@@ -8,7 +8,7 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     public enum Transport: String, Codable, CaseIterable, Sendable {
         case any = "任意", tcp = "TCP", udp = "UDP"
     }
-    public let id: UUID
+    public private(set) var id: UUID
     public var name = ""
     public var enabled = true
     public var processes: [String] = []
@@ -31,6 +31,14 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     public var exit: Exit?
     public init(id: UUID = UUID()) { self.id = id }
 
+    // Earlier versions let users repurpose the quick blocklist. Preserve their exact
+    // conditions and outlet under a stable ordinary identity when reading old data.
+    mutating func preserveCustomizedBlocklist() {
+        if id == Self.blocklistID && !supportsQuickBlock {
+            id = UUID(uuidString: "7F605B90-A15B-49D5-98E2-7D3173ABE08B")!
+        }
+    }
+
     public func copy() -> Self {
         var copy = PersonalRule()
         copy.name = String(localized: "\(name) 副本")
@@ -51,7 +59,7 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    private static func validateAddress(_ item: String) throws {
+    static func validateAddress(_ item: String) throws {
         guard !item.contains("%") else { throw SourceIssue.invalid(String(localized: "IP 地址不能包含接口标识。", table: "Rules")) }
         if item.contains("/") {
             if let issue = MatchValidation.cidr(item) { throw SourceIssue.invalid(issue) }
@@ -89,6 +97,10 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         guard let exit else { return String(localized: "请选择出口。", table: "Rules") }
         if case .node(_, let name) = exit, !GroupSettings.validName(name) || SourcePrivacy.sensitive(name) {
             return String(localized: "请重新选择配置节点。", table: "Rules")
+        }
+        if id == Self.blocklistID {
+            guard supportsQuickBlock else { return String(localized: "拦截名单只能按目标地址拒绝连接。", table: "Rules") }
+            if addresses.isEmpty { return nil }
         }
         do { try validateConditions() }
         catch SourceIssue.invalid(let message) { return message }
@@ -206,6 +218,15 @@ public enum RuleCoverage {
         }
     }
 
+    static func includes(_ value: String, in addresses: [String]) -> Bool {
+        let candidate = Address(value)
+        return addresses.contains { Address($0).contains(candidate) }
+    }
+
+    static func includes(_ app: PersonalRule.Application, in applications: [PersonalRule.Application]) -> Bool {
+        applications.contains { $0.contains(app) }
+    }
+
     private struct Scope {
         let rule: PersonalRule
         let hosts: [Address]
@@ -256,7 +277,7 @@ public enum RuleCoverage {
         }
     }
     public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
-        let scopes = rules.filter(\.enabled).map(Scope.init)
+        let scopes = rules.filter(\.participatesInRouting).map(Scope.init)
         var result = [UUID:Warning]()
         // Different single exact domains cannot overlap. Keep the other scopes
         // in a separate ordered list and merge by position to retain precedence.
@@ -298,7 +319,7 @@ extension RuleCoverage {
     /// Match the known values of a simulated request using the same host and port parsing as coverage.
     public static func matches(_ rule: PersonalRule, process: Connection.Process, hosts: [String],
                                port: Int, transport: String) -> Bool {
-        guard rule.enabled, rule.transport == .any || rule.transport.rawValue == transport else { return false }
+        guard rule.participatesInRouting, rule.transport == .any || rule.transport.rawValue == transport else { return false }
         let scope = Scope(rule)
         guard rule.ports.isEmpty || scope.ports.contains(where: { $0.contains(port) }),
               scope.hosts.isEmpty || hosts.contains(where: { host in scope.hosts.contains { $0.contains(Address(host)) } })

@@ -187,6 +187,12 @@ private struct RuleApplicationsTests {
             _ = try RuleCondition.address(0).replacing(in: second, with: nil)
             preconditionFailure("Removed the last constraint")
         } catch SourceIssue.invalid { }
+        var list = PersonalRule.blocklist(named: "示例规则")
+        list.addresses = ["example.org"]
+        let cleared = try RuleCondition.address(0).replacing(in: list, with: nil)
+        precondition(cleared.isEmptyBlocklist && cleared.issue == nil && !cleared.participatesInRouting)
+        let refilled = try RuleCondition.address(nil).replacing(in: cleared, with: list)
+        precondition(refilled == list && refilled.participatesInRouting)
         try first.addApplication(.bundle("/Applications/Test.app"), identifier: "org.example.test")
         try first.addApplication(.name("literal?"))
         try first.addApplication(.namePattern("helper*"))

@@ -13,6 +13,7 @@ struct PersonalServer: Sendable, Equatable {
 @MainActor @Observable
 final class PersonalModel {
     private(set) var value = PersonalLibrary()
+    var configuredRules: [PersonalRule] { value.rules.filter { !$0.isEmptyBlocklist } }
     private(set) var document: SourceDocument?
     private(set) var catalog: PersonalCatalog?
     private(set) var busy = false
@@ -62,24 +63,26 @@ final class PersonalModel {
     private func updateCountries() {
         lookupTask?.cancel()
         guard let lookup else { return }
-        let addresses = Set(servers.compactMap { id, server -> String? in
-            guard server.preferences.country.isEmpty, let host = server.endpoint?.host else { return nil }
-            let ip = ServerRegion.isIP(host) ? host : resolved[id] ?? ""
-            return ServerRegion.isIP(ip) && !ServerRegion.local(ip) ? ip : nil
-        })
-        countries = countries.filter { addresses.contains($0.key) }
-        let pending = Array(addresses.subtracting(countries.keys))
-        guard !pending.isEmpty else { return }
         lookupTask = Task(priority: .utility) { [weak self] in
-            // Coalesce resolved IPs from the same batch. The lookup runs offline.
+            // Coalesce both the scan and the lookup across a burst of results.
             try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let pending = self?.pendingCountries() else { return }
             for start in stride(from: 0, to: pending.count, by: 4096) {
                 let batch = Array(pending[start..<min(start + 4096, pending.count)])
                 guard let codes = try? await lookup(batch), !Task.isCancelled else { return }
                 for (ip, code) in zip(batch, codes) { self?.countries[ip] = code }
             }
         }
+    }
+
+    private func pendingCountries() -> [String] {
+        let addresses = Set(servers.compactMap { id, server -> String? in
+            guard server.preferences.country.isEmpty, let host = server.endpoint?.host else { return nil }
+            let ip = ServerRegion.isIP(host) ? host : resolved[id] ?? ""
+            return ServerRegion.isIP(ip) && !ServerRegion.local(ip) ? ip : nil
+        })
+        countries = countries.filter { addresses.contains($0.key) }
+        return Array(addresses.subtracting(countries.keys))
     }
 
     var invalidateDelays: (() -> Void)?
@@ -290,7 +293,7 @@ final class PersonalModel {
         snapshotRevision = UUID()
         ruleModel.install(value.ruleSet, sources: sources)
         let operation = UUID()
-        for (event, id) in ApplicationEvent.ruleChanges(from: old.rules, to: rows) {
+        for (event, id) in ApplicationEvent.ruleChanges(from: old.editableRules, to: value.editableRules) {
             emit(event, id, operation: operation)
         }
         if rows.isEmpty { paused = false }

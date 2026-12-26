@@ -96,6 +96,13 @@ public struct PersonalLibrary: Codable, Sendable {
     public private(set) var ruleSet = PersonalRuleSet()
     public var rules: [PersonalRule] { ruleSet.rules }
 
+    /// The built-in row exists before the first write without changing the on-disk
+    /// revision or making a new library appear to contain user data.
+    public var editableRules: [PersonalRule] {
+        if rules.contains(where: \.supportsQuickBlock) { return rules }
+        return [.defaultBlocklist] + rules
+    }
+
     // Backups and pre-split libraries share the original flat representation.
     private enum Keys: String, CodingKey {
         case version, revision, servers, links, chains, groups, personalRules, ruleRevision

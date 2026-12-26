@@ -15,6 +15,14 @@ import WaylinePersistence
         }
     }
 
+    @Test func refreshPublishesTheSampleTimeEvenWithNoConnections() {
+        let store = ConnectionStore()
+        store.publish([], at: start)
+        #expect(store.sampledAt == start)
+        store.publish([], at: start.addingTimeInterval(1))
+        #expect(store.sampledAt == start.addingTimeInterval(1))
+    }
+
     @Test func exitRegionStaysWithTheRecordedConnection() throws {
         let store = ConnectionStore(feed: MockConnections())
         func sample(_ country: String) -> ConnectionContext {

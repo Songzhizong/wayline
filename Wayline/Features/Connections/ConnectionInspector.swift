@@ -6,7 +6,7 @@ struct ConnectionInspector: View {
     let row: ConnectionRow
     let outdated: Bool
     let dismiss: () -> Void
-    let create: () -> Void
+    let perform: (ConnectionRuleAction) -> Void
     let disconnect: () -> Void
     let rule: (() -> Void)?
     let proxy: (() -> Void)?
@@ -81,17 +81,42 @@ struct ConnectionInspector: View {
                     }.disclosureGroupStyle(WaylineDisclosureStyle())
                 }.padding(18)
             }
-            HStack {
-                if !item.isInternal {
-                    Button(String(localized: "创建个人规则", table: "Connections"), action: create).buttonStyle(.waylinePrimary).controlSize(.regular)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { ruleButtons; Spacer(minLength: 0); disconnectButton }.fixedSize()
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack(spacing: 8) { ruleButtons }
+                    disconnectButton
                 }
-                Spacer()
-                if item.ended == nil {
-                    Button(String(localized: "断开连接", table: "Connections"), role: .destructive, action: disconnect)
-                        .buttonStyle(.waylineGhost).controlSize(.regular)
-                }
-            }.padding(18)
+            }.controlSize(.regular).padding(14)
         }.font(theme.fonts.body).background(theme.materials.control.opacity(0.45))
+    }
+
+    @ViewBuilder private var ruleButtons: some View {
+        if !item.isInternal {
+            Menu {
+                ConnectionRuleMenu(perform: perform)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("个人规则")
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+            }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylinePrimary)
+            if item.host != nil || item.ip != nil {
+                Button { perform(.block) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "nosign").foregroundStyle(theme.colors.error)
+                        Text("拦截目标", tableName: "Connections")
+                    }
+                }.buttonStyle(.waylineSecondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var disconnectButton: some View {
+        if item.ended == nil {
+            Button(String(localized: "断开连接", table: "Connections"), role: .destructive, action: disconnect)
+                .buttonStyle(.waylineGhost)
+        }
     }
 
     private func field(_ title: String, _ value: String?, region: ServerRegion? = nil) -> some View {

@@ -17,6 +17,7 @@ struct RulesView: View {
     @FocusState private var listFocused: Bool
     @ViewState private var showHelp = false
     @ViewState private var sheet: RuleSheet?
+    @ViewState private var clearing: PersonalRule?
     @ViewState private var removing: PersonalRule?
     @ViewState private var error: String?
     @ViewState private var dragScope = UUID()
@@ -24,7 +25,7 @@ struct RulesView: View {
     @ViewState private var diagnostics: String?
     private enum Filter: String, CaseIterable { case all = "全部状态", enabled = "已启用", disabled = "已停用", issues = "有提示" }
     private var personal: PersonalModel { model.personal }
-    private var rows: [PersonalRule] { personal.value.rules }
+    private var rows: [PersonalRule] { personal.document == nil ? [] : personal.value.editableRules }
     @ViewState private var missingBundles = Set<UUID>()
     @Environment(\.scenePhase) private var phase
     private var sortable: Bool { query.isEmpty && filter == .all && !locked }
@@ -124,13 +125,28 @@ struct RulesView: View {
                 catch { diagnostics = sourceMessage(error) }
             }.keyboardShortcut(nil)
         } message: { item in
-            Text("从「\(item.rule.name)」移除「\(item.name)」。清空某类条件后，该类将不再限制匹配范围。", tableName: "Rules")
+            if item.rule.supportsQuickBlock {
+                Text("从拦截名单移除「\(item.name)」。名单为空时不会拦截任何连接。", tableName: "Rules")
+            } else {
+                Text("从「\(item.rule.name)」移除「\(item.name)」。清空某类条件后，该类将不再限制匹配范围。", tableName: "Rules")
+            }
+        }
+        .alert(String(localized: "清空拦截名单？", table: "Rules"), isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } }),
+               presenting: clearing) { row in
+            Button("取消", role: .cancel) {}
+            Button(String(localized: "清空名单", table: "Rules"), role: .destructive) {
+                var next = row
+                next.addresses = []
+                replace(next, old: row)
+            }.keyboardShortcut(nil)
+        } message: { row in
+            Text("将移除全部 \(row.addresses.count) 个地址，保留名单及其设置。空名单不会拦截任何连接。", tableName: "Rules")
         }
         .alert(String(localized: "删除个人规则？", table: "Rules"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                presenting: removing) { row in
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
-                guard rows.contains(row) else { return }
+                guard !row.supportsQuickBlock, rows.contains(row) else { return }
                 save(rows.filter { $0.id != row.id })
             }.keyboardShortcut(nil)
         } message: { row in Text("删除「\(row.name)」后，相关流量将继续匹配后续规则。", tableName: "Rules") }
@@ -149,7 +165,12 @@ struct RulesView: View {
 
     private func clearFilter() { query = ""; filter = .all }
     private func edit(_ rule: PersonalRule, after: UUID? = nil, ports: Bool = false) {
-        sheet = RuleSheet(rule: rule, revision: personal.value.ruleSet.revision, after: after, editingPorts: ports)
+        let revision = personal.value.ruleSet.revision
+        if rule.supportsQuickBlock {
+            conditionSheet = RuleConditionRequest(rule: rule, revision: revision, condition: .address(nil), draft: PersonalRule())
+        } else {
+            sheet = RuleSheet(rule: rule, revision: revision, after: after, editingPorts: ports)
+        }
     }
 
     private var heading: some View {
@@ -203,14 +224,8 @@ struct RulesView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if rows.isEmpty && personal.document == nil {
+        if personal.document == nil {
             WaylineLoadingState(String(localized: "正在读取个人规则…", table: "Rules"), delayed: true)
-        } else if rows.isEmpty {
-            WaylineEmptyState(title: String(localized: "尚无个人规则", table: "Rules"), symbol: "slider.horizontal.3",
-                              detail: String(localized: "添加规则，为应用、目标地址或端口指定出口。", table: "Rules")) {
-                Button("添加规则", systemImage: "plus") { edit(PersonalRule()) }
-                    .buttonStyle(.waylinePrimary).controlSize(.regular).disabled(locked)
-            }
         } else {
             WaylineEmptyState(title: String(localized: "没有匹配的规则", table: "Rules"), detail: String(localized: "尝试其他关键词或状态。", table: "Rules"), reset: .init { clearFilter() })
         }
@@ -247,7 +262,9 @@ struct RulesView: View {
                     .disabled(!sortable)
                 Button(String(localized: "下移规则", table: "Rules")) { move(row.id, .next) }.keyboardShortcut(.downArrow, modifiers: .option)
                     .disabled(!sortable)
-                Button("复制规则") { edit(row.copy(), after: row.id) }.keyboardShortcut("d")
+                if !row.supportsQuickBlock {
+                    Button("复制规则") { edit(row.copy(), after: row.id) }.keyboardShortcut("d")
+                }
             }
         }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
@@ -260,7 +277,8 @@ struct RulesView: View {
                     .onSubmit {
                         if let active { select(active.element.id, compact: compact) }
                     }
-                WaylineCountBadge(matches.count, inline: true, suffix: String(localized: " 条", table: "Rules"))
+                WaylineCountBadge(matches.count, inline: true, suffix: matches.count == 1
+                                  ? String(localized: " 条规则", table: "Rules") : String(localized: " 条", table: "Rules"))
                 Menu {
                     Picker(String(localized: "规则状态", table: "Rules"), selection: $filter) {
                         ForEach(Filter.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
@@ -320,15 +338,24 @@ struct RulesView: View {
     }
 
     @ViewBuilder private func actions(_ row: PersonalRule, includeEdit: Bool) -> some View {
-        if includeEdit { Button(String(localized: "编辑规则…", table: "Rules")) { edit(row) } }
-        Button(String(localized: "复制规则…", table: "Rules")) { edit(row.copy(), after: row.id) }
+        if row.supportsQuickBlock {
+            Button(RuleCondition.address(nil).title) { edit(row) }
+        } else {
+            if includeEdit { Button(String(localized: "编辑规则…", table: "Rules")) { edit(row) } }
+            Button(String(localized: "复制规则…", table: "Rules")) { edit(row.copy(), after: row.id) }
+        }
         Divider()
         Button(String(localized: "移至顶部", table: "Rules")) { move(row.id, .first) }.disabled(!sortable || rows.first == row)
         Button("上移") { move(row.id, .previous) }.disabled(!sortable || rows.first == row)
         Button("下移") { move(row.id, .next) }.disabled(!sortable || rows.last == row)
         Button(String(localized: "移至底部", table: "Rules")) { move(row.id, .last) }.disabled(!sortable || rows.last == row)
         Divider()
-        Button(String(localized: "删除规则…", table: "Rules"), role: .destructive) { removing = row }
+        if row.supportsQuickBlock {
+            Button(String(localized: "清空名单…", table: "Rules"), role: .destructive) { clearing = row }
+                .disabled(row.addresses.isEmpty)
+        } else {
+            Button(String(localized: "删除规则…", table: "Rules"), role: .destructive) { removing = row }
+        }
     }
 
     private func record(_ entry: Entry, chosen: Bool, compact: Bool) -> some View {
@@ -346,12 +373,16 @@ struct RulesView: View {
                     .opacity(row.enabled ? 1 : 0.55)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: row.name).font(theme.fonts.label).help(row.name)
-                    HStack(spacing: 3) {
-                        if outlet.visibleRegion == nil {
-                            Image(systemName: "arrow.up.right").font(theme.fonts.caption)
-                        }
-                        MemberLabel(outlet.title, region: outlet.visibleRegion, size: 14).font(theme.fonts.caption)
-                    }.foregroundStyle(theme.colors.muted).help(outlet.title)
+                    if row.supportsQuickBlock {
+                        Text(row.addressCountTitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    } else {
+                        HStack(spacing: 3) {
+                            if outlet.visibleRegion == nil {
+                                Image(systemName: "arrow.up.right").font(theme.fonts.caption)
+                            }
+                            MemberLabel(outlet.title, region: outlet.visibleRegion, size: 14).font(theme.fonts.caption)
+                        }.foregroundStyle(theme.colors.muted).help(outlet.title)
+                    }
                 }.lineLimit(1).truncationMode(.middle).opacity(row.enabled ? 1 : 0.55)
                 Spacer(minLength: 0)
                 if let issue {

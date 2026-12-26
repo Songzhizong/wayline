@@ -38,7 +38,7 @@ enum MihomoRules {
             throw CompilationDiagnostic("duplicate_rule", String(localized: "个人规则身份重复。", table: "Runtime"))
         }
         for binding in plan.personal {
-            guard var rule = personal[binding.id], rule.enabled, rule.issue == nil else {
+            guard var rule = personal[binding.id], rule.participatesInRouting, rule.issue == nil else {
                 throw CompilationDiagnostic("stale_rule", String(localized: "个人规则已失效。", table: "Runtime"), resource: binding.id.uuidString)
             }
             guard !processOff || rule.applications.isEmpty else {
@@ -53,7 +53,7 @@ enum MihomoRules {
                 append(try rule.expression(target: "REJECT"), .personalProtection(rule.id))
             }
         }
-        if input.target == .capture(.tun) || input.target.dailyTUN || input.dynamicTUN {
+        if input.target == .capture(.tun) || input.dynamicTUN {
             try preferences(input.settings.bypass, append: append)
         }
 
@@ -89,7 +89,7 @@ enum MihomoRules {
                 let i = binding.index
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
                 guard rows.indices.contains(i) else { throw CompilationDiagnostic("stale_rule", String(localized: "配置规则已变更。", table: "Runtime"), index: i) }
-                let rule = doc.parsedRules.count == rows.count ? doc.parsedRules[i] : ParsedRule(rows[i].yaml)
+                let rule = doc.parsedRule(at: i)
                 let line = try rewrite(rule, binding)
                 append(line, .configuration(doc.id, i))
                 if needsGuard(binding, rule, custom: rows[i].origin.custom) {

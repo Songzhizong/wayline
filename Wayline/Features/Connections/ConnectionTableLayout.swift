@@ -22,6 +22,15 @@ final class ConnectionTableLayout: NSObject {
         schedule()
     }
 
+    func setAllGroupsExpanded(_ open: Bool) {
+        guard let outline = table as? NSOutlineView else { return }
+        // Walk backwards so the rows above the current group keep their indices.
+        for index in (0..<outline.numberOfRows).reversed() where outline.level(forRow: index) == 0 {
+            guard let item = outline.item(atRow: index) else { continue }
+            if open { outline.expandItem(item) } else { outline.collapseItem(item) }
+        }
+    }
+
     func attach(_ table: NSTableView) {
         guard let scroll = table.enclosingScrollView else { return }
         if self.table !== table {
@@ -85,9 +94,9 @@ final class ConnectionTableLayout: NSObject {
         let space = min(1, max(0, (viewport - 680) / 360))
         let speed: CGFloat = 86 + floor(18 * space)
         let defaults: [String: CGFloat] = [
-            String(localized: "应用"): mode.detailed ? 116 + floor(56 * space) : compact ? 104 : 136,
-            String(localized: "命中规则"): mode.detailed ? 88 + floor(64 * space) : compact ? 78 : 115,
-            String(localized: "出口"): mode.detailed ? 94 + floor(62 * space) : compact ? 77 : 114,
+            String(localized: "应用"): mode.detailed ? 116 + floor(94 * space) : compact ? 120 : 160,
+            String(localized: "命中规则"): mode.detailed ? 82 + floor(70 * space) : compact ? 78 : 115,
+            String(localized: "出口"): mode.detailed ? 88 + floor(68 * space) : compact ? 77 : 114,
             String(localized: "下载"): compact ? 79 : 94,
             String(localized: "速率", table: "Connections"): speed,
             String(localized: "流量", table: "Connections"): speed,
@@ -116,52 +125,23 @@ final class ConnectionTableLayout: NSObject {
 /// Resolve the actual enclosing table from a cell without traversing SwiftUI's private window hierarchy.
 struct ConnectionTableAnchor: NSViewRepresentable {
     let layout: ConnectionTableLayout
-    let groupTint: Color?
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ view: Anchor, context: Context) {
         view.layoutOwner = layout
-        if view.groupTint != groupTint {
-            view.groupTint = groupTint
-            view.needsLayout = true
-        }
         view.connect()
     }
 
     final class Anchor: NSView {
         weak var layoutOwner: ConnectionTableLayout?
-        var groupTint: Color?
-        private var stripe: CALayer?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            stripe?.removeFromSuperlayer()
             connect()
-            needsLayout = true
         }
 
         func connect() {
             if let table = enclosingScrollView?.documentView as? NSTableView { layoutOwner?.attach(table) }
-        }
-
-        override func layout() {
-            super.layout()
-            guard let groupTint, let table = enclosingScrollView?.documentView as? NSTableView else {
-                stripe?.removeFromSuperlayer()
-                stripe = nil
-                return
-            }
-            let index = table.row(for: self)
-            guard index >= 0, let row = table.rowView(atRow: index, makeIfNecessary: false),
-                  let layer = row.layer else { return }
-            let background = stripe ?? CALayer()
-            if background.superlayer !== layer {
-                background.frame = layer.bounds.insetBy(dx: 0, dy: 1)
-                background.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-                background.cornerRadius = 6
-                layer.insertSublayer(background, at: 0)
-                stripe = background
-            }
-            background.backgroundColor = NSColor(groupTint).cgColor
         }
     }
 }
