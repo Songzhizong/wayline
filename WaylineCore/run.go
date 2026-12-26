@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -144,7 +145,7 @@ func (rt *localRuntime) beginGraphChange(cfg *runtimePlan) bool {
 // By-name dialers consult the live proxy map outside the match lock, so a
 // graph containing one must be retired by stopping the entire process.
 func (rt *localRuntime) replace(cfg *runtimePlan) int {
-	if !rt.permitsTUNReload(cfg) || rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
+	if rt.active.restartOnly || cfg.restartOnly || cfg.fixed != rt.active.fixed {
 		return 409
 	}
 	// Only inline and compatible providers pass admission. Initialize before
@@ -162,7 +163,7 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 		}
 	}
 	cfg.observeServices()
-	if !rt.beginGraphChange(cfg) {
+	if !rt.permitsTUNReload(cfg) || !rt.beginGraphChange(cfg) {
 		closeProviders(cfg)
 		return 409
 	}
@@ -242,7 +243,14 @@ func packetAddr(p C.UDPPacket, m *C.Metadata, epoch uint64) scopedAddr {
 	return scopedAddr{src, key}
 }
 
-func (rt *localRuntime) bind() bool {
+func listenerFailure(port int, err error) string {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return "port_occupied:" + strconv.Itoa(port)
+	}
+	return "listener_failed"
+}
+
+func (rt *localRuntime) bind() string {
 	// Keep the authenticator immutable across reloads. The executor writes
 	// authStore.Default even if the users are unchanged.
 	store := authStore.NewAuthStore(auth.NewAuthenticator(rt.active.Users))
@@ -263,7 +271,7 @@ func (rt *localRuntime) bind() bool {
 			tcp, err = mixed.NewWithConfig(cfg, inbound.NewListenConfig(), rt)
 		}
 		if err != nil {
-			return false
+			return listenerFailure(port, err)
 		}
 		rt.listeners = append(rt.listeners, tcp)
 		if port == rt.ports.HTTP {
@@ -278,11 +286,11 @@ func (rt *localRuntime) bind() bool {
 			udp, err = net.ListenPacket("udp4", addr)
 		}
 		if err != nil {
-			return false
+			return listenerFailure(port, err)
 		}
 		rt.listeners = append(rt.listeners, udp)
 	}
-	return true
+	return ""
 }
 
 const workspaceID = `[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`
@@ -586,10 +594,13 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 			_ = l.Close()
 		}
 	}()
-	if !delayOnly && (!rt.bind() || !rt.probe()) {
-		return "listener_failed"
-	}
 	if !delayOnly {
+		if code := rt.bind(); code != "" {
+			return code
+		}
+		if !rt.probe() {
+			return "listener_failed"
+		}
 		rt.events.record("listeners_ready")
 	}
 	rt.dynamic = linked && grant == "" && managed

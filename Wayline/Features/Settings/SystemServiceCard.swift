@@ -54,6 +54,9 @@ struct ServiceCardStatus {
         case .eligible, .unconfirmed: break
         }
         if capture.connected {
+            if capture.waitingForNetwork {
+                return Self(String(localized: "等待网络连接", table: "Runtime"), capture.activeNotice, .warning)
+            }
             if capture.hasLease {
                 return Self(String(localized: "使用中"), capture.tunActive ? capture.activeNotice : String(localized: "Wayline 正在接管系统代理。", table: "Settings"), .success)
             }

@@ -19,9 +19,9 @@
 
 ## 启动与控制
 
-[RuntimeSession](../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift) 接收版本绑定的 EffectiveConfiguration、所需文档、个人库和已保存设置。[MihomoBridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 将输入编译为内存候选。未命中校验缓存时，CoreChecker 启动独立的禁网校验进程。缓存限定在使用同一内核摘要的桥接实例中，仅记录最近 8 份成功结果，以编译字节和国家数据库摘要识别。check 不启动监听，不执行进程识别探测。run 复核同一份字节及本地运行约束，拒绝外部控制字段、额外监听和配置直接启用 TUN。日常动态挂载走独立的[授权控制路径](architecture.md#当前实现与验证范围)。
+[RuntimeSession](../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift) 接收版本绑定的 EffectiveConfiguration、所需文档、个人库和已保存设置。[MihomoBridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 将输入编译为内存候选。除已确认仅切换一个手选成员的情况外，未命中校验缓存时，CoreChecker 启动独立的禁网校验进程。缓存限定在使用同一内核摘要的桥接实例中，仅记录最近 8 份成功结果，以编译字节和国家数据库摘要识别。check 不启动监听，不执行进程识别探测。run 复核同一份字节及本地运行约束，拒绝外部控制字段、额外监听和配置直接启用 TUN。日常动态挂载走独立的[授权控制路径](architecture.md#当前实现与验证范围)。
 
-[CoreProcess](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift) 在两种模式下使用同一应用数据目录中的排他文件锁。普通用户路径校验 0700 临时目录中的执行副本。托管路径由 Helper 核验已安装内核，用 XPC 交还输入、输出和生命周期管道，执行目录为服务私有目录。stdin 的首个帧为四字节大端长度和最多 16 MiB YAML，随后保留写端，EOF 触发退出。stdout 仅输出一次结构化就绪或失败报告，原始输出丢弃。停止时等待进程退出，必要时限时终止。托管时应用只关闭输入或请求服务停止指定实例。Core 监测应用启动时间、身份和父服务，服务退出或应用失联时主动退出。
+[CoreProcess](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift) 在两种模式下使用同一应用数据目录中的排他文件锁。普通用户运行主内核、临时测速和独立 DNS 时，优先复用固定安装位置中受保护且与随包摘要一致的程序。无法复用时校验随包程序的私有副本。两条路径都核对程序标识、签名和签发证书，每个进程使用独立的 0700 工作目录。托管路径由 Helper 核验已安装内核，用 XPC 交还输入、输出和生命周期管道，执行目录为服务私有目录。stdin 的首个帧为四字节大端长度和最多 16 MiB YAML，随后保留写端，EOF 触发退出。stdout 仅输出一次结构化就绪或失败报告，原始输出丢弃。停止时等待进程退出，必要时限时终止。托管时应用只关闭输入或请求服务停止指定实例。Core 监测应用启动时间、身份和父服务，服务退出或应用失联时主动退出。
 
 [Go 宿主](../WaylineCore/run.go) 使用公开的 executor 和 Listener 构造接口，持有各监听对象。逐个绑定，校验 HTTP 与 SOCKS 握手，控制通道准备完成后才允许转发。失败即退出。Controller 对外只提供 0600 的 core.sock，检查真实父进程和获准的桌面应用身份，Swift 通过系统 libcurl 核对对端 PID。上游 UDS 忽略 secret，宿主在私有目录预连接后立即移除其路径，对父进程提供受限 API。普通用户路径的同用户访问窗口仅限初始化期间。托管 Core 的内部控制器在服务私有目录，外部受限套接字位于对应会话目录，应用用户可连接但不能替换路径。
 
@@ -35,15 +35,17 @@
 - 完全停止会取消待应用配置。凭据变更在设置保存后立即触发监听撤销，新监听须等撤销完成。旧监听可在候选准备期间先行关闭；若内核正在执行写入，则先确保该次操作已结束再完成关闭。
 - 业务模式均编译为 mode: rule。组合或离线检查失败时不安装候选。[规则诊断](research/mihomo-round-two.md)只传递固定错误码和序号，按候选还原来源、覆写位置和保护规则。界面显示原始分区内的条目序号，无法精确定位时只显示可确认的范围。运行中的应用会区分预期配置和上次核验成功的配置。签名、版本、模式、端口、UDP 能力、规则数量、末尾出口和手选成员参与核验。端口和控制器就绪仅证明本地服务状态。
 - 启动时执行一次 executor.ApplyConfig。真实回环的 Go 竞态检测发现，重复调用会并发读写 Hosts、DNS 和日志状态。完整配置解析本身也会临时改写全局模式和 IPv6 设置，并发接入时可触发数据竞态。Swift 先确认候选已通过隔离的完整检查。[兼容重载](../WaylineCore/reload.go)使用官方分项接口解析节点、手选组和规则，调用公开的 tunnel.UpdateProxies 和 tunnel.UpdateRules。热替换不构造原生隐式 GLOBAL 组，业务全局模式始终使用编译后的规则。两个操作分别加锁，不能合并为原子操作。切换间隙使用 MATCH,REJECT，允许个别新连接失败，避免旧规则引用已移除的出口后落入 DIRECT。已建立的 TCP 可能保留旧出口。
-- 仅改变一个手选默认值时走 `PUT /proxies/{name}`。[Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 核对完整候选仅有该字段变化。[Controller](../WaylineCore/controller.go) 先验证目标仍是当前组成员，再原地切换同一个 Mihomo Selector。v1.19.35 的读写缺少同步，使用[限定版本的原子读写修复](../WaylineCore/mihomo-selector.patch)。保留嵌套引用、集合与自动组历史，更新 DNS 授权和 UDP 代次。无效选择不切换。
+- 仅改变一个手选默认值时走 `PUT /proxies/{name}`。[编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 在候选树上还原原选项，序列化结果与运行配置逐字节相同且国家库摘要一致时，[Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 才能复用原校验。若内核拒绝切换并要求重启，须先通过完整候选校验。[Controller](../WaylineCore/controller.go) 先验证目标仍是当前组成员，再原地切换同一个 Mihomo Selector。v1.19.35 的读写缺少同步，使用[限定版本的原子读写修复](../WaylineCore/mihomo-selector.patch)。保留嵌套引用、集合与自动组历史，更新 DNS 授权和 UDP 代次。无效选择不切换。
 - 监听、认证、通用设置变化，或任一侧含非空 dialer-proxy、非手选组、外部或内联集合、子规则时，禁止整体热替换。仅切换现有手选组的一个成员不触发这个限制。需要重新排序依赖的嵌套组也走重启。按名称拨号可能在规则命中后再次读取全局代理表。宿主返回 409，Swift 使用已校验的完整候选受控重启，旧连接会中断。
 - 写请求结果不确定时停止该实例，恢复前确认申请仍有效、网络未换代、出站接口未变、个人库版本一致，且旧来源版本、覆写修订与集合内容摘要仍全部有效。重新离线检查旧候选的原始字节和数据库，重启并核验后才发布新的 DNS 出口版本。认证标识、用户名或密码字节改变时先撤销原监听，候选校验或启动失败也不恢复旧凭据。恢复失败则停止。异常退出或持续无法查询时会话报告失败，可手动重试。跨应用重启重新编译已保存数据，不把含密钥的 YAML 落盘。
 - 上游按 UDP 客户端来源复用会话，可能跳过第二个目标的规则。运行宿主在公开的 UDPPacket 边界将入口、来源、目的地址、端口、配置和手选代号纳入会话键，保留实际元数据。每个新会话仍由同一个 mihomo 实例完成分流。切换后旧代号的回包被丢弃。已发出的数据无法撤回，旧会话可能等到超时才释放。
-- 连接按内核 ID 保留首次观测时的版本和名称映射。无法确认的规则展示候选或未知。采样可能漏掉短连接，chains 无法证明完整物理链路。网速取连接统计累计值差分。WaylineCore 订阅 Mihomo 事件，调试、信息各保留最近 64 条，警告、错误和运行状态共用另 64 条。按事件序号合并，采样间隔内超出容量的旧日志可能丢失。控制台保持静默。内核过滤已知凭据和疑似敏感消息，超过 4 KiB 的单条消息整条隐藏。详见[日志与磁盘历史](settings-center.md#应用日志与磁盘历史)。手动测速用独立队列和经指定代理发送的 HEAD 请求，绑定发起时的运行代号。成功替换配置时取消旧代号在途任务，拒绝排队的过期请求，不占用内部 Controller 连接。自动组可能主动访问健康检查 URL，继续单独限制可用目标。
+- 连接按内核 ID 保留首次观测时的版本和名称映射。无法确认的规则展示候选或未知。采样可能漏掉短连接，chains 无法证明完整物理链路。网速取连接统计累计值差分。WaylineCore 订阅 Mihomo 事件，调试、信息各保留最近 64 条，警告、错误和运行状态共用另 64 条。按事件序号合并。采样仅请求同一会话内上次已处理序号之后的事件，换会话后重置序号。采样间隔内超出容量的旧日志可能丢失。控制台保持静默。内核过滤已知凭据和疑似敏感消息，超过 4 KiB 的单条消息整条隐藏。详见[日志与磁盘历史](settings-center.md#应用日志与磁盘历史)。手动测速用独立队列和经指定代理发送的 HEAD 请求，绑定发起时的运行代号。成功替换配置时取消旧代号在途任务，拒绝排队的过期请求，不占用内部 Controller 连接。自动组可能主动访问健康检查 URL，继续单独限制可用目标。
+
+TUN 会话由 Helper 在续租时核对授权和挂载标记，应用同步复核 DNS 登记。挂载和配置更新完成时核对内核会话。[运行采样](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)先读取已有的 `/configs`。TUN 期间，该请求连续三次传输失败，或连续三次确认配置版本不匹配时，[应用](../Wayline/App/LocalProxy.swift)停止失效实例并撤销接管。确认进程退出立即处理。只累计连续的同类错误。采样成功或仅连接列表、事件等附属数据读取失败时清零，后者只提示采样异常。单独关闭 TUN 时通过 Controller 卸载并保留本地监听。完整停止时直接通过 Helper 撤销授权，避免再等待无响应内核的关闭请求。
 
 ### 托管后的配置更新
 
-[LocalProxy](../Wayline/App/LocalProxy.swift) 对常规手选和兼容的配置更新不主动卸载 TUN。[同一内核](../WaylineCore/run.go) 保持本地监听与原生 Listener，撤销上一版 DNS 出口和在途测速，旧 UDP 回包按代次失效。Bridge 验证新图后更新会话 DNS，发布新出口版本。新连接采用新选择，旧 TCP 可保留建立时的出口。见[回归测试](../WaylineCore/tun_dynamic_darwin_test.go)和[跨进程测试](../Tests/Runtime/managed.py)。
+[LocalProxy](../Wayline/App/LocalProxy.swift) 对常规手选和兼容的配置更新不主动卸载 TUN。[同一内核](../WaylineCore/run.go) 保持本地监听与原生 Listener，撤销上一版 DNS 出口和在途测速，旧 UDP 回包按代次失效。Bridge 验证新图后在主内核安装对应版本的会话 DNS 策略。新连接采用新选择，旧 TCP 可保留建立时的出口。见[回归测试](../WaylineCore/tun_dynamic_darwin_test.go)和[跨进程测试](../Tests/Runtime/managed.py)。
 
 监听、认证、基础参数和不兼容代理图的更换仍走受控重启。先撤销依赖旧内核的系统代理和 TUN，核对新监听后按原意图重新接管。若新图已生效而 TUN 未恢复，保留已确认的选择和仍可用的系统代理，显示接管失败。首次授权前已启动普通用户内核时，第一次启用 TUN 也可能需要一次这样的更换。
 
@@ -57,7 +59,7 @@
 
 主规则、逻辑条件、子规则和 classical 规则集中的 GEOIP 与 SRC-GEOIP 使用同一份国家数据库，保留国家代码和匹配参数。Bridge 将实际字节和摘要绑定到候选，已有会话的普通修改继续使用原快照。新版本在下次启动、显式重启或重新引入地理依赖时加载。跨数据库版本不能走手选或热重载。安装失败时沿用会话恢复边界，恢复候选持有原数据库字节，不重新读取最新清单。
 
-[Go 宿主](../WaylineCore/geoip.go) 只接收私有目录中的固定文件，复核摘要、DB-IP 的 country.iso_code 或 Meta 记录结构和双栈 CN 覆盖，使用同一份内存字节进行匹配。check 保持禁网和用户目录隔离。完整解析前清空上游地理下载地址并关闭自动更新，GeoSite 和 ASN 仍需要各自的数据库。来源 DNS、分域策略和 Hosts 仅在配置详情提示，未继承。域名解析失败可能使 IP 条件不匹配并进入后续规则。
+[Go 宿主](../WaylineCore/geoip.go) 只接收私有目录中的固定文件，每次复核实际文件的摘要。签名内核固定了已通过完整校验的内置库摘要，完全匹配时跳过全库遍历。其他版本仍检查 DB-IP 的 country.iso_code 或 Meta 记录结构和双栈 CN 覆盖。更新内置库时同步更新摘要，并运行 [TestBundledCountry](../WaylineCore/geoip_test.go) 验证整库。地区查询命令 `countries` 直接从验证后的快照加载，只在解析地理规则需要 Mihomo 初始化数据库时另写 `geoip.metadb`。check 保持禁网和用户目录隔离。完整解析前清空上游地理下载地址并关闭自动更新，GeoSite 和 ASN 仍需要各自的数据库。来源 DNS、分域策略和 Hosts 仅在配置详情提示，未继承。域名解析失败可能使 IP 条件不匹配并进入后续规则。
 
 ## 开发验收
 

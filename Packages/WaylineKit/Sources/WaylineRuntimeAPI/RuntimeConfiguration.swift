@@ -5,7 +5,7 @@ import WaylineDomain
 /// A single-use capability. Neither YAML nor ambient process arguments can widen it.
 public struct TUNGrant: Equatable, Sendable {
     public enum Scope: Sendable {
-        case dailyIPv4
+        case dailyTUN
         #if DEBUG
         case singleTarget, dualTarget, scopedIPv4, defaultIPv4, checkDefault
         #endif
@@ -22,11 +22,6 @@ public enum CompilationTarget: Equatable, Sendable {
     case localOnly
     case tun(TUNGrant)
     case capture(CaptureMode)
-
-    package var dailyTUN: Bool {
-        if case .tun(let grant) = self { return grant.scope == .dailyIPv4 }
-        return false
-    }
 }
 
 public struct RuntimeConfiguration: Sendable, CustomStringConvertible {

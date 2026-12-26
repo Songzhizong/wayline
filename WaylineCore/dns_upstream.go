@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type dnsServer struct {
@@ -102,7 +103,9 @@ func (p *dohPool) close() {
 }
 
 func words(s string) []string {
-	return strings.Fields(strings.NewReplacer(",", " ", "，", " ").Replace(strings.ToLower(s)))
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return r == ',' || r == '，' || unicode.IsSpace(r)
+	})
 }
 
 func validReply(m, reply *dns.Msg) bool {
@@ -118,7 +121,10 @@ func (c *dnsConfig) plain(ctx context.Context, m *dns.Msg, addr string, current 
 	if err != nil {
 		return nil, err
 	}
-	return exchangePlain(ctx, m, addr, d, func() bool { return c.egress.current() && (current == nil || current()) })
+	if current == nil {
+		current = c.egress.current // local resolver, without an upstream policy
+	}
+	return exchangePlain(ctx, m, addr, d, current)
 }
 
 func plainDNS(ctx context.Context, m *dns.Msg, addr string) (*dns.Msg, error) {
@@ -262,20 +268,24 @@ func dnsBudgetExpired(ctx context.Context) bool {
 	return ok && !time.Now().Before(deadline)
 }
 
+// A TUN grant already owns its graph version and retires on a mismatch.
+func (c *dnsConfig) currentVersion() bool {
+	if c.egress != nil {
+		return c.egress.current()
+	}
+	return currentDNSVersion(c.Version)
+}
+
 func (c *dnsConfig) exchange(ctx context.Context, m *dns.Msg, s dnsServer, report *dnsReport) (*dns.Msg, error) {
 	// Explicit direct diagnostics do not rely on the running proxy graph.
 	return c.exchangeIfCurrent(ctx, m, s, report, func() bool {
-		return s.Route == "direct" || currentDNSVersion(c.Version)
+		return (c.egress == nil && s.Route == "direct") || c.currentVersion()
 	})
 }
 
 func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServer, report *dnsReport, current func() bool) (*dns.Msg, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
-	}
-	if c.egress != nil {
-		policy := current
-		current = func() bool { return c.egress.current() && policy() }
 	}
 	if !current() || (s.Route != "direct" && (s.Transport == "UDP" || s.Transport == "DoQ")) {
 		report.finish(report.begin(s, "proxy"), dnsFailure{kind: "route"})
@@ -392,6 +402,19 @@ func (c *dnsConfig) queryAddress(ctx context.Context, m *dns.Msg, s dnsServer, h
 				probe.connected(nil)
 			}
 			return conn, err
+		}
+		if c.proxies != nil {
+			proxy := c.proxies[s.Route]
+			addr, err := netip.ParseAddrPort(address)
+			if err != nil || addr.Port() == 0 || proxy == nil || !c.currentVersion() {
+				return nil, unavailable
+			}
+			out, err := dialDNSProxy(ctx, proxy, addr)
+			if err != nil {
+				return nil, err
+			}
+			probe.connected(out.Chains())
+			return out, nil
 		}
 		return dialViaCore(ctx, address, s.Route, c.Version, s.Transport == "DoH", probe)
 	}

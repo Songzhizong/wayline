@@ -96,6 +96,7 @@ final class AppSession {
         softwareUpdate.attach(self)
         connectLogs()
         installation?.observe(self)
+        dns.restoreIfNeeded()
         if let capture = environment.capture {
             overview.exitIP.readNetworkPath = environment.exitPath
             if let state = try? MacDNS.current() { dns.observeNetwork(state) }
@@ -196,8 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session.installation?.presenting = false
         session.overview.settings.cancelPortCheck()
         Task {
-            await session.softwareUpdate.stop()
             await session.dns.stop()
+            await session.softwareUpdate.stop()
             let power = session.overview.power
             await power.waitUntilStopped()
             let previous = session.installation?.proxyStateBeforeUpdate ?? session.overview.settings.proxyStateAtExit

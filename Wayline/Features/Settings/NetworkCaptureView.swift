@@ -13,7 +13,9 @@ struct NetworkCaptureView: View {
 
     private func sectionHeader(_ mode: CaptureMode) -> some View {
         WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
-            if model.settings.isActive(mode) {
+            if model.waitingForNetwork(mode) {
+                WaylineTag(String(localized: "等待网络连接", table: "Runtime"))
+            } else if model.settings.isActive(mode) {
                 WaylineTag(String(localized: "使用中"), kind: .highlighted)
             }
         } actions: {
@@ -61,6 +63,12 @@ struct NetworkCaptureView: View {
                         }
                         Text(model.runtimeNotice).font(theme.fonts.label)
                         Text(model.captureHelp).font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                        WaylineSettingsRow(title: String(localized: "网络恢复或切换时自动重新接管", table: "Settings")) {
+                            Toggle(String(localized: "网络恢复或切换时自动重新接管", table: "Settings"),
+                                   isOn: Bindable(system).draft.reapplyOnChange).waylineSwitch()
+                        }.setting(.reapply)
+                        Text("断网时保留已开启的系统代理和 TUN 开关。网络恢复后自动重试，手动关闭可取消。", tableName: "Settings")
+                            .font(theme.fonts.compactBody).foregroundStyle(.secondary)
                     }
                     BypassCard(editor: editor)
                     sectionHeader(.system)

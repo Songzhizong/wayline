@@ -7,13 +7,7 @@ enum MihomoSettings {
     static func compile(_ input: RuntimeConfiguration) throws -> [String: Node] {
         let settings = input.settings
         let proxy = settings.proxy
-        var kernel = settings.kernel
-        if input.target.dailyTUN {
-            guard settings.tun == TUNSettings(), kernel.interfaceName.isEmpty else {
-                throw CompilationDiagnostic("tun_options", String(localized: "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。", table: "Settings"))
-            }
-            kernel.ipv6 = false
-        }
+        let kernel = settings.kernel
         let capture: CaptureMode? = switch input.target {
         case .localOnly, .tun: nil // TUN authority is never compiled into YAML.
         case .capture(let mode): mode
@@ -54,7 +48,7 @@ enum MihomoSettings {
             }
             fields["interface-name"] = YAML.string(kernel.interfaceName)
         }
-        if (input.target.dailyTUN || input.dynamicTUN) && !kernel.sniffer.enabled {
+        if input.dynamicTUN && !kernel.sniffer.enabled {
             // Local-subnet resolvers and cached answers can bypass the TUN.
             // Supply rule evidence on common web ports without rewriting IPs.
             fields["sniffer"] = YAML.map([

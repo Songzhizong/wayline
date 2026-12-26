@@ -9,10 +9,12 @@ import (
 	"sync"
 	"time"
 
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/miekg/dns"
 )
 
 type dnsRule struct {
+	keys                                       []string
 	Name, Domains, Kind, Server, Route, Backup string
 	Enabled                                    bool
 }
@@ -27,7 +29,8 @@ type dnsNetwork struct {
 	Conflict                 bool
 }
 type dnsConfig struct {
-	egress *dnsExit
+	egress  *dnsExit
+	proxies map[string]C.Proxy
 	// Not settable over IPC. Tests isolate standard-port bootstrap traffic.
 	bootstrapQuery                                                                 func(context.Context, *dns.Msg, string) (*dns.Msg, error)
 	pool                                                                           *dohPool
@@ -129,7 +132,11 @@ func (r dnsRule) matches(name string) bool {
 	if !r.Enabled {
 		return false
 	}
-	for _, key := range words(r.Domains) {
+	keys := r.keys
+	if keys == nil {
+		keys = words(r.Domains)
+	}
+	for _, key := range keys {
 		switch r.Kind {
 		case "exact":
 			if name == key {
@@ -222,7 +229,7 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report 
 	// A graph may appear while a bootstrap or failed attempt is in flight.
 	// Recheck before each retry, including another address of the same server.
 	current := func() bool {
-		return currentDNSVersion(c.Version) && (!p.standalone || dnsStandalone())
+		return c.currentVersion() && (!p.standalone || dnsStandalone())
 	}
 	run := func(q *dns.Msg, id string, probe *dnsReport) result {
 		s, ok := c.pick(id, p.route)
@@ -472,7 +479,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	defer e.mu.Unlock()
 	if !c.egress.current() || e.cfg != c || e.pending != pending || caller.Err() != nil ||
 		(entry.standalone && !dnsStandalone()) ||
-		(entry.Route != "" && entry.Route != "系统网络" && !currentDNSVersion(c.Version)) {
+		(c.egress == nil && entry.Route != "" && entry.Route != "系统网络" && !currentDNSVersion(c.Version)) {
 		return fail
 	}
 	e.queries++

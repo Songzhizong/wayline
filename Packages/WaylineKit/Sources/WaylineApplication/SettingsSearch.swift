@@ -70,6 +70,7 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.auth, .proxy, "局域网访问", "代理认证", "身份验证 用户名 密码 凭据 凭据丢失 认证失败 Authentication"),
 
         .init(.capture, .capture, "网络接管", "接管方式", "系统代理 TUN模式"),
+        .init(.reapply, .capture, "接管方式", "网络恢复或切换时自动重新接管", "网络变化 断网 重连 系统代理 TUN"),
 
         .init(.bypassLAN, .capture, "代理绕过列表", "绕过局域网", "局域网直连 LAN TUN 系统代理例外"),
         .init(.simple, .capture, "代理绕过列表", "忽略简单主机名"),
@@ -83,7 +84,6 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.systemSocks, .capture, "系统代理", "SOCKS5"),
         .init(.services, .capture, "系统代理", "网络服务", "自动选择"),
         .init(.manual, .capture, "系统代理", "手动选择网络服务", "刷新 移除不可用项"),
-        .init(.reapply, .capture, "系统代理", "切换网络时重新应用", "网络变化"),
         .init(.conflict, .capture, "系统代理", "系统代理被其他应用修改时", "冲突处理 提醒我 停止接管该服务"),
 
         .init(.tunDefaults, .capture, "TUN 模式", "恢复 TUN 默认设置", "恢复默认设置 重置TUN"),

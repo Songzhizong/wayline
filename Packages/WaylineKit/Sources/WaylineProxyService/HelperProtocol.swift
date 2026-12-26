@@ -74,9 +74,10 @@ public enum TUNOperation: Int, Sendable { case start = 1, renew, stop }
 
 public enum HelperFailure: Int, LocalizedError {
     case identity = 1, version, unavailable, timeout, installation, approval, conflict, busy, recovery, changed, invalid, expired, service
-    case incomplete, publication, permissionUnknown, incompatibleProtocol, tunConflict, tunRecovery
+    case incomplete, publication, permissionUnknown, incompatibleProtocol, tunConflict, tunRecovery, waitingForNetwork
     public var errorDescription: String? {
         switch self {
+        case .waitingForNetwork: String(localized: "等待网络连接", table: "Runtime")
         case .tunConflict: String(localized: "无法开启 TUN。请确认没有其他 Wayline 实例、VPN 或可用的 IPv6 默认出口。", table: "Runtime")
         case .tunRecovery: String(localized: "TUN 恢复待核实。请在系统服务中重新检查，保留恢复记录。", table: "Runtime")
         case .permissionUnknown: String(localized: "暂时无法确认 \(HelperIdentity.name) 的后台权限。请检查「登录项与扩展」。", table: "Runtime")

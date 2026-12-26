@@ -50,8 +50,14 @@ final class OverviewModel {
         }
     }
 
-    // The saved mode is the next power-button target. Checkmarks reflect
-    // only the session whose startup and verification have completed.
+    // A verified session keeps its switch while waiting for a network.
+    // Effective capture is reported separately by the runtime.
+    var waitingForNetwork: Bool { local?.capture?.waitingForNetwork == true || power.waitingForTUN }
+
+    func waitingForNetwork(_ mode: CaptureMode) -> Bool {
+        mode == .system ? local?.capture?.waitingForNetwork == true : power.waitingForTUN
+    }
+
     var systemProxyEnabled: Bool {
         get { settings.isActive(.system) }
         set { setCapture(.system, enabled: newValue) }
@@ -74,7 +80,9 @@ final class OverviewModel {
     }
 
     func canToggle(_ mode: CaptureMode) -> Bool {
+        if power.restoringTUN { return !power.stopping && settings.isActive(mode) }
         guard canChangeCapture, local?.applying != true else { return false }
+        if mode == .tun && local?.switchingDNS == true { return false }
         return !power.localRuntime || (power.supportsSystem && (mode == .system || power.supportsTUN))
     }
 
@@ -93,6 +101,7 @@ final class OverviewModel {
     var exitLookupPath: ExitLookupPath? {
         guard let local else { return .system } // Isolated preview fetch.
         guard !power.stopping, !local.applying, local.capture?.uncertain != true else { return nil }
+        guard !waitingForNetwork else { return nil }
         let captured = local.capture?.hasLease == true
         switch power.phase {
         case .running:
@@ -110,6 +119,11 @@ final class OverviewModel {
     var runtimeNotice: String {
         guard let local else { return String(localized: "模拟 · 未接管网络", table: "Overview") }
         guard let capture = local.capture else { return String(localized: "未接管系统网络") }
+        if power.waitingForTUN && !capture.uncertain {
+            if capture.waitingForNetwork { return String(localized: "系统代理和 TUN 等待网络", table: "Runtime") }
+            if power.restoringTUN { return String(localized: "正在恢复 TUN", table: "Runtime") }
+            return String(localized: "TUN 等待网络", table: "Runtime")
+        }
         return capture.activeNotice
     }
     func traffic(_ tick: Int) -> (down: Double, up: Double) {
@@ -123,6 +137,8 @@ final class OverviewModel {
     }
 
     private var usingFiles = false
+    private(set) var recentProfiles: [UUID] = []
+
     var current: ConfigurationCatalog? { configurations.first { $0.key == profile } }
     private(set) var referenceIssues = [UUID: String]()
     var choices: [String] {
@@ -323,6 +339,9 @@ final class OverviewModel {
             // A late response cannot describe the newly selected profile.
             nodes.cancelMeasurement()
         }
+        if let previous = lastInput?.profile, previous != input.profile, let id = UUID(uuidString: previous) {
+            recentProfiles = [id] + recentProfiles.filter { $0 != id }.prefix(1)
+        }
         lastInput = input
         generation = UUID()
         effective = nil
@@ -449,6 +468,10 @@ final class OverviewModel {
 
     var runtimeStatus: WaylineStatus {
         if power.stopping { return .init(String(localized: "停止中"), .progress) }
+        if waitingForNetwork && local?.capture?.uncertain != true {
+            if power.restoringTUN { return .init(String(localized: "正在恢复 TUN", table: "Runtime"), .progress) }
+            return .init(String(localized: "等待网络连接", table: "Runtime"), .warning)
+        }
         if local?.applying == true { return .init(String(localized: "正在应用配置", table: "Overview"), .progress) }
         if local?.message != nil && running { return .init(String(localized: "请检查运行状态", table: "Overview"), .warning) }
         if let block = settings.startBlock, !block.issues.isEmpty {

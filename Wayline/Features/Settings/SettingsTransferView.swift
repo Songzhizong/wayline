@@ -54,7 +54,7 @@ struct SettingsTransferView: View {
     private var legacyJSON: Bool { mode == .restore && pending != nil && pending?.created == nil && !protect }
     private var encrypted: Bool { mode == .create ? protect : locked != nil }
     private var count: Int { [includeSettings, includeSources, includeState].filter { $0 }.count }
-    private var running: Bool { store.proxyRunning || session.dns.running || session.dns.busy }
+    private var running: Bool { store.proxyRunning || session.dns.switchedOn || session.dns.busy }
     private var existing: Bool {
         let personal = session.overview.personal.value
         return !session.subscriptions.items.isEmpty || !personal.outlets.isEmpty || !personal.groups.isEmpty ||

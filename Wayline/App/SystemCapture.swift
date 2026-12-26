@@ -30,13 +30,14 @@ final class SystemCapture {
     private(set) var notice = String(localized: "未接管系统网络")
     private(set) var warning: String?
     private var proxyUncertain = false
-    private var tunUncertain = false
+    private(set) var tunUncertain = false
     var uncertain: Bool { proxyUncertain || tunUncertain }
     var activeNotice: String {
         if tunUncertain { return HelperFailure.tunRecovery.localizedDescription }
         if proxyUncertain { return String(localized: "系统代理待核实", table: "Runtime") }
+        if waitingForNetwork { return String(localized: "系统代理等待网络", table: "Runtime") }
         if tunActive && active != nil { return String(localized: "系统代理 + TUN", table: "Overview") }
-        if tunActive { return String(localized: "TUN 已接管 IPv4", table: "Runtime") }
+        if tunActive { return String(localized: "TUN 已接管", table: "Runtime") }
         if active != nil { return String(localized: "系统代理已接管", table: "Runtime") }
         return notice
     }
@@ -48,6 +49,9 @@ final class SystemCapture {
         didSet { if oldValue != tunActive { model?.exitIP.invalidatePath() } }
     }
     private var proxyHeartbeat: Task<Void, Never>?
+    private(set) var waitingForNetwork = false {
+        didSet { if oldValue != waitingForNetwork { model?.exitIP.invalidatePath() } }
+    }
     var hasLease: Bool { active != nil || tunActive }
     var acquiring: Bool { requested && active == nil }
     private(set) var connected = false
@@ -243,7 +247,7 @@ final class SystemCapture {
         try await client.tun(id, operation: .renew)
         guard id == tunID else { throw HelperFailure.expired }
         tunActive = true
-        notice = String(localized: "TUN 已接管 IPv4", table: "Runtime")
+        notice = String(localized: "TUN 已接管", table: "Runtime")
         service = String(localized: "已连接 · 协议 v\(HelperIdentity.tunVersion)", table: "Runtime")
     }
 
@@ -296,6 +300,12 @@ final class SystemCapture {
                     plan = try ProxyPlan(settings: saved, live: live)
                 }
                 if active == plan { return }
+                if waitingForNetwork && !plan.reapply {
+                    requested = false
+                    try await detach()
+                    model.power.lostCapture()
+                    return
+                }
                 if active != nil { try await detach() }
                 guard requested else { return }
                 notice = String(localized: "正在接管", table: "Runtime")
@@ -326,8 +336,12 @@ final class SystemCapture {
     func verify() async {
         await serialized { [self] in
             guard requested, active != nil else { return }
-            do { try await client.verify() }
-            catch { await fail(error) }
+            do {
+                try await client.verify()
+                waitingForNetwork = false
+            } catch HelperFailure.waitingForNetwork {
+                waitingForNetwork = true
+            } catch { await fail(error) }
         }
     }
 
@@ -368,7 +382,7 @@ final class SystemCapture {
         log("正在恢复原系统代理")
         proxyHeartbeat?.cancel()
         proxyHeartbeat = nil
-        defer { active = nil }
+        defer { active = nil; waitingForNetwork = false }
         do {
             try await client.stop()
             proxyUncertain = false

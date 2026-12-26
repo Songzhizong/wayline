@@ -113,6 +113,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             active = nil
             connections.removeAll()
             await bridge.stop()
+            if old == nil, let conflict = error as? ListenerConflict { throw conflict }
             if old == nil, let failure = error as? RuntimeFailure, failure.isStartupFailure { throw failure }
             // A superseding apply or revocation can arrive while the write or
             // shutdown is in flight. Never restart a listener on a stale grant.
@@ -201,22 +202,22 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         }
     }
 
-    public func sample() async throws -> RuntimeSample {
+    public func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample {
         guard !changing, !sampling else { throw CancellationError() }
         guard let live = active else { throw RuntimeFailure.unavailable }
         sampling = true
         defer { sampling = false }
         let token = operation
         do {
-            return try await readSample(live)
+            return try await readSample(live, eventsAfter: session == live.status.session ? id : 0)
         } catch {
             guard token == operation, !changing else { throw CancellationError() }
             throw RuntimeFailure.sanitized(error)
         }
     }
 
-    private func readSample(_ live: Bridge.State) async throws -> RuntimeSample {
-        let snapshot = try await bridge.snapshot(live)
+    private func readSample(_ live: Bridge.State, eventsAfter id: UInt64) async throws -> RuntimeSample {
+        let snapshot = try await bridge.snapshot(live, eventsAfter: id)
         let date = Date()
         guard active?.status.revision == live.status.revision, !changing else { throw CancellationError() }
         var next = [UUID: Connection]()

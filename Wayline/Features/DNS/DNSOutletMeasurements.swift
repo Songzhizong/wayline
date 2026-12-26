@@ -46,7 +46,7 @@ extension DNSModel {
         let extra = DNSOutlet.independent(ids.subtracting(live.names.keys), in: overview?.configurations ?? [])
         let loaded = ids.subtracting(extra)
         let current: @MainActor @Sendable () -> Bool = {
-            !Task.isCancelled && self.local?.usingTUN != true && self.settings == saved &&
+            !Task.isCancelled && !self.readOnly && self.settings == saved &&
                 self.local?.measurementReady != false && self.routeSnapshot == live &&
                 self.overview?.generation == generation && self.local?.networkRevision == network &&
                 (try? self.snapshot()) == state
@@ -57,7 +57,7 @@ extension DNSModel {
             return true
         }
         if !loaded.isEmpty {
-            await DNSMeasurement(liveRoutes: live).run(loaded.sorted(), server: server, config: config, network: state, receive: deliver)
+            await DNSMeasurement(liveRoutes: live, protectedCore: protectedCore).run(loaded.sorted(), server: server, config: config, network: state, receive: deliver)
         }
         try Task.checkCancellation()
         guard current() else { return }

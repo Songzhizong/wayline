@@ -15,6 +15,10 @@ enum CoreProcessError: Error, Sendable {
 public typealias ManagedCoreLaunch = @Sendable (UUID, Data) async throws ->
     (pid: Int32, input: FileHandle, output: FileHandle, lifetime: FileHandle, stop: @Sendable () async -> Void)?
 
+/// Only the live app supplies this lookup. It must recheck the fixed root-owned
+/// installation and all path components before returning the executable.
+public typealias ProtectedCore = @Sendable () throws -> URL
+
 private protocol RunningCore: AnyObject {
     var pid: Int32 { get }
     var isRunning: Bool { get }
@@ -34,14 +38,44 @@ actor CoreProcess {
     private let expectedSHA256: Data
     private let lockDirectory: URL?
     private let managedLaunch: ManagedCoreLaunch?
+    let protectedCore: ProtectedCore?
     private var child: (any RunningCore)?
     private var launching = false
 
-    init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil, managedLaunch: ManagedCoreLaunch? = nil) {
+    init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil,
+         managedLaunch: ManagedCoreLaunch? = nil, protectedCore: ProtectedCore? = nil) {
         self.executable = executable
         self.expectedSHA256 = expectedSHA256
         self.lockDirectory = lockDirectory
         self.managedLaunch = managedLaunch
+        self.protectedCore = protectedCore
+    }
+
+    static func verifiedExecutable(_ executable: URL, digest: Data, protectedCore: ProtectedCore?,
+                                   in work: URL) throws -> URL {
+        let manager = FileManager.default
+        guard digest.count == SHA256.byteCount else { throw CoreProcessError.untrustedCore }
+        func matches(_ url: URL) -> Bool {
+            guard url.isFileURL,
+                  (try? manager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular,
+                  manager.isExecutableFile(atPath: url.path),
+                  let binary = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
+            return Data(SHA256.hash(data: binary)) == digest
+        }
+        // The host checks the fixed, root-owned installation on each use. An
+        // older or missing service must not prevent ordinary local operation.
+        if let installed = try? protectedCore?(), matches(installed) { return installed }
+
+        // A rebuild can replace the bundle between verification and exec.
+        // Verify a private snapshot and never follow a copied symlink.
+        let core = work.appendingPathComponent("WaylineCore")
+        guard executable.isFileURL,
+              (try? manager.attributesOfItem(atPath: executable.path)[.type] as? FileAttributeType) == .typeRegular else {
+            throw CoreProcessError.untrustedCore
+        }
+        do { try manager.copyItem(at: executable, to: core) } catch { throw CoreProcessError.untrustedCore }
+        guard matches(core) else { throw CoreProcessError.untrustedCore }
+        return core
     }
 
     func liveController() throws -> MihomoController {
@@ -57,7 +91,6 @@ actor CoreProcess {
 
     struct DailyTUN: Sendable {
         let grant: TUNGrant
-        let dns: DNSProcess
         let settings: DNSSettings
         let network: DNSNetwork
     }
@@ -80,7 +113,7 @@ actor CoreProcess {
         if let child, !child.isRunning { await waitForExit() }
         guard child == nil, !launching else { throw CoreProcessError.alreadyRunning }
         // Daily TUN attaches only after the supervised local instance is ready.
-        guard tunGrant == nil || (!delayOnly && !measureDNS && lockDirectory == nil && tunGrant?.scope != .dailyIPv4),
+        guard tunGrant == nil || (!delayOnly && !measureDNS && lockDirectory == nil && tunGrant?.scope != .dailyTUN),
               !yaml.isEmpty, yaml.count <= 16 << 20 else { throw CoreProcessError.failed }
         let deadline = ContinuousClock.now.advanced(by: timeout)
         launching = true
@@ -90,7 +123,8 @@ actor CoreProcess {
            let hosted = try await ManagedChild.launch(managedLaunch, directory: lockDirectory, country: country) {
             instance = hosted
         } else {
-            instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly, tunGrant: tunGrant, measureDNS: measureDNS)
+            instance = try Child.launch(executable, digest: expectedSHA256, lockDirectory: lockDirectory, country: country, delayOnly: delayOnly, tunGrant: tunGrant,
+                                        measureDNS: measureDNS, protectedCore: protectedCore)
         }
         child = instance
         do {
@@ -121,6 +155,10 @@ actor CoreProcess {
                         struct Event: Decodable { let event: String; let version, code, countrySHA256, tunSession: String? }
                         guard offset == data.count,
                               let event = try? JSONDecoder().decode(Event.self, from: response) else { throw CoreProcessError.failed }
+                        if event.event == "failed", let code = event.code, code.hasPrefix("port_occupied:"),
+                           let port = UInt16(code.dropFirst("port_occupied:".count)), port > 0 {
+                            throw ListenerConflict(port: Int(port))
+                        }
                         if event.code == "process_lookup_failed" { throw CoreProcessError.processLookup }
                         guard event.event == "ready", event.version == Self.expectedVersion,
                               event.tunSession == tunGrant?.id.uuidString, event.countrySHA256 == country?.hex else { throw CoreProcessError.failed }
@@ -291,26 +329,26 @@ final class Child: RunningCore {
               fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { throw CoreProcessError.unavailable }
     }
 
-    static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, tunGrant: TUNGrant? = nil, dns: Bool = false, measureDNS: Bool = false, probeDirectory: String? = nil) throws -> Child {
+    static func launch(_ source: URL, digest: Data, lockDirectory: URL?, country: CountrySnapshot?, delayOnly: Bool, tunGrant: TUNGrant? = nil, dns: Bool = false, measureDNS: Bool = false, probeDirectory: String? = nil,
+                       protectedCore: ProtectedCore? = nil) throws -> Child {
         let lock = try lockDirectory.map(acquire)
         var launched = false
         defer { if !launched { release(lock) } }
 
-        // Keep the physical path short enough for sockaddr_un.sun_path.
         let root = URL(fileURLWithPath: "/private/tmp/wl-" + UUID().uuidString, isDirectory: true)
         guard mkdir(root.path, 0o700) == 0 else { throw CoreProcessError.unavailable }
         do {
-            let core = root.appendingPathComponent("WaylineCore")
-            try verifyCopy(source, to: core, digest: digest)
+            let core = try CoreProcess.verifiedExecutable(source, digest: digest, protectedCore: protectedCore, in: root)
+            try verifySignature(core)
             let process = Process()
             process.executableURL = core
             if let grant = tunGrant {
-                guard !delayOnly, !measureDNS, lockDirectory == nil else { throw CoreProcessError.failed }
+                guard !delayOnly, !measureDNS, lockDirectory == nil, grant.scope != .dailyTUN else { throw CoreProcessError.failed }
                 if dns {
                     process.arguments = ["dns-tun-v1"]
                 } else {
                     switch grant.scope {
-                    case .dailyIPv4: throw CoreProcessError.failed
+                    case .dailyTUN: throw CoreProcessError.failed
                     #if DEBUG
                     case .singleTarget: process.arguments = ["run-single-target-v2"]
                     case .dualTarget: process.arguments = ["run-dual-target-v1"]
@@ -368,16 +406,7 @@ final class Child: RunningCore {
         }
     }
 
-    private static func verifyCopy(_ source: URL, to core: URL, digest: Data) throws {
-        let manager = FileManager.default
-        guard source.isFileURL, digest.count == SHA256.byteCount,
-              (try? manager.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType) == .typeRegular,
-              (try? manager.copyItem(at: source, to: core)) != nil,
-              (try? manager.attributesOfItem(atPath: core.path)[.type] as? FileAttributeType) == .typeRegular,
-              manager.isExecutableFile(atPath: core.path),
-              let data = try? Data(contentsOf: core, options: .mappedIfSafe), Data(SHA256.hash(data: data)) == digest
-        else { throw CoreProcessError.untrustedCore }
-
+    private static func verifySignature(_ core: URL) throws {
         var binary: SecStaticCode?
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate)
         #if DEBUG

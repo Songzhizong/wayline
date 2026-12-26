@@ -112,8 +112,11 @@ public final class MacProxyBackend: ProxyBackend {
     public func targets(_ plan: ProxyPlan) throws -> [String] {
         guard let preferences else { throw Self.unavailable }
         let candidates = try Self.candidates(preferences)
-        return Self.selection(available: Set(candidates.map(\.id)),
-                              primary: try primaryServices(), manual: plan.services)
+        let primary = try primaryServices()
+        let ids = Self.selection(available: Set(candidates.map(\.id)), primary: primary, manual: plan.services)
+        // A primary outside the selected scope is not a disconnected network.
+        guard !ids.isEmpty || primary.isEmpty else { throw Self.unavailable }
+        return ids
     }
 
     // Recovery also needs the old location. Never resolve by display name or

@@ -1,23 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    " 到期" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " Expired"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " 到期"
-          }
-        }
-      }
-    },
     "%@ · %lld 分" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -124,30 +107,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld active connections ›"
+            "value" : "%lld active ›"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 个活跃连接 ›"
-          }
-        }
-      }
-    },
-    "%lld 个节点 · %lld 个规则集" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld nodes · %lld rule sets"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个节点 · %lld 个规则集"
           }
         }
       }
@@ -900,23 +866,6 @@
         }
       }
     },
-    "个人规则命中率 %lld%%" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personal rule match rate: %lld%%"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人规则命中率 %lld%%"
-          }
-        }
-      }
-    },
     "仅代表本次检测请求的出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1223,23 +1172,6 @@
         }
       }
     },
-    "分流概况" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routing Summary"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分流概况"
-          }
-        }
-      }
-    },
     "切换受阻" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1297,7 +1229,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remaining %@ GiB"
+            "value" : "%@ GiB left"
           }
         },
         "zh-Hans" : {
@@ -1365,7 +1297,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It can be detected after starting the local proxy"
+            "value" : "Start the local proxy to run checks"
           }
         },
         "zh-Hans" : {
@@ -1569,7 +1501,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Actual Outbound"
+            "value" : "Exit"
           }
         },
         "zh-Hans" : {
@@ -1694,23 +1626,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待复测"
-          }
-        }
-      }
-    },
-    "拒绝 %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reject %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝 %lld"
           }
         }
       }
@@ -1872,7 +1787,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Service Availability"
+            "value" : "Services"
           }
         },
         "zh-Hans" : {
@@ -2053,23 +1968,6 @@
         }
       }
     },
-    "查看连接 ›" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check the connection ›"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看连接 ›"
-          }
-        }
-      }
-    },
     "检测 HTTP 响应，不使用浏览器的登录信息。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2229,7 +2127,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simulation · Network settings unchanged"
+            "value" : "Preview · No network capture"
           }
         },
         "zh-Hans" : {
@@ -2585,7 +2483,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profiles ›"
+            "value" : "Manage ›"
           }
         },
         "zh-Hans" : {
@@ -2919,23 +2817,6 @@
         }
       }
     },
-    "选择或导入配置…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select or Import a Profile…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择或导入配置…"
-          }
-        }
-      }
-    },
     "重启受阻" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3118,6 +2999,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系统代理 + TUN"
+          }
+        }
+      }
+    },
+    "流量分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流量分流"
+          }
+        }
+      }
+    },
+    "网络接入" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络接入"
+          }
+        }
+      }
+    },
+    "订阅与配置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profiles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅与配置"
+          }
+        }
+      }
+    },
+    "查看全部 ›" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View All ›"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部 ›"
+          }
+        }
+      }
+    },
+    "暂无配置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No profiles yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无配置"
+          }
+        }
+      }
+    },
+    "切换" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换"
+          }
+        }
+      }
+    },
+    "%lld 个连接 ›" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections (%lld) ›"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个连接 ›"
+          }
+        }
+      }
+    },
+    "个人规则命中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal rule hits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则命中"
+          }
+        }
+      }
+    },
+    "%lld 次 · %lld%%" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld · %lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 次 · %lld%%"
+          }
+        }
+      }
+    },
+    "%lld 节点 · %lld 组 · %lld 规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nodes %lld · Groups %lld · Rules %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 节点 · %lld 组 · %lld 规则"
           }
         }
       }

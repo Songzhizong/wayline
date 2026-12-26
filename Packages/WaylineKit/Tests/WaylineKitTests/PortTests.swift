@@ -381,6 +381,61 @@ private final class TestPorts: PortAvailabilityChecking {
     #expect(checker.calls.withLock { $0 } == [7890])
 }
 
+@Test @MainActor func immediateRestoreLetsCoreBindDespiteRetiredConnection() async throws {
+    for local in [true, false] {
+        let checker = TestPorts() // GUI bind would still return EADDRINUSE.
+        let store = SettingsStore(checker: checker)
+        store.updateState { $0.lastProxyState = local ? .localOnly : .running; $0.cleanExit = true }
+        let power = PowerSession {}
+        var events = [String]()
+        power.connectLocal { events.append("bind") } stop: {}
+        power.acquire = { events.append("capture") }
+        _ = StartupPreferences(store: store, service: PortLogin(), power: power)
+        try await settle(store, power)
+        #expect(power.phase == (local ? .localOnly : .running))
+        #expect(events == (local ? ["bind"] : ["bind", "capture"]))
+        #expect(store.portBlock == nil && checker.calls.withLock { $0.isEmpty })
+    }
+}
+
+@Test @MainActor func coreConflictPreservesTargetUntilSuccessfulRetry() async throws {
+    for target in [SettingsStore.StartTarget.local, .capture, .activate(.system), .activate(.tun)] {
+        let store = SettingsStore(checker: MockPortChecker())
+        store.update { $0.proxy.socksPort = ProxyPort(enabled: true, port: 8100) }
+        let power = PowerSession {}
+        let occupied = Mutex(true)
+        var captures = 0
+        power.connectLocal { if occupied.withLock({ $0 }) { throw ListenerConflict(port: 8100) } } stop: {}
+        power.acquire = { captures += 1 }
+        power.launchTUN = {
+            if occupied.withLock({ $0 }) { throw ListenerConflict(port: 8100) }
+            captures += 1
+        }
+        store.attach(power)
+        switch target {
+        case .local: store.startLocal()
+        case .capture: store.togglePower()
+        case .activate(let mode): store.startCapture(mode)
+        default: fatalError()
+        }
+        try await settle(store, power)
+        #expect(power.phase == .failed && captures == 0)
+        #expect(store.portBlock?.target == target)
+        #expect(store.portBlock?.report.results == [.socks: .occupied])
+        #expect(store.portBlock?.report.issues.count == 1)
+        // A TCP-only settings refresh cannot clear a real UDP conflict.
+        await store.inspectPorts(ListenerPorts(store.settings.proxy))
+        #expect(store.portBlock?.target == target)
+        occupied.withLock { $0 = false }
+        store.retryPortCheck()
+        try await settle(store, power)
+        #expect(store.portBlock == nil)
+        #expect(power.phase == (target == .local ? .localOnly : .running))
+        #expect(captures == (target == .local ? 0 : 1))
+        #expect(power.usingTUN == (target == .activate(.tun)))
+    }
+}
+
 @Test @MainActor func warmSystemCaptureReusesOnlyMatchingRunningListeners() async throws {
     let checker = TestPorts()
     checker.occupied.withLock { $0.removeAll() }
@@ -395,7 +450,7 @@ private final class TestPorts: PortAvailabilityChecking {
     store.startLocal()
     try await settle(store, power)
     #expect(power.phase == .localOnly)
-    #expect(checker.calls.withLock { $0 } == [7890])
+    #expect(checker.calls.withLock { $0.isEmpty })
     store.runningListeners = ListenerPorts(store.settings.proxy)
 
     for menu in [true, false] {
@@ -408,7 +463,7 @@ private final class TestPorts: PortAvailabilityChecking {
         #expect(power.phase == .localOnly)
     }
     #expect(launches == 1 && acquisitions == 2)
-    #expect(checker.calls.withLock { $0 } == [7890])
+    #expect(checker.calls.withLock { $0.isEmpty })
 
     // A pending port change must still be checked against other applications.
     store.update { $0.proxy.mixedPort.port = 8100 }
@@ -416,6 +471,6 @@ private final class TestPorts: PortAvailabilityChecking {
     store.startCapture(.system)
     try await settle(store, power)
     #expect(store.portBlock?.report.results[.mixed] == .occupied)
-    #expect(checker.calls.withLock { $0 } == [7890, 8100])
+    #expect(checker.calls.withLock { $0 } == [8100])
     #expect(power.phase == .localOnly && acquisitions == 2)
 }

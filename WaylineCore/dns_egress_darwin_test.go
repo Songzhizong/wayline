@@ -40,14 +40,13 @@ func TestDNSExitGraphRotation(t *testing.T) {
 }
 
 func TestDNSExitChannelRevocation(t *testing.T) {
-	for _, side := range []string{"core", "resolver", "before-ready"} {
+	for _, side := range []string{"core", "resolver"} {
 		t.Run(side, func(t *testing.T) {
 			dnsTestDirectory(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			const id = "11111111-1111-4111-8111-111111111111"
-			ready := make(chan struct{})
-			l, lost, err := serveDNSExit(ctx, id, "v-test", ready, func() int { return 1 })
+			l, lost, err := serveDNSExit(ctx, id, "v-test", func() int { return 1 })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,21 +73,6 @@ func TestDNSExitChannelRevocation(t *testing.T) {
 			c := claim("v-test", true)
 			defer c.Close()
 			claim("v-test", false).Close()
-			select {
-			case <-ready:
-				t.Fatal("grant alone admitted queries")
-			default:
-			}
-			if side != "before-ready" {
-				if _, err := c.Write([]byte{1}); err != nil {
-					t.Fatal(err)
-				}
-				select {
-				case <-ready:
-				case <-time.After(time.Second):
-					t.Fatal("worker readiness not delivered")
-				}
-			}
 			if side == "core" {
 				cancel()
 				var b [1]byte
@@ -135,6 +119,27 @@ func TestDNSExitRetirement(t *testing.T) {
 				t.Fatal("retired exit reused")
 			}
 		})
+	}
+}
+
+func TestTUNPolicyRevokedDuringUpstream(t *testing.T) {
+	dnsTestDirectory(t)
+	var links dnsRelays
+	defer links.close()
+	if err := links.rotate(nil); err != nil {
+		t.Fatal(err)
+	}
+	exit := &dnsExit{index: 1, valid: func() bool { return true }}
+	var requests atomic.Int32
+	s := gatedDNSServer(t, "DoT", func() { exit.retired.Store(true) }, func(q *dns.Msg) *dns.Msg {
+		requests.Add(1)
+		return fixedDNS(q, []string{loopback}, 60)
+	})
+	c := dnsConfig{Version: links.version, egress: exit.forVersion(links.version), Servers: []dnsServer{s}}
+	q := new(dns.Msg).SetQuestion("test.example.org.", dns.TypeA)
+	reply, _ := c.upstream(t.Context(), q, dnsPlan{ids: []string{s.ID}, route: "direct"}, nil)
+	if reply != nil || !exit.retired.Load() || requests.Load() != 0 || !currentDNSVersion(links.version) {
+		t.Fatal("a valid graph must not override a revoked TUN grant")
 	}
 }
 

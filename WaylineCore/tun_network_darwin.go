@@ -11,13 +11,55 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/component/dialer"
-	tun "github.com/metacubex/sing-tun"
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
 
-// The separate DNS process pins one grant to a physical network. A device
-// may retain its name and index across a DHCP reconfiguration.
+// A changed unscoped IPv4 gateway is a new network even if macOS reuses
+// the same device. The controlled /32 never changes that default.
+func defaultGateway(index int) (netip.Addr, error) {
+	rib, err := route.FetchRIB(unix.AF_INET, route.RIBTypeRoute, 0)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	messages, err := route.ParseRIB(route.RIBTypeRoute, rib)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return physicalGateway(index, messages)
+}
+
+// More-specific capture routes must never become the original exit.
+// Require the original unscoped default to remain unique and usable.
+func physicalGateway(index int, messages []route.Message) (netip.Addr, error) {
+	if index <= 0 {
+		return netip.Addr{}, unavailable
+	}
+	var result netip.Addr
+	for _, msg := range messages {
+		r, ok := msg.(*route.RouteMessage)
+		if !ok || len(r.Addrs) <= unix.RTAX_NETMASK || r.Flags&unix.RTF_IFSCOPE != 0 {
+			continue
+		}
+		dst, ok := r.Addrs[unix.RTAX_DST].(*route.Inet4Addr)
+		mask, hasMask := r.Addrs[unix.RTAX_NETMASK].(*route.Inet4Addr)
+		if !ok || !hasMask || dst.IP != [4]byte{} || mask.IP != [4]byte{} {
+			continue
+		}
+		gw, ok := r.Addrs[unix.RTAX_GATEWAY].(*route.Inet4Addr)
+		if !ok || result.IsValid() || r.Index != index || r.Flags&(unix.RTF_UP|unix.RTF_GATEWAY) != unix.RTF_UP|unix.RTF_GATEWAY ||
+			r.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0 {
+			return netip.Addr{}, unavailable
+		}
+		result = netip.AddrFrom4(gw.IP)
+	}
+	if !result.IsGlobalUnicast() {
+		return netip.Addr{}, unavailable
+	}
+	return result, nil
+}
+
+// Fixed-route FD experiments only. Daily DNS uses the native Core grant.
 type tunNetwork struct {
 	index     int
 	name      string
@@ -142,15 +184,15 @@ func lockNativeTUN() (*os.File, error) {
 }
 
 // The Helper runs this after the supervised process exits unexpectedly. A
-// later session cannot publish its UUID until the reserved address and routes
-// are free, so its live interface is never attributed to the old process.
+// native utun FD is private to that process. Its death closes the FD. The
+// exclusive lock distinguishes a still-live owner from a later session.
 func verifyNativeSession(id string) bool {
 	if !singleTargetID.MatchString(id) {
 		return false
 	}
 	f, err := nativeLockFile(unix.O_RDONLY)
 	if err != nil {
-		return os.IsNotExist(err) && verifyNativeDetach(0)
+		return os.IsNotExist(err)
 	}
 	defer f.Close()
 	locked := unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB) == nil
@@ -162,164 +204,21 @@ func verifyNativeSession(id string) bool {
 	if current := string(token[:n]); current != id && singleTargetID.MatchString(current) {
 		return true
 	}
-	return locked && verifyNativeDetach(0)
+	return locked
 }
 
 var nativeTUNAddress = netip.MustParsePrefix("198.18.0.1/30")
 
-func nativeRoutes() ([]route.Message, error) {
-	rib, err := route.FetchRIB(unix.AF_UNSPEC, route.RIBTypeRoute, 0)
-	if err != nil {
-		return nil, err
+// Only the device returned by this listener belongs to this mount.
+func verifyNativeDetach(own net.Interface) bool {
+	if own.Index == 0 {
+		return true
 	}
-	return route.ParseRIB(route.RIBTypeRoute, rib)
-}
-
-// Read only. Use the ranges chosen by the linked version of sing-tun. macOS
-// adds its own flags and host routes; they are not a transaction journal.
-func nativePaths(rows []route.Message, own int) (int, string) {
-	opts := tun.Options{AutoRoute: true, Inet4Address: []netip.Prefix{nativeTUNAddress}}
-	ranges, err := opts.BuildAutoRouteRanges(false)
-	if err != nil || len(ranges) == 0 {
-		return 0, "preflight"
-	}
-	wanted := make(map[netip.Prefix]bool, len(ranges))
-	for _, p := range ranges {
-		wanted[p] = true
-	}
-	var exit int
-	for _, msg := range rows {
-		r, ok := msg.(*route.RouteMessage)
-		if !ok || len(r.Addrs) <= unix.RTAX_NETMASK || r.Flags&unix.RTF_UP == 0 ||
-			r.Flags&(unix.RTF_IFSCOPE|unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0 {
-			continue
-		}
-		if dst, ok := r.Addrs[unix.RTAX_DST].(*route.Inet6Addr); ok {
-			ip := netip.AddrFrom16(dst.IP)
-			// Scoped link-local defaults are common even without IPv6 service.
-			if ip.IsUnspecified() || (ip.IsGlobalUnicast() && !ip.IsPrivate()) {
-				return 0, "ipv6Path"
-			}
-			continue
-		}
-		dst, ok := r.Addrs[unix.RTAX_DST].(*route.Inet4Addr)
-		if !ok {
-			continue
-		}
-		bits := 32
-		if mask, ok := r.Addrs[unix.RTAX_NETMASK].(*route.Inet4Addr); ok {
-			bits, _ = net.IPMask(mask.IP[:]).Size()
-		}
-		ip := netip.AddrFrom4(dst.IP)
-		if ip.IsUnspecified() && bits == 0 {
-			exit = r.Index
-			continue
-		}
-		prefix := netip.PrefixFrom(ip, bits)
-		if own == 0 && prefix.Overlaps(nativeTUNAddress) {
-			return 0, "overlap"
-		}
-		if wanted[prefix] {
-			if own == 0 || r.Index != own {
-				return 0, "otherPath"
-			}
-			delete(wanted, prefix)
-			continue
-		}
-		// A static interface route can win longest-prefix lookup even
-		// without a gateway. Ignore local hosts, neighbors and clones.
-		if r.Index != own && r.Flags&(unix.RTF_GATEWAY|unix.RTF_STATIC) != 0 &&
-			r.Flags&(unix.RTF_WASCLONED|unix.RTF_LOCAL|unix.RTF_LLINFO) == 0 &&
-			(ip.IsUnspecified() || (ip.IsGlobalUnicast() && !ip.IsPrivate())) {
-			return 0, "otherPath"
-		}
-	}
-	if own > 0 && len(wanted) != 0 {
-		return 0, "missingRoute"
-	}
-	if _, err := physicalGateway(exit, rows); err != nil {
-		return 0, "defaultExit"
-	}
-	return exit, ""
-}
-
-func nativeExit(own int) (*net.Interface, string) {
-	rows, err := nativeRoutes()
-	if err != nil {
-		return nil, "tableRead"
-	}
-	index, failure := nativePaths(rows, own)
-	if failure != "" {
-		return nil, failure
-	}
-	if own == 0 && (!nativeDetached(rows, 0) || !nativeAddressFree()) {
-		return nil, "overlap"
-	}
-	dev, err := net.InterfaceByIndex(index)
-	if err != nil || dev.Flags&net.FlagUp == 0 || dev.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
-		strings.HasPrefix(dev.Name, "utun") {
-		return nil, "defaultExit"
-	}
-	if fixed := dialer.DefaultInterface.Load(); fixed != "" && fixed != dev.Name {
-		return nil, "guardExit"
-	}
-	if own > 0 {
-		finder := dialer.DefaultInterfaceFinder.Load()
-		if finder == nil || finder.FindInterfaceName(netip.IPv4Unspecified()) != dev.Name {
-			return nil, "exitChanged"
-		}
-	}
-	return dev, ""
-}
-
-func nativeAddressFree() bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, addr := range addrs {
-		if ip, ok := addr.(*net.IPNet); ok {
-			if a, ok := netip.AddrFromSlice(ip.IP); ok && nativeTUNAddress.Contains(a.Unmap()) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// utun detach runs asynchronously. Never remove a route or interface by
-// number, name or prefix. A failed New can have installed a subset of routes
-// without returning a device index, so also check the reserved gateway.
-func nativeDetached(rows []route.Message, own int) bool {
-	for _, msg := range rows {
-		r, ok := msg.(*route.RouteMessage)
-		if !ok || len(r.Addrs) <= unix.RTAX_GATEWAY || r.Flags&unix.RTF_UP == 0 {
-			continue
-		}
-		if own != 0 && r.Index == own {
-			return false
-		}
-		for _, key := range []int{unix.RTAX_DST, unix.RTAX_GATEWAY} {
-			if a, ok := r.Addrs[key].(*route.Inet4Addr); ok && nativeTUNAddress.Contains(netip.AddrFrom4(a.IP)) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func verifyNativeDetach(own int) bool {
 	until := time.Now().Add(1500 * time.Millisecond)
 	for {
-		rows, err := nativeRoutes()
-		if err == nil && nativeDetached(rows, own) && nativeAddressFree() {
-			if own == 0 {
-				return true
-			}
-			if devices, err := net.Interfaces(); err == nil &&
-				!slices.ContainsFunc(devices, func(d net.Interface) bool { return d.Index == own }) {
-				return true
-			}
+		if devices, err := net.Interfaces(); err == nil &&
+			!slices.ContainsFunc(devices, func(d net.Interface) bool { return d.Index == own.Index && d.Name == own.Name }) {
+			return true
 		}
 		if !time.Now().Before(until) {
 			return false

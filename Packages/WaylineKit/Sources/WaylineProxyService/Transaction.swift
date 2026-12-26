@@ -143,8 +143,17 @@ public final class ProxyTransaction {
                     guard let actual = try backend.read(id), let expected = entry.confirmed,
                           actual.equals(expected) else { throw Failure.changed }
                 }
-                guard Set(try backend.targets(record.plan)) == Set(record.services.keys) else { throw Failure.targetsChanged }
-                guard try backend.effective(record.plan) else { throw Failure.unavailable }
+                func checkTargets() throws {
+                    let targets = try backend.targets(record.plan)
+                    if targets.isEmpty && record.plan.reapply { throw Failure.offline }
+                    guard Set(targets) == Set(record.services.keys) else { throw Failure.targetsChanged }
+                }
+                try checkTargets()
+                guard try backend.effective(record.plan) else {
+                    // Publication can span the loss or switch of the primary service.
+                    try checkTargets()
+                    throw Failure.unavailable
+                }
             }
         }
     }

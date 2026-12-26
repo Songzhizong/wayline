@@ -31,9 +31,10 @@ private final class MenuAction: NSObject {
 
     // NSMenu normally delays the target action until selection feedback finishes.
     // Dispatch the same action on release and retain the native keyboard command.
-    func captureCommand(_ title: String, perform: @escaping @MainActor () -> Void) -> NSMenuItem {
+    func captureCommand(_ title: String, style: MenuCommandView.Style = .capture,
+                        perform: @escaping @MainActor () -> Void) -> NSMenuItem {
         let row = command(title, perform: perform)
-        row.view = MenuCommandView(title, style: .capture) { [weak row] in
+        row.view = MenuCommandView(title, style: style) { [weak row] in
             guard let row, row.isEnabled, let menu = row.menu else { return }
             menu.cancelTrackingWithoutAnimation()
             perform()
@@ -155,7 +156,7 @@ private final class BranchView: NSView {
 
 @MainActor
 final class MenuCommandView: NSView {
-    enum Style { case measurement, capture, rule }
+    enum Style { case measurement, capture, rule, dns }
     private let label = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let regionIcon: NSImageView?
@@ -164,6 +165,7 @@ final class MenuCommandView: NSView {
     private var pressed = false
     private let style: Style
     private var showsState: Bool { style != .measurement }
+    private var warning = false
 
     init(_ title: String, style: Style = .measurement, action: @escaping () -> Void) {
         regionIcon = style == .rule ? NSImageView() : nil
@@ -171,15 +173,15 @@ final class MenuCommandView: NSView {
         self.action = action
         let width: CGFloat = switch style {
         case .capture: 180
-        case .rule: 288
+        case .rule, .dns: 288
         case .measurement: 340
         }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 24))
         autoresizingMask = [.width]
         label.font = .menuFont(ofSize: 0)
-        detail.font = style == .rule ? label.font : .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        detail.font = style == .measurement ? .monospacedDigitSystemFont(ofSize: 11, weight: .regular) : label.font
         detail.alignment = .right
-        if style == .rule {
+        if style == .rule || style == .dns {
             regionIcon?.setAccessibilityElement(false)
             if let regionIcon { addSubview(regionIcon) }
             label.lineBreakMode = .byTruncatingMiddle
@@ -196,9 +198,9 @@ final class MenuCommandView: NSView {
 
     override func layout() {
         super.layout()
-        if style == .rule {
+        if style == .rule || style == .dns {
             // Leave room for the text field's horizontal insets before truncating.
-            let width = min(128, ceil(detail.intrinsicContentSize.width) + 6)
+            let width = min(style == .dns ? bounds.width - 152 : 128, ceil(detail.intrinsicContentSize.width) + 6)
             detail.frame = NSRect(x: bounds.width - width - 14, y: 3, width: width, height: 18)
             var start = detail.frame.minX
             if let regionIcon, regionIcon.image != nil {
@@ -220,7 +222,7 @@ final class MenuCommandView: NSView {
         enclosingMenuItem?.isEnabled = enabled
         setAccessibilityEnabled(enabled)
         setAccessibilityLabel(title + (value.isEmpty ? "" : "，" + value))
-        if style == .rule { needsLayout = true }
+        if style == .rule || style == .dns { needsLayout = true }
         needsDisplay = true
     }
 
@@ -234,10 +236,11 @@ final class MenuCommandView: NSView {
         needsLayout = true
     }
 
-    func syncState(_ value: String = "") {
+    func syncState(_ value: String = "", warning: Bool = false) {
         guard let item = enclosingMenuItem else { return }
+        self.warning = warning
         update(item.title, value, enabled: item.isEnabled)
-        setAccessibilityValue(item.state == .on ? 1 : 0)
+        setAccessibilityValue(item.state == .mixed ? 2 : item.state.rawValue)
         needsDisplay = true
     }
 
@@ -248,15 +251,16 @@ final class MenuCommandView: NSView {
             NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 0), xRadius: 6, yRadius: 6).fill()
         }
         label.textColor = selected ? .selectedMenuItemTextColor : enabled ? .labelColor : .disabledControlTextColor
-        if showsState, enclosingMenuItem?.state == .on {
-            let mark = NSAttributedString(string: "✓", attributes: [
+        if showsState, let state = enclosingMenuItem?.state, state != .off {
+            let mark = NSAttributedString(string: state == .mixed ? "–" : "✓", attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: label.textColor ?? .labelColor
             ])
             mark.draw(at: NSPoint(x: 12, y: floor((bounds.height - mark.size().height) / 2)))
         }
         regionIcon?.alphaValue = enabled ? 1 : 0.5
         regionIcon?.contentTintColor = selected ? .selectedMenuItemTextColor : .secondaryLabelColor
-        detail.textColor = selected ? .selectedMenuItemTextColor : enabled ? .secondaryLabelColor : .disabledControlTextColor
+        detail.textColor = selected ? .selectedMenuItemTextColor : warning ? .systemOrange :
+            enabled || style == .dns ? .secondaryLabelColor : .disabledControlTextColor
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }

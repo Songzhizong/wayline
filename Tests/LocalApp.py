@@ -18,6 +18,18 @@ with socket.socket() as reservation, socket.socket(type=socket.SOCK_DGRAM) as ud
         extra_udp.bind(extra.getsockname())
         second = extra.getsockname()[1]
 
+# Separate signed app processes, same endpoint. Only this parent owns the blocker.
+check = [sys.argv[1], '--local-runtime', '--check-bind', str(address[1])]
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    with socket.socket(type=kind) as blocker:
+        blocker.bind(address)
+        if kind == socket.SOCK_STREAM:
+            blocker.listen()
+        subprocess.run(check + ['--occupied'], timeout=45, check=True)
+for _ in range(2):
+    subprocess.run(check, timeout=45, check=True)
+print('PASS signed AppSession: external TCP and UDP conflicts, immediate relaunch on same port')
+
 def marker(name):
     assert select.select([app.stdout], [], [], 45)[0]
     line = app.stdout.readline()

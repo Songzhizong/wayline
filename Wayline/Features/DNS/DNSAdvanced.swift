@@ -5,15 +5,15 @@ extension DNSEditor {
     @ViewBuilder var advanced: some View {
         segments(String(localized: "高级设置"),$section,["保护与解析","VPN 与局域网","缓存与记录","TUN 与 Fake-IP"])
         switch section {
-        case "VPN 与局域网": vpn
-        case "缓存与记录": cache
-        case "TUN 与 Fake-IP": tun
+        case "VPN 与局域网": vpn.disabled(model.readOnly)
+        case "缓存与记录": cache.disabled(model.readOnly)
+        case "TUN 与 Fake-IP": tun.disabled(model.readOnly)
         default: protection
         }
     }
 
     var resetAction: AnyView? {
-        guard case .advanced = panel else { return nil }
+        guard case .advanced = panel, !model.readOnly else { return nil }
         return AnyView(Button(String(localized: "恢复本页默认值", table: "DNS"), systemImage: "arrow.counterclockwise") {
             reset()
         }.buttonStyle(.waylineGhost).controlSize(.small))
@@ -21,11 +21,15 @@ extension DNSEditor {
 
     @ViewBuilder private var protection: some View {
         DialogSection {
-            WaylineFormField(title: String(localized: "保护范围", table: "DNS"), inline: true) {
-                segments(String(localized: "保护范围", table: "DNS"), $draft.scope, ["off","core","system"], dnsScopes)
-                    .disabled(model.running || model.busy)
+            WaylineFormField(title: String(localized: "独立保护范围", table: "DNS"), inline: true) {
+                segments(String(localized: "独立保护范围", table: "DNS"), $draft.scope, ["core","system"], dnsScopes)
+                    .disabled(model.switchedOn || model.busy || model.readOnly)
             }
-            hint(String(localized: "整个系统使用 macOS 的默认解析路径，无需开启 TUN。自带 DNS 的应用可能绕过。切换范围前请先关闭保护。", table: "DNS"))
+            if model.readOnly {
+                hint(String(localized: "这里显示保存的偏好。TUN 使用真实 IP，遵循 IPv6 解析偏好，不受独立保护范围影响。", table: "DNS"))
+            } else {
+                hint(String(localized: "整个系统使用 macOS 的默认解析路径，无需开启 TUN。自带 DNS 的应用可能绕过。切换范围前请先关闭保护。", table: "DNS"))
+            }
         }
         DialogSection(title: String(localized: "解析与回退", table: "DNS")) {
             let strategy = String(localized: "解析策略", table: "DNS")
@@ -36,7 +40,7 @@ extension DNSEditor {
             Toggle(String(localized: "允许 IPv6 解析", table: "DNS"), isOn: $draft.ipv6).waylineSwitch(fillsWidth: true)
             serverPicker(String(localized: "解析失败时", table: "DNS"), $draft.fallback, empty: String(localized: "返回失败", table: "DNS"))
             plaintext
-        }
+        }.disabled(model.readOnly)
         Button(String(localized: "查看 VPN 分域保护", table: "DNS"), systemImage: "checkmark.shield") {
             section = "VPN 与局域网"
         }.buttonStyle(.waylineGhost)
@@ -54,7 +58,7 @@ extension DNSEditor {
         case "TUN 与 Fake-IP":
             draft.fake = false; draft.pool = base.pool; draft.persist = true; draft.exceptions = base.exceptions
         default:
-            if !model.running { draft.scope = base.scope }
+            if !model.switchedOn { draft.scope = base.scope }
             draft.strategy = base.strategy; draft.ipv6 = true; draft.fallback = ""; draft.plaintext = false
         }
     }
@@ -68,7 +72,7 @@ extension DNSEditor {
                 Label(String(localized: "内网域名保护", table: "DNS"),systemImage:"checkmark.shield").font(theme.fonts.section)
                 Spacer()
                 Button("重新检测", systemImage: "arrow.clockwise") { model.refresh() }
-                    .buttonStyle(.waylineGhost).disabled(model.running || model.busy || model.preview)
+                    .buttonStyle(.waylineGhost).disabled(model.switchedOn || model.busy || model.preview)
             }
             let state = model.network
             if state.conflict { WaylineNotice(String(localized: "存在默认 DNS 冲突，Wayline 将暂停保护，保留系统原有设置。", table: "DNS")) }
@@ -92,11 +96,13 @@ extension DNSEditor {
             HStack {
                 Label(String(localized: "DNS 缓存", table: "DNS"), systemImage: "internaldrive").font(theme.fonts.section)
                 Spacer()
-                Button(String(localized: "清空缓存", table: "DNS"),systemImage:"trash") { model.clear() }.buttonStyle(.waylineGhost).disabled(!model.running)
+                Button(String(localized: "清空缓存", table: "DNS"),systemImage:"trash") { model.clear() }.buttonStyle(.waylineGhost).disabled(!model.hasStatistics)
             }
             Toggle(String(localized: "启用缓存", table: "DNS"),isOn:$draft.cache).waylineSwitch(fillsWidth: true)
             let capacity = max(1, draft.capacity)
-            VStack(spacing: theme.metrics.small) {
+            if model.readOnly {
+                hint(String(localized: "TUN 会话统计暂不可用", table: "DNS"))
+            } else if model.hasStatistics {
                 HStack {
                     Text("已用 \(model.size) 条", tableName: "DNS").monospacedDigit()
                     Spacer()
@@ -120,17 +126,21 @@ extension DNSEditor {
             HStack {
                 Label("查询记录", systemImage: "clock").font(theme.fonts.section)
                 Spacer()
-                Button(String(localized: "清空记录", table: "DNS"),systemImage:"trash") { model.erase() }.buttonStyle(.waylineGhost).disabled(model.records.isEmpty)
+                Button(String(localized: "清空记录", table: "DNS"),systemImage:"trash") { model.erase() }.buttonStyle(.waylineGhost).disabled(model.currentRecords.isEmpty)
             }
             Toggle(String(localized: "记录 DNS 查询", table: "DNS"),isOn:$draft.record).waylineSwitch(fillsWidth: true)
             setting(String(localized: "保留时长", table: "DNS")) {
                 WaylinePicker(title:String(localized: "保留时长", table: "DNS"),selection:$draft.retention,choices:[(0,String(localized: "仅本次会话")),(900,String(localized: "15 分钟")),(3600,String(localized: "1 小时")),(86400,String(localized: "24 小时"))], style: .compact)
             }
-            hint(String(localized: "已记录 \(model.records.count) 条。最多保留 2,000 条，域名和 IP 只在内存中，关闭记录或退出时清除。", table: "DNS"))
+            if model.readOnly {
+                hint(String(localized: "TUN 会话查询记录暂不可用", table: "DNS"))
+            } else {
+                hint(String(localized: "已记录 \(model.currentRecords.count) 条。最多保留 2,000 条，域名和 IP 只在内存中，停止保护、关闭记录或退出时清除。", table: "DNS"))
+            }
         }
     }
     @ViewBuilder private var tun: some View {
-        WaylineNotice(String(localized: "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。", table: "DNS"), kind: .info)
+        WaylineNotice(String(localized: "TUN 目前仅支持真实 IP。Fake-IP 预设尚不可用，开启 TUN 前请关闭 Fake-IP。", table: "DNS"), kind: .info)
         DialogSection {
             Toggle(String(localized: "在 TUN 中使用 Fake-IP", table: "DNS"),isOn:$draft.fake).waylineSwitch(fillsWidth: true)
             let pool = String(localized: "IPv4 地址池", table: "DNS")

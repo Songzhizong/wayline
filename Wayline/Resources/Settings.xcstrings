@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "断网时保留已开启的系统代理和 TUN 开关。网络恢复后自动重试，手动关闭可取消。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxy and TUN stay switched on while offline. Wayline retries when the network returns. Turn either off to cancel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断网时保留已开启的系统代理和 TUN 开关。网络恢复后自动重试，手动关闭可取消。"
+          }
+        }
+      }
+    },
     "\n\n仍可保存这些设置。所有已启用端口通过检测后才能启动代理。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2897,19 +2914,19 @@
         }
       }
     },
-    "切换网络时重新应用" : {
+    "网络恢复或切换时自动重新接管" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Re-apply when switching networks"
+            "value" : "Reconnect automatically when the network returns or changes"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切换网络时重新应用"
+            "value" : "网络恢复或切换时自动重新接管"
           }
         }
       }
@@ -13094,53 +13111,36 @@
         }
       }
     },
-    "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。" : {
+    "恢复上次正常退出时的本地代理、系统代理和 TUN 开关状态。异常退出后暂停恢复一次。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Basic TUN supports IPv4 with default settings. It resolves captured port 53 queries within the session and sniffs domains on common web ports. System DNS stays unchanged."
+            "value" : "Restore the local proxy, system proxy, and TUN states after a clean exit. Skip restoration once after an unexpected exit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。"
+            "value" : "恢复上次正常退出时的本地代理、系统代理和 TUN 开关状态。异常退出后暂停恢复一次。"
           }
         }
       }
     },
-    "恢复上次正常退出时的系统代理或本地代理。TUN 需要手动开启。异常退出后暂停恢复一次。" : {
+    "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 和 IPv6 流量。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restore the system or local proxy after a clean exit. Start TUN manually. Skip restoration once after an unexpected exit."
+            "value" : "System Proxy affects apps that use the system settings. TUN can capture IPv4 and IPv6 traffic."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢复上次正常退出时的系统代理或本地代理。TUN 需要手动开启。异常退出后暂停恢复一次。"
-          }
-        }
-      }
-    },
-    "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 流量。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System Proxy affects apps that use the system settings. TUN can capture IPv4 traffic."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 流量。"
+            "value" : "系统代理仅影响遵循系统设置的应用。TUN 可接管 IPv4 和 IPv6 流量。"
           }
         }
       }
@@ -13192,6 +13192,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在托管本地代理。移除服务前请先停止代理。"
+          }
+        }
+      }
+    },
+    "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic TUN captures IPv4 and IPv6 by default. Disabling IPv6 in the core leaves IPv6 traffic outside TUN. More specific VPN routes may take precedence. It temporarily registers system DNS and leaves saved network service settings intact. Port 53 queries entering TUN use session DNS. Domain sniffing is enabled on common web ports."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。"
           }
         }
       }

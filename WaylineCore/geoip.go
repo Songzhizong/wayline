@@ -40,23 +40,6 @@ func countryRules(n *yaml.Node) (required, valid bool) {
 	return required, true
 }
 
-// All three rule locations share the same verified, read-only MMDB.
-func countryNeeds(root *yaml.Node) bool {
-	required, _ := countryRules(field(root, "rules"))
-	for _, section := range []string{"sub-rules", "rule-providers"} {
-		children := field(root, section).Content
-		for i := 1; i < len(children); i += 2 {
-			rows := children[i]
-			if section == "rule-providers" {
-				rows = field(rows, "payload")
-			}
-			need, _ := countryRules(rows)
-			required = required || need
-		}
-	}
-	return required
-}
-
 func validateCountry(data []byte) error {
 	db, err := maxmind.FromBytes(data)
 	if err != nil {
@@ -143,24 +126,43 @@ func validateCountry(data []byte) error {
 	return nil
 }
 
-func prepareCountry(digest string) error {
+// TestBundledCountry checks the complete database against this pin. It lives
+// in the signed Core, independent of the supplied digest and user files.
+// Any other release (including downloaded updates) needs full validation.
+const validatedCountrySHA256 = "83d74f5ddede7aa8a842e4025318f5428e06db969593a9210b92c80b17c09c1d"
+
+func readCountry(digest string) ([]byte, error) {
 	hash, err := hex.DecodeString(digest)
 	if err != nil || len(hash) != sha256.Size {
-		return invalidDatabase
+		return nil, invalidDatabase
 	}
 	f, err := os.OpenFile("country.snapshot", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return invalidDatabase
+		return nil, invalidDatabase
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 32<<20 {
-		return invalidDatabase
+		return nil, invalidDatabase
 	}
-	data, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
+	data := make([]byte, info.Size()+1)
+	n, err := io.ReadFull(f, data)
+	if err != io.ErrUnexpectedEOF || int64(n) != info.Size() {
+		return nil, invalidDatabase
+	}
+	data = data[:n]
 	sum := sha256.Sum256(data)
-	if err != nil || int64(len(data)) != info.Size() || !slices.Equal(hash, sum[:]) || validateCountry(data) != nil {
-		return invalidDatabase
+	if !slices.Equal(hash, sum[:]) || (digest != validatedCountrySHA256 && validateCountry(data) != nil) {
+		return nil, invalidDatabase
+	}
+	return data, nil
+}
+
+// Only rule compilation calls Mihomo's InitGeoIP, which requires an MMDB file.
+func prepareCountry(digest string) error {
+	data, err := readCountry(digest)
+	if err != nil {
+		return err
 	}
 	path := filepath.Join(C.Path.HomeDir(), "geoip.metadb")
 	if C.Path.MMDB() != path {

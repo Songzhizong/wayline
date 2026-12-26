@@ -75,7 +75,7 @@ Swift 6.2 及以上使用 Swift Testing 独立进程验证子进程启动期间�
 - [MihomoCompiler](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 接收组合结果、对应来源文档、个人库、已保存设置、本次目标和按需提供的认证信息（与当前 credentialID 配对）。候选 YAML 含敏感值，仅保留在内存。通过 `rules` 和 `subrules` 反查来源，配置行索引再查 `sourcePositions` 获取覆写区块及原始偏移。映射只适用于同一候选版本。
 - 集合与规则集按[配置兼容性](local-runtime.md#配置兼容性)准备，离线检查禁用下载和文件引用。MRS、未准备的地理库、无法解析的筛选及显式 DNS 劫持仍受限。TUN 自动 DNS 目前显式清空劫持列表。系统代理例外留给系统层。
 - 个人代理规则、本地和覆写规则指定的代理、显式跨来源绑定及代理兜底生成防止 UDP 跳过指定出口的拒绝保护。保留普通订阅自身的匹配语义。无法保证指定出口保护的子规则会阻止编译。集合展开后默认成员重名时要求按身份手选。真实流量、DNS 及接口行为仍需单独实测。
-- [CoreChecker](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreChecker.swift) 在私有目录创建程序副本，对照调用方提供的可信摘要核验该副本。系统 `sandbox-exec` 禁网、禁止读取用户主目录并限制文件写入，随后运行一次 `WaylineCore check`。缺少隔离能力时检查失败。标准输入仅接收候选 YAML，标准输出为版本化 JSON。单独手动执行 Go 命令不包含外层系统沙箱，验收请使用上述脚本。Go 侧要求主规则唯一末尾 MATCH、代理兜底前配套的 UDP 目标与拒绝规则，以及组的显式安全空组回退。校验结果不代表已经运行或出口可用。
+- [CoreChecker](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreChecker.swift) 校验主内核候选、查询地区或验证国家数据库时，优先使用已安装的受保护程序。每次核对固定路径、属主、权限和应用内置的 SHA-256 摘要。未安装或不匹配时，在私有目录创建随包程序的副本并核对摘要。两条路径都以普通用户身份使用独立工作目录，通过系统 `sandbox-exec` 禁网、禁止读取用户主目录并限制文件写入，随后运行一次 `WaylineCore check` 或 `WaylineCore countries`。缺少隔离能力时检查失败。标准输入分别接收候选 YAML 或地址列表，标准输出为版本化 JSON。单独手动执行 Go 命令不包含外层系统沙箱，验收请使用上述脚本。Go 侧要求主规则唯一末尾 MATCH、代理兜底前配套的 UDP 目标与拒绝规则，以及组的显式安全空组回退。校验结果不代表已经运行或出口可用。
 
 ## Xcode
 

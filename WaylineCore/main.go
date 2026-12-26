@@ -132,18 +132,16 @@ func run(response *result) *diagnostic {
 	if err != nil || len(data) == 0 || len(data) > limit {
 		return &diagnostic{Code: "invalid_input"}
 	}
-	dir, err := os.MkdirTemp("", "wayline-check-")
-	if err != nil {
-		return &diagnostic{Code: "workspace_failed"}
-	}
-	defer os.RemoveAll(dir)
-	C.SetHomeDir(dir)
 	if os.Args[1] == "countries" {
 		var addresses []string
-		if json.Unmarshal(data, &addresses) != nil || len(addresses) > 4096 ||
-			prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
+		if json.Unmarshal(data, &addresses) != nil || len(addresses) > 4096 {
 			return &diagnostic{Code: "invalid_input"}
 		}
+		snapshot, err := readCountry(os.Getenv("WAYLINE_COUNTRY_SHA256"))
+		if err != nil {
+			return &diagnostic{Code: "invalid_input"}
+		}
+		mmdb.LoadFromBytes(snapshot)
 		db := mmdb.IPInstance()
 		for _, address := range addresses {
 			ip := net.ParseIP(address)
@@ -160,5 +158,11 @@ func run(response *result) *diagnostic {
 		}
 		return nil
 	}
+	dir, err := os.MkdirTemp("", "wayline-check-")
+	if err != nil {
+		return &diagnostic{Code: "workspace_failed"}
+	}
+	defer os.RemoveAll(dir)
+	C.SetHomeDir(dir)
 	return check(data)
 }

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
@@ -26,6 +27,7 @@ import (
 type sessionDNS struct {
 	*mdns.ResolverEnhancer
 	service  *mdns.Service
+	policy   atomic.Pointer[dnsEngine]
 	ready    <-chan struct{}
 	lifetime context.Context
 }
@@ -37,8 +39,8 @@ type tunResolver struct {
 var dailyResolver = tunResolver{ResolverEnhancer: mdns.NewEnhancer(mdns.EnhancerConfig{})}
 
 func (r *tunResolver) begin(upstream resolver.Resolver, ready <-chan struct{}, lifetime context.Context) {
-	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping})
-	r.current.Store(&sessionDNS{mapper, mdns.NewService(upstream, mapper), ready, lifetime})
+	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping, IPv6: true})
+	r.current.Store(&sessionDNS{ResolverEnhancer: mapper, service: mdns.NewService(upstream, mapper), ready: ready, lifetime: lifetime})
 }
 
 func (r *tunResolver) MappingEnabled() bool { return r.current.Load() != nil }
@@ -55,8 +57,8 @@ func (r *tunResolver) InsertHostByIP(ip netip.Addr, host string) {
 }
 func (r *tunResolver) ServeMsg(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
 	if d := r.current.Load(); d != nil {
-		// Native registration can deliver queries before the worker has
-		// opened its rule socket. Share Mihomo's relay deadline, never retry.
+		// Native registration can deliver queries before the app has
+		// confirmed the mounted network. Share Mihomo's relay deadline, never retry.
 		if d.ready != nil {
 			select {
 			case <-ctx.Done():
@@ -81,59 +83,69 @@ type dailyAttachment struct {
 	ingress  tunIngress
 	stack    *sing_tun.Listener
 	lock     *os.File
-	device   int
+	device   net.Interface
 	exit     int
-	listener *net.UnixListener
 	lifetime context.Context
 	ready    chan struct{}
 	cancel   context.CancelFunc
 	stopped  chan struct{}
 }
 
-func nativeTUNOptions() lc.Tun {
+func nativeTUNOptions(ipv6 bool) lc.Tun {
 	defaults := config.DefaultRawConfig().Tun
-	return lc.Tun{
+	opts := lc.Tun{
 		Enable: true, AutoRoute: true, AutoDetectInterface: true,
 		Stack: defaults.Stack, RecvMsgX: defaults.RecvMsgX, SendMsgX: defaults.SendMsgX,
 		ProcessorsPerChannel: defaults.ProcessorsPerChannel,
 		MTU:                  1500, Inet4Address: []netip.Prefix{nativeTUNAddress},
 		DNSMode: tun.DNSModeNative, DNSHijack: []string{"any:53"},
 	}
+	if ipv6 {
+		opts.Inet6Address = defaults.Inet6Address
+	}
+	return opts
 }
 
-// Explicit interface constraints take priority over automatic detection.
-// A previously absent utunN can become this listener on the next mount.
-func (cfg *runtimePlan) permitsNativeTUN() bool {
-	if strings.HasPrefix(cfg.General.Interface, "utun") {
-		return false
+// Only an explicit binding to this listener bypasses native loop prevention.
+func (cfg *runtimePlan) usesTUNDevice(name string) bool {
+	if cfg.General.Interface == name {
+		return true
 	}
 	for _, p := range cfg.Proxies {
-		if strings.HasPrefix(p.ProxyInfo().Interface, "utun") {
-			return false
+		if p.ProxyInfo().Interface == name {
+			return true
 		}
 	}
 	for _, provider := range cfg.Providers {
 		for _, p := range provider.Proxies() {
-			if strings.HasPrefix(p.ProxyInfo().Interface, "utun") {
-				return false
+			if p.ProxyInfo().Interface == name {
+				return true
 			}
 		}
 	}
-	return true
+	return false
 }
 
 func (rt *localRuntime) permitsTUNReload(next *runtimePlan) bool {
-	return rt.tunSession == "" || (rt.managed && rt.daily != nil && next.permitsNativeTUN())
+	if rt.tunSession == "" {
+		return true
+	}
+	if !rt.managed || rt.daily == nil {
+		return false
+	}
+	return next == rt.active || !next.usesTUNDevice(rt.daily.device.Name)
 }
 
 func (rt *localRuntime) retireTUNGraph() {
 	if d := rt.daily; d != nil {
 		d.ingress.retire()
+		retireSessionDNS()
 	}
 }
 
 func (rt *localRuntime) advanceTUNGraph() {
 	if d := rt.daily; d != nil {
+		d.ready = make(chan struct{})
 		dailyResolver.begin(resolver.DefaultResolver, d.ready, d.lifetime)
 		d.ingress.graph.Store(&tunGraph{id: rt.tunSession, epoch: rt.generation})
 	}
@@ -150,7 +162,7 @@ func nativeListenerFailure(err error) string {
 		switch call.Syscall {
 		case "IoctlCtlInfo", "Connect":
 			return string(issue("stack", "openDevice", 0, err))
-		case "SIOCAIFADDR", "IoctlSetIfreqMTU", "SetNonblock", "SetsockoptInt UTUN_OPT_MAX_PENDING_PACKETS":
+		case "SIOCAIFADDR", "SIOCAIFADDR_IN6", "IoctlSetIfreqMTU", "SetNonblock", "SetsockoptInt UTUN_OPT_MAX_PENDING_PACKETS":
 			return string(issue("stack", "setupDevice", 0, err))
 		}
 	}
@@ -164,16 +176,12 @@ func nativeListenerFailure(err error) string {
 
 // Only this object owns the listener. The normal Mihomo executor continues
 // to see TUN disabled and never recreates the stack during graph changes.
-func (d *dailyAttachment) open(id string) string {
+func (d *dailyAttachment) open(id string, ipv6 bool) string {
 	lock, err := lockNativeTUN()
 	if err != nil {
 		return "conflict"
 	}
-	before, failure := nativeExit(0)
-	if failure != "" {
-		lock.Close()
-		return failure
-	}
+	opts := nativeTUNOptions(ipv6)
 	if !managedGrant(id) {
 		lock.Close()
 		return "leaseLost"
@@ -183,9 +191,8 @@ func (d *dailyAttachment) open(id string) string {
 		return "journal"
 	}
 	d.lock = lock
-	d.exit = before.Index
 	dailyResolver.begin(resolver.DefaultResolver, d.ready, d.lifetime)
-	d.stack, err = sing_tun.New(nativeTUNOptions(), &d.ingress)
+	d.stack, err = sing_tun.New(opts, &d.ingress)
 	if err != nil {
 		return nativeListenerFailure(err)
 	}
@@ -194,49 +201,31 @@ func (d *dailyAttachment) open(id string) string {
 	if err != nil || dev.Index <= 0 || !strings.HasPrefix(name, "utun") {
 		return "deviceCheck"
 	}
-	d.device = dev.Index
-	if failure := d.checkPath(); failure != "" {
-		return failure
+	d.device = *dev
+	// Bind direct DNS sockets to the physical uplink selected by Mihomo.
+	finder := dialer.DefaultInterfaceFinder.Load()
+	if finder == nil {
+		return "defaultExit"
 	}
-	probe, problem := openHealth(d.ingress.nativeTunnel, name)
-	if problem != "" {
-		return string(problem)
+	exit, err := net.InterfaceByName(finder.FindInterfaceName(netip.IPv4Unspecified()))
+	if err != nil || exit.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+		return "defaultExit"
 	}
-	d.ingress.probe.Store(probe)
-	return string(probe.check())
-}
-
-func (d *dailyAttachment) checkPath() string {
-	exit, failure := nativeExit(d.device)
-	if failure != "" {
-		return failure
-	}
-	if exit.Index != d.exit {
-		return "exitChanged"
-	}
+	d.exit = exit.Index
 	return ""
 }
 
-func (d *dailyAttachment) watch(ctx context.Context, id string, dnsLost <-chan struct{}) {
+func (d *dailyAttachment) watch(ctx context.Context, id string) {
 	defer close(d.stopped)
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	check := time.Now().Add(2 * time.Second)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-dnsLost:
-			return
-		case now := <-tick.C:
+		case <-tick.C:
 			if !managedGrant(id) {
 				return
-			}
-			if !now.Before(check) {
-				if d.checkPath() != "" || d.ingress.probe.Load().check() != "" {
-					return
-				}
-				check = now.Add(2 * time.Second)
 			}
 		}
 	}
@@ -244,14 +233,9 @@ func (d *dailyAttachment) watch(ctx context.Context, id string, dnsLost <-chan s
 
 func (d *dailyAttachment) close() string {
 	d.ingress.retire()
+	retireSessionDNS()
 	if d.cancel != nil {
 		d.cancel()
-	}
-	if d.listener != nil {
-		d.listener.Close()
-	}
-	if probe := d.ingress.probe.Load(); probe != nil {
-		probe.socket.Close()
 	}
 	if d.stopped != nil {
 		<-d.stopped
@@ -288,27 +272,17 @@ func (rt *localRuntime) mountDaily(id string) (status int, reason string) {
 			dailyResolver.current.Store(nil)
 		}
 	}()
-	if !rt.active.permitsNativeTUN() {
-		return 503, "guardExit"
-	}
 	inner, ok := rt.Tunnel.(nativeTunnel)
 	if !ok {
 		return 503, "stackCheck"
 	}
 	d.ingress.nativeTunnel = inner
-	if failure := d.open(id); failure != "" {
+	if failure := d.open(id, rt.active.General.IPv6); failure != "" {
 		return 503, failure
 	}
-	l, lost, err := serveDNSExit(ctx, id, rt.dnsLinks.version, d.ready, func() int {
-		if !managedGrant(id) {
-			return 0
-		}
-		return d.exit
-	})
-	if err != nil {
-		return 503, "grantDNS"
+	if rt.active.usesTUNDevice(d.device.Name) {
+		return 503, "guardExit"
 	}
-	d.listener = l
 	if !managedGrant(id) {
 		return 503, "leaseLost"
 	}
@@ -316,7 +290,7 @@ func (rt *localRuntime) mountDaily(id string) (status int, reason string) {
 	d.stopped = make(chan struct{})
 	rt.daily, rt.tunSession = d, id
 	go func() {
-		d.watch(ctx, id, lost)
+		d.watch(ctx, id)
 		rt.gate.Lock()
 		defer rt.gate.Unlock()
 		if rt.daily == d {
@@ -338,4 +312,46 @@ func (rt *localRuntime) unmountDaily() string {
 		return failure
 	}
 	return ""
+}
+
+type tunDNSPolicy struct {
+	Session, Version string
+	Config           *dnsConfig
+	Network          *dnsNetwork
+	Routes           map[string]string
+}
+
+// Called under rt.gate after the app has checked the mounted DNS registration.
+// Never replace Mihomo's process-wide resolvers while the tunnel is running.
+func (rt *localRuntime) installTUNDNS(cmd tunDNSPolicy) int {
+	id := cmd.Session
+	d, session := rt.daily, dailyResolver.current.Load()
+	if d == nil || session == nil || id != rt.tunSession || !managedGrant(id) ||
+		cmd.Version == "" || cmd.Version != rt.dnsLinks.version || session.policy.Load() != nil {
+		return 409
+	}
+	if cmd.Config == nil || cmd.Network == nil || cmd.Network.Conflict || cmd.Routes == nil || d.exit <= 0 {
+		return 400
+	}
+	cfg := cmd.Config
+	cfg.Version, cfg.Network, cfg.Routes = cmd.Version, *cmd.Network, cmd.Routes
+	cfg.pool = &dohPool{}
+	cfg.proxies = rt.dnsLinks.proxies
+	engine := newDNS()
+	cfg.egress = &dnsExit{index: d.exit, valid: func() bool {
+		return session.policy.Load() == engine && session.lifetime.Err() == nil
+	}}
+	engine.install(cfg)
+	session.policy.Store(engine)
+	close(d.ready)
+	return 204
+}
+
+func retireSessionDNS() {
+	if s := dailyResolver.current.Load(); s != nil {
+		if e := s.policy.Swap(nil); e != nil {
+			e.pending.cancel()
+			e.cfg.pool.close()
+		}
+	}
 }

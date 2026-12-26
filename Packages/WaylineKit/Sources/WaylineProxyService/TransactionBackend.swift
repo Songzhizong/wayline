@@ -26,5 +26,5 @@ public struct ProxySnapshot {
 }
 
 public enum ProxyTransactionError: Error {
-    case conflict, busy, journal, unavailable, changed, targetsChanged, recovery
+    case conflict, busy, journal, unavailable, changed, targetsChanged, offline, recovery
 }

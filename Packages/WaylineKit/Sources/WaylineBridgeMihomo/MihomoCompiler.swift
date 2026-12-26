@@ -14,13 +14,19 @@ enum YAML {
 
     static let byteLimit = 16 * 1024 * 1024
 
+    static let invalid = CompilationDiagnostic("invalid_yaml", String(localized: "运行资源格式无效、字段重复或超出安全限制。", table: "Runtime"))
+
     static func parse(_ text: String) throws -> Node {
-        let invalid = CompilationDiagnostic("invalid_yaml", String(localized: "运行资源格式无效、字段重复或超出安全限制。", table: "Runtime"))
         // Yams stores weak anchors on nodes. Retain the parser until validation
         // finishes so aliases cannot silently become repeated subtrees.
         guard text.utf8.count <= byteLimit, let parser = try? Yams.Parser(yaml: text),
               let root = try? parser.singleRoot() else { throw invalid }
         defer { withExtendedLifetime(parser) {} }
+        try validate(root)
+        return root
+    }
+
+    static func validate(_ root: Node) throws {
         func validate(_ node: Node, depth: Int) throws {
             guard depth <= 64, node.anchor == nil else { throw invalid }
             switch node {
@@ -39,7 +45,6 @@ enum YAML {
             }
         }
         try validate(root, depth: 0)
-        return root
     }
 }
 
@@ -62,6 +67,11 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
     let country: CountrySnapshot?
     let names: RuntimeNames
     let pins: [String: String]
+    struct Selection: Sendable {
+        let base: Data
+        let group, member: String
+    }
+    let selection: Selection?
     struct DialerEndpoint: Sendable {
         let id, relay, host: String
         let port: Int
@@ -89,9 +99,9 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
 }
 
 enum MihomoCompiler {
-    static func compile(_ input: RuntimeConfiguration, measurement: Bool = false, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
+    static func compile(_ input: RuntimeConfiguration, measurement: Bool = false, previous: MihomoCompilation? = nil, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
         do {
-            return try build(input, measurement: measurement, loadCountry: loadCountry)
+            return try build(input, measurement: measurement, previous: previous, loadCountry: loadCountry)
         } catch let issue as CompilationDiagnostic {
             throw issue
         } catch is CancellationError {
@@ -102,7 +112,7 @@ enum MihomoCompiler {
         }
     }
 
-    private static func build(_ input: RuntimeConfiguration, measurement: Bool, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
+    private static func build(_ input: RuntimeConfiguration, measurement: Bool, previous: MihomoCompilation?, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
         try Task.checkCancellation()
         let plan = input.configuration
         let stale = CompilationDiagnostic("stale", String(localized: "配置来源或个人库已变更，请重新组合。", table: "Runtime"))
@@ -137,9 +147,11 @@ enum MihomoCompiler {
         for section in [proxies.fields, routes.fields] {
             try fields.merge(section) { _, _ in throw CompilationDiagnostic("duplicate_section", String(localized: "运行配置区块冲突。", table: "Runtime")) }
         }
-        let text = try Yams.serialize(node: YAML.map(fields), width: -1, allowUnicode: true, sortKeys: true)
-        let root = try YAML.parse(text)
+        let root = YAML.map(fields)
+        try YAML.validate(root)
         try audit(root, count: routes.rules.count)
+        let text = try Yams.serialize(node: root, width: -1, allowUnicode: true, sortKeys: true)
+        guard text.utf8.count <= YAML.byteLimit else { throw YAML.invalid }
         try Task.checkCancellation()
         let yaml = Data(text.utf8)
         let revision = CompilationRevision(sources: plan.versions, providers: providerDigests, library: plan.libraryRevision, rules: plan.ruleRevision,
@@ -189,8 +201,23 @@ enum MihomoCompiler {
                   let name = proxy["name"]?.string, let id = names.reverse[name]?.first else { return nil }
             return .init(id: id, relay: relay, host: host, port: port)
         }
+        // Reverse a single pin on the already audited tree. Only an exact match
+        // with the running bytes can bypass a separate offline compilation.
+        var selection: MihomoCompilation.Selection?
+        if let previous, previous.country?.digest == country?.digest, previous.pins != pins {
+            let changes = pins.filter { previous.pins[$0.key] != $0.value }
+            if changes.count == 1, let (group, member) = changes.first, let old = previous.pins[group],
+               let index = root["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }) {
+                var restored = root
+                restored["proxy-groups"]?[index]?["default-selected"] = YAML.string(old)
+                if let encoded = try? Yams.serialize(node: restored, width: -1, allowUnicode: true, sortKeys: true),
+                   previous.yaml.elementsEqual(encoded.utf8) {
+                    selection = .init(base: previous.revision.contentDigest, group: group, member: member)
+                }
+            }
+        }
         names.hideHealthDependencies(plan.healthOnly)
-        return .init(yaml: yaml, country: country, names: names, pins: pins, dialerEndpoints: endpoints,
+        return .init(yaml: yaml, country: country, names: names, pins: pins, selection: selection, dialerEndpoints: endpoints,
                      rules: routes.rules, subrules: routes.subrules,
                      sourcePositions: positions, providerPositions: providerPositions, subrulePositions: subrulePositions,
                      revision: revision, warnings: warnings)

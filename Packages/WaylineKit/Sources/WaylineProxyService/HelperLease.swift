@@ -51,6 +51,7 @@ public final class HelperLease: @unchecked Sendable {
                 try body()
                 return 0
             } catch {
+                if case HelperFailure.waitingForNetwork = error { return HelperFailure.waitingForNetwork.rawValue }
                 let code = failure(error).rawValue
                 log.error("Lease request failed with code \(code, privacy: .public)")
                 return code
@@ -105,12 +106,17 @@ public final class HelperLease: @unchecked Sendable {
 
     private func check(renew: Bool, network: Bool) throws {
         guard let lease = active else { throw HelperFailure.expired }
+        var offline = false
         do {
             guard now() < lease.until else { throw HelperFailure.expired }
             guard owns(lease.plan) else { throw HelperFailure.identity }
             if renew || network {
                 do {
                     try transaction.verify(session: lease.id)
+                } catch ProxyTransactionError.offline {
+                    // The saved settings still match. Keep checking ownership and
+                    // the journal while there is no primary to publish them on.
+                    offline = true
                 } catch ProxyTransactionError.targetsChanged where lease.plan.reapply {
                     try transaction.recover()
                     guard owns(lease.plan) else { throw HelperFailure.identity }
@@ -123,6 +129,7 @@ public final class HelperLease: @unchecked Sendable {
             try recover()
             throw error
         }
+        if renew && offline { throw HelperFailure.waitingForNetwork }
     }
 
     public func verify(_ id: UUID) -> Int {

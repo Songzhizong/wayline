@@ -6,21 +6,24 @@ import WaylineDomain
 public struct DNSMeasurement: Sendable {
     let routes: DNSRoutes
     let directory: String?
+    private let protectedCore: ProtectedCore?
     public let close: @Sendable () async -> Void
 
-    init(routes: [String:String], directory: String?, version: String?, close: @escaping @Sendable () async -> Void) {
+    init(routes: [String:String], directory: String?, version: String?,
+         protectedCore: ProtectedCore?, close: @escaping @Sendable () async -> Void) {
         self.routes = DNSRoutes(names: routes, version: version)
         self.directory = directory
+        self.protectedCore = protectedCore
         self.close = close
     }
 
-    public init(liveRoutes: DNSRoutes) {
-        self.init(routes: liveRoutes.names, directory: nil, version: liveRoutes.version, close: {})
+    public init(liveRoutes: DNSRoutes, protectedCore: ProtectedCore? = nil) {
+        self.init(routes: liveRoutes.names, directory: nil, version: liveRoutes.version, protectedCore: protectedCore, close: {})
     }
 
     public func run(_ ids: [String], server: DNSServer, config: DNSSettings, network: DNSNetwork,
                     receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Bool) async {
-        let workers = (0..<min(5, ids.count)).map { _ in DNSProcess(probeDirectory: directory) }
+        let workers = (0..<min(5, ids.count)).map { _ in DNSProcess(probeDirectory: directory, protectedCore: protectedCore) }
         await withTaskGroup(of: (Int, String, DNSRecord?).self) { group in
             var queue = ids.makeIterator()
             func schedule(_ slot: Int) {

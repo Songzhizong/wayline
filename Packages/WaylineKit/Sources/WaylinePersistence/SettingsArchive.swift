@@ -42,6 +42,7 @@ public struct SettingsArchive: Codable, Sendable {
         self.settings = sanitized
         self.state = state
         self.state?.lastProxyState = nil
+        self.state?.dnsProtectionScope = nil
         self.state?.cleanExit = nil
         self.login = login
     }
@@ -170,6 +171,7 @@ public struct SettingsArchive: Codable, Sendable {
         }
         if let state = value.state, state.schemaVersion != 1 { throw CocoaError(.fileReadCorruptFile) }
         value.state?.lastProxyState = nil
+        value.state?.dnsProtectionScope = nil
         value.state?.cleanExit = nil
         if let library = value.personal {
             guard library.version == 1 else { throw SourceIssue.stale }

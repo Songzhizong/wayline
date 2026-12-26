@@ -13,7 +13,7 @@ trap 'rm -r "$work"' EXIT
     go test -mod=vendor -c -o "$work/check.test" .
     # Exercise real local sockets under the same policy as the runtime suite.
     # Keep the parser and the offline process guard completely network-free.
-    loopback='^Test(DNS|Service|ChainTiming|DelayCustom|DelayUses|DelayRespects|LocalTCPPeer|DailyTUN|DynamicTUN|NativeTUN|TUNProbeSocket|SingleTargetRejectsMissingRights)'
+    loopback='^Test(DNS|Service|ChainTiming|DelayCustom|DelayUses|DelayRespects|LocalTCPPeer|DailyTUN|DynamicTUN|NativeTUN|TUNPolicyRevokedDuringUpstream|TUNProbeSocket|SingleTargetRejectsMissingRights)'
     policy="$(python3 -IB -c 'import sys; sys.path.insert(0, "../Tests/Runtime"); from run import SANDBOX; print(SANDBOX)')"
     /usr/bin/sandbox-exec -p "$policy" "$work/check.test" -test.run "$loopback"
     WAYLINE_SYNTHETIC_DB="$work/synthetic.metadb" /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/check.test" -test.skip "$loopback"

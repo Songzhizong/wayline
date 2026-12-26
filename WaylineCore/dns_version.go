@@ -165,12 +165,26 @@ func (cfg *runtimePlan) guardDNS(version string) {
 	}
 }
 
-func (g dnsGuard) admission() (string, bool) {
+// A new TUN attachment can reuse the same proxy graph. Compare the actual
+// policy across a lookup, just as standalone DNS compares its publication.
+type dnsAdmission struct {
+	policy *dnsEngine
+	marker string
+}
+
+func (g dnsGuard) admission() (dnsAdmission, bool) {
+	if s := dailyResolver.current.Load(); s != nil {
+		e := s.policy.Load()
+		if e == nil || e.cfg.Version != g.version || !e.cfg.egress.current() {
+			return dnsAdmission{}, false
+		}
+		return dnsAdmission{policy: e}, true
+	}
 	if _, err := os.Stat(linkPath("rule")); os.IsNotExist(err) {
-		return "", dailyResolver.current.Load() == nil && os.Getenv("WAYLINE_TUN_SESSION") == ""
+		return dnsAdmission{}, os.Getenv("WAYLINE_TUN_SESSION") == ""
 	}
 	token, err := os.Readlink(linkPath("dns-ready"))
-	return token, err == nil && strings.HasPrefix(token, g.version+":") && currentDNSVersion(g.version)
+	return dnsAdmission{marker: token}, err == nil && strings.HasPrefix(token, g.version+":") && currentDNSVersion(g.version)
 }
 
 func (g dnsGuard) Match(m *C.Metadata, h C.RuleMatchHelper) (bool, string) {
@@ -191,9 +205,9 @@ func (g dnsGuard) Match(m *C.Metadata, h C.RuleMatchHelper) (bool, string) {
 		resolve()
 		after, ok := g.admission()
 		reject = !ok || before != after
-		if !reject && before != "" && !m.Resolved() {
+		if !reject && before.marker != "" && !m.Resolved() {
 			// A killed resolver can leave both socket and marker behind.
-			_, tail, _ := strings.Cut(before, ":")
+			_, tail, _ := strings.Cut(before.marker, ":")
 			_, owner, _ := strings.Cut(tail, ":")
 			pid, err := strconv.Atoi(owner)
 			if err != nil || pid <= 1 {

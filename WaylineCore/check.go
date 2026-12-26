@@ -43,9 +43,10 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	if !safeTree(root, 0) {
 		return &diagnostic{Code: "unsafe_yaml"}
 	}
+	var needsCountry bool
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
-		if !allowed(key, value) {
+		if !allowed(key, value, &needsCountry) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
 	}
@@ -56,7 +57,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		return &diagnostic{Code: "invalid_configuration"}
 	}
 	if output != nil {
-		output.country = countryNeeds(root)
+		output.country = needsCountry
 		if bind := field(root, "bind-address"); bind.Kind != 0 && bind.Value != "127.0.0.1" {
 			return &diagnostic{Code: "unsafe_listener"}
 		}
@@ -109,7 +110,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return failure
 		}
 	} else {
-		if countryNeeds(root) {
+		if needsCountry {
 			if prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
 				return &diagnostic{Code: "invalid_country"}
 			}
@@ -457,7 +458,12 @@ func noGeodata(n *yaml.Node) bool {
 	return true
 }
 
-func allowed(key string, n *yaml.Node) bool {
+func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
+	checkRules := func(rows *yaml.Node) bool {
+		need, valid := countryRules(rows)
+		*needsCountry = *needsCountry || need
+		return valid
+	}
 	switch key {
 	case "mode":
 		return n.Value == "rule"
@@ -472,14 +478,13 @@ func allowed(key string, n *yaml.Node) bool {
 	case "sniffer":
 		return keys(n, "enable override-destination force-domain skip-domain skip-src-address sniff") && noGeodata(n)
 	case "rules":
-		_, valid := countryRules(n)
-		return valid
+		return checkRules(n)
 	case "sub-rules":
 		if n.Kind != yaml.MappingNode {
 			return false
 		}
 		for i := 1; i < len(n.Content); i += 2 {
-			if _, valid := countryRules(n.Content[i]); !valid {
+			if !checkRules(n.Content[i]) {
 				return false
 			}
 		}
@@ -510,7 +515,7 @@ func allowed(key string, n *yaml.Node) bool {
 				return false
 			}
 			if key == "rule-providers" {
-				if _, valid := countryRules(payload); !keys(provider, "type behavior payload") || !valid {
+				if !keys(provider, "type behavior payload") || !checkRules(payload) {
 					return false
 				}
 			} else if !keys(provider, "type payload health-check") || !safeHealth(field(provider, "health-check")) || !safeProxies(payload) {

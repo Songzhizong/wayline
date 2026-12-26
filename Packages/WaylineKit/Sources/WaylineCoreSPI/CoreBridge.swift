@@ -73,7 +73,7 @@ public protocol CoreBridge: CoreDefinition {
     func close(_ id: UUID, in state: State) async throws
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, in state: State) async throws -> ServiceResult
-    func snapshot(_ state: State) async throws -> CoreSnapshot
+    func snapshot(_ state: State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot
 }
 
 public extension CoreBridge {

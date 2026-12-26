@@ -8,6 +8,7 @@ struct DNSDiagnostics: View {
     let model: DNSModel
     @ViewState var domain: String
     let create: (DNSRule) -> Void
+    @FocusState private var editingDomain: Bool
     @ViewState private var kind = "A"
     @ViewState private var compare = false
     @ViewState private var https = true
@@ -22,31 +23,48 @@ struct DNSDiagnostics: View {
     private var system: DNSHost? { model.systemHosts.first { $0.name == name } }
 
     var body: some View {
-        FrostDialog(size:.large,title:String(localized: "DNS 诊断", table: "DNS"),subtitle:String(localized: "对比解析结果和直连 HTTPS，检查系统 Hosts 覆盖。", table: "DNS"),symbol:"waveform.path.ecg",
-                    error:error,enabled:!testing && !local && DNSSettings.domain(name) && name.contains("."),
-                    cancelTitle:String(localized: "关闭"),cancel:{ dismiss() },primary:String(localized: "创建分域规则", table: "DNS"),submit: newRule) {
-            HStack {
-                WaylineTextField(title:String(localized: "域名"),text:$domain,prompt:"example.org",autofocus:true)
-                WaylinePicker(title:String(localized: "类型"),selection:$kind,choices:[("A","A · IPv4"),("AAAA","AAAA · IPv6")]).frame(width:132)
-                Button(rows.isEmpty ? String(localized: "开始诊断", table: "DNS") : String(localized: "重新诊断", table: "DNS"),systemImage:"arrow.clockwise",action:run)
-                    .buttonStyle(.waylinePrimary).waylineLoading(testing).disabled(name.isEmpty)
+        DialogLayout(size: .editor, surfaceTint: theme.colors.page.opacity(0.68)) {
+            DialogHeader(size: .editor, title: String(localized: "DNS 诊断", table: "DNS"),
+                         subtitle: model.readOnly ? model.restriction : "", symbol: "waveform.path.ecg",
+                         accessory: model.preview ? AnyView(Text("模拟 · 未接管网络", tableName: "Overview")
+                            .font(theme.fonts.body).foregroundStyle(theme.colors.muted)) : nil)
+        } content: {
+            query
+            if local {
+                WaylineNotice(String(localized: "内网保护生效。只查询专用 DNS，不向公共服务器发送此域名。", table: "DNS"), kind: .info)
+            } else {
+                HStack(spacing: theme.metrics.section) {
+                    DNSDiagnosticOption(title: String(localized: "明文查询本地 DNS", table: "DNS"),
+                        explanation: String(localized: "同时向本地网络 DNS 明文查询此域名", table: "DNS"), isOn: $compare)
+                    DNSDiagnosticOption(title: String(localized: "直连首个 IP 验证 HTTPS", table: "DNS"),
+                        explanation: String(localized: "直连各结果的首个 IP，校验证书并请求 HTTPS 首页", table: "DNS"), isOn: $https)
+                }
             }
-            if local { WaylineNotice(String(localized: "内网保护生效。只查询专用 DNS，不向公共服务器发送此域名。", table: "DNS"), kind: .info) }
-            else {
+            if let system {
+                WaylineNotice(String(localized: "系统 Hosts 已固定地址 \(system.addresses)。使用系统解析的应用可能跳过下方结果。", table: "DNS"))
+            }
+            if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
                 VStack(alignment: .leading, spacing: theme.metrics.small) {
-                    Toggle(String(localized: "同时向本地网络 DNS 明文查询此域名", table: "DNS"),isOn:$compare).waylineCheckbox()
-                    Toggle(String(localized: "直连各结果的首个 IP，校验证书并请求 HTTPS 首页", table: "DNS"),isOn:$https).waylineCheckbox()
+                    DNSComparison(rows: rows, selected: $selected)
+                    verdict
                 }
+                details(row)
             }
-            if let system { WaylineNotice(String(localized: "系统 Hosts 已固定地址 \(system.addresses)。使用系统解析的应用可能跳过下方结果。", table: "DNS")) }
-            if !rows.isEmpty {
-                verdict
-                comparison
-                if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
-                    DialogSection(title: String(localized: "连接详情 · \(row.sourceTitle)", table: "DNS")) {
-                        details(row)
+        } footer: {
+            DialogFooter(error: error) {
+                HStack(spacing: theme.metrics.medium) {
+                    Spacer()
+                    Button { dismiss() } label: { Text("关闭").frame(minWidth: 56) }
+                        .keyboardShortcut(.cancelAction)
+                        .background(controlBackground)
+                    Button(action: newRule) {
+                        Label(String(localized: "创建分域规则", table: "DNS"), systemImage: "plus")
+                            .foregroundStyle(theme.colors.accent)
                     }
+                    .background(controlBackground)
+                    .disabled(model.readOnly || testing || local || !DNSSettings.domain(name) || !name.contains("."))
                 }
+                .buttonStyle(.waylineSecondary).controlSize(.large)
             }
         }
         .onChange(of: model.probeContext) { reset() }
@@ -58,59 +76,55 @@ struct DNSDiagnostics: View {
         .onAppear { model.refresh() }
     }
 
-    private var comparison: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.small) {
-            Text("解析对比", tableName: "DNS").font(theme.fonts.section)
-            VStack(spacing: 0) {
-                WaylineTableHeader { columns(nil) }
-                ForEach(rows) { row in
-                    Button { selected = row.id } label: {
-                        columns(row).waylineListRow(selected: selected == row.id, separator: rows.last?.id != row.id)
-                    }.buttonStyle(.waylineRow).accessibilityAddTraits(selected == row.id ? .isSelected : [])
-                }
-            }.waylineListContainer()
-        }
+    private var controlBackground: some View {
+        RoundedRectangle(cornerRadius: theme.metrics.buttonRadius).fill(theme.materials.dialogField)
     }
 
-    private func columns(_ row: DNSRecord?) -> some View {
-        HStack(spacing: theme.metrics.small) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: row?.sourceTitle ?? String(localized: "解析来源", table: "DNS"))
-                    .lineLimit(1).truncationMode(.middle).help(row?.sourceTitle ?? "")
-                if row?.probe?.policy == true {
-                    Text("当前策略", tableName: "DNS").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                }
-            }.waylineColumn(.init(116))
-            if let row {
-                Text(verbatim: row.address.isEmpty ? "—" : row.address)
-                    .lineLimit(1).truncationMode(.middle).help(row.address).waylineColumn(.init())
-                Text(verbatim: "\(row.ms) ms").waylineNumberColumn(74)
-                WaylineStatusBadge(DNSPage.diagnosticStatus(row.status), style: .inline, marker: .symbol)
-                    .waylineColumn(.init(202)).help(DNSRecord.statusTitle(row.status))
-            } else {
-                Text("返回地址", tableName: "DNS").waylineColumn(.init())
-                Text("耗时").waylineNumberColumn(74)
-                Text("状态").waylineColumn(.init(202))
+    private var query: some View {
+        HStack(spacing: theme.metrics.medium) {
+            WaylineField(symbol: "globe", focused: editingDomain) {
+                TextField("域名", text: $domain, prompt: Text(verbatim: "example.org"))
+                    .focused($editingDomain)
+                    .onAppear { editingDomain = rows.isEmpty }
             }
+            WaylinePicker(title: String(localized: "类型"), selection: $kind,
+                          choices: [("A", "A · IPv4"), ("AAAA", "AAAA · IPv6")])
+                .frame(width: 152).background(controlBackground)
+            Button(action: run) {
+                Label(rows.isEmpty ? String(localized: "开始诊断", table: "DNS") : String(localized: "重新诊断", table: "DNS"),
+                      systemImage: "arrow.clockwise").frame(minWidth: 100)
+            }
+            .buttonStyle(.waylinePrimary).controlSize(.large).waylineLoading(testing)
+            .keyboardShortcut(.defaultAction).disabled(model.readOnly || name.isEmpty)
         }
-        .padding(.horizontal, theme.metrics.medium).padding(.vertical, 4)
-        .frame(minHeight: theme.metrics.list.regular).contentShape(Rectangle())
     }
 
     private func details(_ row: DNSRecord) -> some View {
         let attempts = row.probe?.attempts ?? []
         let paths = attempts.map { $0.path(labels: outletLabels) }
         let shared = Set(paths).count == 1 && Set(attempts.map(\.confirmed)).count == 1
-        return VStack(alignment: .leading, spacing: 8) {
-            if !row.address.isEmpty {
-                Text(String(localized: "\(row.address)   ·   TTL \(row.ttl) 秒   ·   \(DNSRecord.statusTitle(row.status))", table: "DNS"))
-            } else if attempts.isEmpty || attempts.last?.failure.isEmpty == true {
-                Text(DNSRecord.statusTitle(row.status))
+        let builtIn = attempts.isEmpty && row.builtinRule == true && ["Hosts", "IPv6 已关闭"].contains(row.rule)
+        let checkedHTTPS = row.status.contains("HTTPS 失败") || row.status.contains("TLS ✓")
+        return VStack(alignment: .leading, spacing: theme.metrics.medium) {
+            HStack(spacing: theme.metrics.medium) {
+                Text("连接详情", tableName: "DNS").font(theme.fonts.section).fixedSize()
+                Text(verbatim: row.diagnosticSource).foregroundStyle(theme.colors.muted)
+                Spacer(minLength: 0)
+                WaylineStatusBadge(.init(DNSRecord.statusTitle(row.status), row.diagnosticResult.tone),
+                                   style: .inline, marker: .symbol).fixedSize()
+                if !row.address.isEmpty {
+                    Divider().frame(height: 14)
+                    Text("TTL \(row.ttl) 秒", tableName: "DNS").monospacedDigit()
+                        .foregroundStyle(theme.colors.muted).fixedSize()
+                }
             }
-            if attempts.isEmpty {
-                if row.rule == "Hosts" && row.builtinRule == true {
+            if !attempts.isEmpty || builtIn || checkedHTTPS {
+                theme.listDivider
+            }
+            if builtIn {
+                if row.rule == "Hosts" {
                     Text("命中 Hosts，未连接上游", tableName: "DNS")
-                } else if row.rule == "IPv6 已关闭" && row.builtinRule == true {
+                } else {
                     Text(row.ruleTitle)
                 }
             }
@@ -138,19 +152,22 @@ struct DNSDiagnostics: View {
             if let web = row.probe?.https {
                 Text("直连 HTTPS · \(web.failureTitle)", tableName: "DNS").foregroundStyle(theme.colors.error)
             }
-            if https && !row.address.isEmpty {
+            if checkedHTTPS {
                 Text("仅测试 HTTPS 首页，未进行带登录态的 WebSocket 握手。", tableName: "DNS").foregroundStyle(theme.colors.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
+        .padding(.vertical, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
+        .waylineCardSurface(.dialogList)
     }
 
     private func outlet(_ attempt: DNSProbeAttempt) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(attempt.confirmed ? String(localized: "实际出口", table: "DNS") : String(localized: "尝试出口", table: "DNS"))
                 .foregroundStyle(theme.colors.muted).fixedSize()
+            Image(systemName: "point.3.connected.trianglepath.dotted").font(theme.fonts.fieldIcon).accessibilityHidden(true)
             Text(attempt.path(labels: outletLabels))
         }
     }
@@ -163,7 +180,11 @@ struct DNSDiagnostics: View {
             WaylineNotice(String(localized: "疑似 DNS 污染。本地 DNS 返回的地址无法完成 HTTPS 请求，加密 DNS 结果可连接。也可能是网络路径差异。", table: "DNS"))
         } else if rows.allSatisfy({ $0.address.isEmpty }) {
             WaylineNotice(String(localized: "未获取地址。请检查查询类型、出口、内网路由和上游可用性。", table: "DNS"))
-        } else { Text("不同地址可能来自 CDN 调度，仅凭 IP 差异无法判定 DNS 污染。", tableName: "DNS").foregroundStyle(theme.colors.muted) }
+        } else {
+            Label(String(localized: "地址差异可能来自 CDN 调度，不能仅凭 IP 判断 DNS 污染。", table: "DNS"),
+                  systemImage: "info.circle")
+                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+        }
     }
     private func newRule() {
         var rule = DNSRule()
@@ -187,6 +208,7 @@ struct DNSDiagnostics: View {
 
     private func run() {
         guard !testing else { return }
+        editingDomain = false
         testing = true
         error = nil
         request = Task {
@@ -206,7 +228,7 @@ struct DNSDiagnostics: View {
                 guard !Task.isCancelled else { return }
                 let reason = error is DNSIssue || error is DNSOutletUnavailable
                     ? error.localizedDescription : String(localized: "请检查解析策略和服务器。", table: "DNS")
-                self.error = rows.isEmpty ? reason : String(localized: "诊断失败，仍显示上次结果。", table: "DNS") + reason
+                self.error = rows.isEmpty ? reason : String(localized: "诊断失败，仍显示上次结果。\(reason)", table: "DNS")
             }
         }
     }
@@ -214,7 +236,7 @@ struct DNSDiagnostics: View {
 
 extension DNSPage {
     /// Diagnostics append the optional HTTPS probe to the DNS result.
-    static func diagnosticStatus(_ result: String) -> WaylineStatus {
+    nonisolated static func diagnosticStatus(_ result: String) -> WaylineStatus {
         let title = DNSRecord.statusTitle(result)
         if result == "NOERROR" { return .init(title, .success) }
         if result == "出口或服务器不可用" { return .init(String(localized: "不可用"), .error) }
@@ -225,5 +247,27 @@ extension DNSPage {
             return .init(title, (200..<400).contains(code) ? .success : .warning)
         }
         return .init(title, .error)
+    }
+}
+
+private struct DNSDiagnosticOption: View {
+    @Environment(\.wayline) private var theme
+    let title: String
+    let explanation: String
+    @Binding var isOn: Bool
+    @ViewState private var showingHelp = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Toggle(title, isOn: $isOn).waylineCheckbox()
+            Button { showingHelp.toggle() } label: {
+                Image(systemName: "info.circle").foregroundStyle(theme.colors.muted)
+            }
+            .buttonStyle(.waylineIcon).controlSize(.small)
+            .accessibilityLabel(explanation).help(explanation)
+            .popover(isPresented: $showingHelp) {
+                WaylineHelpPopover(title: title) { Text(explanation) }
+            }
+        }
     }
 }

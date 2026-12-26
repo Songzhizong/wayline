@@ -75,7 +75,7 @@ func sibling(c *net.UnixConn) bool {
 }
 func linkPath(name string) string {
 	switch name {
-	case "dial", "egress", "dns-version":
+	case "dial", "dns-version":
 		if supervised != nil {
 			return filepath.Join(supervised.root, name)
 		}
@@ -125,7 +125,7 @@ func serveLink(name string, handle func(*net.UnixConn)) (*net.UnixListener, erro
 		return nil, unavailable
 	}
 	path := linkPath(name)
-	if supervised != nil && (name != "dial" && name != "egress" || filepath.Dir(path) != supervised.root) {
+	if supervised != nil && (name != "dial" || filepath.Dir(path) != supervised.root) {
 		return nil, unavailable
 	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
@@ -240,6 +240,10 @@ func dialViaCore(ctx context.Context, addr, route, version string, pooled bool, 
 	}
 	return c, nil
 }
+func dialDNSProxy(ctx context.Context, proxy C.Proxy, addr netip.AddrPort) (C.Conn, error) {
+	return proxy.DialContext(ctx, &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "WaylineDNS", DstIP: addr.Addr(), DstPort: addr.Port()})
+}
+
 func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 	var req dnsDial
 	if json.NewDecoder(io.LimitReader(conn, 2048)).Decode(&req) != nil {
@@ -276,8 +280,7 @@ func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 			cancel()
 		}
 	}()
-	m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, InName: "WaylineDNS", DstIP: addr.Addr(), DstPort: addr.Port()}
-	out, err := proxy.DialContext(ctx, m)
+	out, err := dialDNSProxy(ctx, proxy, addr)
 	conn.SetReadDeadline(time.Now())
 	<-watched
 	conn.SetReadDeadline(time.Now().Add(dnsQueryBudget))
@@ -309,7 +312,7 @@ type linkedResolver struct {
 }
 
 func (l linkedResolver) Invalid() bool {
-	// In this API true selects the linked resolver. A missing TUN sibling
+	// In this API true selects the linked resolver. A pending TUN policy
 	// must fail lookup rather than fall through to the system resolver.
 	if dailyResolver.current.Load() != nil || os.Getenv("WAYLINE_TUN_SESSION") != "" {
 		return true
@@ -318,6 +321,17 @@ func (l linkedResolver) Invalid() bool {
 	return !os.IsNotExist(err)
 }
 func (l linkedResolver) ExchangeContext(ctx context.Context, m *dns.Msg) (*dns.Msg, error) {
+	if s := dailyResolver.current.Load(); s != nil {
+		e := s.policy.Load()
+		if e == nil {
+			return nil, unavailable
+		}
+		r := e.answerContext(ctx, m, l.role)
+		if s.policy.Load() != e || !validReply(m, r) {
+			return nil, unavailable
+		}
+		return r, nil
+	}
 	conn, err := openLink(ctx, l.role)
 	if err != nil {
 		return nil, err
@@ -380,8 +394,7 @@ func (l linkedResolver) ResolveECH(ctx context.Context, name string) ([]byte, er
 	return nil, resolver.ErrIPNotFound
 }
 
-// Keep DNS policy and egress in the session-bound sibling. Mihomo owns
-// packet relay, TTL-aware real-IP mapping and inbound domain matching.
+// The historical FD experiment uses a separate resolver process.
 func installTUNDNS(r resolver.Resolver) {
 	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping})
 	resolver.DefaultHostMapper = mapper

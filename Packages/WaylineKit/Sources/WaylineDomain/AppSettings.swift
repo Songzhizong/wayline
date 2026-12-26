@@ -108,9 +108,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
 /// Mock choices remain separate from real runtime snapshots.
 public struct SessionState: Codable, Equatable, Sendable {
     public var schemaVersion = 1
-    public enum ProxyState: String, Codable, Sendable { case stopped, localOnly, running }
+    public enum ProxyState: String, Codable, Sendable { case stopped, localOnly, running, tun, systemAndTUN }
     // Absent on first launch and in portable backups.
     public var lastProxyState: ProxyState?
+    public var dnsProtectionScope: String?
     public var cleanExit: Bool?
     public var mockProfile = "日常方案"
     public var mockMode = "规则"

@@ -31,6 +31,7 @@ public enum RuntimeFailure: String, LocalizedError {
     case startupTimeout = "等待内核启动超时。"
     case processLookup = "系统未返回本机进程信息，无法安全启用应用规则。"
     case startupFailed = "内核启动失败，请检查监听端口和运行配置。"
+    case controllerUnavailable = "内核状态暂时不可用，正在复查。"
     case communication = "读取配置或验证本地代理失败，请检查来源、认证及监听端口。"
     public var errorDescription: String? { NSLocalizedString(rawValue, tableName: "Runtime", comment: "") }
 
@@ -44,7 +45,7 @@ public enum RuntimeFailure: String, LocalizedError {
     // Never propagate vendor errors, raw configuration or controller responses to the app.
     package static func sanitized(_ error: any Error) -> any Error {
         switch error {
-        case is CancellationError, is RuntimeFailure, is CompilationDiagnostic: error
+        case is CancellationError, is RuntimeFailure, is ListenerConflict, is CompilationDiagnostic: error
         default: RuntimeFailure.communication
         }
     }
@@ -110,10 +111,11 @@ public protocol RuntimeService: ProxyEngine {
     func close(_ ids: Set<UUID>) async throws
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
-    func sample() async throws -> RuntimeSample
+    func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample
 }
 
 public extension RuntimeService {
+    func sample() async throws -> RuntimeSample { try await sample(eventsAfter: 0, session: nil) }
     var tunGrant: TUNGrant? { nil }
     func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String], restart: Bool) async throws -> RuntimeStatus {
         try await apply(input, profile: profile, labels: labels, restart: restart, isCurrent: { true })

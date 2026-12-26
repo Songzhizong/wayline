@@ -7,6 +7,21 @@ import WaylinePersistence
 @testable import WaylineSystemProxy
 
 struct DNSTests {
+    @Test func independentProtectionIsLocalToThisInstallation() throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let files = SettingsFiles(directory: dir)
+        var state = try files.loadState()
+        #expect(state.dnsProtectionScope == nil)
+        state.dnsProtectionScope = "core"
+        try files.saveState(state)
+        #expect(try files.loadState().dnsProtectionScope == "core")
+        let archive = SettingsArchive(settings: AppSettings(), state: state)
+        #expect(archive.state?.dnsProtectionScope == nil)
+        let old = try JSONEncoder().encode(SessionState())
+        #expect(try JSONDecoder().decode(SessionState.self, from: old).dnsProtectionScope == nil)
+    }
+
     @Test func presetRoutesRespectSavedChoices() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -88,7 +103,7 @@ struct DNSTests {
         let prefix = "State:/Network/Service/"
         let key = prefix + "sing-tun-" + String(repeating: "a", count: 32) + "/DNS"
         let other = prefix + "sing-tun-" + String(repeating: "b", count: 32) + "/DNS"
-        let native: [String:Any] = ["ServerAddresses": ["198.18.0.2"],
+        let native: [String:Any] = ["ServerAddresses": ["198.18.0.2", "fdfe:dcba:9876::2"],
                                    "SupplementalMatchDomains": [""], "SupplementalMatchOrders": [1]]
         var data: [String:[String:Any]] = [
             "State:/Network/Global/IPv4": ["PrimaryService": "lan", "PrimaryInterface": "en0"],
@@ -105,26 +120,39 @@ struct DNSTests {
             mounted[prefix+"device/IPv4"] = ["InterfaceName": "utun8"]
             mounted[key] = native
             #expect(MacDNS.snapshot(mounted).conflict)
-            let pinned = try #require(MacDNS.tunRegistration(in: mounted, baseline: baseline, registration: nil))
+            let pinned = try #require(try MacDNS.tunRegistration(in: mounted, baseline: baseline, registration: nil, ipv6: true))
             #expect(pinned == key)
             func valid(_ records: [String:[String:Any]]) -> Bool {
-                MacDNS.tunRegistration(in: records, baseline: baseline, registration: pinned) != nil
+                (try? MacDNS.tunRegistration(in: records, baseline: baseline, registration: pinned, ipv6: true)) != nil
             }
             #expect(valid(mounted))
+            var ipv4 = mounted
+            ipv4[key]?["ServerAddresses"] = ["198.18.0.2"]
+            #expect(try MacDNS.tunRegistration(in: ipv4, baseline: baseline, registration: pinned, ipv6: false) == pinned)
+            #expect(try MacDNS.tunRegistration(in: mounted, baseline: baseline, registration: pinned, ipv6: false) == nil)
             #expect(!valid(data))
             var added = mounted
             added[prefix+"new/DNS"] = ["InterfaceName": "utun9", "ServerAddresses": ["203.0.113.10"],
                                        "SupplementalMatchDomains": ["new.example.org"]]
             // The same change must fail before the first activation, even
             // when its notification arrived before we could pin the native key.
-            #expect(MacDNS.tunRegistration(in: added, baseline: baseline, registration: nil) == nil)
+            #expect(throws: MacDNS.UpstreamChanged.self) {
+                try MacDNS.tunRegistration(in: added, baseline: baseline, registration: nil, ipv6: true)
+            }
+            var offline = mounted
+            offline["State:/Network/Global/IPv4"] = nil
+            #expect(throws: MacDNS.UpstreamChanged.self) {
+                try MacDNS.tunRegistration(in: offline, baseline: baseline, registration: pinned, ipv6: true)
+            }
             #expect(!valid(added))
             for (field, value) in [("ServerAddresses", ["192.0.2.12"] as Any),
+                                   ("ServerAddresses", ["198.18.0.2"]),
+                                   ("ServerAddresses", ["198.18.0.2", "2001:db8::1"]),
                                    ("SupplementalMatchOrders", [100]), ("SupplementalMatchDomains", ["zone.example.org"]),
                                    ("ServerPort", 5353)] {
                 var changed = mounted
                 changed[key]?[field] = value
-                #expect(!valid(changed))
+                #expect(try MacDNS.tunRegistration(in: changed, baseline: baseline, registration: pinned, ipv6: true) == nil)
             }
             var changed = mounted
             changed[prefix+(vpn ? "vpn" : "lan")+"/DNS"]?["ServerAddresses"] = ["192.0.2.99"]
@@ -154,10 +182,12 @@ struct DNSTests {
         #expect(MacDNS.snapshot(data).lan == ["192.0.2.12"])
         data[active] = data[saved]
         let baseline = MacDNS.snapshot(data)
-        data[native] = ["ServerAddresses": ["198.18.0.2"], "SupplementalMatchDomains": [""], "SupplementalMatchOrders": [1]]
-        #expect(MacDNS.tunRegistration(in: data, baseline: baseline, registration: native) == native)
+        data[native] = ["ServerAddresses": ["198.18.0.2", "fdfe:dcba:9876::2"], "SupplementalMatchDomains": [""], "SupplementalMatchOrders": [1]]
+        #expect(try MacDNS.tunRegistration(in: data, baseline: baseline, registration: native, ipv6: true) == native)
         data[active]?["ServerAddresses"] = ["192.0.2.99"]
-        #expect(MacDNS.tunRegistration(in: data, baseline: baseline, registration: native) == nil)
+        #expect(throws: MacDNS.UpstreamChanged.self) {
+            try MacDNS.tunRegistration(in: data, baseline: baseline, registration: native, ipv6: true)
+        }
         data[native] = nil
         let current = MacDNS.snapshot(data)
         #expect(current.lan == ["192.0.2.99"])

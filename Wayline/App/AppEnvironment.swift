@@ -17,11 +17,12 @@ struct AppEnvironment: Sendable {
     var tunBridge: MihomoBridge?
     var inspectExit: ExitFetch = sampleExit
     var exitPath: @Sendable () -> Int? = { nil }
-    var makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement = {
-        try await AppEnvironment.bundledBridge(root: nil).dnsMeasurement($0)
+    var protectedCore: ProtectedCore?
+    var makeDNSMeasurement: @Sendable (RuntimeConfiguration) async throws -> DNSMeasurement {
+        { [protectedCore] in try await Self.bundledBridge(root: nil, protectedCore: protectedCore).dnsMeasurement($0) }
     }
-    var makeMeasurement: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement = {
-        try await AppEnvironment.bundledBridge(root: nil).measurement($0, aliases: $1)
+    var makeMeasurement: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement {
+        { [protectedCore] in try await Self.bundledBridge(root: nil, protectedCore: protectedCore).measurement($0, aliases: $1) }
     }
     // Simulated dashboards still preview the bundled rule syntax without starting the core.
     var core: any CoreDefinition.Type { runtime?.core ?? MihomoBridge.self }
@@ -68,12 +69,17 @@ struct AppEnvironment: Sendable {
 
     @MainActor static var live: Self {
         let paths = AppPaths.current
-        let verifier = bundledBridge(root: nil)
+        let protectedCore: ProtectedCore = {
+            try ServiceFiles.requireInstalledCore()
+            return URL(fileURLWithPath: HelperIdentity.coreExecutable)
+        }
+        let verifier = bundledBridge(root: nil, protectedCore: protectedCore)
         let country = CountryDatabase(root: paths.root, resources: Bundle.main.resourceURL,
                                       validate: verifier.validateCountry)
         let helper = HelperClient(perform: ServiceInstaller.perform)
         let capture = SystemCapture(client: helper)
-        var bridge = bundledBridge(root: paths.root, managedLaunch: helper.launchCore, loadCountry: { country.snapshot() })
+        var bridge = bundledBridge(root: paths.root, managedLaunch: helper.launchCore,
+                                   protectedCore: protectedCore, loadCountry: { country.snapshot() })
         bridge.beforeListenerStop = { await capture.suspendForCoreStop() }
         let runtime = RuntimeSession(bridge: bridge)
         var environment = Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
@@ -104,6 +110,7 @@ struct AppEnvironment: Sendable {
                     showDockIcon: MacPanel.setDockVisible,
                     makeLanguage: { LanguagePreferences(defaults: .standard) },
                     makeLoginItem: { MacLoginItem() })
+        environment.protectedCore = protectedCore
         environment.tunBridge = bridge
         return environment
     }
@@ -154,7 +161,9 @@ struct AppEnvironment: Sendable {
             environment.previewLibrary = MockConnections.previewLibrary
             environment.makeConnections = { MockConnections(preview: true) }
         }
-        if CommandLine.arguments.contains("-PreviewProxyProviders") {
+        if CommandLine.arguments.contains("-PreviewSourceLibrary") {
+            environment.repository = try? SubscriptionFiles.libraryPreview(environment.subscriptions)
+        } else if CommandLine.arguments.contains("-PreviewProxyProviders") {
             environment.repository = try? SubscriptionFiles.providerPreview()
         }
         #endif
@@ -186,12 +195,13 @@ extension AppEnvironment {
 
     private static func bundledBridge(root: URL?, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil,
                                       managedLaunch: ManagedCoreLaunch? = nil,
+                                      protectedCore: ProtectedCore? = nil,
                                       loadCountry: @escaping @Sendable () -> Data? = { nil }) -> MihomoBridge {
         let contents = Bundle.main.bundleURL.appending(path: "Contents")
         let digest = (try? Data(contentsOf: contents.appending(path: "Resources/Core.sha256"))) ?? Data()
         return MihomoBridge(executable: contents.appending(path: "Helpers/WaylineCore"),
                              expectedSHA256: digest, lockDirectory: root, tunGrant: tunGrant,
-                             managedLaunch: managedLaunch, loadCountry: loadCountry)
+                             managedLaunch: managedLaunch, protectedCore: protectedCore, loadCountry: loadCountry)
     }
 }
 

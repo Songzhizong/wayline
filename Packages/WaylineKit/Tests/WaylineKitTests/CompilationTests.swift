@@ -170,6 +170,18 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     #expect(issue.section == "rules")
     #expect(issue.index == 0)
     #expect(invalid.rules.first == .configuration(bad.id, 0))
+    // The protected executable must still run the offline parser, even when
+    // the application bundle is unavailable. A different binary cannot substitute.
+    let installed = CoreChecker(executable: dir.appending(path: "missing"), expectedSHA256: digest,
+                                protectedCore: { executable })
+    #expect(try await installed.check(candidates[0]).valid)
+    #expect(try await installed.check(invalid).diagnostics.first?.code == "invalid_rule")
+    let different = CoreChecker(executable: executable, expectedSHA256: digest,
+                                protectedCore: { URL(fileURLWithPath: "/usr/bin/false") })
+    #expect(try await different.check(candidates[0]).valid)
+    let unavailable = CoreChecker(executable: executable, expectedSHA256: digest,
+                                  protectedCore: { throw CocoaError(.fileReadNoPermission) })
+    #expect(try await unavailable.check(candidates[0]).valid)
     let untrusted = CoreChecker(executable: executable, expectedSHA256: Data())
     await #expect(throws: CompilationDiagnostic.self) { try await untrusted.check(candidates[0]) }
     await #expect(throws: CompilationDiagnostic.self) { try await checker.check(candidates[0], timeout: .zero) }
@@ -236,6 +248,25 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     #expect(lines[1] == "DST-PORT,443,REJECT")
     #expect(overlay.rules.filter { $0 == .configurationProtection(source.id, 0) }.count == 1)
     #expect(!overlay.rules.contains(.configurationProtection(source.id, 1)))
+}
+
+@Test func onlyAnExactSelectorChangeCanReuseTheRunningGraph() throws {
+    let doc = try compilationDocument("""
+    proxy-groups: [{name: Sample, type: select, proxies: [DIRECT, REJECT]}]
+    rules: ['MATCH,Sample']
+    """)
+    let group = ConfigurationCatalog.identity(doc, doc[.groups][0], .groups)
+    let first = try MihomoCompiler.compile(compilationInput(doc))
+    let pins = [group: ProxyMember.reject.id]
+    let selected = try MihomoCompiler.compile(compilationInput(doc, selections: pins), previous: first)
+    let change = try #require(selected.selection)
+    #expect(change.base == first.revision.contentDigest)
+    #expect(change.member == "REJECT")
+    #expect(selected.pins[change.group] == change.member)
+    var settings = AppSettings()
+    settings.proxy.mixedPort.port = 17896
+    let changed = try compilationInput(doc, selections: pins, settings: settings)
+    #expect(try MihomoCompiler.compile(changed, previous: first).selection == nil)
 }
 
 @Test func explicitSelectorDefaultMustBeUniqueAfterExpansion() throws {

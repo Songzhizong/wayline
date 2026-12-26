@@ -28,6 +28,23 @@ func dnsPolicyServer(t *testing.T, id string, handle func(*dns.Msg) *dns.Msg) dn
 	return dnsServer{ID: id, Name: id, Transport: "UDP", Address: pc.LocalAddr().String(), Route: "direct", Enabled: true}
 }
 
+func TestInstalledDNSRuleOrderAndReplacement(t *testing.T) {
+	engine := newDNS()
+	c := &dnsConfig{Rules: []dnsRule{
+		{Enabled: true, Kind: "suffix", Domains: "a.example.org，B.Example.Org, c.example.org", Name: "first"},
+		{Enabled: true, Kind: "glob", Domains: "*.example.org", Name: "second"},
+	}}
+	engine.install(c)
+	old := engine.cfg
+	c.Rules[0].Domains = "d.example.org"
+	engine.install(c)
+	if old.plan("b.example.org", "system").rule != "first" ||
+		engine.cfg.plan("b.example.org", "system").rule != "second" ||
+		engine.cfg.plan("d.example.org", "system").rule != "first" {
+		t.Fatal("rule order or snapshot changed")
+	}
+}
+
 func TestDNSPolicyNegativeAndFallback(t *testing.T) {
 	for _, code := range []int{dns.RcodeNameError, dns.RcodeSuccess, dns.RcodeServerFailure, dns.RcodeRefused} {
 		t.Run(dns.RcodeToString[code], func(t *testing.T) {

@@ -61,9 +61,7 @@ fi
 source Scripts/modules.sh
 WAYLINE_CONFIGURATION=release build_modules "$(uname -m)" "$work"
 app="$work/Trial.app"
-mkdir -p "$work/desktop" "$app/Contents/"{MacOS,Resources,Helpers}
-cp "$core" "$app/Contents/Helpers/WaylineCore"
-shasum -a 256 "$core" | cut -d' ' -f1 | xxd -r -p > "$app/Contents/Resources/Core.sha256"
+mkdir -p "$work/desktop" "$app/Contents/"{MacOS,Resources}
 cp Configuration/CommandLineInfo.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.wayline.fixture "$app/Contents/Info.plist"
 sed -e "s|/private/var/run/wl-|$work/run/wl-|g" -e 's/"local\.wayline\.core"/"local.wayline.fixture.core"/g' \

@@ -37,7 +37,7 @@ struct TUNSettingsView: View {
                 Toggle(String(localized: "自动配置路由", table: "Settings"), isOn: $editor.draft.autoRoute).waylineSwitch()
             }.setting(.autoRoute)
             WaylineSettingsRow(title: String(localized: "自动检测出口网卡", table: "Settings")) { Toggle(String(localized: "自动检测出口网卡", table: "Settings"), isOn: $editor.draft.autoDetectInterface).waylineSwitch() }.setting(.detect)
-            note(String(localized: "基础 TUN 仅支持默认参数和 IPv4。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。不会修改系统 DNS。", table: "Settings"))
+            note(String(localized: "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。", table: "Settings"))
             InlineCheck(.detection, page: .capture, link: .interface)
             InlineCheck(.routes, page: .capture, link: .tun)
         }

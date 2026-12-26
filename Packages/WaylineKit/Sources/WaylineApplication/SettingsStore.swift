@@ -122,7 +122,7 @@ public final class SettingsStore {
         }
         guard !Task.isCancelled else { return nil }
         portResults.publish(report, request: request, saved: ListenerPorts(settings.proxy))
-        if let block = portBlock, block.report.listeners == plan,
+        if let block = portBlock, block.report.failedListener == nil, block.report.listeners == plan,
            let latest = latestPorts(for: plan), latest.results != block.report.results {
             if latest.issues.isEmpty {
                 // Keep the original action available for explicit retry, without starting it.
@@ -217,7 +217,7 @@ public final class SettingsStore {
                 problems.append(.init(.capture, String(localized: "请先停止接管，再切换接管方式。", table: "Settings"), .capture))
             }
             if mode == .tun {
-                if power?.supportsTUN != true || automatic {
+                if power?.supportsTUN != true || (automatic && target == .capture) {
                     problems.append(.init(.capture, String(localized: "基础 TUN 仅支持手动开启。", table: "Settings"), .tun))
                 } else if settings.tun != TUNSettings() || !settings.kernel.interfaceName.isEmpty {
                     problems.append(.init(.capture, String(localized: "基础 TUN 只支持默认 TUN 参数和自动选择出站网卡。", table: "Settings"), .tun))
@@ -336,6 +336,10 @@ public final class SettingsStore {
                 logEvent?(.startupRestore)
                 if power?.supportsSystem == true { preflight(.activate(.system)) }
                 else { togglePower() }
+            case .tun, .systemAndTUN:
+                guard power?.supportsSystem == true else { return }
+                logEvent?(.startupRestore)
+                preflight(.activate(previous.lastProxyState == .tun ? .tun : .system))
             case .localOnly:
                 if !settings.proxy.hasListener { startupNotice = .missingListener }
                 else { logEvent?(.startupRestore); startLocal() }
@@ -346,11 +350,12 @@ public final class SettingsStore {
 
     // Capture before teardown. A clean exit is committed only after network recovery.
     public var proxyStateAtExit: SessionState.ProxyState {
-        guard let power, !power.stopping, (!power.localRuntime || !power.usingTUN || power.usingSystem), portRequest != .start else { return .stopped }
+        guard let power, !power.stopping, portRequest != .start else { return .stopped }
         if power.phase == .stopped, let history = deferredStartup, history.cleanExit == true, history.marked {
             return history.lastProxyState ?? .stopped
         }
         return switch power.phase {
+        case .running where power.localRuntime && power.usingTUN: power.bothActive ? .systemAndTUN : .tun
         case .running: .running
         case .localOnly: .localOnly
         case .stopped, .starting, .failed: .stopped
@@ -477,6 +482,16 @@ public final class SettingsStore {
             return
         }
         let listeners = ListenerPorts(settings.proxy)
+        // Only the actual Core binds under the correct user identity. A GUI bind
+        // can collide with a retired managed connection even after Core exited.
+        if power.localRuntime, power.phase == .stopped || power.phase == .failed {
+            switch target {
+            case .local, .capture, .activate:
+                performStart(target)
+                return
+            case .switchTo, .restart: break
+            }
+        }
         // A warm takeover does not bind anything. The runtime revision and the
         // signed listener owner are still checked before changing system settings.
         if power.supportsSystem, power.phase == .localOnly || power.capturing, !power.stopping,
@@ -511,13 +526,21 @@ public final class SettingsStore {
     }
 
     private func performStart(_ target: StartTarget) {
+        let listeners = ListenerPorts(settings.proxy)
+        let onConflict: (ListenerConflict) -> Void = { [weak self] conflict in
+            guard let self, listeners == ListenerPorts(settings.proxy),
+                  let report = PortReport(listeners: listeners, conflict: conflict) else { return }
+            portBlock = PortBlock(target: target, report: report)
+        }
         switch target {
         case .activate(let mode):
-            let listeners = ListenerPorts(settings.proxy)
-            power?.activate(tun: mode == .tun) { [weak self] in
+            let restoreBoth = automaticStart && mode == .system && state.lastProxyState == .systemAndTUN
+            power?.activate(tun: mode == .tun, onConflict: onConflict, onStarted: { [weak self] in
+                if restoreBoth { self?.startCapture(.tun) }
+            }) { [weak self] in
                 guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
                       permits(target), mode != .system || !settings.requiresMixedPort else { return false }
-                if power?.capturing == true { return true }
+                if restoreBoth || power?.capturing == true { return true }
                 var next = settings
                 next.captureMode = mode.rawValue
                 return commit(next, login: nil)
@@ -525,8 +548,10 @@ public final class SettingsStore {
         case .capture:
             if (power?.supportsTUN == true || power?.localRuntime == false), captureMode(for: target) == .tun {
                 performStart(.activate(.tun))
+            } else if power?.supportsSystem == true {
+                power?.activate(onConflict: onConflict) { true }
             } else { power?.toggle() }
-        case .local: power?.startLocal()
+        case .local: power?.startLocal(onConflict: onConflict)
         case .restart: power?.restart()
         case .switchTo(let mode):
             if update({ $0.captureMode = mode.rawValue }) { power?.previewCapture(mode) }

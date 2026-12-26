@@ -2,151 +2,116 @@ import SwiftUI
 import WaylineApplication
 import WaylineDomain
 
-struct OverviewProfile: View {
-    @Environment(\.wayline) private var theme
-    @Bindable var model: OverviewModel
-    let store: SubscriptionStore
-    let open: () -> Void
-
-    var body: some View {
-        let item = store.items.first { $0.id == model.current?.id }
-        VStack(alignment: .leading, spacing: 9) {
-            WaylineCardHeader(String(localized: "当前配置"), size: .compact) {
-                if let item, !item.isLocal {
-                    Button("更新订阅", systemImage: "arrow.clockwise") { store.refresh(item.id) }
-                        .buttonStyle(.waylineIcon).controlSize(.small).waylineLoading(store.busy.contains(item.id)).help("更新订阅")
-                }
-                Button(String(localized: "配置来源 ›", table: "Overview"), action: open).buttonStyle(.waylineGhost).controlSize(.small)
-            }
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    WaylinePickerMenu(style: .inline) {
-                        ConfigurationOptions(title: String(localized: "当前配置"), choices: model.choices, selection: $model.profile,
-                                             reset: "", label: { model.label($0) })
-                    } label: {
-                        if let item {
-                            ProfileArtwork(local: item.isLocal, size: 32)
-                        } else {
-                            Image(systemName: "square.3.layers.3d").foregroundStyle(theme.colors.accent)
-                        }
-                        Text(verbatim: model.label(model.profile)).font(theme.fonts.label)
-                    }.accessibilityLabel("当前配置").accessibilityValue(model.label(model.profile))
-                        .help(model.label(model.profile))
-                    Spacer(minLength: 0)
-                    if let remaining = item?.usage?.remaining {
-                        Text("剩余 \(remaining.formatted(.number.precision(.fractionLength(0...1)))) GiB", tableName: "Overview")
-                            .font(theme.fonts.caption).foregroundStyle(theme.colors.muted).fixedSize()
-                    }
-                }
-                if let item, let usage = item.usage, usage.remaining != nil {
-                    UsageBar(usage: usage, failed: item.failed).font(theme.fonts.compactBody)
-                } else if let current = model.current {
-                    Text("\(current.nodes.count) 个节点 · \(current.ruleSets.count) 个规则集", tableName: "Overview")
-                } else {
-                    Button(model.profile.isEmpty ? String(localized: "选择或导入配置…", table: "Overview") : String(localized: "查看配置来源"), action: open)
-                        .buttonStyle(.waylineGhost).controlSize(.small)
-                }
-                if let item {
-                    HStack {
-                        if let expiry = item.expiresAt?.formatted(date: .numeric, time: .omitted) ?? item.expiry {
-                            Text(expiry + String(localized: " 到期", table: "Overview"))
-                        }
-                        Spacer(minLength: 0)
-                        if let status = item.updateStatus(busy: store.busy.contains(item.id)),
-                           status.tone == .progress || item.failed {
-                            WaylineStatusBadge(status, style: .text, size: .compact)
-                        } else if let last = item.history.first {
-                            Text(subscriptionTime(last.date) + item.updateTimeSuffix)
-                        }
-                    }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                }
-            }.lineLimit(1).frame(maxHeight: .infinity)
-        }.buttonStyle(.plain)
-    }
-}
-
 struct DistributionSummary: View {
     @Environment(\.wayline) private var theme
-    let model: OverviewModel
+    @Bindable var model: OverviewModel
     let open: (UUID?) -> Void
     let openProxies: () -> Void
+    let openRules: () -> Void
+    let paused: Bool
     @ViewState private var showingGroups = false
 
-    private struct Counts {
+    struct Counts {
         var rows = 0
-        var proxy = 0
-        var direct = 0
         var personal = 0
-        var rejected = 0
-        var total: Int { max(1, proxy + direct + personal) }
+        var results: [Connection.Result: Int] = [:]
+        var hitRate: Int { rows == 0 ? 0 : Int((Double(personal) / Double(rows) * 100).rounded()) }
 
-        @MainActor init(_ store: ConnectionStore, since cutoff: Date) {
-            for row in store.overviewConnections where row.started >= cutoff {
+        init(_ connections: [Connection], since cutoff: Date) {
+            for row in connections where row.started >= cutoff {
                 rows += 1
                 if row.origin == .personal { personal += 1 }
-                switch row.exit.result {
-                case .proxy where row.origin != .personal: proxy += 1
-                case .direct: direct += 1
-                case .reject: rejected += 1
-                default: break
-                }
+                results[row.exit.result, default: 0] += 1
             }
         }
     }
 
     var body: some View {
-        let counts = Counts(model.connections, since: .now.addingTimeInterval(-300))
-        return VStack(alignment: .leading, spacing: 8) {
-            WaylineCardHeader(String(localized: "分流概况", table: "Overview"), size: .compact) {
-                Button("常用策略组") { showingGroups = true }
-                    .buttonStyle(.waylineGhost).controlSize(.small)
-                    .popover(isPresented: $showingGroups) {
-                        GroupControls(model: model, openProxies: {
-                            showingGroups = false
-                            openProxies()
-                        }, compact: false)
-                        .padding(theme.metrics.large).frame(width: 440)
-                        .onExitCommand { showingGroups = false }
-                    }
-                Button(String(localized: "查看连接 ›", table: "Overview")) { open(nil) }
-                    .buttonStyle(.waylineGhost).controlSize(.small)
-            }
-            Text("最近 5 分钟").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-            HStack(spacing: 0) {
-                metric(Connection.Result.proxy.localizedTitle, counts.proxy)
-                metric(String(localized: "直连"), counts.direct)
-                metric(String(localized: "个人规则"), counts.personal)
-            }
-            GeometryReader { geometry in
-                Group {
-                    if counts.rows == 0 {
-                        Rectangle().fill(theme.colors.field)
-                    } else {
-                        HStack(spacing: 0) {
-                            Rectangle().fill(theme.colors.accent)
-                                .frame(width: geometry.size.width * CGFloat(counts.proxy) / CGFloat(counts.total))
-                            Rectangle().fill(theme.colors.field)
-                                .frame(width: geometry.size.width * CGFloat(counts.direct) / CGFloat(counts.total))
-                            Rectangle().fill(theme.colors.mint)
-                                .frame(maxWidth: .infinity)
-                        }
+        VStack(alignment: .leading, spacing: 4) {
+            WaylineCardHeader(String(localized: "流量分流", table: "Overview"), size: .compact) {
+                Button { showingGroups = true } label: {
+                    HStack(spacing: 4) {
+                        Text("常用策略组")
+                        Image(systemName: "chevron.down").imageScale(.small)
                     }
                 }
-                .clipShape(Capsule())
-            }.frame(height: 7)
-            HStack {
-                Text("拒绝 \(counts.rejected)", tableName: "Overview")
-                Spacer()
-                Text("个人规则命中率 \(counts.rows == 0 ? 0 : Int((Double(counts.personal) / Double(counts.rows) * 100).rounded()))%", tableName: "Overview")
-            }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                .buttonStyle(.waylineGhost)
+                .popover(isPresented: $showingGroups) {
+                    GroupControls(model: model, openProxies: {
+                        showingGroups = false
+                        openProxies()
+                    }, compact: false)
+                    .padding(theme.metrics.large).frame(width: 440)
+                    .onExitCommand { showingGroups = false }
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: openRules) {
+                HStack {
+                    Text("个人规则")
+                    Spacer(minLength: 0)
+                    Text(model.ruleStatus).foregroundStyle(theme.colors.accent)
+                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(theme.colors.accent)
+                }.frame(minHeight: 28).contentShape(Rectangle())
+            }.buttonStyle(.waylineRow)
+            HStack(spacing: 8) {
+                Text("其他流量").fixedSize()
+                WaylineSegments(title: String(localized: "其他流量"), values: RoutingMode.allCases, selection: $model.mode,
+                                disabledValue: model.profile.isEmpty ? .rule : nil) { $0.localizedTitle }
+                    .controlSize(.small)
+            }
+            if model.mode == .global { GlobalExitMenu(model: model).frame(height: 26) }
+            Spacer(minLength: 0)
+            Divider()
+            TimelineView(.animation(minimumInterval: 5, paused: paused)) { context in
+                statistics(Counts(model.connections.overviewConnections, since: context.date.addingTimeInterval(-300)))
+            }
         }
+        .font(theme.fonts.compactBody).lineLimit(1)
     }
 
-    private func metric(_ title: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-            Text(String(value)).font(theme.fonts.label).monospacedDigit()
-        }.frame(maxWidth: .infinity, alignment: .leading)
+    private func statistics(_ counts: Counts) -> some View {
+        let results = Connection.Result.allCases.filter { $0 != .unknown || counts.results[$0] != nil }
+        return VStack(spacing: 6) {
+            HStack {
+                Text("最近 5 分钟").foregroundStyle(theme.colors.muted)
+                Spacer()
+                Button { open(nil) } label: { Text("\(counts.rows) 个连接 ›", tableName: "Overview") }
+                    .buttonStyle(.waylineGhost).controlSize(.small)
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    ForEach(results, id: \.self) { result in
+                        color(result).frame(width: geometry.size.width * CGFloat(counts.results[result, default: 0]) / CGFloat(max(1, counts.rows)))
+                    }
+                }
+            }.frame(height: 8).background(theme.colors.field).clipShape(Capsule())
+            HStack(spacing: 3) {
+                ForEach(results, id: \.self) { result in
+                    if result != .proxy { Spacer(minLength: 0) }
+                    HStack(spacing: 3) {
+                        Circle().fill(color(result)).frame(width: 8, height: 8)
+                        Text(result.localizedTitle)
+                        Text(counts.results[result, default: 0].formatted()).monospacedDigit()
+                    }.accessibilityElement(children: .combine)
+                }
+            }.minimumScaleFactor(0.8).frame(minHeight: 22)
+            Divider()
+            HStack {
+                Text("个人规则命中", tableName: "Overview")
+                Spacer(minLength: 0)
+                Text("\(counts.personal) 次 · \(counts.hitRate)%", tableName: "Overview").monospacedDigit()
+            }.foregroundStyle(theme.colors.muted).frame(minHeight: 22)
+        }.font(theme.fonts.caption)
+    }
+
+    private func color(_ result: Connection.Result) -> Color {
+        switch result {
+        case .proxy: theme.colors.accent
+        case .direct: theme.colors.mint
+        case .reject: theme.colors.error
+        case .unknown: theme.colors.muted
+        }
     }
 }
 

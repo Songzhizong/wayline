@@ -208,6 +208,7 @@ public struct MaintenanceFiles: Sendable {
             }
             if var state = archive.state {
                 state.lastProxyState = store.state.lastProxyState
+                state.dnsProtectionScope = store.state.dnsProtectionScope
                 state.cleanExit = store.state.cleanExit
                 try replace(root.appending(path: "state.json"), with: JSONEncoder().encode(state))
                 try store.reloadState()

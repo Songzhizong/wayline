@@ -115,9 +115,6 @@ struct SystemProxySettingsView: View {
 
     private var changes: some View {
         WaylineSettingsSection(String(localized: "网络变化", table: "Settings"), symbol: "arrow.triangle.2.circlepath") {
-            WaylineSettingsRow(title: String(localized: "切换网络时重新应用", table: "Settings")) {
-                Toggle(String(localized: "切换网络时重新应用", table: "Settings"), isOn: $editor.draft.reapplyOnChange).waylineSwitch()
-            }.setting(.reapply)
             WaylineSettingsRow(title: String(localized: "系统代理被其他应用修改时", table: "Settings"), width: .standard) {
                 WaylinePicker(title: String(localized: "冲突处理", table: "Settings"), selection: $editor.draft.conflictPolicy,
                               choices: [(.notify, String(localized: "提醒我", table: "Settings")), (.relinquish, String(localized: "停止接管", table: "Settings"))], style: .compact)

@@ -19,7 +19,8 @@ private final class MemoryBackend: ProxyBackend {
     func lock() {}
     func unlock() {}
     func preflight() {}
-    func targets(_ plan: ProxyPlan) -> [String] { ["test"] }
+    var offline = false
+    func targets(_ plan: ProxyPlan) -> [String] { offline ? [] : ["test"] }
     func read(_ service: String) -> ProxySnapshot? { current }
     func write(_ snapshot: ProxySnapshot, service: String) { current = snapshot }
     func commit() {}
@@ -172,6 +173,9 @@ private final class MemoryBackend: ProxyBackend {
         try await reject(.tun(UUID(), .stop), .busy)
         precondition(unlink(root + "/mounted") == 0)
         try await request(.tun(session, .stop))
+        store.offline = true
+        try await reject(.verify(proxy), .waitingForNetwork)
+        store.offline = false
         try await request(.verify(proxy))
 
         // Let the next TUN grant expire while the system proxy renews. The
@@ -266,11 +270,9 @@ private final class MemoryBackend: ProxyBackend {
         var proxy = UUID()
         let plan = ProxyPlan(http: value, https: value, socks: value, services: nil, exceptions: [], simple: true)
         try await request(.start(proxy, JSONEncoder().encode(plan)))
-        // Establish a baseline, cycle the system proxy with TUN still up,
-        // kill our DNS child, then prove a fresh attachment can succeed.
-        enum Trial: CaseIterable {
-            case timeout, cancel, revoke, invalidSnapshot, staleSession, proxySwitch, crash, restart
-        }
+        // Network validation can abort before policy publication. The same
+        // managed Core must survive a fresh attachment and system proxy changes.
+        enum Trial: CaseIterable { case invalidSnapshot, staleSession, proxySwitch, restart }
         for trial in Trial.allCases {
             let session = UUID()
             let before = try await api.configs()
@@ -279,7 +281,6 @@ private final class MemoryBackend: ProxyBackend {
             try await api.setTUN(session, enabled: true)
             let after = try await api.configs()
             guard after.tun.enable, after.tun.session == session.uuidString else { fatalError("unpublished TUN") }
-            let dns = DNSProcess()
             var settings = DNSSettings()
             settings.servers = []
             settings.primary = []
@@ -288,66 +289,22 @@ private final class MemoryBackend: ProxyBackend {
             host.name = "relay.example.org"
             host.addresses = "127.0.0.1"
             settings.hosts = [host]
-            var req = DNSRequest("start", config: settings, network: .init(), routes: DNSRoutes(names: [:], version: version))
-            req.canary = switch trial {
-            case .timeout: "timeout.example.org"
-            case .cancel, .revoke: "pause.example.org"
-            default: "canary.example.org"
+            let routes = DNSRoutes(names: [:], version: version)
+            if trial == .staleSession {
+                do {
+                    try await api.installTUNDNS(UUID(), settings: settings, network: .init(), routes: routes)
+                    fatalError("wrong session accepted")
+                } catch ControllerError.rejected(409) {}
             }
-            let marker = Child.linkDirectory! + "/activating"
-            defer { _ = unlink(marker) }
-            let received: DNSResponse
-            do {
-                let start = Task { [req] in
-                    try await dns.send(req, tunGrant: .init(id: session, scope: .dailyIPv4)) {
-                        guard let path = Child.linkDirectory,
-                              (try? FileManager.default.destinationOfSymbolicLink(atPath: path + "/dns-ready")) == nil
-                        else { fatalError("DNS published before network validation") }
-                        if trial == .invalidSnapshot { throw TUNStartupFailure.network }
-                        if trial == .staleSession { dns.revokeActivation(UUID()) }
+            if trial != .invalidSnapshot {
+                try await api.installTUNDNS(session, settings: settings, network: .init(), routes: routes)
+                for name in ["rule", "direct", "node", "dns-ready"] {
+                    var info = stat()
+                    guard lstat(Child.linkDirectory! + "/" + name, &info) != 0, errno == ENOENT else {
+                        fatalError("unexpected DNS worker")
                     }
                 }
-                if trial == .cancel || trial == .revoke {
-                    for _ in 0..<300 {
-                        if (try? String(contentsOfFile: marker, encoding: .utf8)) == "waiting" { break }
-                        try await Task.sleep(for: .milliseconds(20))
-                    }
-                    guard try String(contentsOfFile: marker, encoding: .utf8) == "waiting" else { fatalError("activation not stalled") }
-                    if trial == .cancel { start.cancel() }
-                    else { dns.revokeActivation(session) }
-                }
-                received = try await start.value
-            } catch {
-                switch trial {
-                case .invalidSnapshot:
-                    guard case TUNStartupFailure.network = error else { throw error }
-                    await dns.stop()
-                case .cancel:
-                    guard error is CancellationError else { throw error }
-                case .timeout, .revoke:
-                    guard error is DNSIssue else { throw error }
-                default: throw error
-                }
-                // Check automatic revocation before stop() can mask a surviving worker.
-                for _ in 0..<60 {
-                    if try await !api.configs().tun.enable { break }
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                guard try await !api.configs().tun.enable else { fatalError("stale startup retained TUN") }
-                if trial != .invalidSnapshot {
-                    guard try String(contentsOfFile: marker, encoding: .utf8) == "waiting" else { fatalError("stale policy released") }
-                    await dns.stop()
-                }
-                try await request(.tun(session, .stop))
-                try await request(.verify(proxy))
-                print("PASS DNS activation rollback", trial)
-                continue
             }
-            switch trial {
-            case .timeout, .cancel, .revoke, .invalidSnapshot: fatalError("unexpected DNS activation")
-            default: break
-            }
-            guard received.ok && received.port > 0 else { fatalError("DNS grant failed") }
             try await request(.tun(session, .renew))
             try await request(.verify(proxy))
             if trial == .proxySwitch {
@@ -357,20 +314,7 @@ private final class MemoryBackend: ProxyBackend {
                 proxy = UUID()
                 try await request(.start(proxy, JSONEncoder().encode(plan)))
             }
-            if trial == .crash {
-                let pid = await dns.pid
-                precondition(pid > 1 && kill(pid, SIGKILL) == 0)
-                for _ in 0..<60 {
-                    if try await !api.configs().tun.enable { break }
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                guard try await !api.configs().tun.enable else { fatalError("DNS loss left TUN active") }
-                try await reject(.tun(session, .renew), .expired)
-                print("PASS DNS worker crash removed only its TUN listener")
-            } else {
-                try await api.setTUN(session, enabled: false)
-            }
-            await dns.stop()
+            try await api.setTUN(session, enabled: false)
             try await request(.tun(session, .stop))
             try await request(.verify(proxy))
             let detached = try await api.configs()

@@ -35,6 +35,12 @@ public enum PortAvailability: Sendable, Equatable {
     }
 }
 
+/// Only emitted for EADDRINUSE from a real TCP or UDP listener.
+public struct ListenerConflict: Error, Sendable {
+    public let port: Int
+    public init(port: Int) { self.port = port }
+}
+
 public struct PortReport: Sendable, Equatable {
     public let listeners: ListenerPorts
     public let results: [ListenerPorts.Kind: PortAvailability]
@@ -46,11 +52,24 @@ public struct PortReport: Sendable, Equatable {
         self.checkedAt = checkedAt
         self.listeners = listeners
         self.results = results
+        failedListener = nil
         self.suggestions = suggestions
     }
 
+    // Core stops at the first bind failure. Other ports have no result.
+    public let failedListener: ListenerPorts.Kind?
+
+    public init?(listeners: ListenerPorts, conflict: ListenerConflict) {
+        guard let kind = listeners.enabled.first(where: { listeners.ports[$0]?.port == conflict.port }) else { return nil }
+        self.listeners = listeners
+        failedListener = kind
+        results = [kind: .occupied]
+        suggestions = [:]
+        checkedAt = .now
+    }
+
     public var issues: [String] {
-        listeners.enabled.compactMap { kind in
+        (failedListener.map { [$0] } ?? listeners.enabled).compactMap { kind in
             guard let port = listeners.ports[kind] else { return nil }
             let label = NSLocalizedString(kind.rawValue, comment: "")
             switch results[kind] ?? .unknown {

@@ -118,7 +118,6 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.updateIcon() }
         }
-        if tracking { refreshCapture?() }
         guard icon != displayedIcon else { return }
         displayedIcon = icon
         let image = icon.image()
@@ -129,7 +128,19 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        if menu === self.menu { tracking = true }
+        if menu === self.menu {
+            tracking = true
+            observeCapture(generation)
+        }
+    }
+
+    private func observeCapture(_ token: Int) {
+        guard tracking, token == generation else { return }
+        withObservationTracking {
+            refreshCapture?()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeCapture(token) }
+        }
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -174,7 +185,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             }
         }
         let state = menu.note("")
-        state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled
+        state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
         if let warning = model.local?.capture?.warning { menu.note(warning) }
         if let message = model.local?.message { menu.note(message) }
         notices()
@@ -184,7 +195,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         }
         menu.divide()
         let personal = model.personal
-        if !personal.value.rules.isEmpty || personal.failure != nil {
+        if !personal.configuredRules.isEmpty || personal.failure != nil {
             ruleMenu = RuleMenu(parent: menu, model: model, panel: panel)
         }
         let modes = menu.branch(String(localized: "默认代理模式"), value: model.mode.localizedTitle)
@@ -238,6 +249,10 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             model.tunEnabled.toggle()
             presentIfNeeded()
         }
+        let dns = session.dns
+        let protection = menu.captureCommand(String(localized: "DNS 保护", table: "DNS"), style: .dns) {
+            dns.toggle()
+        }
         let line = NSMenuItem.separator()
         menu.addItem(line)
         let start = menu.command(String(localized: "启动本地代理")) { [weak self] in
@@ -252,7 +267,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             let starting: Bool
             if case .starting = power.phase { starting = true } else { starting = false }
             let busy = starting || store.checkingPorts
-            state.isHidden = model.local != nil && power.phase != .failed && !model.tunEnabled
+            state.isHidden = model.local != nil && power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
             if !state.isHidden { state.title = model.statusTitle + " · " + model.runtimeNotice }
             cancel.isHidden = !busy
             cancel.title = store.checkingPorts ? String(localized: "取消检测") : String(localized: "取消启动")
@@ -262,8 +277,34 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             (proxy.view as? MenuCommandView)?.syncState()
             tun.state = model.tunEnabled ? .on : .off
             tun.isEnabled = model.canToggle(.tun)
-            tun.toolTip = model.captureHelp
+            let current = dns.protection
+            let managed = current == .managedByTUN
+            let afterTUN = dns.resumeHint ?? String(localized: "关闭 TUN 后，独立 DNS 保护将保持关闭。", table: "MenuBar")
+            tun.toolTip = managed ? afterTUN : model.captureHelp
             (tun.view as? MenuCommandView)?.syncState()
+            protection.state = current == .waiting || current == .waitingForNetwork ? .mixed : current == .enabled || managed ? .on : .off
+            protection.isEnabled = dns.canToggle
+            let scope = dnsScopes[dns.settings.scope] ?? ""
+            let failed = current == .off && dns.protectionError != nil
+            let detail: String
+            if dns.unreadable { detail = String(localized: "无法读取 DNS 配置", table: "DNS") }
+            else if failed {
+                detail = dns.restoreFailed ? String(localized: "恢复失败 · 重试", table: "MenuBar")
+                    : String(localized: "未开启 · 重试", table: "MenuBar")
+            } else if current == .enabled { detail = scope }
+            else if current == .startingTUN { detail = String(localized: "切换中…", table: "MenuBar") }
+            else { detail = DNSPage.protectionStatus(current).title }
+            let help: String? = switch current {
+            case .managedByTUN: afterTUN
+            case .uncertain: dns.restriction
+            case .off: dns.protectionError ?? String(localized: "开启 DNS 保护（\(scope)）", table: "MenuBar")
+            case .enabled, .waiting, .waitingForNetwork: String(localized: "关闭 DNS 保护", table: "DNS")
+            default: nil
+            }
+            protection.toolTip = dns.unreadable ? detail : help
+            protection.view?.toolTip = protection.toolTip
+            protection.view?.setAccessibilityHelp(protection.toolTip)
+            (protection.view as? MenuCommandView)?.syncState(detail, warning: failed || current == .uncertain || dns.unreadable)
             start.isHidden = power.phase != .stopped && power.phase != .failed
             start.isEnabled = model.canChangeCapture
             stop.isHidden = power.phase != .localOnly
@@ -365,7 +406,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         guard !groups.isEmpty else { return }
         menu.divide()
         let height = item.button?.window?.screen?.visibleFrame.height ?? 800
-        let capacity = max(3, min(12, Int(height / 25) - menu.items.count { !$0.isHidden } - 13))
+        let capacity = max(3, min(12, Int(height / 25) - menu.items.count { !$0.isHidden } - 14))
         let count = groups.count <= capacity + 1 ? groups.count : capacity
         for group in groups.prefix(count) { add(group, to: menu, snapshot: snapshot) }
         if count < groups.count {

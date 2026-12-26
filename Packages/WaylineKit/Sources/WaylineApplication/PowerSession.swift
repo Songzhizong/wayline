@@ -13,9 +13,10 @@ public final class PowerSession {
         didSet { phaseChanged?(phase) }
     }
     public private(set) var started: Date?
-    private var startingTarget: Phase?
+    private var startingTarget: (phase: Phase, tun: Bool)?
+    public var startingTUN: Bool { !usingTUN && (startingTarget?.tun == true || addingCapture) }
     public private(set) var failedLocalStart = false
-    public var retainingLocal: Bool { phase == .localOnly || startingTarget == .localOnly }
+    public var retainingLocal: Bool { phase == .localOnly || startingTarget?.phase == .localOnly }
     private let start: @Sendable () async throws -> Void
     private let step: Duration
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -46,11 +47,21 @@ public final class PowerSession {
     @ObservationIgnored public var release: (@MainActor () async -> Void)?
     @ObservationIgnored public var launchTUN: (@MainActor () async throws -> Void)?
     @ObservationIgnored public var releaseTUN: (@MainActor () async -> Void)?
-    public private(set) var addingCapture = false
+    // A Core replacement also calls releaseTUN. Only the enclosing power
+    // operation knows when the user's TUN session has actually ended.
+    @ObservationIgnored public var finishTUN: (@MainActor (_ resumeDNS: Bool) -> Void)?
+    private var addingMode = false
+    public private(set) var restoringTUN = false
+    public var addingCapture: Bool { addingMode || restoringTUN }
     public private(set) var bothActive = false
     public var usingSystem: Bool { capturing && (!usingTUN || bothActive) }
     public var supportsTUN: Bool { launchTUN != nil }
-    public private(set) var usingTUN = false
+    // The switch stays on while the old listener is being replaced. Only
+    // the runtime's verified session can report an effective TUN.
+    public private(set) var waitingForTUN = false
+    public private(set) var usingTUN = false {
+        didSet { if !usingTUN { waitingForTUN = false } }
+    }
     public var supportsSystem: Bool { acquire != nil }
 
     func previewCapture(_ mode: CaptureMode) {
@@ -63,11 +74,36 @@ public final class PowerSession {
         else { phase = .localOnly }
     }
 
-    public func lostTUN() {
+    public func waitForTUNNetwork() {
+        if usingTUN { waitingForTUN = true }
+    }
+
+    public func restoreTUN(keepWaiting: @escaping @MainActor (Error) -> Bool) {
+        guard waitingForTUN, capturing, !stopping, !addingCapture, let launchTUN else { return }
+        restoringTUN = true
+        pending = Task {
+            defer {
+                restoringTUN = false
+                if !stopping { pending = nil }
+            }
+            do {
+                try Task.checkCancellation()
+                try await launchTUN()
+                waitingForTUN = false
+            } catch {
+                if !Task.isCancelled && !keepWaiting(error) { lostTUN() }
+            }
+        }
+    }
+
+    public func lostTUN() { endTUN(resumeDNS: false) }
+
+    private func endTUN(resumeDNS: Bool) {
         guard usingTUN else { return }
         usingTUN = false
         if !bothActive && capturing { phase = .localOnly }
         bothActive = false
+        finishTUN?(resumeDNS)
     }
 
     public func terminated() {
@@ -76,6 +112,7 @@ public final class PowerSession {
         // A TUN failure must retry the selected capture, not silently
         // start just the local listener on the next power action.
         failedLocalStart = !usingTUN
+        if usingTUN { finishTUN?(false) }
         bothActive = false
         usingTUN = false
         phase = .failed
@@ -87,6 +124,7 @@ public final class PowerSession {
         guard !stopping else { return }
         if let shutdown {
             guard phase != .stopped else { return }
+            let endingTUN = usingTUN || startingTUN
             stopping = true
             let previous = pending
             previous?.cancel()
@@ -103,6 +141,7 @@ public final class PowerSession {
                 pending = nil
                 stopping = false
                 phase = .stopped
+                if endingTUN { finishTUN?(true) }
             }
             return
         }
@@ -120,9 +159,9 @@ public final class PowerSession {
         if stopping { await pending?.value }
     }
 
-    func startLocal() {
+    func startLocal(onConflict: ((ListenerConflict) -> Void)? = nil) {
         guard phase == .stopped || phase == .failed else { return }
-        begin(.localOnly)
+        begin(.localOnly, onConflict: onConflict)
     }
 
     public func restart() {
@@ -135,7 +174,7 @@ public final class PowerSession {
     }
 
     func disable(_ mode: CaptureMode?, keepLocal: Bool) {
-        guard capturing, !stopping, !addingCapture else { return }
+        guard capturing, !stopping, !addingMode else { return }
         let keepOther = bothActive && mode != nil
         if !keepOther && !keepLocal { stop(); return }
         if !localRuntime {
@@ -147,9 +186,12 @@ public final class PowerSession {
         let removeSystem = mode != .tun && usingSystem
         let removeTUN = mode != .system && usingTUN
         stopping = true
+        let restore = restoringTUN ? pending : nil
+        if removeTUN { restore?.cancel() }
         pending = Task {
+            await restore?.value
             if removeSystem { await release?(); lostCapture() }
-            if removeTUN { await releaseTUN?(); lostTUN() }
+            if removeTUN { await releaseTUN?(); endTUN(resumeDNS: true) }
             pending = nil
             stopping = false
             if !keepOther { phase = .localOnly }
@@ -177,7 +219,8 @@ public final class PowerSession {
     }
 
     // Preference changes are committed after the requested mode is verified.
-    func activate(tun: Bool = false, commit: @escaping @MainActor () -> Bool) {
+    func activate(tun: Bool = false, onConflict: ((ListenerConflict) -> Void)? = nil,
+                  onStarted: (@MainActor () -> Void)? = nil, commit: @escaping @MainActor () -> Bool) {
         if capturing {
             guard !stopping, !addingCapture, !bothActive, tun != usingTUN,
                   !localRuntime || (supportsTUN && supportsSystem) else { return }
@@ -185,11 +228,12 @@ public final class PowerSession {
                 if commit() { usingTUN = true; bothActive = true }
                 return
             }
-            addingCapture = true
+            addingMode = true
             pending = Task {
                 defer {
-                    addingCapture = false
+                    addingMode = false
                     if !stopping { pending = nil }
+                    if tun && !usingTUN && !stopping { finishTUN?(true) }
                 }
                 do {
                     try Task.checkCancellation()
@@ -210,7 +254,7 @@ public final class PowerSession {
         if supportsSystem {
             guard phase == .stopped || phase == .failed || phase == .localOnly else { return }
             guard !tun || supportsTUN else { return }
-            begin(.running, tun: tun, commit: commit)
+            begin(.running, tun: tun, onConflict: onConflict, onStarted: onStarted, commit: commit)
             return
         }
         guard !localRuntime else { return }
@@ -222,10 +266,11 @@ public final class PowerSession {
         }
     }
 
-    private func begin(_ target: Phase, tun: Bool = false, commit: @escaping @MainActor () -> Bool = { true }) {
+    private func begin(_ target: Phase, tun: Bool = false, onConflict: ((ListenerConflict) -> Void)? = nil,
+                       onStarted: (@MainActor () -> Void)? = nil, commit: @escaping @MainActor () -> Bool = { true }) {
         guard !stopping else { return }
         failedLocalStart = false
-        startingTarget = target
+        startingTarget = (target, tun)
         phase = .starting(1)
         let alreadyLocal = started != nil
         pending = Task {
@@ -270,9 +315,12 @@ public final class PowerSession {
                     failedLocalStart = target == .localOnly
                     phase = .failed
                 }
+                if !alreadyLocal, let conflict = error as? ListenerConflict { onConflict?(conflict) }
             }
             startingTarget = nil
             pending = nil
+            if tun && !usingTUN { finishTUN?(true) }
+            if phase == target { onStarted?() }
         }
     }
 }

@@ -169,7 +169,7 @@ private final class ManagedPipes: Sendable {
     let rival = second.process(in: root)
     // Reject legacy daily grants before trying to reacquire the desktop lock.
     do {
-        _ = try await rival.start(yaml: yaml, tunGrant: .init(id: UUID(), scope: .dailyIPv4))
+        _ = try await rival.start(yaml: yaml, tunGrant: .init(id: UUID(), scope: .dailyTUN))
         Issue.record("a daily grant launched a second Core")
     } catch CoreProcessError.failed {}
     do {

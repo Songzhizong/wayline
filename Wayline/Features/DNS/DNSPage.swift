@@ -19,7 +19,7 @@ enum DNSPanel: Identifiable {
 }
 
 let dnsStrategies = ["smart":String(localized: "智能分流", table: "DNS"), "secure":String(localized: "全部加密", table: "DNS"), "custom":String(localized: "自定义")]
-let dnsScopes = ["system":String(localized: "整个系统", table: "DNS"), "core":String(localized: "仅 Wayline", table: "DNS"), "off":String(localized: "跟随系统")]
+let dnsScopes = ["system":String(localized: "整个系统", table: "DNS"), "core":String(localized: "仅代理内核", table: "DNS")]
 let dnsKinds = ["exact":String(localized: "完整域名"), "suffix":String(localized: "域名后缀"), "glob":String(localized: "通配符"), "set":String(localized: "规则集")]
 
 struct DNSGraph: View {
@@ -34,15 +34,10 @@ struct DNSGraph: View {
             PointMark(x: .value(String(localized: "序号"), i), y: .value(String(localized: "数值"), value)).foregroundStyle(theme.colors.accent).symbolSize(22)
         }
         .chartXAxis(.hidden)
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
-                AxisGridLine(stroke: StrokeStyle(dash: [3, 3])).foregroundStyle(theme.materials.divider)
-            }
-        }
+        .chartYAxis(.hidden)
         .chartXScale(range: .plotDimension(padding: 5))
         .chartYScale(range: .plotDimension(padding: 5))
         .frame(height: 76)
-        .overlay { if values.isEmpty { Text("暂无数据", tableName: "DNS").foregroundStyle(theme.colors.muted) } }
     }
 }
 
@@ -57,12 +52,17 @@ struct DNSPage: View {
     @ViewState var querySource = ""
     @ViewState var selected = ""
     @ViewState var match = ""
+    @ViewState var previewExpanded = false
+    @FocusState var matchFocused: Bool
+    @GestureState var ruleDrag: (source: Int, target: Int)?
     @ViewState var extra = false
     @ViewState var removal: String?
     @ViewState private var measurement: Task<Void, Never>?
     var testing: Bool { measurement != nil }
     @ViewState var samples: [String:[Int]] = [:]
     @ViewState var paused: [DNSRecord]?
+    @ViewState var requestedQuery: UUID?
+    @ViewState var showsQueryDetails = true
     @FocusState var focused: Bool
     var settings: DNSSettings { model.settings }
     var m: WaylineTheme.Metrics { theme.metrics }
@@ -77,31 +77,53 @@ struct DNSPage: View {
         }
     }
 
+    @ViewBuilder var dnsNotices: some View {
+        if model.preview { WaylineNotice(String(localized: "模拟模式 · 未接管网络，配置仅在本次预览中有效。", table: "DNS"), kind: .info) }
+        if model.readOnly {
+            WaylineNotice(model.restriction, kind: model.protection == .uncertain ? .error : .info)
+        } else if let error = model.protectionError {
+            WaylineNotice(error, kind: .error) {
+                if model.recoveryRequested && !model.switchedOn && !model.busy {
+                    Button(String(localized: "取消自动恢复", table: "DNS"), action: model.cancelRecovery)
+                        .buttonStyle(.waylineSecondary)
+                }
+            }
+        }
+        if let notice = model.notice, !model.readOnly {
+            WaylineNotice(notice.message, kind: .error).dismissible {
+                if model.notice == notice { model.notice = nil }
+            }
+        }
+    }
+
     var body: some View {
-        WaylineScrollView {
-            VStack(alignment: .leading, spacing: m.cardGap) {
-                if model.preview { WaylineNotice(String(localized: "模拟模式 · 未接管网络，配置仅在本次预览中有效。", table: "DNS"), kind: .info) }
-                if model.unreadable {
-                    WaylineErrorState(String(localized: "无法读取 DNS 配置", table: "DNS"), detail: String(localized: "请检查 DNS/settings.json，原文件已保留。", table: "DNS")) {
-                        Button("重新读取") { model.readSettings(); model.refresh() }
-                            .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    }
-                } else {
-                    if let error = model.protectionError { WaylineNotice(error, kind: .error) }
-                    if let notice = model.notice {
-                        WaylineNotice(notice.message, kind: .error).dismissible {
-                            if model.notice == notice { model.notice = nil }
-                        }
-                    }
-                    switch tab {
-                    case "服务器": servers
-                    case "分域规则": rules
-                    case "Hosts": hosts
-                    case "查询记录": queries
-                    default: overview
+        Group {
+            if tab == "分域规则" && !model.unreadable {
+                rules
+            } else if tab == "Hosts" && !model.unreadable {
+                hosts
+            } else if tab == "查询记录" && !model.unreadable {
+                queries
+            } else {
+                GeometryReader { proxy in
+                    WaylineScrollView {
+                        VStack(alignment: .leading, spacing: m.cardGap) {
+                            if model.unreadable {
+                                WaylineErrorState(String(localized: "无法读取 DNS 配置", table: "DNS"), detail: String(localized: "请检查 DNS/settings.json，原文件已保留。", table: "DNS")) {
+                                    Button("重新读取") { model.readSettings(); model.refresh() }
+                                        .buttonStyle(.waylineSecondary).controlSize(.regular)
+                                }
+                            } else {
+                                dnsNotices
+                                switch tab {
+                                case "服务器": servers
+                                default: overview(width: proxy.size.width - 2 * m.large)
+                                }
+                            }
+                        }.padding(m.large)
                     }
                 }
-            }.padding(m.large)
+            }
         }
         .font(f.body).foregroundStyle(c.ink)
         .toolbar {
@@ -113,7 +135,7 @@ struct DNSPage: View {
                     .frame(width: compact ? 355 : 440).disabled(model.unreadable)
             }
             ToolbarItem(placement: .primaryAction) {
-                Button(String(localized: "DNS 诊断", table: "DNS"), systemImage: "waveform.path.ecg") { diagnose("") }.disabled(model.unreadable)
+                Button(String(localized: "DNS 诊断", table: "DNS"), systemImage: "waveform.path.ecg") { diagnose("") }.disabled(model.unreadable || model.readOnly)
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
             }
             .waylineIndependentToolbarItem()
@@ -123,9 +145,17 @@ struct DNSPage: View {
             }
         }
         .onAppear { model.refresh() }
-        .onChange(of: tab) { _, value in
-            selected = ""; filter = ""; querySource = ""; query = ""; extra = false; paused = nil
+        .onChange(of: tab) { previous, value in
+            selected = ""; filter = ""; querySource = ""; query = ""; paused = nil
+            if previous != "概览" || value != "查询记录" { extra = false }
+            if value != "查询记录" { requestedQuery = nil }
             if value == "Hosts" { model.reloadHosts() }
+        }
+        .onChange(of: model.readOnly) { _, locked in
+            if locked { removal = nil } else { model.refresh() }
+        }
+        .onChange(of: model.hasStatistics) { _, available in
+            if !available { paused = nil; querySource = "" }
         }
         .onChange(of: model.probeContext) { _, _ in
             measurement?.cancel()
@@ -140,6 +170,7 @@ struct DNSPage: View {
             measurement?.cancel()
             measurement = nil
             model.clearMeasurementNotice()
+            paused = nil
         }
         .onChange(of: settings.record) { _, on in if !on { paused = nil } }
         .sheet(item: $panel) { item in
@@ -164,32 +195,24 @@ struct DNSPage: View {
 
     func diagnose(_ name: String) { model.reloadHosts(); panel = .diagnostics(name) }
 
-    static func protectionStatus(busy: Bool, running: Bool) -> WaylineStatus {
-        if busy { return .init(String(localized: "正在切换…", table: "DNS"), .progress) }
-        return running ? .init(String(localized: "运行中"), .success) : .init(String(localized: "已关闭"), .neutral)
-    }
-
-    var vpnBanner: some View {
-        vpnLink(inset: m.small).background(c.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: m.fieldRadius))
-    }
-
-    func vpnLink(inset: CGFloat) -> some View {
-        let count = Set(model.network.protected + settings.learned + settings.protected.dnsWords).count
-        return Button { panel = .advanced("VPN 与局域网") } label: {
-            HStack {
-                Image(systemName: "checkmark.shield").foregroundStyle(c.success)
-                Text(count > 0 ? String(localized: "内网域名保护 · \(count) 个后缀", table: "DNS") : String(localized: "VPN 分域 · 暂未识别内网后缀", table: "DNS"))
-                Spacer()
-                Image(systemName: "chevron.right")
-            }.padding(inset).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
-    func heading(_ title: String, _ action: String, perform: @escaping () -> Void) -> some View {
-        WaylineCardHeader(title) {
-            Button(action, action: perform).buttonStyle(.waylineGhost).controlSize(.small)
+    static func protectionStatus(_ state: DNSModel.Protection) -> WaylineStatus {
+        switch state {
+        case .off: .init(String(localized: "未开启"), .neutral)
+        case .enabled: .init(String(localized: "已开启"), .success)
+        case .waiting: .init(String(localized: "等待代理启动", table: "DNS"), .info)
+        case .starting, .startingTUN: .init(String(localized: "正在启动…", table: "DNS"), .progress)
+        case .stopping, .stoppingTUN: .init(String(localized: "正在停止…", table: "DNS"), .progress)
+        case .managedByTUN: .init(String(localized: "由 TUN 管理", table: "DNS"), .success)
+        case .waitingForNetwork, .waitingForTUN: .init(String(localized: "等待网络连接", table: "Runtime"), .warning)
+        case .restoring, .restoringTUN: .init(String(localized: "正在恢复…", table: "DNS"), .progress)
+        case .uncertain: .init(String(localized: "恢复尚未确认", table: "DNS"), .warning)
         }
     }
+
+    var protectedSuffixCount: Int {
+        Set(model.network.protected + settings.learned + settings.protected.dnsWords).count
+    }
+
     func latency(_ server: DNSServer) -> some View {
         let status = Self.latencyStatus(enabled: server.enabled, value: samples[server.id]?.last)
         return WaylineStatusBadge(status, style: .text)
@@ -197,8 +220,8 @@ struct DNSPage: View {
 
     static func latencyStatus(enabled: Bool, value: Int?) -> WaylineStatus {
         guard enabled else { return .init(String(localized: "已停用"), .neutral) }
-        guard let value else { return .init(String(localized: "待测速", table: "DNS"), .neutral) }
-        return value < 0 ? .init(String(localized: "失败"), .error) : .init("\(value) ms", .success)
+        guard let value else { return .init(String(localized: "未测速"), .neutral) }
+        return value < 0 ? .init(String(localized: "测速失败", table: "DNS"), .error) : .init("\(value) ms", .success)
     }
 
     func test(_ servers: [DNSServer]) {

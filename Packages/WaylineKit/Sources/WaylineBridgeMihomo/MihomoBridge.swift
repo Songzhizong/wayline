@@ -5,7 +5,6 @@ import WaylineApplication
 import WaylineCoreSPI
 import WaylineRuntimeAPI
 import WaylineDomain
-import Yams
 
 private extension CoreProcessError {
     var failure: RuntimeFailure {
@@ -59,8 +58,9 @@ public struct MihomoBridge: CoreBridge {
         }
         private let paths: [Dial: [Connection.RelayPath]]
 
-        init(_ input: RuntimeConfiguration, profile: String, labels: [String:String], loadCountry: () throws -> Data? = { nil }) throws {
-            let result = try MihomoCompiler.compile(input, loadCountry: loadCountry)
+        init(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
+             previous: MihomoCompilation? = nil, loadCountry: () throws -> Data? = { nil }) throws {
+            let result = try MihomoCompiler.compile(input, previous: previous, loadCountry: loadCountry)
             output = result
             listeners = input.settings.proxy
             login = input.login?.value
@@ -135,19 +135,6 @@ public struct MihomoBridge: CoreBridge {
             return .init(.proxy, name, groupID: group.map { String($0.dropFirst("group:".count)) },
                          group: group.flatMap { labels[$0] }, hops: hops, region: id.hasPrefix("group:") ? .unknown : region)
         }
-
-        // Only change a live selector when the exact bytes differ solely in its default.
-        func selectionChange(from old: Candidate) -> (String, String)? {
-            let changed = pins.filter { old.pins[$0.key] != $0.value }
-            guard output.country?.digest == old.output.country?.digest, changed.count == 1, let (group, member) = changed.first, let previous = old.pins[group],
-                  var tree = try? Yams.compose(yaml: String(decoding: old.output.yaml, as: UTF8.self)),
-                  let i = tree["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }),
-                  tree["proxy-groups"]?[i]?["default-selected"]?.string == previous else { return nil }
-            tree["proxy-groups"]?[i]?["default-selected"] = Node(member, .implicit, .doubleQuoted)
-            guard let encoded = try? Yams.serialize(node: tree, width: -1, allowUnicode: true, sortKeys: true),
-                  Data(encoded.utf8) == output.yaml else { return nil }
-            return (group, member)
-        }
     }
     public struct Active: CoreState {
         public func sameAuthentication(_ input: RuntimeConfiguration) -> Bool {
@@ -190,13 +177,14 @@ public struct MihomoBridge: CoreBridge {
 
     public init(executable: URL, expectedSHA256: Data, lockDirectory: URL? = nil, tunGrant: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)? = nil,
                 managedLaunch: ManagedCoreLaunch? = nil,
+                protectedCore: ProtectedCore? = nil,
                 loadCountry: @escaping @Sendable () throws -> Data? = { nil }) {
         self.tunContext = tunGrant
         publishesDNS = lockDirectory != nil
         self.loadCountry = loadCountry
         process = CoreProcess(executable: executable, expectedSHA256: expectedSHA256, lockDirectory: lockDirectory,
-                              managedLaunch: managedLaunch)
-        checker = CoreChecker(executable: executable, expectedSHA256: expectedSHA256)
+                              managedLaunch: managedLaunch, protectedCore: protectedCore)
+        checker = CoreChecker(executable: executable, expectedSHA256: expectedSHA256, protectedCore: protectedCore)
     }
 
     public func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
@@ -205,7 +193,10 @@ public struct MihomoBridge: CoreBridge {
             guard input.target == (tunGrant.map(CompilationTarget.tun) ?? .localOnly) else {
                 throw RuntimeFailure.scope
             }
-            let next = try Candidate(input, profile: profile, labels: labels) {
+            let previous = active?.candidate
+            let canSelect = previous?.listeners == input.settings.proxy && previous?.kernel == input.settings.kernel
+            let next = try Candidate(input, profile: profile, labels: labels,
+                                     previous: canSelect ? previous?.output : nil) {
                 if let current = active?.candidate.output.country { return current.data }
                 return try loadCountry()
             }
@@ -229,20 +220,24 @@ public struct MihomoBridge: CoreBridge {
                 }
                 return .verified(verified)
             }
-            let key = ValidationCache.Key(content: next.output.revision.contentDigest, country: next.output.country?.digest)
-            if !validated.keys.withLock({ $0.contains(key) }) {
-                let check = try await checker.check(next.output)
-                guard check.valid else { throw check.failure(for: next.output) }
-                validated.keys.withLock {
-                    if !$0.contains(key) {
-                        if $0.count == 8 { $0.removeFirst() }
-                        $0.append(key)
-                    }
-                }
-            }
+            if next.output.selection == nil { try await validate(next.output) }
             try Task.checkCancellation()
             return .ready(next)
         } catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    private func validate(_ output: MihomoCompilation) async throws {
+        let key = ValidationCache.Key(content: output.revision.contentDigest, country: output.country?.digest)
+        if !validated.keys.withLock({ $0.contains(key) }) {
+            let check = try await checker.check(output)
+            guard check.valid else { throw check.failure(for: output) }
+            validated.keys.withLock {
+                if !$0.contains(key) {
+                    if $0.count == 8 { $0.removeFirst() }
+                    $0.append(key)
+                }
+            }
+        }
     }
 
     public func install(_ next: Candidate, replacing old: Active?, restart: Bool) async throws -> Active {
@@ -251,8 +246,11 @@ public struct MihomoBridge: CoreBridge {
             if !restart, let old, old.candidate.output.country?.digest == next.output.country?.digest,
                old.candidate.listeners == next.listeners, old.candidate.kernel == next.kernel {
                 do {
-                    if let (group, member) = next.selectionChange(from: old.candidate) {
-                        try await old.controller.select(group: group, member: member)
+                    if let selection = next.output.selection {
+                        guard selection.base == old.candidate.output.revision.contentDigest else {
+                            throw RuntimeFailure.mismatch
+                        }
+                        try await old.controller.select(group: selection.group, member: selection.member)
                     } else {
                         try await old.controller.reload(yaml: next.output.yaml)
                     }
@@ -260,7 +258,14 @@ public struct MihomoBridge: CoreBridge {
                     session = old.status.session
                     generation = old.generation + 1
                 } catch ControllerError.rejected(409) {
-                    // The host cannot replace this graph safely while traffic is active.
+                    // A refused selection now needs a full, validated launch.
+                    if next.output.selection != nil {
+                        do { try await validate(next.output) }
+                        catch {
+                            // No write took effect. Recheck the old runtime before retaining it.
+                            throw ControllerError.rejected(409)
+                        }
+                    }
                     try Task.checkCancellation()
                     await stopForReplacement()
                     api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
@@ -268,6 +273,7 @@ public struct MihomoBridge: CoreBridge {
                     generation = 1
                 }
             } else {
+                if next.output.selection != nil { try await validate(next.output) }
                 if old != nil { await stopForReplacement() }
                 try Task.checkCancellation()
                 api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
@@ -280,10 +286,7 @@ public struct MihomoBridge: CoreBridge {
                 // the policy for the verified graph before accepting it.
                 guard let version = verified.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
                 let routes = DNSRoutes(names: verified.candidate.dnsNames, version: version)
-                var request = DNSRequest("update", config: daily.settings, network: daily.network, routes: routes)
-                request.canary = "canary.example.org"
-                let response = try await daily.dns.send(request)
-                guard response.ok, response.port > 0 else { throw RuntimeFailure.failed }
+                try await api.installTUNDNS(daily.grant.id, settings: daily.settings, network: daily.network, routes: routes)
                 try await verifyTUN(daily.grant.id)
             } else if let target = tunContext {
                 guard let version = verified.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
@@ -314,10 +317,10 @@ public struct MihomoBridge: CoreBridge {
     public var isManaged: Bool { get async { await process.isManaged } }
 
     /// The managed Core opens its own interface under the service lease.
-    /// Only the session UUID crosses the controller.
-    public func attachTUN(_ grant: TUNGrant, dns: DNSProcess, settings: DNSSettings,
+    /// Install DNS only after verifying the native system registration.
+    public func attachTUN(_ grant: TUNGrant, settings: DNSSettings,
                           network: DNSNetwork, verifyNetwork: @escaping @MainActor @Sendable () throws -> Void) async throws {
-        guard publishesDNS, tunGrant == nil, grant.scope == .dailyIPv4, await process.isManaged else { throw RuntimeFailure.scope }
+        guard publishesDNS, tunGrant == nil, grant.scope == .dailyTUN, await process.isManaged else { throw RuntimeFailure.scope }
         var stage = TUNStartupFailure.snapshot
         do {
             let api = try await process.liveController()
@@ -326,17 +329,12 @@ public struct MihomoBridge: CoreBridge {
             stage = .controller
             try await api.setTUN(grant.id, enabled: true)
             stage = .dnsStart
-            var request = DNSRequest("start", config: settings, network: network, routes: routes)
-            request.canary = "canary.example.org"
-            let response = try await dns.send(request, tunGrant: grant, verifyNetwork: verifyNetwork)
-            if !response.ok, let code = response.tunFailure,
-               let failure = TUNProbeDiagnostic(Data(code.utf8)), failure.stage == .dnsStart {
-                throw failure
-            }
-            guard response.ok, response.port > 0 else { throw stage }
+            try await verifyNetwork()
+            try Task.checkCancellation()
+            try await api.installTUNDNS(grant.id, settings: settings, network: network, routes: routes)
             stage = .verify
             try await verifyTUN(grant.id)
-            try await process.record(.init(grant: grant, dns: dns, settings: settings, network: network), pid: api.pid)
+            try await process.record(.init(grant: grant, settings: settings, network: network), pid: api.pid)
         } catch is CancellationError {
             throw CancellationError()
         } catch let diagnostic as TUNProbeDiagnostic {
@@ -352,10 +350,8 @@ public struct MihomoBridge: CoreBridge {
         }
     }
 
-    public func verifyTUN(_ id: UUID) async throws {
-        let config: MihomoController.Config
-        do { config = try await process.liveController().configs() }
-        catch ControllerError.unavailable { throw RuntimeFailure.unavailable }
+    private func verifyTUN(_ id: UUID) async throws {
+        let config = try await process.liveController().configs()
         guard config.tun.enable, config.tun.session == id.uuidString else { throw RuntimeFailure.mismatch }
     }
 
@@ -451,7 +447,7 @@ public struct MihomoBridge: CoreBridge {
             let directory = URL(fileURLWithPath: controller.socketPath).deletingLastPathComponent().path
             guard let version = state.dnsVersion, !version.isEmpty else { throw RuntimeFailure.mismatch }
             return DNSMeasurement(routes: output.names.forward, directory: directory, version: version,
-                                  close: { [process] in await process.stop() })
+                                  protectedCore: process.protectedCore, close: { [process] in await process.stop() })
         } catch {
             await process.stop()
             throw RuntimeFailure.sanitized(error)
@@ -596,13 +592,17 @@ public struct MihomoBridge: CoreBridge {
         catch { throw RuntimeFailure.sanitized(error) }
     }
 
-    public func snapshot(_ live: Active) async throws -> CoreSnapshot {
+    public func snapshot(_ live: Active, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {
         do {
             guard await process.isRunning else { throw RuntimeFailure.unavailable }
-            let config = try await live.controller.configs()
+            // Only transport failure of the existing control read is evidence
+            // of an unresponsive Core. Telemetry errors stay observational.
+            let config: MihomoController.Config
+            do { config = try await live.controller.configs() }
+            catch ControllerError.unavailable { throw RuntimeFailure.controllerUnavailable }
             guard config.generation == live.generation else { throw RuntimeFailure.mismatch }
             let snapshot = try await live.controller.connections()
-            let events = try await live.controller.events()
+            let events = try await live.controller.events(after: eventID)
             let date = Date()
             let processes = ConnectionProcesses(listeners: live.candidate.listeners)
             let rows = snapshot.connections.map { item in

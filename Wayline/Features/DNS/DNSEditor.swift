@@ -71,19 +71,22 @@ struct DNSEditor: View {
         }
         .onAppear { model.refresh(); model.reloadHosts() }
         .onChange(of: model.probeContext) { cancelTest() }
+        .onChange(of: model.readOnly) { _, locked in
+            if locked { choosingOutlet = false; outletTests.stop(reset: true) }
+        }
         .onDisappear { cancelTest() }
     }
 
     private var editor: some View {
-        FrostDialog(size: .large,title: editorTitle,subtitle: subtitle,symbol: symbol,
+        FrostDialog(size: .large,title: editorTitle,subtitle: model.readOnly ? model.restriction : subtitle,symbol: symbol,
                     leadingAction: resetAction,
-                    error: error,busy: testing,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
+                    error: error,busy: testing,enabled: !model.readOnly,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {
             case .advanced: advanced
-            case .policy: policy
-            case .server: serverForm
-            case .rule: ruleForm
-            case .host: hostForm
+            case .policy: policy.disabled(model.readOnly)
+            case .server: serverForm.disabled(model.readOnly)
+            case .rule: ruleForm.disabled(model.readOnly)
+            case .host: hostForm.disabled(model.readOnly)
             default: EmptyView()
             }
         }

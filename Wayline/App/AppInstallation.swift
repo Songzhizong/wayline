@@ -96,6 +96,7 @@ final class AppInstallation {
         reauthorizing = false
         if selection == .system { session.overview.settings.completeAuthorization() }
         else { session.overview.settings.cancelDeferredStartup() }
+        if selection == .system || session.dns.settings.scope == "core" { session.dns.restoreIfNeeded() }
     }
 
     // A user can install the service later or turn on capture directly from the menu.
@@ -204,6 +205,7 @@ final class AppInstallation {
 
     private func stop(_ session: AppSession) async -> SessionState.ProxyState {
         session.overview.settings.cancelPortCheck()
+        await session.dns.stop()
         let power = session.overview.power
         await power.waitUntilStopped()
         let previous = session.overview.settings.proxyStateAtExit

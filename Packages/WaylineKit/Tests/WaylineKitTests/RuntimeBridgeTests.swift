@@ -33,21 +33,21 @@ import Synchronization
 @Test func localRuntimeRejectsUnboundTUNGrant() async throws {
     let session = RuntimeSession(bridge: MockBridge())
     let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
-                                         library: .init(), settings: .init(), target: .tun(TUNGrant(id: UUID(), scope: .dailyIPv4)))
+                                         library: .init(), settings: .init(), target: .tun(TUNGrant(id: UUID(), scope: .dailyTUN)))
     await #expect(throws: RuntimeFailure.scope) { try await session.apply(input) }
     #expect(await session.status == nil)
 }
 
 @Test func tunGrantRequiresExactScopeAndCannotBeReplayed() async throws {
     let id = UUID()
-    let grant = TUNGrant(id: id, scope: .dailyIPv4)
+    let grant = TUNGrant(id: id, scope: .dailyTUN)
     let bridge = ProbeBridge(grant)
     let runtime = RuntimeSession(bridge: bridge)
     let plan = try combine(mode: .direct)
     func input(_ target: CompilationTarget) -> RuntimeConfiguration {
         RuntimeConfiguration(configuration: plan, documents: [:], library: .init(), settings: .init(), target: target)
     }
-    var otherTargets = [CompilationTarget.localOnly, .capture(.tun), .tun(.init(id: UUID(), scope: .dailyIPv4))]
+    var otherTargets = [CompilationTarget.localOnly, .capture(.tun), .tun(.init(id: UUID(), scope: .dailyTUN))]
     #if DEBUG
     otherTargets += [.tun(.init(id: id, scope: .dualTarget)), .tun(.init(id: id, scope: .checkDefault)),
                      .tun(.init(id: id, scope: .defaultIPv4))]
@@ -113,7 +113,7 @@ private actor ProbeBridge: CoreBridge {
 
     func checkService(_ target: ServiceTarget, in state: MockBridge.State) async throws -> ServiceResult { throw VendorError.unexpected }
 
-    func snapshot(_ state: MockBridge.State) async throws -> CoreSnapshot {
+    func snapshot(_ state: MockBridge.State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {
         samples += 1
         let row = CoreObservation(id: id, uploaded: samples, downloaded: samples * 2) { [self] in
             resolutions.withLock { $0 += 1 }

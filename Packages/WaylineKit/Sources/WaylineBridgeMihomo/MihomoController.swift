@@ -230,9 +230,9 @@ struct MihomoController: Sendable {
         }
     }
 
-    func events() async throws -> [Event] {
+    func events(after id: UInt64) async throws -> [Event] {
         struct Response: Decodable { let events: [Event] }
-        return try await get("/wayline/events", Response.self).events
+        return try await get("/wayline/events?after=\(id)", Response.self).events
     }
 
     func version() async throws -> String {
@@ -245,6 +245,19 @@ struct MihomoController: Sendable {
     func setTUN(_ id: UUID, enabled: Bool) async throws {
         _ = try await request(enabled ? "/wayline/tun" : "/wayline/tun/stop", method: "PUT",
                               body: JSONEncoder().encode(["payload": id.uuidString]), timeout: 12000)
+    }
+
+    func installTUNDNS(_ id: UUID, settings: DNSSettings, network: DNSNetwork, routes: DNSRoutes) async throws {
+        struct Policy: Encodable {
+            let session: UUID
+            let config: DNSSettings
+            let network: DNSNetwork
+            let routes: [String: String]
+            let version: String
+        }
+        guard let version = routes.version else { throw TUNStartupFailure.snapshot }
+        let policy = Policy(session: id, config: settings, network: network, routes: routes.names, version: version)
+        _ = try await request("/wayline/tun/dns", method: "PUT", body: JSONEncoder().encode(policy))
     }
 
     func proxies() async throws -> [String: Proxy] {

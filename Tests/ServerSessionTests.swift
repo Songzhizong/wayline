@@ -12,6 +12,160 @@ private extension MenuSessionTests {
         }
     }
 
+    static func dnsHostChecks(_ dns: DNSModel, window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        let original = dns.settings
+        defer { dns.setSystemHostsFixture([]); dns.change { $0 = original } }
+        func mapping(_ name: String, _ addresses: String) -> DNSHost {
+            var row = DNSHost()
+            row.name = name
+            row.addresses = addresses
+            return row
+        }
+        let domain = "login.example.org"
+        let system = [mapping(domain, "203.0.113.10"), mapping("localhost", "127.0.0.1 ::1"),
+                      mapping("static.example.org", "203.0.113.20")].map { row in
+            var copy = row
+            copy.id = "readonly:" + row.name
+            return copy
+        }
+        let login = mapping(domain, "192.0.2.12")
+        var temporary = mapping("api.example.org", "192.0.2.20")
+        temporary.expiry = Date.now.timeIntervalSince1970 + 2700
+        var disabled = mapping("test.example.org", "192.0.2.40")
+        disabled.enabled = false
+        let custom = [login, temporary, mapping("docs.example.org", "192.0.2.30"), disabled]
+        dns.setSystemHostsFixture(system)
+        func groups(_ source: String = "", _ query: String = "", conflicts: Bool = false) -> DNSHostGroups {
+            DNSHostGroups(custom: dns.settings.hosts, system: dns.systemHosts, source: source, search: query, conflictsOnly: conflicts)
+        }
+        guard groups().custom.isEmpty, groups().system == system, groups(conflicts: true).system.isEmpty
+        else { throw Failure("仅系统 Hosts 时分组或筛选错误") }
+        dns.change { $0.hosts = custom }
+        let match = groups("Wayline", login.addresses, conflicts: true)
+        guard groups().custom == custom, groups().system == system, match.custom == [login], match.system.isEmpty,
+              match.systemAddresses[domain] == system[0].addresses,
+              groups("系统 Hosts", "LOGIN", conflicts: true).system == [system[0]],
+              groups(conflicts: true).custom == [login], groups(conflicts: true).system == [system[0]]
+        else { throw Failure("Hosts 同名地址对照、来源或组合筛选错误") }
+        dns.change { $0.hosts = [] }
+        guard groups().custom.isEmpty, groups().system == system, groups().systemAddresses.isEmpty
+        else { throw Failure("清空自定义映射后系统 Hosts 错误") }
+        print("PASS DNS Hosts sections, matching addresses and combined filters")
+
+        guard ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil else { return }
+        for (name, width) in [("system", 980.0), ("mixed", 980.0), ("compact", 574.0), ("filtered", 574.0)] {
+            let compact = width < 820
+            if name == "system" {
+                let more = (1...7).map { i in
+                    var row = mapping("host-\(i).example.org", "192.0.2.\(i)")
+                    row.id = "readonly:" + row.name
+                    return row
+                }
+                dns.setSystemHostsFixture(system + more)
+            } else { dns.setSystemHostsFixture(system) }
+            dns.change { $0.hosts = name == "system" ? [] : custom }
+            let view = NSHostingView(rootView: DNSPage(model: dns, compact: compact, tab: "Hosts",
+                query: name == "filtered" ? "no-match" : "", selected: name == "system" ? "" : login.id)
+                .background { WaylineWindowBackground() }.waylineTheme(.standard))
+            view.sizingOptions = []
+            window.appearance = NSAppearance(named: compact ? .darkAqua : .aqua)
+            window.contentView = view
+            let height = compact ? 508.0 : 740.0
+            window.setContentSize(.init(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(180))
+            view.layoutSubtreeIfNeeded()
+            try capture(view, "hosts-" + name)
+            guard view.bounds.width <= width + 1, view.bounds.height <= height + 1 else {
+                throw Failure("Hosts 超出窗口 \(name) \(view.bounds.size)")
+            }
+            if name == "system" || name == "mixed" {
+                let add = name == "system"
+                let key = add ? "n" : "f"
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: add ? 45 : 3),
+                    view.performKeyEquivalent(with: event) else { throw Failure("Hosts 快捷键不可用") }
+                if add {
+                    try await waitFor("未打开首条映射编辑器") { window.attachedSheet != nil }
+                    if let sheet = window.attachedSheet { window.endSheet(sheet) }
+                }
+            }
+        }
+    }
+
+    static func dnsRuleChecks(_ dns: DNSModel, window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        let original = dns.settings
+        let page = DNSPage(model: dns, compact: false, tab: "分域规则")
+        let domain = "login.example.org"
+        var exact = page.newRule(domain)
+        exact.kind = "exact"
+        exact.route = "direct"
+        var suffix = page.newRule("example.org")
+        suffix.route = "main"
+        var other = page.newRule("example.net")
+        other.enabled = false
+        var draft = original
+        draft.rules = [exact, suffix, other]
+        try dns.save(draft)
+        func preview(_ input: String) -> DNSRulePreview? {
+            DNSRulePreview(domain: input, settings: dns.settings, network: dns.network)
+        }
+        guard preview(" ") == nil, preview("LOGIN.example.org.") == .rule(0),
+              preview("example.net") == .policy, preview("mail.example.org") == .rule(1),
+              page.moveRule(exact.id, to: other.id), dns.settings.rules == [suffix, other, exact],
+              preview(domain) == .rule(0), !page.moveRule(exact.id, to: exact.id),
+              page.moveRule(exact.id, to: suffix.id), dns.settings == draft else {
+            throw Failure("分域规则排序或首条命中错误")
+        }
+        var host = DNSHost()
+        host.name = domain
+        host.addresses = "192.0.2.12"
+        dns.change { $0.hosts = [host] }
+        guard preview(domain) == .hosts(host.addresses) else { throw Failure("预览跳过了 Hosts") }
+        dns.change { $0.protected = "example.org" }
+        guard preview(domain) == .protected else { throw Failure("预览未优先保护内网后缀") }
+        try dns.save(original)
+        print("PASS DNS rule order, local preview and protection precedence")
+
+        guard ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil else { return }
+        exact.name = "Sample A"
+        suffix.name = "Sample B"
+        other.name = "Sample C"
+        for (name, width, populated, expanded) in [
+            ("empty", 980.0, false, false), ("empty-compact", 574.0, false, false),
+            ("list", 980.0, true, true), ("compact", 574.0, true, true),
+            ("filtered", 574.0, true, false)
+        ] {
+            dns.change { $0.rules = populated ? [exact, suffix, other] : [] }
+            let compact = width < 820
+            let view = NSHostingView(rootView: DNSPage(model: dns, compact: compact, tab: "分域规则",
+                query: name == "filtered" ? "no-match" : "", match: domain, previewExpanded: expanded)
+                .background { WaylineWindowBackground() }.waylineTheme(.standard))
+            window.appearance = NSAppearance(named: compact ? .darkAqua : .aqua)
+            window.contentView = view
+            let height = compact ? 508.0 : 740.0
+            window.setContentSize(.init(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(180))
+            view.layoutSubtreeIfNeeded()
+            guard view.bounds.width <= width + 1, view.bounds.height <= height + 1 else {
+                throw Failure("分域规则超出窗口")
+            }
+            try capture(view, "dns-rules-" + name)
+            if name == "list" || name == "empty" {
+                let key = populated ? "f" : "n"
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: populated ? 3 : 45),
+                    view.performKeyEquivalent(with: event) else { throw Failure("分域规则快捷键不可用") }
+                if !populated {
+                    try await waitFor("未打开首条规则编辑器") { window.attachedSheet != nil }
+                    if let sheet = window.attachedSheet { window.endSheet(sheet) }
+                }
+            }
+        }
+        try dns.save(original)
+    }
+
     static func serverChecks() async throws {
         var environment = AppEnvironment.preview
         environment.runtime = RuntimeSession(bridge: MockBridge())
@@ -88,7 +242,8 @@ private extension MenuSessionTests {
             throw Failure("地区未按手动设置、入口 IP 和实际连接区分")
         }
         let summary = nodes.summary(for: all, speed: speed)
-        guard summary.normal == 3, summary.timeouts == 1, summary.retry == [all[2]], summary.latest != nil else {
+        guard summary.normal == 3, summary.timeouts == 1, summary.retry == [all[2]], summary.latest != nil,
+              nodes.measurementStatus(all[3].id, speed: speed) == .normal else {
             throw Failure("未正确汇总超时及仅检测连接的成员")
         }
         _ = try await nodes.measure([all[3]], concurrency: 1)
@@ -173,6 +328,38 @@ private extension MenuSessionTests {
 
         let dns = session.dns
         guard dns.preview, let server = dns.settings.servers.first else { throw Failure("缺少隔离的 DNS 出口") }
+        try await dnsHostChecks(dns, window: window, capture: capture)
+        try await dnsRuleChecks(dns, window: window, capture: capture)
+        try await dnsQueryChecks(dns, window: window, capture: capture)
+        guard DNSTestHistory([]) == .empty,
+              DNSTestHistory([-1, -1]) == .failed,
+              DNSTestHistory([113]) == .single(attempt: 1, ms: 113),
+              DNSTestHistory([-1, 0, -1]) == .single(attempt: 2, ms: 0),
+              DNSTestHistory([10, -1, 0, 15, -1]) == .trend([10, 0, 15]),
+              DNSPage.latencyStatus(enabled: true, value: -1).tone == .error,
+              DNSPage.latencyStatus(enabled: false, value: 15).tone == .neutral
+        else { throw Failure("DNS 测速历史或最新状态错误") }
+        if ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil {
+            for (name, width, selection, values) in [
+                ("collapsed", 980.0, "", [113]),
+                ("single", 980.0, "tencent", [113]),
+                ("trend", 980.0, "tencent", [98, 106, 117, 101, 89, 108, 128, 101, 99, 113]),
+                ("compact", 574.0, "cloudflare", [113]),
+                ("failed", 574.0, "google", [113]),
+                ("untested", 574.0, "ali", [113])
+            ] {
+                let servers = NSHostingView(rootView: DNSPage(model: dns, compact: width < 820, tab: "服务器",
+                    selected: selection, samples: ["cloudflare": [820, 1218], "google": [-1], "tencent": values])
+                    .background { WaylineWindowBackground() }.waylineTheme(.standard))
+                window.appearance = NSAppearance(named: width < 820 ? .darkAqua : .aqua)
+                window.contentView = servers
+                window.setContentSize(.init(width: width, height: 800))
+                try await Task.sleep(for: .milliseconds(200))
+                servers.layoutSubtreeIfNeeded()
+                guard servers.bounds.width <= width + 1 else { throw Failure("DNS 服务器列表超出窗口") }
+                try capture(servers, "dns-servers-" + name)
+            }
+        }
         let page = NSHostingView(rootView: DNSPage(model: dns, compact: true)
             .background { WaylineWindowBackground() }.waylineTheme(.standard))
         window.contentView = page
@@ -195,6 +382,54 @@ private extension MenuSessionTests {
         guard dns.notice == nil, dns.protectionError != nil else { throw Failure("保存成功未单独清除保存提示") }
         dns.setTestProtectionError(nil)
         print("PASS DNS notice recovery and protection error isolation")
+        var baseline = DNSNetwork()
+        baseline.service = "Wi-Fi"
+        baseline.protected = ["example.org"]
+        local.simulateTUN(.startingTUN, network: baseline)
+        try await Task.sleep(for: .milliseconds(120))
+        try capture(page, "dns-starting")
+        local.simulateTUN(.managedByTUN, network: baseline)
+        for (appearance, width) in [(NSAppearance.Name.darkAqua, 574.0), (.aqua, 980.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            page.rootView = DNSPage(model: dns, compact: width < 800)
+                .background { WaylineWindowBackground() }.waylineTheme(.standard)
+            window.setContentSize(.init(width: width, height: 820))
+            try await Task.sleep(for: .milliseconds(250))
+            page.layoutSubtreeIfNeeded()
+            guard page.bounds.width <= width + 1 else { throw Failure("TUN 保护卡片超出窗口") }
+            try capture(page, "dns-tun-\(Int(width))")
+        }
+        let queries = NSHostingView(rootView: DNSPage(model: dns, compact: true, tab: "查询记录")
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = queries
+        window.setContentSize(.init(width: 610, height: 520))
+        try await Task.sleep(for: .milliseconds(250))
+        try capture(queries, "dns-queries")
+        local.simulateTUN(.off)
+        let original = dns.settings
+        let advanced = NSHostingView(rootView: DNSEditor(model: dns, panel: .advanced("保护与解析")).waylineTheme(.standard))
+        window.contentView = advanced
+        window.setContentSize(advanced.fittingSize)
+        try await Task.sleep(for: .milliseconds(180))
+        // Change the backing preference to distinguish the open draft from a recreated editor.
+        dns.change { $0.ipv6.toggle() }
+        local.simulateTUN(.managedByTUN, network: baseline)
+        try await Task.sleep(for: .milliseconds(250))
+        try capture(advanced, "dns-readonly")
+        func saveShortcut() throws -> Bool {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1)
+            else { throw Failure("无法模拟保存快捷键") }
+            return advanced.performKeyEquivalent(with: event)
+        }
+        guard try !saveShortcut(), dns.settings.ipv6 != original.ipv6 else { throw Failure("只读时仍能提交草稿") }
+        local.simulateTUN(.off)
+        try await Task.sleep(for: .milliseconds(200))
+        try capture(advanced, "dns-editable")
+        guard try saveShortcut() else { throw Failure("TUN 停止后无法使用保存快捷键") }
+        try await waitFor("TUN 切换丢失了原有草稿") { dns.settings == original }
+        print("PASS DNS TUN overview, query history, read-only shortcut and draft recovery")
         let staleDraft = dns.settings
         var learned = staleDraft
         learned.learned = ["example.com", "zone.example.org"]
@@ -240,7 +475,7 @@ private extension MenuSessionTests {
            {"Server":"C","Route":"direct","Stage":"response","Failure":"unobserved","MS":0,"Code":0,"Connected":false}]}}
         """
         let record = try JSONDecoder().decode(DNSRecord.self, from: Data(sample.utf8))
-        let diagnostic = DNSDiagnostics(model: session.dns, domain: "example.org", create: { _ in }, example: record)
+        let diagnostic = DNSDiagnostics(model: session.dns, domain: "example.org", create: { _ in }).testDetails(record)
         let details = NSHostingView(rootView: diagnostic.padding()
             .background { WaylineWindowBackground() }.waylineTheme(.standard))
         details.sizingOptions = []
@@ -253,6 +488,63 @@ private extension MenuSessionTests {
             guard details.bounds.width <= 575, details.bounds.height <= 341 else { throw Failure("DNS 连接详情超出窗口") }
             try capture(details, appearance == .aqua ? "dns-light" : "dns-dark")
         }
+        func answer(_ source: String, _ address: String, _ ms: Int, status: String = "NOERROR", policy: Bool = false) throws -> DNSRecord {
+            let json = """
+            {"Name":"example.org","Kind":"\(address.contains(":") ? "AAAA" : "A")","Rule":"","Source":"\(source)","Route":"group","Transport":"DoH",
+             "Status":"\(status)","Address":"\(address)","MS":\(ms),"Time":0,"TTL":120,"Hit":false,
+             "Probe":{"Policy":\(policy),"Attempts":[{"Server":"\(source)","Route":"group","Stage":"response",
+              "Failure":"","MS":\(ms),"Code":0,"Connected":true,"Chain":["node","group"]}]}}
+            """
+            return try JSONDecoder().decode(DNSRecord.self, from: Data(json.utf8))
+        }
+        let ips = "192.0.2.10, 192.0.2.11"
+        let results = try [answer("Cloudflare", ips, 86, policy: true), answer("Cloudflare", ips, 82),
+                           answer("Google", ips, 96), answer("阿里 DNS", "203.0.113.20", 24),
+                           answer("腾讯 DNS", "203.0.113.20", 32)]
+        let normal = DNSComparisonSummary(results)
+        let mixed = try [answer("A", "192.0.2.11, 192.0.2.10", 0, status: "NOERROR · HTTPS 失败"),
+                         answer("B", ips, 12, status: "NOERROR · TLS ✓ · HTTP 200"),
+                         answer("C", "", 2, status: "NXDOMAIN"), answer("D", "", 3)]
+        let partial = DNSComparisonSummary(mixed)
+        guard normal.groups == 2, normal.successes == 5, normal.maximum == 96,
+              partial.groups == 1, partial.successes == 1, mixed.last?.diagnosticResult.tone == .neutral else {
+            throw Failure("DNS 诊断汇总未区分地址集合、空响应和 HTTPS 失败")
+        }
+        let long = try answer("Cloudflare", "2001:db8:1:2:3:4:5:6, 2001:db8:7:8:9:a:b:c", 12000, policy: true)
+        for (name, rows, appearance) in [("comparison", results, NSAppearance.Name.aqua),
+                                         ("partial", mixed, .darkAqua), ("ipv6", [long], .aqua)] {
+            let dialog = NSHostingView(rootView: DNSDiagnostics(model: dns, examples: rows, https: name == "partial")
+                .waylineTheme(.standard))
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = dialog
+            try await Task.sleep(for: .milliseconds(200))
+            window.setContentSize(dialog.fittingSize)
+            try await Task.sleep(for: .milliseconds(150))
+            dialog.layoutSubtreeIfNeeded()
+            guard dialog.bounds.width <= 801, dialog.bounds.height <= 740, dialog.bounds.height > 400 else {
+                throw Failure("DNS 诊断内容尺寸异常 \(dialog.bounds)")
+            }
+            try capture(dialog, "dns-" + name)
+            if name == "comparison" {
+                let initialHeight = dialog.fittingSize.height
+                guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36),
+                    dialog.performKeyEquivalent(with: enter) else { throw Failure("无法通过回车重新诊断") }
+                // A simulated probe fails. The footer should explain why and leave the last results intact.
+                try await waitFor("重试失败时未保留上次结果和错误提示") { dialog.fittingSize.height > initialHeight }
+                window.setContentSize(dialog.fittingSize)
+                try await Task.sleep(for: .milliseconds(150))
+                try capture(dialog, "dns-retry")
+                local.networkChanged()
+                try await waitFor("网络切换后仍保留旧诊断结果") { dialog.fittingSize.height < 400 }
+                window.setContentSize(dialog.fittingSize)
+                try await Task.sleep(for: .milliseconds(150))
+                try capture(dialog, "dns-reset")
+            }
+        }
+        print("PASS DNS comparison, unordered address sets, empty responses and HTTPS failures")
+
         let empty = AppSession(environment: .preview)
         try await waitFor("空服务器目录未载入") { empty.overview.personal.catalog?.servers.isEmpty == true }
         let blank = NSHostingView(rootView: PersonalList(model: empty.overview, page: .servers, present: { _ in })
@@ -335,6 +627,13 @@ private extension MenuSessionTests {
               nodes.delayText(first) == String(localized: "失败"), nodes.delayText(custom) == String(localized: "超时"),
               failures.failures == 1, failures.timeouts == 1, failures.retry == [all[0], all[1]] else {
             throw Failure("测速失败后残留旧成功，或失败与超时混淆")
+        }
+
+        let failedOnly = nodes.summary(for: all.prefix(2), speed: speed, retryScope: .failure)
+        let timedOutOnly = nodes.summary(for: all.prefix(2), speed: speed, retryScope: .timeout)
+        guard failedOnly.failures == 1, failedOnly.timeouts == 1, failedOnly.retry == [all[0]],
+              timedOutOnly.retry == [all[1]], nodes.summary(for: all, speed: speed, retryScope: .normal).retry.isEmpty else {
+            throw Failure("状态筛选应保留各类计数，且仅重测筛选范围内的异常节点")
         }
 
         nodes.prepare = { _, _ in throw RuntimeFailure.invalid }
@@ -570,6 +869,12 @@ private extension MenuSessionTests {
         guard result.normal == 3, result.slow == 2, result.timeouts == 1, result.retry == [targets[5]] else {
             throw Failure("节点分级或重测范围不符")
         }
+        let thresholds = model.settings.settings.kernel.speedTest
+        guard targets.map({ nodes.measurementStatus($0.id, speed: thresholds) }) ==
+                [.normal, .normal, .normal, .slow, .slow, .timeout],
+              nodes.measurementStatus("untested", speed: thresholds) == nil else {
+            throw Failure("快捷筛选与统计分级不一致，或包含未测速成员")
+        }
         let members = targets.map(ProxyMember.node) + [.direct, .reject, .node(chain)]
         let group = ProxyGroup(id: "sample", name: "🔰 选择节点", members: members,
                                currentID: chain.id, addedIDs: [chain.id])
@@ -696,5 +1001,131 @@ private extension MenuSessionTests {
             try await measure("切换布局") { model.settings.updateState { $0.proxyListLayout = $0.proxyListLayout != true } }
             try await measure("代理 → 日志") { session.navigation.destination = .logs }
         }
+    }
+}
+
+private extension MenuSessionTests {
+    static func dnsQueryChecks(_ dns: DNSModel, window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        let original = dns.settings
+        dns.change { $0.record = true }
+        dns.simulateIndependent(true)
+        defer {
+            dns.simulateIndependent(false)
+            dns.setQueryFixture([])
+            dns.change { $0 = original }
+        }
+        func record(_ index: Int) throws -> DNSRecord {
+            let domain = index == 3 ? "login.example.org" : "api-\(index).example.org"
+            let error = index % 9 == 4
+            let json = """
+            {"Name":"\(domain)","Kind":"\(index % 2 == 0 ? "AAAA" : "A")","Rule":"Sample",
+             "Source":"DNS \(index % 3 == 0 ? "A" : "B")","Route":"direct","Transport":"DoH",
+             "Status":"\(error ? "SERVFAIL" : "NOERROR")","Address":"\(error ? "" : index % 2 == 0 ? "2001:db8::1" : "192.0.2.12")",
+             "MS":\(error ? 1500 : index % 5 == 0 ? 0 : 18),"Time":\(1750000000000 - index * 1000),"TTL":60,"Hit":\(!error && index % 5 == 0)}
+            """
+            return try JSONDecoder().decode(DNSRecord.self, from: Data(json.utf8))
+        }
+        let rows = try (0..<2000).map(record)
+        let filter = DNSQueryFilter(text: "LOGIN", kind: "A", source: "DNS A", errorsOnly: false)
+        let errors = DNSQueryFilter(text: "sample", kind: "AAAA", source: "DNS B", errorsOnly: true)
+        guard filter.apply(to: rows).map(\.id) == [rows[3].id],
+              errors.apply(to: rows).first?.id == rows[4].id,
+              DNSQueryFilter(text: "192.0.2.12", kind: "A", source: "", errorsOnly: true).apply(to: rows).isEmpty
+        else { throw Failure("查询记录搜索或组合筛选错误") }
+        guard DNSQueryFilter.recent(in: rows, errorsOnly: false).map(\.id) == rows.prefix(6).map(\.id),
+              DNSQueryFilter.recent(in: rows, errorsOnly: true).map(\.id) == [4, 13, 22, 31, 40, 49].map({ rows[$0].id }),
+              DNSQueryFilter.recent(in: Array(rows.prefix(4)), errorsOnly: true).isEmpty
+        else { throw Failure("概览应先筛选异常，再取最近六条查询") }
+        func findTable(_ view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews { if let table = findTable(child) { return table } }
+            return nil
+        }
+        dns.setQueryFixture(rows)
+        if ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil {
+            let samples = Dictionary(uniqueKeysWithValues: zip(dns.settings.servers.map(\.id), [[32], [46], [16], [18]]))
+            for (width, errorsOnly) in [(1040.0, false), (932.0, true), (574.0, false)] {
+                let overview = NSHostingView(rootView: DNSPage(model: dns, compact: width < 820,
+                    extra: errorsOnly, samples: samples)
+                    .background { WaylineWindowBackground() }.waylineTheme(.standard))
+                window.appearance = NSAppearance(named: width < 1000 ? .darkAqua : .aqua)
+                window.contentView = overview
+                window.setContentSize(.init(width: width, height: width < 800 ? 840 : 760))
+                try await Task.sleep(for: .milliseconds(250))
+                overview.layoutSubtreeIfNeeded()
+                guard overview.bounds.width <= width + 1 else { throw Failure("DNS 概览超出窗口") }
+                try capture(overview, "dns-overview-\(Int(width))")
+            }
+        }
+        let view = NSHostingView(rootView: DNSPage(model: dns, compact: false, tab: "查询记录", requestedQuery: rows[2].id)
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        view.sizingOptions = []
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = view
+        window.setContentSize(.init(width: 1040, height: 760))
+        try await waitFor("未加载 2,000 条查询") { findTable(view)?.numberOfRows == 2000 }
+        guard let table = findTable(view) else { throw Failure("未找到查询表格") }
+        guard table.selectedRow == 2 else { throw Failure("从概览进入查询详情时未定位到指定记录") }
+        table.selectRowIndexes([3], byExtendingSelection: false)
+        try await Task.sleep(for: .milliseconds(150))
+        view.layoutSubtreeIfNeeded()
+        guard view.bounds.height <= 761, table.selectedRow == 3, table.rows(in: table.visibleRect).length > 9 else {
+            throw Failure("查询记录选择或列表高度错误")
+        }
+        try capture(view, "queries-wide")
+        let batch = try (2000..<2012).map(record)
+        dns.setQueryFixture(batch + rows.dropLast(12))
+        try await waitFor("实时插入丢失选中记录") { table.selectedRow == 15 }
+        let start = ContinuousClock.now
+        for row in stride(from: 0, to: 2000, by: 25) {
+            table.scrollRowToVisible(row)
+            table.layoutSubtreeIfNeeded()
+            table.displayIfNeeded()
+        }
+        print("DNS query scroll (80 jumps, 2000 rows): \(start.duration(to: .now))")
+        table.scrollRowToVisible(1999)
+        table.scrollRowToVisible(700)
+        try await Task.sleep(for: .milliseconds(80))
+        let offset = table.visibleRect.minY
+        guard offset > 0 else { throw Failure("未滚动到查询历史") }
+        dns.setQueryFixture(try (2012..<2024).map(record) + batch + rows.dropLast(24))
+        try await waitFor("浏览历史时新查询挤入当前列表") { table.numberOfRows == 1988 }
+        guard abs(table.visibleRect.minY - offset) < 1, table.selectedRow == 15 else {
+            throw Failure("滚动位置或选中记录发生跳变")
+        }
+        try capture(view, "queries-history")
+        view.rootView = DNSPage(model: dns, compact: true, tab: "查询记录")
+            .background { WaylineWindowBackground() }.waylineTheme(.standard)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(.init(width: 574, height: 508))
+        try await Task.sleep(for: .milliseconds(200))
+        view.layoutSubtreeIfNeeded()
+        guard view.bounds.width <= 575, view.bounds.height <= 509, table.tableColumns[1].width >= 120 else { throw Failure("窄窗口挤压查询域名") }
+        try capture(view, "queries-narrow")
+        func shortcut(_ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code),
+                  view.performKeyEquivalent(with: event) else { throw Failure("查询记录快捷键无响应") }
+        }
+        try shortcut("i", 34, [.option, .command])
+        try await waitFor("收起详情未扩大列表") { table.visibleRect.width > 500 }
+        try capture(view, "queries-collapsed")
+        try shortcut("\u{F700}", 126, [.command, .numericPad, .function])
+        try await waitFor("未回到最新查询") { table.visibleRect.minY < 1 && table.numberOfRows == 2000 && table.selectedRow == 0 }
+        try shortcut("i", 34, [.option, .command])
+        try await waitFor("未重新打开查询详情") { table.visibleRect.width < 400 }
+        try shortcut("f", 3, .command)
+        // Clearing from Advanced must also drop the snapshot behind the sheet.
+        let frozen = NSHostingView(rootView: DNSPage(model: dns, compact: false, tab: "查询记录", paused: rows)
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = frozen
+        try await waitFor("未加载暂停快照") { findTable(frozen)?.numberOfRows == rows.count }
+        dns.erase()
+        try await waitFor("清空后仍展示暂停快照") { findTable(frozen)?.numberOfRows == 0 }
+        window.contentView = view
+        try await waitFor("清空后仍展示历史记录") { findTable(view)?.numberOfRows == 0 }
+        try capture(view, "queries-empty")
+        print("PASS DNS query filters, selection, live rollover, history, resize and clear")
     }
 }

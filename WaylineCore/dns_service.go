@@ -260,7 +260,7 @@ func serveDNS(out io.Writer, session string) {
 					return
 				}
 			}
-			if cmd.Op == "update" && cmd.Version != "" && currentDNSVersion(cmd.Version) {
+			if cmd.Op == "update" && cmd.Version != "" {
 				version = cmd.Version
 			}
 			if version != cmd.Version || !exit.current() || !currentDNSVersion(version) {
@@ -307,8 +307,7 @@ func serveDNS(out io.Writer, session string) {
 			}
 			cmd.Config.pool = &dohPool{}
 			if cmd.Op == "start" {
-				// Only the local canary can answer until the parent confirms
-				// the mounted network. No policy or upstream is installed yet.
+				// Only the local canary can answer during the listener self-check.
 				e.canary = cmd.Canary
 				var closeAll func()
 				var err error
@@ -321,11 +320,9 @@ func serveDNS(out io.Writer, session string) {
 					}
 					return
 				}
-				if exit != nil {
-					if enc.Encode(dnsResult{Port: port, OK: true}) != nil ||
-						!in.Scan() || in.Text() != "activate" || !exit.current() || !currentDNSVersion(version) {
-						return
-					}
+				if exit != nil && !cmd.Config.egress.current() {
+					reportDNSFailure(enc, issue("dnsStart", "revoked", 0, nil))
+					return
 				}
 			}
 			e.install(&cmd.Config)
@@ -355,10 +352,6 @@ func serveDNS(out io.Writer, session string) {
 			if session != "" && cmd.Op == "start" {
 				reportDNSFailure(enc, issue("dnsStart", "publish", 0, nil))
 			}
-			return
-		}
-		if cmd.Op == "start" && exit != nil && exit.notifyReady() != nil {
-			reportDNSFailure(enc, issue("dnsStart", "revoked", 0, nil))
 			return
 		}
 		e.mu.Lock()

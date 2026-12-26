@@ -34,7 +34,8 @@ private func permissions(_ url: URL) throws -> Int {
     let yaml = Data("rules: ['MATCH,DIRECT']".utf8)
     func seal(_ bytes: Data, _ context: UUID? = nil) throws -> Data {
         let box = try AES.GCM.seal(bytes, using: key, authenticating: Data((context?.uuidString ?? "").utf8))
-        return try #require(box.combined)
+        guard let combined = box.combined else { throw CocoaError(.fileWriteUnknown) }
+        return combined
     }
     let folder = directory.appending(path: remote.id.uuidString)
     let old = folder.appending(path: "\(v1).yaml.enc")

@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import WaylineRuntimeAPI
@@ -8,11 +7,13 @@ import WaylineRuntimeAPI
 struct CoreChecker: Sendable {
     private let executable: URL
     private let expectedSHA256: Data
+    private let protectedCore: ProtectedCore?
 
     /// The build or trusted bundle supplies the pinned digest, never the configuration.
-    init(executable: URL, expectedSHA256: Data) {
+    init(executable: URL, expectedSHA256: Data, protectedCore: ProtectedCore? = nil) {
         self.executable = executable
         self.expectedSHA256 = expectedSHA256
+        self.protectedCore = protectedCore
     }
 
     struct Report: Decodable, Sendable {
@@ -62,19 +63,12 @@ struct CoreChecker: Sendable {
             try manager.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch { throw failure }
         defer { try? manager.removeItem(at: work) }
-        // Verify and run a private snapshot. A concurrent rebuild can replace the
-        // original between the digest check and exec. Reject copied symlinks.
-        let core = work.appendingPathComponent("WaylineCore")
-        let untrusted = CompilationDiagnostic("untrusted_core", String(localized: "找不到已验证的 WaylineCore。", table: "Runtime"))
-        guard executable.isFileURL, expectedSHA256.count == SHA256.byteCount,
-              (try? manager.attributesOfItem(atPath: executable.path)[.type] as? FileAttributeType) == .typeRegular else {
-            throw untrusted
+        let core: URL
+        do {
+            core = try CoreProcess.verifiedExecutable(executable, digest: expectedSHA256, protectedCore: protectedCore, in: work)
+        } catch {
+            throw CompilationDiagnostic("untrusted_core", String(localized: "找不到已验证的 WaylineCore。", table: "Runtime"))
         }
-        do { try manager.copyItem(at: executable, to: core) } catch { throw untrusted }
-        guard (try? manager.attributesOfItem(atPath: core.path)[.type] as? FileAttributeType) == .typeRegular,
-              manager.isExecutableFile(atPath: core.path),
-              let binary = try? Data(contentsOf: core, options: .mappedIfSafe),
-              Data(SHA256.hash(data: binary)) == expectedSHA256 else { throw untrusted }
         try Task.checkCancellation()
         let process = Process()
         // Fail closed on systems without this extra network isolation layer.

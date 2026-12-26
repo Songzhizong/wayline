@@ -1,6 +1,414 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Wayline 映射" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline Mappings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline 映射"
+          }
+        }
+      }
+    },
+    "同名" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同名"
+          }
+        }
+      }
+    },
+    "/etc/hosts  ·  只读" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/etc/hosts  ·  Read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/etc/hosts  ·  只读"
+          }
+        }
+      }
+    },
+    "剩余 %lld 分钟" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %lld 分钟"
+          }
+        }
+      }
+    },
+    "部分应用可能优先使用系统地址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some apps may use the system address first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分应用可能优先使用系统地址。"
+          }
+        }
+      }
+    },
+    "使用系统解析的应用可能跳过 DNS 查询。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps using the system resolver may skip DNS queries."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用系统解析的应用可能跳过 DNS 查询。"
+          }
+        }
+      }
+    },
+    "查询详情" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询详情"
+          }
+        }
+      }
+    },
+    "查询信息" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query Information"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询信息"
+          }
+        }
+      }
+    },
+    "解析路径" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolution Path"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解析路径"
+          }
+        }
+      }
+    },
+    "显示查询详情" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Query Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示查询详情"
+          }
+        }
+      }
+    },
+    "隐藏查询详情" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Query Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏查询详情"
+          }
+        }
+      }
+    },
+    "%lld 条新记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New queries: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条新记录"
+          }
+        }
+      }
+    },
+    "为指定域名选择 DNS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose DNS for specific domains"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为指定域名选择 DNS"
+          }
+        }
+      }
+    },
+    "例如，让 example.org 及其子域名使用指定的 DNS 服务器。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For example, use a specific DNS server for example.org and its subdomains."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如，让 example.org 及其子域名使用指定的 DNS 服务器。"
+          }
+        }
+      }
+    },
+    "添加第一条规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add First Rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加第一条规则"
+          }
+        }
+      }
+    },
+    "顺序" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Order"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顺序"
+          }
+        }
+      }
+    },
+    "%lld 条规则 · %lld 条已启用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules: %lld · Enabled: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条规则 · %lld 条已启用"
+          }
+        }
+      }
+    },
+    "VPN 分域" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN Split DNS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN 分域"
+          }
+        }
+      }
+    },
+    "暂未识别内网后缀" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No private suffixes detected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂未识别内网后缀"
+          }
+        }
+      }
+    },
+    "仅本地匹配，不发送 DNS 查询" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local preview only. No DNS queries are sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅本地匹配，不发送 DNS 查询"
+          }
+        }
+      }
+    },
+    "命中 #%lld %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matched #%lld %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命中 #%lld %@"
+          }
+        }
+      }
+    },
+    "DNS 保护正在切换，请稍后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS protection is switching. Try again shortly."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 保护正在切换，请稍后重试。"
+          }
+        }
+      }
+    },
+    "独立 DNS 保护已停止，请检查网络和系统服务后重新开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standalone DNS protection stopped. Check your network and system service before turning it back on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "独立 DNS 保护已停止，请检查网络和系统服务后重新开启。"
+          }
+        }
+      }
+    },
+    "关闭 TUN 后将自动恢复 DNS 保护（%@）。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning off TUN will restore DNS protection (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 TUN 后将自动恢复 DNS 保护（%@）。"
+          }
+        }
+      }
+    },
     "从上到下匹配，首条命中生效" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -69,36 +477,140 @@
         }
       }
     },
-    "固定映射" : {
+
+
+    "共 %lld 台 · 已启用 %lld 台" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fixed"
+            "value" : "Total %lld · Enabled %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "固定映射"
+            "value" : "共 %lld 台 · 已启用 %lld 台"
           }
         }
       }
     },
-    "与系统冲突" : {
+    "最近 %lld 次测速" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conflict"
+            "value" : "Last %lld Tests"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "与系统冲突"
+            "value" : "最近 %lld 次测速"
+          }
+        }
+      }
+    },
+    "再测一次即可查看趋势" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test again to see the trend"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再测一次即可查看趋势"
+          }
+        }
+      }
+    },
+    "暂无成功的测速记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No successful tests yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无成功的测速记录"
+          }
+        }
+      }
+    },
+    "测速历史" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速历史"
+          }
+        }
+      }
+    },
+    "测速失败" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速失败"
+          }
+        }
+      }
+    },
+    "复制地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制地址"
+          }
+        }
+      }
+    },
+    "测速" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速"
           }
         }
       }
@@ -188,23 +700,7 @@
         }
       }
     },
-    "记录类型" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record Type"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记录类型"
-          }
-        }
-      }
-    },
+
     "复制域名" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -256,23 +752,7 @@
         }
       }
     },
-    "系统 Hosts 仅供查看" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System Hosts are read-only"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统 Hosts 仅供查看"
-          }
-        }
-      }
-    },
+
     "仅保存在内存中" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -290,23 +770,7 @@
         }
       }
     },
-    "仅检查规则，不发送 DNS 查询" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local match only. No DNS query is sent."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅检查规则，不发送 DNS 查询"
-          }
-        }
-      }
-    },
+
     "本次查询已取消" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -732,23 +1196,6 @@
         }
       }
     },
-    "%@   ·   TTL %lld 秒   ·   %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@   ·   TTL %lld s   ·   %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@   ·   TTL %lld 秒   ·   %@"
-          }
-        }
-      }
-    },
     "%@失败" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -847,6 +1294,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 条已启用"
+          }
+        }
+      }
+    },
+    "DNS 保护已开启" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Protection On"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 保护已开启"
+          }
+        }
+      }
+    },
+    "DNS 保护未开启" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Protection Off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 保护未开启"
+          }
+        }
+      }
+    },
+    "DNS 保护 · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Protection · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 保护 · %@"
+          }
+        }
+      }
+    },
+    "保护范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protection Scope"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保护范围"
+          }
+        }
+      }
+    },
+    "查询趋势" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query Trend"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询趋势"
+          }
+        }
+      }
+    },
+    "缓存条目" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache entries"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存条目"
           }
         }
       }
@@ -1374,23 +1923,6 @@
         }
       }
     },
-    "不同地址可能来自 CDN 调度，仅凭 IP 差异无法判定 DNS 污染。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CDNs can return different addresses. This alone does not prove DNS tampering."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不同地址可能来自 CDN 调度，仅凭 IP 差异无法判定 DNS 污染。"
-          }
-        }
-      }
-    },
     "专用 DNS" : {
       "localizations" : {
         "en" : {
@@ -1420,23 +1952,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主机或 IP，可带端口"
-          }
-        }
-      }
-    },
-    "仅 Wayline" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wayline Only"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅 Wayline"
           }
         }
       }
@@ -1623,23 +2138,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存后更新运行中的解析服务。"
-          }
-        }
-      }
-    },
-    "保护范围" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protection Scope"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保护范围"
           }
         }
       }
@@ -2339,23 +2837,6 @@
         }
       }
     },
-    "对比解析结果和直连 HTTPS，检查系统 Hosts 覆盖。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compare DNS answers, test direct HTTPS, and check system Hosts."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "对比解析结果和直连 HTTPS，检查系统 Hosts 覆盖。"
-          }
-        }
-      }
-    },
     "尝试出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2475,23 +2956,6 @@
         }
       }
     },
-    "已记录 %lld 条。最多保留 2,000 条，域名和 IP 只在内存中，关闭记录或退出时清除。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld has been recorded. Keep up to 2,000, domain names and IP are only in memory, and cleared when closing records or exiting."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已记录 %lld 条。最多保留 2,000 条，域名和 IP 只在内存中，关闭记录或退出时清除。"
-          }
-        }
-      }
-    },
     "应用于未命中分域规则的查询。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2556,23 +3020,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开启后，记录仅保存在内存中。"
-          }
-        }
-      }
-    },
-    "开启记录" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable Logging"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启记录"
           }
         }
       }
@@ -2662,23 +3109,6 @@
         }
       }
     },
-    "待测速" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not Tested"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待测速"
-          }
-        }
-      }
-    },
     "恢复本页默认值" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2764,6 +3194,23 @@
         }
       }
     },
+    "名称或地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name or address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称或地址"
+          }
+        }
+      }
+    },
     "搜索服务器或地址" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2787,7 +3234,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search rules or domain names"
+            "value" : "Search rules or domains"
           }
         },
         "zh-Hans" : {
@@ -2968,23 +3415,6 @@
         }
       }
     },
-    "无需 TUN" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No TUN required"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无需 TUN"
-          }
-        }
-      }
-    },
     "明文查询可能受污染。仅在允许普通 DNS 时可用于解析，测速会直接测试该协议。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3070,23 +3500,7 @@
         }
       }
     },
-    "暂无分域规则" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Split DNS Rules"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无分域规则"
-          }
-        }
-      }
-    },
+
     "暂无数据" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3138,23 +3552,6 @@
         }
       }
     },
-    "最近 10 次测速 · ms" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last 10 Tests · ms"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近 10 次测速 · ms"
-          }
-        }
-      }
-    },
     "近期查询量" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3202,23 +3599,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器仍被策略或规则引用，请先调整引用。"
-          }
-        }
-      }
-    },
-    "服务器名称" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server Name"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器名称"
           }
         }
       }
@@ -3529,23 +3909,6 @@
         }
       }
     },
-    "查询统计" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Query Statistics"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查询统计"
-          }
-        }
-      }
-    },
     "查询记录已关闭" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3610,23 +3973,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模拟模式未接管网络，无法执行真实查询。"
-          }
-        }
-      }
-    },
-    "正在切换…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switching…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在切换…"
           }
         }
       }
@@ -3994,7 +4340,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wait for the proxy to start"
+            "value" : "Waiting for proxy"
           }
         },
         "zh-Hans" : {
@@ -4022,23 +4368,7 @@
         }
       }
     },
-    "系统 /etc/hosts 已固定此域名，应用可能跳过 DNS 查询。此处只读。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This read-only entry in /etc/hosts may cause apps to skip DNS queries."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统 /etc/hosts 已固定此域名，应用可能跳过 DNS 查询。此处只读。"
-          }
-        }
-      }
-    },
+
     "系统 Hosts 已固定地址 %@。使用系统解析的应用可能跳过下方结果。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4191,19 +4521,19 @@
         }
       }
     },
-    "网络或配置已经变化，请重新开启保护。" : {
+    "取消自动恢复" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The network or configuration has changed. Please turn on the protection again."
+            "value" : "Cancel Automatic Recovery"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网络或配置已经变化，请重新开启保护。"
+            "value" : "取消自动恢复"
           }
         }
       }
@@ -4429,19 +4759,19 @@
         }
       }
     },
-    "诊断失败，仍显示上次结果。" : {
+    "诊断失败，仍显示上次结果。%@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The diagnosis failed, but the previous result is still displayed."
+            "value" : "Diagnostics failed. Showing the previous results. %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "诊断失败，仍显示上次结果。"
+            "value" : "诊断失败，仍显示上次结果。%@"
           }
         }
       }
@@ -4820,23 +5150,6 @@
         }
       }
     },
-    "连接详情 · %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connection details · %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接详情 · %@"
-          }
-        }
-      }
-    },
     "遵循 DNS 记录 TTL" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5023,53 +5336,444 @@
         }
       }
     },
-    "TUN 正在使用会话 DNS，请先停止 TUN。" : {
+    "仅代理内核" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TUN is using its own DNS session. Stop TUN first."
+            "value" : "Proxy Core Only"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TUN 正在使用会话 DNS，请先停止 TUN。"
+            "value" : "仅代理内核"
           }
         }
       }
     },
-    "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。" : {
+    "独立保护范围" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Basic TUN uses real IP addresses. These presets are saved only. Disable Fake-IP before starting TUN."
+            "value" : "Standalone Protection"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "基础 TUN 使用真实 IP。以下预设只保存，开启 TUN 前请关闭 Fake-IP。"
+            "value" : "独立保护范围"
           }
         }
       }
     },
-    "请先停止独立 DNS 保护，选择有效的 DNS 范围并关闭 Fake-IP，再开启 TUN。" : {
+    "已记录 %lld 条。最多保留 2,000 条，域名和 IP 只在内存中，停止保护、关闭记录或退出时清除。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Before starting TUN, stop standalone DNS protection, select a DNS scope, and disable Fake-IP."
+            "value" : "%lld queries recorded. Up to 2,000 entries are kept in memory. Stopping protection, turning off recording, or quitting clears them."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先停止独立 DNS 保护，选择有效的 DNS 范围并关闭 Fake-IP，再开启 TUN。"
+            "value" : "已记录 %lld 条。最多保留 2,000 条，域名和 IP 只在内存中，停止保护、关闭记录或退出时清除。"
+          }
+        }
+      }
+    },
+    "正在启动…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动…"
+          }
+        }
+      }
+    },
+    "正在停止…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在停止…"
+          }
+        }
+      }
+    },
+    "由 TUN 管理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Managed by TUN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 TUN 管理"
+          }
+        }
+      }
+    },
+    "正在恢复…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restoring…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在恢复…"
+          }
+        }
+      }
+    },
+    "恢复尚未确认" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recovery pending"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复尚未确认"
+          }
+        }
+      }
+    },
+    "DNS 恢复尚未确认，请检查系统服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS recovery is unconfirmed. Check the system service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 恢复尚未确认，请检查系统服务。"
+          }
+        }
+      }
+    },
+    "关闭 TUN 后可编辑 DNS 设置、测速和诊断。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off TUN to edit DNS settings, test servers, or run diagnostics."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 TUN 后可编辑 DNS 设置、测速和诊断。"
+          }
+        }
+      }
+    },
+    "请先在 DNS 高级设置中关闭 Fake-IP，再开启 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off Fake-IP in Advanced DNS Settings before enabling TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在 DNS 高级设置中关闭 Fake-IP，再开启 TUN。"
+          }
+        }
+      }
+    },
+    "TUN 会话统计暂不可用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN session statistics are unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 会话统计暂不可用"
+          }
+        }
+      }
+    },
+    "TUN 会话查询记录暂不可用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN query history is unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 会话查询记录暂不可用"
+          }
+        }
+      }
+    },
+    "这里显示保存的偏好。TUN 使用真实 IP，遵循 IPv6 解析偏好，不受独立保护范围影响。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These are your saved preferences. TUN uses real IP addresses and respects your IPv6 resolution preference regardless of the standalone scope."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里显示保存的偏好。TUN 使用真实 IP，遵循 IPv6 解析偏好，不受独立保护范围影响。"
+          }
+        }
+      }
+    },
+    "TUN 目前仅支持真实 IP。Fake-IP 预设尚不可用，开启 TUN 前请关闭 Fake-IP。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN currently supports real IP addresses only. Fake-IP presets are not yet supported. Turn off Fake-IP before enabling TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 目前仅支持真实 IP。Fake-IP 预设尚不可用，开启 TUN 前请关闭 Fake-IP。"
+          }
+        }
+      }
+    },
+    "TUN 正在切换，DNS 设置暂时只读。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS settings are read-only while TUN is switching."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 正在切换，DNS 设置暂时只读。"
+          }
+        }
+      }
+    },
+    "明文查询本地 DNS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query local DNS in plaintext"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明文查询本地 DNS"
+          }
+        }
+      }
+    },
+    "直连首个 IP 验证 HTTPS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test HTTPS directly on the first IP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直连首个 IP 验证 HTTPS"
+          }
+        }
+      }
+    },
+    "连接详情" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接详情"
+          }
+        }
+      }
+    },
+    "TTL %lld 秒" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TTL %lld s"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TTL %lld 秒"
+          }
+        }
+      }
+    },
+    "地址差异可能来自 CDN 调度，不能仅凭 IP 判断 DNS 污染。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CDNs can return different addresses. This alone does not prove DNS tampering."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址差异可能来自 CDN 调度，不能仅凭 IP 判断 DNS 污染。"
+          }
+        }
+      }
+    },
+    "%lld 项成功" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld successful"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项成功"
+          }
+        }
+      }
+    },
+    "%lld / %lld 项成功" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld successful"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld 项成功"
+          }
+        }
+      }
+    },
+    "%lld 组地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Address sets: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 组地址"
+          }
+        }
+      }
+    },
+    "DNS 耗时" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS Latency"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 耗时"
+          }
+        }
+      }
+    },
+    "复制返回地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Addresses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制返回地址"
           }
         }
       }

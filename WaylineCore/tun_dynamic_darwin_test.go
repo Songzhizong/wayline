@@ -23,7 +23,6 @@ import (
 	lc "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	tun "github.com/metacubex/sing-tun"
-	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,6 +33,7 @@ func TestNativeTUNStartupDiagnostics(t *testing.T) {
 	}{
 		{os.NewSyscallError("Connect", unix.EPERM), "stack:openDevice:0:1"},
 		{os.NewSyscallError("SIOCAIFADDR", unix.EINVAL), "stack:setupDevice:0:22"},
+		{os.NewSyscallError("SIOCAIFADDR_IN6", unix.EINVAL), "stack:setupDevice:0:22"},
 		{fmt.Errorf("add route: 192.0.2.0/24: %w", unix.EPERM), "stack:addRoutes:0:1"},
 		{fmt.Errorf("add route: 192.0.2.0/24: %w", unix.EEXIST), "overlap"},
 		{errors.New("unknown failure at login.example.org"), "stack"},
@@ -45,10 +45,13 @@ func TestNativeTUNStartupDiagnostics(t *testing.T) {
 }
 
 func TestNativeTUNProfile(t *testing.T) {
-	o := nativeTUNOptions()
+	if len(nativeTUNOptions(false).Inet6Address) != 0 {
+		t.Fatal("ignored disabled IPv6")
+	}
+	o := nativeTUNOptions(true)
 	if !o.Enable || o.FileDescriptor != 0 || o.Device != "" || !o.AutoRoute || !o.AutoDetectInterface || o.AutoRedirect ||
 		o.Stack != C.TunMips || o.MTU != 1500 || len(o.Inet4Address) != 1 || o.Inet4Address[0] != netip.MustParsePrefix("198.18.0.1/30") ||
-		len(o.Inet6Address)+len(o.RouteAddress)+len(o.RouteExcludeAddress) != 0 ||
+		len(o.Inet6Address) != 1 || o.Inet6Address[0] != netip.MustParsePrefix("fdfe:dcba:9876::1/126") || len(o.RouteAddress)+len(o.RouteExcludeAddress) != 0 ||
 		o.DNSMode != tun.DNSModeNative || len(o.DNSHijack) != 1 || o.DNSHijack[0] != "any:53" {
 		t.Fatal("unexpected native device, routing or DNS policy")
 	}
@@ -58,75 +61,27 @@ mixed-port: 8000
 proxies: [{name: wl_n_test, type: socks5, server: 127.0.0.1, port: 1, interface-name: %s}]
 rules: ["MATCH,REJECT"]
 `, iface)))
-		if code != "" || cfg.permitsNativeTUN() != (iface == "en0") {
+		if code != "" || cfg.usesTUNDevice("utun42") != (iface == "utun42") || cfg.usesTUNDevice("utun43") {
 			t.Fatal("explicit interface policy", code)
 		}
 	}
 }
 
-func TestNativeTUNRouteObservation(t *testing.T) {
-	row := func(index int, p netip.Prefix, gateway netip.Addr) *route.RouteMessage {
-		a := make([]route.Addr, unix.RTAX_MAX)
-		a[unix.RTAX_DST] = &route.Inet4Addr{IP: p.Addr().As4()}
-		a[unix.RTAX_NETMASK] = &route.Inet4Addr{IP: [4]byte(net.CIDRMask(p.Bits(), 32))}
-		a[unix.RTAX_GATEWAY] = &route.Inet4Addr{IP: gateway.As4()}
-		return &route.RouteMessage{Index: index, Flags: unix.RTF_UP | unix.RTF_GATEWAY | unix.RTF_GLOBAL, Addrs: a}
-	}
-	ipv6 := func(flags int) *route.RouteMessage {
-		a := make([]route.Addr, unix.RTAX_MAX)
-		a[unix.RTAX_DST], a[unix.RTAX_NETMASK] = &route.Inet6Addr{}, &route.Inet6Addr{}
-		return &route.RouteMessage{Index: 4, Flags: unix.RTF_UP | unix.RTF_GATEWAY | flags, Addrs: a}
-	}
-	base := []route.Message{
-		row(3, netip.MustParsePrefix("0.0.0.0/0"), netip.MustParseAddr("192.0.2.1")),
-		ipv6(unix.RTF_IFSCOPE),
-	}
-	if index, reason := nativePaths(base, 0); index != 3 || reason != "" || !nativeDetached(base, 6) {
-		t.Fatal("ordinary IPv4 network rejected", reason)
-	}
-	if _, reason := nativePaths(append(base, ipv6(0)), 0); reason != "ipv6Path" {
-		t.Fatal("IPv6 bypass")
-	}
-	conflict := row(7, nativeTUNAddress.Masked(), netip.MustParseAddr("192.0.2.1"))
-	if _, reason := nativePaths(append(base, conflict), 0); reason != "overlap" {
-		t.Fatal("reserved address overlap")
-	}
-	opts := tun.Options{AutoRoute: true, Inet4Address: nativeTUNOptions().Inet4Address}
-	prefixes, err := opts.BuildAutoRouteRanges(false)
-	if err != nil || len(prefixes) == 0 {
-		t.Fatal("no native ranges")
-	}
-	rows := base
-	for _, p := range prefixes {
-		if _, reason := nativePaths(rows, 6); reason != "missingRoute" {
-			t.Fatal("partial route installation accepted")
+func TestNativeTUNRegistrationAndDetach(t *testing.T) {
+	for _, ipv6 := range []bool{false, true} {
+		o := nativeTUNOptions(ipv6)
+		opts := tun.Options{Inet4Address: o.Inet4Address, Inet6Address: o.Inet6Address}
+		servers, err := opts.DNSServerAddress()
+		want := []netip.Addr{netip.MustParseAddr("198.18.0.2")}
+		if ipv6 {
+			want = append(want, netip.MustParseAddr("fdfe:dcba:9876::2"))
 		}
-		r := row(6, p, opts.Inet4GatewayAddr())
-		r.Flags |= unix.RTF_STATIC
-		rows = append(rows, r)
-		if nativeDetached(rows, 0) || nativeDetached(rows, 6) {
-			t.Fatal("route survived partial setup")
+		if err != nil || !slices.Equal(servers, want) {
+			t.Fatal("native DNS registration", err)
 		}
 	}
-	if index, reason := nativePaths(rows, 6); index != 3 || reason != "" {
-		t.Fatal("native gateway routes rejected", reason)
-	}
-	if _, reason := nativePaths(rows, 0); reason == "" {
-		t.Fatal("a second capture was admitted")
-	}
-	foreign := row(7, netip.MustParsePrefix("203.0.113.0/24"), netip.AddrFrom4([4]byte{}))
-	foreign.Addrs[unix.RTAX_GATEWAY] = &route.LinkAddr{Index: 7}
-	for own, table := range map[int][]route.Message{0: base, 6: rows} {
-		for _, flag := range []int{0, unix.RTF_IFSCOPE, unix.RTF_WASCLONED, unix.RTF_LOCAL, unix.RTF_LLINFO} {
-			foreign.Flags = unix.RTF_UP | unix.RTF_STATIC | flag
-			want := ""
-			if flag == 0 {
-				want = "otherPath"
-			}
-			if _, reason := nativePaths(append(slices.Clone(table), foreign), own); reason != want {
-				t.Fatalf("static interface route own=%d flag=%d: got %q, want %q", own, flag, reason, want)
-			}
-		}
+	if !verifyNativeDetach(net.Interface{}) {
+		t.Fatal("unmounted listener claimed another interface")
 	}
 }
 
@@ -145,7 +100,7 @@ func TestNativeTUNStackFailure(t *testing.T) {
 			t.Fatal("socketpair")
 		}
 		defer unix.Close(pair[1])
-		o := nativeTUNOptions()
+		o := nativeTUNOptions(true)
 		o.Device, o.FileDescriptor, o.RecvMsgX, o.AutoRoute = "lo0", pair[0], false, false
 		if invalid {
 			o.CongestionController = "invalid"
@@ -192,8 +147,8 @@ func TestDynamicTUNKeepsProxy(t *testing.T) {
 	inbound.SetAllowedIPs([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
 	rt := serviceTestRuntime(t, cfg)
 	rt.ports.Mixed = p
-	if !rt.bind() {
-		t.Fatal("bind")
+	if code := rt.bind(); code != "" {
+		t.Fatal(code)
 	}
 	defer func() {
 		for _, l := range rt.listeners {
@@ -251,14 +206,10 @@ func TestDynamicTUNKeepsProxy(t *testing.T) {
 		}
 		check()
 		// Supply the already opened fixture instead of requesting a device.
-		link, err := serveLink("egress", func(*net.UnixConn) {})
-		if err != nil {
-			t.Fatal(err)
-		}
 		if dialer.DefaultInterfaceFinder.Load() == nil {
 			t.Fatal("finder")
 		}
-		d.stack, d.listener = l, link
+		d.stack = l
 		rt.daily, rt.tunSession = d, id
 		rt.advanceTUNGraph()
 		if _, ok := dailyResolver.FindHostByIP(singleTargetIP); ok {
@@ -355,7 +306,7 @@ func TestDynamicTUNUDPReload(t *testing.T) {
 	rt := serviceTestRuntime(t, configFor("DIRECT"))
 	rt.managed, rt.dynamic = true, true
 	rt.tunSession = "11111111-1111-4111-8111-111111111111"
-	d := &dailyAttachment{ingress: tunIngress{nativeTunnel: rt.Tunnel.(nativeTunnel)}}
+	d := &dailyAttachment{device: net.Interface{Name: "utun42"}, ingress: tunIngress{nativeTunnel: rt.Tunnel.(nativeTunnel)}}
 	rt.daily = d
 	rt.advanceTUNGraph()
 	defer rt.unmountDaily()

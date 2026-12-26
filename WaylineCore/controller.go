@@ -292,6 +292,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 	var input struct {
 		Payload string `json:"payload"`
 	}
+	var policy tunDNSPolicy
 	var selection struct {
 		Name string `json:"name"`
 	}
@@ -301,6 +302,8 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		limit := int64(6*maxConfig + 64)
 		if proxyPath.MatchString(path) {
 			dst, limit = &selection, 4096
+		} else if path == "/wayline/tun/dns" {
+			dst, limit = &policy, maxConfig
 		} else if path == "/wayline/tun" || path == "/wayline/tun/stop" {
 			limit = 64
 		} else if path != "/configs" {
@@ -308,7 +311,9 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			return
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-		d.DisallowUnknownFields()
+		if dst != &policy {
+			d.DisallowUnknownFields()
+		}
 		if d.Decode(dst) != nil || d.Decode(&struct{}{}) != io.EOF {
 			w.WriteHeader(400)
 			return
@@ -325,7 +330,16 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 	}
 	switch r.Method + " " + path {
 	case "GET /wayline/events":
-		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot()})
+		var after uint64
+		if value := r.URL.Query().Get("after"); value != "" {
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			after = n
+		}
+		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot(after)})
 		return
 	case "GET /wayline/stats":
 		_ = json.NewEncoder(w).Encode(map[string]int{"goroutines": runtime.NumGoroutine()})
@@ -339,6 +353,9 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			"wayline-dns-version": rt.dnsLinks.version,
 			"wayline-udp":         len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
 		})
+		return
+	case "PUT /wayline/tun/dns":
+		w.WriteHeader(rt.installTUNDNS(policy))
 		return
 	case "PUT /wayline/tun":
 		status, reason := rt.mountDaily(input.Payload)

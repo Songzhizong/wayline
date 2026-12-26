@@ -29,12 +29,11 @@ type tunHealth struct {
 	challenge atomic.Pointer[healthChallenge]
 }
 
-// A native listener starts before its device can be inspected. Publish the
-// private probe after binding it, and admit traffic only on a live graph.
+// A native listener starts before its device can be inspected. Admit traffic
+// only on a live graph.
 // Callbacks must not take rt.gate: mount, graph swaps and teardown hold it.
 type tunIngress struct {
 	nativeTunnel
-	probe atomic.Pointer[tunHealth]
 	graph atomic.Pointer[tunGraph]
 }
 
@@ -59,9 +58,6 @@ func (h *tunIngress) HandleTCPConn(c net.Conn, m *C.Metadata) {
 }
 
 func (h *tunIngress) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
-	if probe := h.probe.Load(); probe != nil && probe.answer(p, m) {
-		return
-	}
 	scope := h.graph.Load()
 	if scope == nil || scope.retired.Load() {
 		p.Drop()

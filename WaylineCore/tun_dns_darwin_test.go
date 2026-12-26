@@ -58,7 +58,7 @@ func TestDailyTUNDNSStartup(t *testing.T) {
 				}()
 				synctest.Wait()
 				if upstream.calls != 0 || len(result) != 0 {
-					t.Fatal("query did not wait for worker")
+					t.Fatal("query did not wait for activation")
 				}
 				switch outcome {
 				case "ready":
@@ -85,23 +85,15 @@ func TestDailyTUNDNSStartup(t *testing.T) {
 func TestDailyTUNDNSRouting(t *testing.T) {
 	dnsTestDirectory(t)
 	t.Setenv("WAYLINE_TUN_SESSION", "")
-	dailyResolver.begin(linkedResolver{resolver.SystemResolver, "rule"}, nil, nil)
-	defer dailyResolver.current.Store(nil)
-	oldService, oldMapper := resolver.DefaultService, resolver.DefaultHostMapper
-	defer func() { resolver.DefaultService, resolver.DefaultHostMapper = oldService, oldMapper }()
-	if _, ok := (dnsGuard{}).admission(); ok {
-		t.Fatal("missing DNS worker admitted")
-	}
-	link, err := serveLink("rule", func(c *net.UnixConn) {
-		client := &dns.Conn{Conn: c}
-		if q, err := client.ReadMsg(); err == nil {
-			_ = client.WriteMsg(fixedDNS(q, []string{"192.0.2.12"}, 60))
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer link.Close()
+	oldService, oldMapper, oldResolver := resolver.DefaultService, resolver.DefaultHostMapper, resolver.DefaultResolver
+	defer func() {
+		resolver.DefaultService, resolver.DefaultHostMapper, resolver.DefaultResolver = oldService, oldMapper, oldResolver
+	}()
+	resolver.DefaultResolver = linkedResolver{resolver.SystemResolver, "rule"}
+	rtDNS := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rtDNS.advanceTUNGraph()
+	activateTestDNS(t, rtDNS, "proxy", "direct", "blocked")
+	defer rtDNS.unmountDaily()
 	resolver.DefaultService, resolver.DefaultHostMapper = &dailyResolver, &dailyResolver
 	var direct, proxy atomic.Int32
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,8 +189,8 @@ func packetHost(t *testing.T, rt *localRuntime) *mipstack.Stack {
 		t.Fatal("socketpair")
 	}
 	wire := os.NewFile(uintptr(pair[1]), "packet peer")
-	d := &dailyAttachment{ingress: tunIngress{nativeTunnel: rt.Tunnel.(nativeTunnel)}}
-	opts := nativeTUNOptions()
+	d := &dailyAttachment{lifetime: t.Context(), ingress: tunIngress{nativeTunnel: rt.Tunnel.(nativeTunnel)}}
+	opts := nativeTUNOptions(true)
 	opts.Device, opts.FileDescriptor, opts.RecvMsgX, opts.AutoRoute = "lo0", pair[0], false, false
 	d.stack, err = sing_tun.New(opts, &d.ingress)
 	if err != nil {
@@ -207,7 +199,7 @@ func packetHost(t *testing.T, rt *localRuntime) *mipstack.Stack {
 	rt.daily, rt.tunSession = d, "11111111-1111-4111-8111-111111111111"
 	rt.advanceTUNGraph()
 	t.Cleanup(func() { rt.unmountDaily() })
-	host, err := mipstack.New(mipstack.Config{LocalAddresses: opts.Inet4Address})
+	host, err := mipstack.New(mipstack.Config{LocalAddresses: append(opts.Inet4Address, opts.Inet6Address...)})
 	if err != nil || host.Start() != nil {
 		t.Fatal("host stack")
 	}
@@ -219,10 +211,13 @@ func packetHost(t *testing.T, rt *localRuntime) *mipstack.Stack {
 	})
 	wg.Go(func() {
 		buf, sizes := make([]byte, 1504), []int{0}
-		buf[3] = unix.AF_INET
 		for {
 			if _, err := host.Read([][]byte{buf}, sizes, 4); err != nil {
 				return
+			}
+			buf[3] = unix.AF_INET
+			if buf[4]>>4 == 6 {
+				buf[3] = unix.AF_INET6
 			}
 			if _, err := wire.Write(buf[:4+sizes[0]]); err != nil {
 				return
@@ -246,7 +241,7 @@ func packetHost(t *testing.T, rt *localRuntime) *mipstack.Stack {
 
 // Accept exactly one TCP connection and one UDP association. Echo payloads
 // locally rather than forwarding to the addresses in the SOCKS frames.
-func packetRelay(t *testing.T) int {
+func packetRelay(t *testing.T, udpTarget string) int {
 	t.Helper()
 	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -286,7 +281,7 @@ func packetRelay(t *testing.T) int {
 				return
 			}
 			dst, _, err = socks5.DecodeUDPPacket(buf[:n])
-			if err == nil && dst.String() == "203.0.113.10:8443" {
+			if err == nil && dst.String() == udpTarget {
 				u.WriteToUDP(buf[:n], remote)
 				<-complete // keep the UDP association alive through the reply
 			}
@@ -296,17 +291,15 @@ func packetRelay(t *testing.T) int {
 }
 
 func TestNativeTUNPacketPath(t *testing.T) {
-	dnsTestDirectory(t)
-	l, err := serveLink("rule", func(c *net.UnixConn) {
-		client := &dns.Conn{Conn: c}
-		if q, err := client.ReadMsg(); err == nil {
-			client.WriteMsg(fixedDNS(q, []string{"192.0.2.12"}, 60))
-		}
+	t.Run("IPv4", func(t *testing.T) { testNativePackets(t, "4", singleTargetIP, netip.MustParseAddr("203.0.113.10")) })
+	t.Run("IPv6", func(t *testing.T) {
+		testNativePackets(t, "6", netip.MustParseAddr("2001:db8::12"), netip.MustParseAddr("2001:db8::10"))
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
+}
+func testNativePackets(t *testing.T, family string, tcpIP, udpIP netip.Addr) {
+	udpTarget := netip.AddrPortFrom(udpIP, 8443)
+
+	dnsTestDirectory(t)
 	oldService, oldMapper, oldResolver := resolver.DefaultService, resolver.DefaultHostMapper, resolver.DefaultResolver
 	t.Cleanup(func() {
 		resolver.DefaultService, resolver.DefaultHostMapper, resolver.DefaultResolver = oldService, oldMapper, oldResolver
@@ -317,20 +310,21 @@ func TestNativeTUNPacketPath(t *testing.T) {
 mixed-port: 8000
 find-process-mode: off
 proxies: [{name: wl_n_test, type: socks5, server: 127.0.0.1, port: %d, udp: true}]
-rules: ['DOMAIN,proxy.example.org,wl_n_test', 'IP-CIDR,203.0.113.10/32,wl_n_test,no-resolve', 'MATCH,REJECT']
-`, packetRelay(t))))
+rules: ['DOMAIN,proxy.example.org,wl_n_test', 'IP-CIDR,%s,wl_n_test,no-resolve', 'MATCH,REJECT']
+`, packetRelay(t, udpTarget.String()), netip.PrefixFrom(udpIP, udpIP.BitLen()))))
 	if code != "" {
 		t.Fatal(code)
 	}
 	cfg.Proxies["DIRECT"] = cfg.Proxies["REJECT"]
 	rt := serviceTestRuntime(t, cfg)
 	host := packetHost(t, rt)
+	activateTestDNS(t, rt, "proxy")
 	dial := func(network string, dst netip.AddrPort) net.Conn {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		dial := host.DialUDP
-		if network == "tcp4" {
+		if strings.HasPrefix(network, "tcp") {
 			dial = host.DialTCP
 		}
 		c, err := dial(ctx, network, netip.AddrPort{}, dst)
@@ -351,15 +345,13 @@ rules: ['DOMAIN,proxy.example.org,wl_n_test', 'IP-CIDR,203.0.113.10/32,wl_n_test
 			t.Fatal("missing packet reply", err)
 		}
 	}
-	probe := dial("udp4", healthDestination)
-	h := &tunHealth{source: probe.LocalAddr().(*net.UDPAddr).AddrPort(), socket: &net.UDPConn{}}
-	challenge := &healthChallenge{token: [16]byte{1, 2, 3}}
-	h.challenge.Store(challenge)
-	rt.daily.ingress.probe.Store(h)
-	echo(probe, string(challenge.token[:]))
-	for _, network := range []string{"udp4", "tcp4"} {
-		c := &dns.Conn{Conn: dial(network, netip.MustParseAddrPort("203.0.113.10:53"))}
-		q := new(dns.Msg).SetQuestion("proxy.example.org.", dns.TypeA)
+	for _, network := range []string{"udp" + family, "tcp" + family} {
+		dst, kind := "203.0.113.10:53", uint16(dns.TypeA)
+		if network[3] == '6' {
+			dst, kind = "[2001:db8::10]:53", dns.TypeAAAA
+		}
+		c := &dns.Conn{Conn: dial(network, netip.MustParseAddrPort(dst))}
+		q := new(dns.Msg).SetQuestion("proxy.example.org.", kind)
 		if err := c.WriteMsg(q); err != nil {
 			t.Fatal(err)
 		}
@@ -367,8 +359,8 @@ rules: ['DOMAIN,proxy.example.org,wl_n_test', 'IP-CIDR,203.0.113.10/32,wl_n_test
 			t.Fatalf("%s DNS hijack failed: %v", network, err)
 		}
 	}
-	echo(dial("tcp4", netip.AddrPortFrom(singleTargetIP, 443)), "ping")
-	echo(dial("udp4", netip.MustParseAddrPort("203.0.113.10:8443")), "pong")
+	echo(dial("tcp"+family, netip.AddrPortFrom(tcpIP, 443)), "ping")
+	echo(dial("udp"+family, udpTarget), "pong")
 }
 
 // Exercise DIRECT's real wildcard ListenPacket and WriteTo with an explicit
@@ -464,5 +456,64 @@ func TestNativeTUNBoundDirectUDP(t *testing.T) {
 	}
 	if n, err := c.Read(buf[:]); err != nil || string(buf[:n]) != "back" {
 		t.Fatal("missing DIRECT reply", err)
+	}
+}
+
+func activateTestDNS(t *testing.T, rt *localRuntime, labels ...string) {
+	t.Helper()
+	root := t.TempDir()
+	old := supervised
+	supervised = &managedSession{root: root, helper: os.Getppid()}
+	t.Cleanup(func() { supervised = old })
+	if err := os.Symlink(rt.tunSession, root+"/grant"); err != nil {
+		t.Fatal(err)
+	}
+	rt.daily.exit = 1
+	rt.dnsLinks.version = "v-test"
+	cfg := &dnsConfig{IPv6: true}
+	for _, label := range labels {
+		cfg.Hosts = append(cfg.Hosts, dnsHost{Name: label + ".example.org", Enabled: true, Addresses: "192.0.2.12 2001:db8::12"})
+	}
+	cmd := tunDNSPolicy{Session: rt.tunSession, Version: "stale", Config: cfg, Network: &dnsNetwork{}, Routes: map[string]string{}}
+	guard := dnsGuard{version: rt.dnsLinks.version}
+	if _, ok := guard.admission(); ok || rt.installTUNDNS(cmd) != 409 {
+		t.Fatal("stale graph admitted")
+	}
+	cmd.Version = rt.dnsLinks.version
+	if rt.installTUNDNS(cmd) != 204 || rt.installTUNDNS(cmd) != 409 {
+		t.Fatal("policy activation")
+	}
+	if _, ok := guard.admission(); !ok {
+		t.Fatal("native resolver not admitted")
+	}
+}
+
+func TestDailyTUNDNSPolicyLifetime(t *testing.T) {
+	dnsTestDirectory(t)
+	rt := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rt.advanceTUNGraph()
+	defer rt.unmountDaily()
+	activateTestDNS(t, rt, "first")
+	guard := dnsGuard{version: rt.dnsLinks.version}
+	before, _ := guard.admission()
+	q := new(dns.Msg).SetQuestion("first.example.org.", dns.TypeA)
+	for _, role := range []string{"rule", "direct", "node"} {
+		l := linkedResolver{resolver.SystemResolver, role}
+		if r, err := l.ExchangeContext(t.Context(), q); err != nil || len(r.Answer) != 1 {
+			t.Fatalf("%s did not resolve through session Hosts: %v", role, err)
+		}
+	}
+	rt.retireTUNGraph()
+	if before.policy.pending.Err() == nil || before.policy.cfg.egress.current() {
+		t.Fatal("retired policy still usable")
+	}
+	rt.advanceTUNGraph()
+	l := linkedResolver{resolver.SystemResolver, "rule"}
+	if _, err := l.ExchangeContext(t.Context(), q); err == nil || !l.Invalid() {
+		t.Fatal("pending session used previous policy or system DNS")
+	}
+	activateTestDNS(t, rt, "second")
+	if after, ok := guard.admission(); !ok || after == before {
+		t.Fatal("policy replacement under an unchanged graph was missed")
 	}
 }

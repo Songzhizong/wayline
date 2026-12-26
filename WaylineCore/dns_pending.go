@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 
 	"github.com/miekg/dns"
 )
@@ -34,6 +35,15 @@ func (e *dnsEngine) clearLocked() {
 }
 
 func (e *dnsEngine) install(c *dnsConfig) {
+	// A replaced policy can still be in use by outstanding lookups.
+	if len(c.Rules) > 0 {
+		next := *c
+		next.Rules = slices.Clone(c.Rules)
+		for i, rule := range next.Rules {
+			next.Rules[i].keys = words(rule.Domains)
+		}
+		c = &next
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.clearLocked()

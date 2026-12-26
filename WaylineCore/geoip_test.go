@@ -6,10 +6,42 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"testing"
 
 	C "github.com/metacubex/mihomo/constant"
 )
+
+// The countries command runs in its own process and only reads the staged
+// snapshot. It must work even when no writable MMDB directory is available.
+func TestCountryLookupReadOnly(t *testing.T) {
+	if os.Getenv("WAYLINE_TEST_LOOKUP") == "" {
+		dir := t.TempDir()
+		data := countryFixture()
+		if err := os.WriteFile(dir+"/country.snapshot", data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCountryLookupReadOnly$")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "WAYLINE_TEST_LOOKUP=1", "TMPDIR="+dir+"/missing",
+			fmt.Sprintf("WAYLINE_COUNTRY_SHA256=%x", sha256.Sum256(data)))
+		cmd.Stdin = strings.NewReader(`["1.1.1.1","203.0.113.3","2001:db8::1"]`)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return
+	}
+	os.Args = []string{os.Args[0], "countries"}
+	C.SetHomeDir(".")
+	var response result
+	if failure := run(&response); failure != nil || !slices.Equal(response.Countries, []string{"CN", "US", "CN"}) {
+		t.Fatalf("lookup failed: %v", failure)
+	}
+	if _, err := os.Lstat("geoip.metadb"); !os.IsNotExist(err) {
+		t.Fatal("unexpected MMDB copy")
+	}
+}
 
 // Use a fresh process: mihomo binds its first IP database once per process.
 func TestBundledCountry(t *testing.T) {
@@ -24,6 +56,9 @@ func TestBundledCountry(t *testing.T) {
 	data, err := os.ReadFile("../Configuration/GeoIP/Country.mmdb")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != validatedCountrySHA256 || validateCountry(data) != nil {
+		t.Fatal("bundled database must pass full validation and match the Core pin")
 	}
 	t.Chdir(t.TempDir())
 	C.SetHomeDir(t.TempDir())
@@ -83,6 +118,17 @@ func countryFixture() []byte {
 	text("build_epoch")
 	b = append(b, 1, 2, 1)
 	return b
+}
+
+func TestUnrecognizedCountryNeedsValidation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	data := countryFixture()[:100]
+	if err := os.WriteFile("country.snapshot", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readCountry(fmt.Sprintf("%x", sha256.Sum256(data))); err == nil {
+		t.Fatal("a matching caller digest cannot authorize a malformed database")
+	}
 }
 
 func TestCountry(t *testing.T) {

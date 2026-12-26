@@ -2,8 +2,10 @@
 
 Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCore/go.mod) 的公开接口。内核负责分流、选组、建连、重试和健康检查。Wayline 负责配置编译、系统接入、检测调度与结果展示。诊断只观察实际执行过程。总体原则见[内核集成边界](architecture.md#内核集成边界)。
 
-| 功能 | 由 Mihomo 执行 | Wayline 保留的职责 |
+| 功能 | 内核与系统执行 | Wayline 保留的职责 |
 | --- | --- | --- |
+| [本地代理冷启动](settings-center.md#端口占用检测) | [WaylineCore](../WaylineCore/run.go) 以实际运行身份绑定 TCP 和所需的 UDP 端口 | 处理实际绑定错误并提示冲突端口，冷启动不以设置页的 TCP 试绑结果决定能否监听 |
+| [日常 TUN](#原生-tun-监听) | Mihomo 与 sing-tun 管理网卡、自动路由、出站选卡和网络变化 | Helper 核验身份和会话归属，管理租约与恢复。WaylineCore 处理原生启动错误、协调会话 DNS 并确认设备释放。路由表用于[验收和诊断](research/tun-validation.md#双栈托管内核实测)，不逐条匹配来决定启停成败 |
 | [个人代理测速](#个人代理测速) | 完整测速的拨号和 URLTest 采样 | 仅连接检测、状态解释与地区展示 |
 | [DNS 解析](#dns-解析) | 通过已核验的代理适配器拨号 | 独立解析服务、专用后缀保护、出口版本和系统租约 |
 | [代理集合与策略组](#代理集合与策略组) | 解析内联快照、选组和健康检查 | 资源授权、身份与顺序校验、按组展开 |
@@ -16,8 +18,8 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 
 **托管内核已在正式版实机挂载和关闭真实 utun，见[正式版实机记录](research/tun-validation.md)。** [当前挂载](../WaylineCore/tun_session_darwin.go)已直接调用 [sing_tun.New](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L136)。由 WaylineCore 持有 Listener，直接取得创建错误并在停止时调用 Close。避免同时用 [ReCreateTun](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/listener.go#L498) 管理同一设备，该入口只记录启动错误并更新内部状态。日常开关不调用完整 ApplyConfig。
 
-- **设备与路由。** 在受托管入口由宿主构造参数，使用 `FileDescriptor = 0`、自动设备名、`AutoRoute` 和 `AutoDetectInterface`，关闭 AutoRedirect。沿用 IPv4 地址、MTU 1500 和锁定版默认 Mips 栈，首轮不配 IPv6 地址或显式路由范围。省略 MTU 会切换到 Listener 默认值 9000。[Darwin New](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L103) 仅在无外部 FD 时执行 create，按[默认范围](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_rules.go#L106)逐条安装路由。失败会关闭设备，部分写入后的实际恢复需实测。
-- **选卡与连接。** [接口查找器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L620)避开自身设备，选卡失败时返回无效接口。[拨号器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/component/dialer/dialer.go#L98)优先采用显式接口。验证固定网卡冲突、DIRECT、节点和 DNS 实际拨号，覆盖新建及已存在的连接。只对确认失效的会话补充定向清理。
+- **设备与路由。** 在受托管入口由宿主构造参数，使用 `FileDescriptor = 0`、自动设备名、`AutoRoute` 和 `AutoDetectInterface`，关闭 AutoRedirect。沿用 IPv4 地址、MTU 1500 和锁定版默认 Mips 栈。内核开启 IPv6 时传入 Mihomo 默认的 IPv6 前缀，不指定显式路由范围。省略 MTU 会切换到 Listener 默认值 9000。[Darwin New](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L103) 仅在无外部 FD 时执行 create，按[默认范围](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_rules.go#L106)逐条安装路由。失败会关闭设备，部分写入后的实际恢复需实测。
+- **选卡与连接。** [接口查找器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go#L620)避开自身设备，选卡失败时返回无效接口。[拨号器](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/component/dialer/dialer.go#L98)优先采用显式接口。锁定版的 TCP 和 UDP 拨号仅在未指定接口时调用自动选卡器。[SOCKS5 出站](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/adapter/outbound/socks5.go#L212)也会传递显式接口。为防节点拨号重新进入本次隧道，挂载及替换配置时只排除与本次设备同名的显式绑定。验证固定网卡冲突、DIRECT、节点和 DNS 实际拨号，覆盖新建及已存在的连接。只对确认失效的会话补充定向清理。
 - **DNS。** 日常 TUN 显式使用 `DNSMode = native`，保留 `DNSHijack = any:53`。[系统 DNS 登记](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L488)和[入站查询劫持](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/dns.go#L21)分别控制。会话语义见[DNS 管理](dns.md#tun-会话与独立保护)，验收见[最小可行性验证](tun-plan.md#最小可行性验证)。
 
 ## 个人代理测速
@@ -37,7 +39,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 
 ## DNS 解析
 
-[独立 DNS 服务](dns.md#运行与边界)保留查询策略、缓存、系统分域保护及租约恢复。通过内核拨号并不要求采用整套原生解析器。[五种协议对照](research/mihomo-round-one.md)记录了以下接口差异对实际请求的影响。
+[日常 TUN](dns.md#tun-会话与独立保护)使用主内核的 Mihomo DNS Service、真实地址映射和代理拨号。通过 Resolver 接入与[独立保护](dns.md#运行与边界)共用的查询策略、缓存、分域保护和上游传输，避免叠加另一层缓存或后台重查。[五种协议对照](research/mihomo-round-one.md)记录了以下接口差异对实际请求的影响。
 
 | 能力 | 原生行为 | 实现边界与验收要求 |
 | --- | --- | --- |
@@ -45,7 +47,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.35](../WaylineCor
 | 缓存与合并 | [默认缓存](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/dns/resolver.go#L495-L539)容量填 0 会用 4096，包装自定义客户端也会创建缓存。默认 LRU 可返回过期结果并刷新，缓存和合并主要按 Question 区分 | 保留[现有用途隔离](../WaylineCore/dns_policy.go)、容量、TTL 上限、过期重查、关闭与清空语义。普通 A/AAAA 才按条件合并，区分 DNSSEC 的 DO/CD 标志，去除客户端附加的 ECS。诊断和出口测速必须真实查询 |
 | 分域与备用 | [原生 Fallback](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/dns/resolver.go#L299-L343) 可提前并发、依据地址过滤或在无地址时回退。命中 Policy 的路径另行处理 | 保留首条匹配、逐条备用、顺序或显式并发。分别验证 NXDOMAIN、NOERROR 空答案、SERVFAIL、REFUSED 和超时，正常否定回答不得额外发送给备用服务器 |
 | 双栈与角色 | [LookupIP](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/dns/resolver.go#L77-L108) 并发发起 A 和 AAAA，A 返回后才计 IPv6 等待时间。当前 [linkedResolver](../WaylineCore/dns_link.go) 依次查询，自定义链路的 ECH 受限 | 对照 Main、Default、ProxyServer、DirectServer 与系统、规则、引导、节点、直连用途。覆盖慢 A、慢 AAAA、单栈成功、关闭 IPv6、数字 IP 和 HTTPS/ECH。核对实际发包，不单看配置字段 |
-| 指定出口 | [DNSDialer](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/tunnel/dns_dialer.go#L56-L85) 找不到指定代理名时可能按网卡处理。独立 DNS 进程不能直接引用运行内核的代理对象 | 核验授权映射和当前实例。出口失效必须失败，禁止隐式改用网卡、其他出口或直连 |
+| 指定出口 | [DNSDialer](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/tunnel/dns_dialer.go#L56-L85) 找不到指定代理名时可能按网卡处理。TUN 按获准名称直接调用当前代理对象，独立 DNS 进程仍通过私有通道请求拨号 | 核验授权映射和当前实例。出口失效必须失败，禁止隐式改用网卡、其他出口或直连 |
 
 每条路径只保留一套缓存、合并与重试决策。无法关闭额外缓存、约束后台请求或还原策略时，保留原路径。不得以清空缓存代替禁用缓存，也不得在内核超时后重新开始计时。
 

@@ -116,6 +116,7 @@ def core(payload, failure=False, program=None, command="run", links=None):
                 event = json.loads(proc.stdout.readline(4096))
                 if failure:
                     assert event['event'] == 'failed' and proc.wait(timeout=4) != 0
+                    assert event['code'] == failure, event.get('code')
                 else:
                     assert event['event'] == 'ready' and event['version'] == 'v1.19.35', event.get('code')
                     assert api('/version')['version'] == 'v1.19.35'
@@ -703,11 +704,18 @@ with socket.socket(socket.AF_UNIX) as s:
 
 def lifecycle():
     # A failure in the last listener must release all earlier ones.
-    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
-        with bind(kind, mixed), core(config(), failure=True):
-            pass
-        with core(config()) as child:
-            probe('')
+    for key, kind in (('port', socket.SOCK_STREAM), ('socks-port', socket.SOCK_STREAM),
+                      ('socks-port', socket.SOCK_DGRAM), ('mixed-port', socket.SOCK_STREAM),
+                      ('mixed-port', socket.SOCK_DGRAM)):
+        cfg = config()
+        with bind(kind) as blocker:
+            number = cfg[key] = port(blocker)
+            if kind == socket.SOCK_STREAM:
+                blocker.listen()
+            with core(cfg, failure=f'port_occupied:{number}'):
+                pass
+        with core(cfg) as child:
+            probe('', listener=cfg['mixed-port'])
             child.terminate()
             assert child.wait(timeout=3) == 0
     with core(config()) as child, bind(socket.SOCK_DGRAM) as occupied:

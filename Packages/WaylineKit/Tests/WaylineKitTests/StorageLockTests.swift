@@ -6,6 +6,39 @@ import WaylineDomain
 @testable import WaylineBridgeMihomo
 @testable import WaylinePersistence
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"] != nil))
+func measurementAndDNSShareOnlyTheVerifiedExecutable() async throws {
+    let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"]))
+    let core = dir.appending(path: "WaylineCore")
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: core, options: .mappedIfSafe)))
+    let other = URL(fileURLWithPath: "/usr/bin/false")
+    let otherDigest = Data(SHA256.hash(data: try Data(contentsOf: other)))
+    // A matching hash alone cannot authorize a different signing identity.
+    #expect(throws: CoreProcessError.untrustedCore) {
+        _ = try Child.launch(core, digest: otherDigest, lockDirectory: nil, country: nil,
+                             delayOnly: true, protectedCore: { other })
+    }
+    var directories = Set<URL>()
+    var children = [Child]()
+    defer { for child in children { try? child.input.close() } }
+    for (dns, installed) in [(true, core), (false, core), (false, other)] {
+        let child = try Child.launch(core, digest: digest, lockDirectory: nil, country: nil,
+                                     delayOnly: !dns, dns: dns, protectedCore: { installed })
+        children.append(child)
+        let work = try #require(child.process.currentDirectoryURL)
+        let copy = work.appending(path: "WaylineCore")
+        #expect(directories.insert(work).inserted)
+        #expect(child.process.executableURL == (installed == core ? core : copy))
+        #expect(FileManager.default.fileExists(atPath: copy.path) == (installed != core))
+    }
+    for child in children {
+        try child.input.close()
+        await child.exit.value
+    }
+    #expect(directories.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    #expect(FileManager.default.isExecutableFile(atPath: core.path))
+}
+
 @Test func storageWritersRejectContention() throws {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

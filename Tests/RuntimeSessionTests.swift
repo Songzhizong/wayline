@@ -320,6 +320,11 @@ import WaylineRuntime
             precondition(newRoutes.names == originalRoutes.names && newRoutes != originalRoutes)
             let selected = try await session.sample()
             precondition(selected.events.contains { $0.kind == .selectionChanged })
+            let cursor = selected.events.last!.id
+            let delta = try await session.sample(eventsAfter: cursor, session: selected.status.session)
+            precondition(delta.events.allSatisfy { $0.id > cursor })
+            let reset = try await session.sample(eventsAfter: cursor, session: UUID())
+            precondition(reset.events.contains { $0.kind == .selectionChanged })
             let restricted = try await session.apply(input(port, .rule, ProxyMember.reject.id), labels: [:])
             let restrictedRoutes = DNSChannel.snapshot()
             precondition(restricted.session == changed.session && restrictedRoutes.names.isEmpty &&
@@ -395,7 +400,7 @@ import WaylineRuntime
                     _ = try await session.apply(input(unavailable, .direct, lan: invalid, password: "changed"))
                     fatalError("accepted invalid rotation")
                 } catch RuntimeFailure.scope where invalid {
-                } catch RuntimeFailure.startupFailed where !invalid {}
+                } catch let conflict as ListenerConflict where !invalid && conflict.port == unavailable {}
                 let revoked = await session.status
                 precondition(revoked == nil)
             }

@@ -44,7 +44,12 @@ private actor IsolatedCaptureClient: CaptureClient {
         network.withLock { $0 = 0 }
     }
     func externalEdit() { changed = true }
-    func verify() throws { if changed { throw HelperFailure.changed } }
+    var offline = false
+    func disconnect(_ value: Bool) { offline = value }
+    func verify() throws {
+        if changed { throw HelperFailure.changed }
+        if offline { throw HelperFailure.waitingForNetwork }
+    }
 }
 
 private extension MenuSessionTests {
@@ -133,6 +138,66 @@ private extension MenuSessionTests {
         }
     }
 
+    static func networkRecovery() async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        let probe = BurstRuntime(RuntimeSession(bridge: MockBridge()))
+        environment.runtime = probe
+        environment.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let menu = WaylineMenu(session: session)
+        guard let local = model.local else { throw Failure("缺少测试内核") }
+        defer { LocalProxy.testConnected = false; model.power.stop() }
+        model.power.launchTUN = {
+            let id = UUID()
+            try await capture.prepareTUN(id)
+            try await capture.verifyTUN(id)
+        }
+        try await waitFor("重连测试配置未就绪") {
+            model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions)
+        }
+        model.systemProxyEnabled = true
+        try await waitFor("系统代理未就绪") { model.systemProxyEnabled && model.canToggle(.tun) }
+        model.tunEnabled = true
+        try await waitFor("双开未就绪") { model.power.bothActive && capture.tunActive }
+        let revision = local.status?.revision
+        await client.disconnect(true)
+        await capture.verify()
+        await local.testInterruptNetwork()
+        guard model.systemProxyEnabled, model.tunEnabled, model.waitingForNetwork,
+              model.runtimeStatus.tone == .warning, model.exitLookupPath == nil,
+              !capture.tunActive, capture.warning == nil, session.dns.protection == .waitingForTUN else {
+            throw Failure("离线期间未保留双开意图，或仍在显示接管成功")
+        }
+        menu.trackDNSMenu(true)
+        try menu.checkDNS(.off, enabled: false, detail: String(localized: "等待网络连接", table: "Runtime"))
+        menu.trackDNSMenu(false)
+        await client.disconnect(false)
+        await capture.verify()
+        LocalProxy.testConnected = true
+        try await waitFor("重新联网后未自动恢复双开") { !model.waitingForNetwork && capture.tunActive }
+        let grants = await client.tunOperations
+        guard local.status?.revision == revision, probe.stops == 0, model.power.bothActive,
+              await client.operations.count == 1, grants.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
+              grants[0].0 != grants[3].0 else { throw Failure("自动恢复替换了内核、重写了代理或复用了旧授权") }
+        LocalProxy.testConnected = false
+        await local.testInterruptNetwork()
+        try menu.pressCapture(String(localized: "TUN 模式"))
+        await model.power.waitUntilStopped()
+        guard !model.tunEnabled, !model.waitingForNetwork, model.systemProxyEnabled else {
+            throw Failure("等待期间关闭 TUN 干扰了系统代理")
+        }
+        await client.disconnect(true)
+        await capture.verify()
+        await client.externalEdit()
+        await capture.verify()
+        guard !model.systemProxyEnabled, !model.waitingForNetwork, capture.lastFailure == .changed else {
+            throw Failure("等待期间外部修改未结束接管")
+        }
+    }
+
     static func tunConfigurationBurst() async throws {
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
@@ -156,7 +221,7 @@ private extension MenuSessionTests {
         model.tunEnabled = true
         try await waitFor("模拟 TUN 未就绪") { model.tunEnabled && capture.tunActive }
         guard let local = model.local else { throw Failure("缺少测试内核") }
-        try await local.testTUNControllerDuringReload()
+        local.testTUNSampleRecovery()
         let installed = probe.installs
         probe.boundary = .beforeInstall
         defer { probe.resume(); model.power.stop() }

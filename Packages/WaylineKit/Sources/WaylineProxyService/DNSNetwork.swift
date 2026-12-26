@@ -17,19 +17,30 @@ public enum MacDNS {
         return data
     }
 
-    public static func verifyTUN(_ baseline: DNSNetwork, registration: String?) throws -> String? {
-        tunRegistration(in: try records(), baseline: baseline, registration: registration)
+    // A valid native registration with a changed upstream can be remounted.
+    // A missing or externally modified registration must not trigger a retry.
+    public struct UpstreamChanged: Error {}
+
+    public static func hasTUNUplink() throws -> Bool {
+        let primary = try records()["State:/Network/Global/IPv4"]
+        guard let device = primary?["PrimaryInterface"] as? String else { return false }
+        return !device.isEmpty && !tunnel(device)
+    }
+
+    public static func verifyTUN(_ baseline: DNSNetwork, registration: String?, ipv6: Bool) throws -> String? {
+        try tunRegistration(in: records(), baseline: baseline, registration: registration, ipv6: ipv6)
     }
 
     // sing-tun publishes a random service key synchronously during mount.
     // Pin the single addition to the pre-mount snapshot for subsequent heartbeats.
     static func tunRegistration(in data: [String:[String:Any]], baseline: DNSNetwork,
-                                registration: String?) -> String? {
+                                registration: String?, ipv6: Bool) throws -> String? {
         guard !baseline.conflict else { return nil }
+        let servers = ipv6 ? ["198.18.0.2", "fdfe:dcba:9876::2"] : ["198.18.0.2"]
         let candidates = data.filter { key, dns in
             key.wholeMatch(of: /State:\/Network\/Service\/sing-tun-[0-9a-f]{32}\/DNS/) != nil &&
             dns.count == 3 &&
-            dns["ServerAddresses"] as? [String] == ["198.18.0.2"] &&
+            dns["ServerAddresses"] as? [String] == servers &&
             dns["SupplementalMatchDomains"] as? [String] == [""] &&
             dns["SupplementalMatchOrders"] as? [Int] == [1]
         }
@@ -39,7 +50,9 @@ public enum MacDNS {
         remaining.removeValue(forKey: key)
         var current = snapshot(remaining)
         current.tunnels = baseline.tunnels
-        return current == baseline ? key : nil
+        guard !current.conflict else { return nil }
+        guard current == baseline else { throw UpstreamChanged() }
+        return key
     }
 
     // Native scoped resolvers remain owned by their network service. Never pool

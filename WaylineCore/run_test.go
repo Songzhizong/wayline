@@ -204,9 +204,15 @@ func TestBoundedEvents(t *testing.T) {
 	events.observe(log.Event{LogLevel: log.DEBUG, Payload: "lookup"})
 	events.observe(log.Event{LogLevel: log.INFO, Payload: "connected"})
 	events.observe(log.Event{LogLevel: log.ERROR, Payload: "failed"})
-	rows := events.snapshot()
+	rows := events.snapshot(0)
 	if len(rows) != 66 || rows[0] != (coreEvent{38, "warning", "timeout"}) || rows[63].Code != "debug" || rows[64].Code != "info" || rows[65] != (coreEvent{103, "error", "failed"}) {
 		t.Fatal("event retention or severity mismatch")
+	}
+	if delta := events.snapshot(101); len(delta) != 2 || delta[0] != rows[64] || delta[1] != rows[65] {
+		t.Fatal("cursor lost or repeated events")
+	}
+	if idle := events.snapshot(103); idle == nil || len(idle) != 0 {
+		t.Fatal("idle poll must encode an empty array")
 	}
 }
 
@@ -400,14 +406,14 @@ func TestLocalLogPrivacy(t *testing.T) {
 	for _, payload := range []string{"rejected fixture-pass", "Authorization: Bearer example", "https://example.org/path", "password = sample", "-----BEGIN PRIVATE KEY-----\nexample", "token: example", "private_key: example"} {
 		events.observe(log.Event{LogLevel: log.WARNING, Payload: payload})
 	}
-	for _, row := range events.snapshot() {
+	for _, row := range events.snapshot(0) {
 		if row.Message != "[redacted]" {
 			t.Fatal("credential leaked")
 		}
 	}
 	const message = "[TCP] dial wl_g_0123456789abcdef0123456789abcdef example.org:443: i/o timeout"
 	events.observe(log.Event{LogLevel: log.WARNING, Payload: message})
-	rows := events.snapshot()
+	rows := events.snapshot(0)
 	if rows[len(rows)-1].Message != message {
 		t.Fatal("lost diagnostic")
 	}

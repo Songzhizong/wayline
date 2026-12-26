@@ -38,13 +38,16 @@ func (l *eventLog) append(bucket int, code, message string) {
 	l.next[bucket] = (index + 1) % len(l.entries[bucket])
 }
 
-func (l *eventLog) snapshot() []coreEvent {
+func (l *eventLog) snapshot(after uint64) []coreEvent {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	result := []coreEvent{}
+	if after >= l.sequence {
+		return result
+	}
 	for i := range l.entries {
 		for _, e := range l.entries[i] {
-			if e.ID != 0 {
+			if e.ID > after {
 				result = append(result, e)
 			}
 		}

@@ -152,7 +152,7 @@ final class SoftwareUpdate {
         phase = .downloading(nil)
         let id = UUID()
         transferID = id
-        transfer = Task {
+        transfer = Task { [self] in
             let fm = FileManager.default
             defer { transfer = nil; transferID = nil; automaticTransfer = false }
             do {

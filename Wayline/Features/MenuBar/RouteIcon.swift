@@ -27,7 +27,7 @@ struct RouteIcon: Sendable, Equatable {
         simulated = model.local == nil
         blocked = model.settings.portBlock != nil || model.settings.startBlock?.issues.isEmpty == false
         statusTitle = model.statusTitle
-        waiting = model.settings.awaitingStart
+        waiting = model.settings.awaitingStart || model.waitingForNetwork
         phase = model.power.phase
         capture = model.tunEnabled ? .tun : .system
         self.reduceMotion = reduceMotion

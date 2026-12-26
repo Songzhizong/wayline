@@ -75,6 +75,28 @@ private extension MenuSessionTests {
     }
 
     static func localApp() async throws {
+        if CommandLine.arguments.contains("--check-bind") {
+            let session = AppSession(environment: .localTest)
+            let model = session.overview
+            try await waitFor("等待本地代理配置") { model.effective != nil }
+            guard let port = Int(CommandLine.arguments[3]),
+                  model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预览设置无效") }
+            model.settings.startLocal()
+            try await waitFor("本地启动超时") { model.power.phase == .localOnly || model.power.phase == .failed }
+            if CommandLine.arguments.contains("--occupied") {
+                guard model.power.phase == .failed, model.local?.status == nil,
+                      model.settings.portBlock?.target == .local,
+                      model.settings.portBlock?.report.results == [.mixed: .occupied] else {
+                    throw Failure("未报告混合端口冲突")
+                }
+            } else {
+                guard model.local?.status?.listeners.mixedPort.port == port,
+                      model.settings.portBlock == nil else { throw Failure("立即重开失败") }
+            }
+            model.settings.stopPower()
+            await model.power.waitUntilStopped()
+            return
+        }
         guard let relayPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试中转端口") }
         try await localChain(relayPort)
         let session = AppSession(environment: .localTest)

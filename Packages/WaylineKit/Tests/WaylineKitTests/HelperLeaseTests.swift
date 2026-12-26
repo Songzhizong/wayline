@@ -79,6 +79,69 @@ func helperLease(_ event: String) {
     if event != "external" { #expect(backend.data["one"]?.present == false) }
 }
 
+@Test(arguments: ["same", "switch", "edit", "disable", "pac", "stop", "expired", "disabled", "newConflict", "owner"])
+func disconnectedProxyLease(_ result: String) {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    let transaction = ProxyTransaction(backend: backend, directory: directory)
+    var now = ContinuousClock.Instant.now
+    var owned = true
+    let lease = HelperLease(transaction: transaction, now: { now }, owns: { _ in owned })
+    let id = UUID()
+    let plan = ProxyPlan(http: 1234, https: nil, socks: nil, services: nil, exceptions: [], simple: false,
+                         reapply: result != "disabled")
+    #expect(lease.start(id, plan: plan) == 0)
+    backend.selected = []
+    lease.tick(network: true)
+    if result == "disabled" {
+        #expect(!transaction.pending)
+        backend.selected = ["one"]
+        lease.tick(network: true)
+        #expect(backend.data["one"]?.present == false)
+        return
+    }
+    for _ in 0..<4 {
+        now += .seconds(8)
+        #expect(lease.verify(id) == HelperFailure.waitingForNetwork.rawValue)
+    }
+    #expect(backend.writes == 1 && transaction.pending)
+    switch result {
+    case "edit", "disable", "pac":
+        let field = result == "edit" ? "HTTPPort" : result == "disable" ? "HTTPEnable" : "ProxyAutoConfigEnable"
+        let value = result == "edit" ? 9000 : result == "disable" ? 0 : 1
+        backend.data["one"]?.configuration?[field] = value
+        lease.tick(network: true)
+        backend.selected = ["one"]
+        lease.tick(network: true)
+        #expect(lease.verify(id) == HelperFailure.changed.rawValue)
+        #expect(backend.data["one"]?.configuration?[field] as? Int == value)
+    case "stop", "expired", "owner":
+        if result == "stop" { #expect(lease.stop(id) == 0) }
+        if result == "expired" { now += .seconds(12) }
+        if result == "owner" { owned = false }
+        lease.tick()
+        backend.selected = ["one"]
+        lease.tick(network: true)
+        #expect(backend.data["one"]?.present == false)
+    case "newConflict":
+        backend.data["two"] = ProxySnapshot(present: true, enabled: true, configuration: ["ProxyAutoConfigEnable": 1])
+        backend.selected = ["two"]
+        lease.tick(network: true)
+        #expect(lease.verify(id) == HelperFailure.conflict.rawValue)
+        #expect(backend.data["two"]?.configuration?["ProxyAutoConfigEnable"] as? Int == 1)
+    default:
+        let target = result == "same" ? "one" : "two"
+        backend.selected = [target]
+        lease.tick(network: true)
+        #expect(lease.verify(id) == 0)
+        #expect(backend.data[target]?.enabled == true)
+        #expect(backend.writes == (result == "same" ? 1 : 3))
+        #expect(lease.stop(id) == 0)
+    }
+    #expect(!transaction.pending)
+}
+
 @Test func absentAndIncompleteInstallationsIgnoreHistoricalApproval() throws {
     let missing = ServiceRegistration.resolve(absent: true, installation: nil, status: .requiresApproval)
     #expect(missing == .absent)

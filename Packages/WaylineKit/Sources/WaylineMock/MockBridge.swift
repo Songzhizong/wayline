@@ -58,7 +58,7 @@ public struct MockBridge: CoreBridge {
         ServiceResult(ServiceResult.classify(code: 200, expected: target.expected), milliseconds: 120, code: 200, outlet: .init(.proxy, "模拟"))
     }
 
-    public func snapshot(_ state: State) async throws -> CoreSnapshot {
+    public func snapshot(_ state: State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {
         CoreSnapshot(rows: [], events: [], upload: 0, download: 0)
     }
 }

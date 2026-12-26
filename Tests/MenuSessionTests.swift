@@ -10,14 +10,91 @@ private struct MenuSessionTests {
         init(_ message: String) { description = message }
     }
 
+    static func dnsProtectionChecks(_ session: AppSession, local: LocalProxy) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root); DNSModel.fixtureNetwork = nil }
+        var environment = AppEnvironment.preview
+        let files = DNSFiles(root: root)
+        environment.dnsFiles = files
+        var baseline = DNSNetwork()
+        baseline.protected = ["example.org"]
+        DNSModel.fixtureNetwork = baseline
+        var saved = DNSSettings()
+        saved.scope = "off"
+        try files.save(saved)
+        let dns = DNSModel(environment, overview: session.overview)
+        let (config, network) = try dns.tunSnapshot()
+        guard dns.protection == .off, dns.settings.scope == "system", dnsScopes["off"] == nil,
+              network == baseline, config.scope == "core", config.ipv6, dns.settings.ipv6,
+              try files.read() == saved else { throw Failure("旧配置被回写、自动开启或阻止了会话 DNS") }
+        try dns.save(dns.settings)
+        guard try files.read().scope == "system" else { throw Failure("未保存界面显示的独立范围") }
+        dns.change { $0.scope = "core" }
+        dns.simulateIndependent(true)
+        guard dns.protection == .waiting, dns.hasStatistics else { throw Failure("无内核时误报已保护") }
+        dns.simulateIndependent(false)
+        dns.change { $0.ipv6 = false }
+        guard try !dns.tunSnapshot().0.ipv6 else { throw Failure("TUN 忽略 IPv6 解析偏好") }
+        dns.change { $0.ipv6 = true }
+        dns.change { $0.fake = true }
+        do { _ = try dns.tunSnapshot(); throw Failure("接受了 Fake-IP") } catch is DNSIssue {}
+        dns.change { $0.fake = false }
+        DNSModel.fixtureNetwork?.conflict = true
+        dns.refresh()
+        guard dns.network.conflict else { throw Failure("忽略外部默认登记") }
+        dns.simulateIndependent(true)
+        guard dns.cacheHitRate != "—" else { throw Failure("独立会话统计不可用") }
+        local.simulateTUN(.startingTUN, network: baseline)
+        guard dns.protection == .startingTUN, dns.readOnly else { throw Failure("提前显示 TUN 成功") }
+        local.simulateTUN(.managedByTUN, network: baseline)
+        dns.refresh()
+        guard dns.protection == .managedByTUN, dns.network == baseline, !dns.hasStatistics, dns.cacheHitRate == "—" else {
+            throw Failure("将本次登记误报为冲突或混用了独立统计")
+        }
+        do { try dns.save(saved); throw Failure("接管时允许保存") } catch is DNSIssue {}
+        do { try dns.requireIndependentProbe(); throw Failure("接管时允许测速") } catch is DNSIssue {}
+        local.simulateTUN(.stoppingTUN)
+        guard dns.protection == .stoppingTUN, dns.readOnly else { throw Failure("撤销中提前解锁") }
+        dns.simulateIndependent(false)
+        local.simulateTUN(.off)
+        guard dns.protection == .off, !dns.readOnly, dns.settings.scope == "core",
+              try files.read() == dns.settings else { throw Failure("停止后独立偏好变化") }
+        do { _ = try dns.tunSnapshot(); throw Failure("未拒绝外部冲突") } catch is DNSIssue {}
+
+        let client = IsolatedCaptureClient(), id = UUID()
+        let capture = SystemCapture(client: client)
+        session.overview.local = LocalProxy(local.engine, session.overview, session.subscriptions, session.logs, capture: capture)
+        try await capture.prepareTUN(id)
+        try await capture.verifyTUN(id)
+        await client.externalEdit()
+        await capture.endTUN()
+        guard dns.protection == .uncertain, dns.readOnly else { throw Failure("未确认恢复时允许重新接管") }
+        print("PASS standalone scopes, legacy settings, TUN activation, DNS snapshots and recovery")
+    }
+
     static func main() async {
         do {
+            if CommandLine.arguments.contains("--overview") {
+                _ = NSApplication.shared
+                try await overviewChecks()
+                print("PASS overview")
+                return
+            }
+            if CommandLine.arguments.contains("--dns-handoff") {
+                _ = NSApplication.shared
+                try await networkRecovery()
+                try await dnsHandoff()
+                return
+            }
             if CommandLine.arguments.contains("--tun-startup-errors") {
                 var environment = AppEnvironment.preview
                 environment.runtime = RuntimeSession(bridge: MockBridge())
                 let session = AppSession(environment: environment)
                 guard let local = session.overview.local else { throw Failure("缺少模拟内核") }
                 await local.testTUNStartupErrors()
+                _ = NSApplication.shared
+                try await networkRecovery()
+                try await dnsProtectionChecks(session, local: local)
                 print("PASS TUN startup errors after rollback")
                 return
             }
@@ -414,24 +491,12 @@ private struct MenuSessionTests {
                 else { throw Failure("状态标签与数量徽章尺寸或数字对齐错误") }
             }
         }
-        var host = DNSHost()
-        let conflict = DNSPage.hostStatus(host, conflict: true)
-        host.enabled = false
-        let disabled = DNSPage.hostStatus(host, conflict: true)
-        host.expiry = 1
-        let expired = DNSPage.hostStatus(host, conflict: true)
-        host.id = "readonly:example.org"
-        guard conflict == .init("与系统冲突", .warning), disabled == .init("已停用", .neutral),
-              expired == .init("已过期", .warning),
-              DNSPage.hostStatus(host, conflict: true) == .init("固定映射", .warning),
-              DNSPage.hostStatus(host, conflict: false) == .init("只读", .neutral)
-        else { throw Failure("系统 Hosts 和手动映射的冲突、停用或过期状态混淆") }
         guard PowerSession.Phase.starting(1).badgeStatus.tone == .progress,
               PowerSession.Phase.stopped.badgeStatus.tone == .neutral,
               PowerSession.Phase.failed.badgeStatus.tone == .error,
               PowerSession.Phase.localOnly.badgeStatus == .init("本地代理运行中", .success),
-              DNSPage.protectionStatus(busy: true, running: true).tone == .progress,
-              DNSPage.protectionStatus(busy: false, running: false).tone == .neutral,
+              DNSPage.protectionStatus(.stopping).tone == .progress,
+              DNSPage.protectionStatus(.off).tone == .neutral,
               DNSPage.latencyStatus(enabled: false, value: 22).tone == .neutral,
               DNSPage.latencyStatus(enabled: true, value: nil).tone == .neutral,
               DNSPage.latencyStatus(enabled: true, value: -2).tone == .error,
@@ -691,6 +756,75 @@ private struct MenuSessionTests {
         await visible.value
     }
 
+    static func overviewChecks() async throws {
+        let now = Date()
+        func flow(_ result: Connection.Result, personal: Bool, age: Double = 0) -> Connection {
+            Connection(session: now, started: now.addingTimeInterval(-age), process: .init(app: "Demo", name: "Demo"),
+                       host: "example.org", ip: nil, port: 443, transport: "TCP", inbound: "HTTPS", capture: "",
+                       domainSource: nil, origin: personal ? .personal : .configuration, rule: "Match",
+                       exit: .init(result, result.rawValue), revision: UUID(), profile: "fixture")
+        }
+        let counts = DistributionSummary.Counts([
+            flow(.proxy, personal: true), flow(.direct, personal: true), flow(.reject, personal: true),
+            flow(.unknown, personal: false, age: 300), flow(.direct, personal: false, age: 301)
+        ], since: now.addingTimeInterval(-300))
+        guard counts.rows == 4, counts.personal == 3, counts.hitRate == 75,
+              Connection.Result.allCases.allSatisfy({ counts.results[$0] == 1 }) else {
+            throw Failure("个人规则命中与实际出口应独立统计，并限定在五分钟内")
+        }
+
+        var samples = MockEngine.subscriptions()
+        samples.append(Subscription(name: "示例订阅 D", host: "d.example.org", artwork: .link))
+        var environment = AppEnvironment.preview
+        environment.repository = try SubscriptionFiles.libraryPreview(samples)
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let panel = OverviewProfile(model: model, store: session.subscriptions, open: {})
+        try await waitFor("概览未载入四个可用来源") { model.choices.count == 5 && model.current != nil }
+        for index in [2, 1, 3] {
+            model.profile = samples[index].id.uuidString
+            try await waitFor("当前配置未更新") {
+                model.current?.id == samples[index].id && model.isCurrent(model.generation, store: session.subscriptions)
+            }
+        }
+        guard panel.visible.map(\.id) == [samples[3].id, samples[1].id, samples[2].id] else {
+            throw Failure("概览未显示当前和最近使用的配置")
+        }
+        model.profile = ""
+        guard model.profile.isEmpty && model.mode == .direct else { throw Failure("清除配置后应直连") }
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_OVERVIEW_PREVIEW"] else { return }
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for count in 0...5 {
+            environment.repository = try count == 5 ? SubscriptionFiles.providerPreview() : SubscriptionFiles.libraryPreview(Array(samples.prefix(count)))
+            let preview = AppSession(environment: environment)
+            let overview = preview.overview
+            if count > 0 {
+                try await waitFor("示例配置未载入") { overview.configurations.count == preview.subscriptions.items.count }
+            }
+            if count == 4 { overview.profile = samples[3].id.uuidString }
+            if count == 2 { overview.mode = .global }
+            let view = OverviewView(model: overview, activity: preview.panel.activity, openRules: {}, openPorts: {},
+                                    openProxies: {}, subscriptions: preview.subscriptions, openProfile: {}, openConnections: { _ in })
+            let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            for (appearance, width) in [(NSAppearance.Name.aqua, 987.0), (.darkAqua, 660.0)] {
+                window.appearance = NSAppearance(named: appearance)
+                window.setContentSize(.init(width: width, height: 718))
+                try await Task.sleep(for: .milliseconds(250))
+                window.selectNextKeyView(nil)
+                host.layoutSubtreeIfNeeded()
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获概览") }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("profiles-\(count)-\(Int(width)).png"))
+            }
+        }
+    }
+
     static func exitCardStates() async throws {
         try await exitCache()
         for code in ["CN", "JP", "US", "GB", "HK", "SG", "DE", "KR"] {
@@ -751,6 +885,24 @@ private struct MenuSessionTests {
         }
     }
 
+    @MainActor private final class ConnectionGroups: ObservableObject {
+        let layout = ConnectionTableLayout()
+        @Published var selection = Set<String>()
+        @Published var expanded = Set<String>()
+    }
+
+    private struct GroupedTable: View {
+        let rows: [ConnectionRow]
+        let detailed: Bool
+        @ObservedObject var groups: ConnectionGroups
+
+        var body: some View {
+            ConnectionTable(rows: rows, grouped: true, detailed: detailed,
+                history: false, layout: groups.layout, split: false, selection: $groups.selection,
+                order: .constant([]), expanded: $groups.expanded)
+        }
+    }
+
     static func connectionGroupChecks() async throws {
         let now = Date()
         func row(_ app: String, down: Int) -> ConnectionRow {
@@ -782,8 +934,8 @@ private struct MenuSessionTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         for detailed in [true, false] {
-            let host = NSHostingView(rootView: ConnectionTable(rows: updated, grouped: true, detailed: detailed,
-                history: false, layout: ConnectionTableLayout(), split: false, selection: .constant([]), order: .constant([])))
+            let groups = ConnectionGroups()
+            let host = NSHostingView(rootView: GroupedTable(rows: updated, detailed: detailed, groups: groups))
             window.contentView = host
             window.orderBack(nil)
             try await waitFor("未显示连接分组") { outline(in: host)?.numberOfRows == 2 }
@@ -802,6 +954,29 @@ private struct MenuSessionTests {
                 }
                 button.performClick(nil)
                 try await waitFor("连接分组未展开或收起") { table.numberOfRows == expectedCount }
+                guard groups.expanded == (expectedCount == 3 ? [after[0].id] : []) else {
+                    throw Failure("箭头与分组展开状态不一致")
+                }
+            }
+            groups.layout.setAllGroupsExpanded(true)
+            try await waitFor("全部展开漏掉连接") {
+                table.numberOfRows == 5 && groups.expanded == Set(after.map(\.id))
+            }
+            host.layoutSubtreeIfNeeded()
+            if detailed {
+                let group = table.rect(ofRow: 0).height
+                let child = table.rect(ofRow: 1).height
+                guard group < child else { throw Failure("分组行未压缩：\(group) / \(child)") }
+            }
+            groups.selection = Set(rows.map(\.id))
+            try await waitFor("无法跨分组多选明细") { table.numberOfSelectedRows == 2 }
+            groups.expanded.remove(after[0].id)
+            try await waitFor("收起分组应只取消该组隐藏的明细选择") {
+                table.numberOfRows == 4 && groups.selection == [rows[1].id]
+            }
+            groups.layout.setAllGroupsExpanded(false)
+            try await waitFor("全部收起后仍有隐藏的选中连接") {
+                table.numberOfRows == 2 && groups.expanded.isEmpty && groups.selection.isEmpty
             }
         }
     }
@@ -958,7 +1133,10 @@ private struct MenuSessionTests {
 
     static func run() async throws {
         _ = NSApplication.shared
+        try await networkRecovery()
+        print("PASS network recovery, fresh TUN grant, manual stop and proxy conflict")
         try await ruleMenuChecks()
+        try await overviewChecks()
         try trafficChecks()
         try await connectionGroupChecks()
         try connectionExitMenuChecks()

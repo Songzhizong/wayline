@@ -162,6 +162,7 @@ import WaylineSystemProxy
     power.acquire = { events.append("system") }
     power.launchTUN = { events.append("tun") }
     power.releaseTUN = { events.append("detach") }
+    power.finishTUN = { events.append($0 ? "resume" : "discard") }
     store.attach(power)
     store.selectCapture(.tun)
     store.update { $0.general.proxyStartup = .automatic }
@@ -170,7 +171,7 @@ import WaylineSystemProxy
     store.togglePower()
     for _ in 0..<100 where !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
     #expect(power.usingTUN && store.activeCapture == .tun && events == ["tun"])
-    #expect(store.proxyStateAtExit == .stopped)
+    #expect(store.proxyStateAtExit == .tun)
     store.selectCapture(.system)
     #expect(store.startBlock != nil && store.activeCapture == .tun)
     store.stopCapture()
@@ -182,7 +183,95 @@ import WaylineSystemProxy
     #expect(store.activeCapture == .tun)
     power.stop()
     await power.waitUntilStopped()
-    #expect(events == ["tun", "detach", "tun", "detach", "shutdown"])
+    #expect(events == ["tun", "detach", "resume", "tun", "detach", "shutdown", "resume"])
+}
+
+@Test @MainActor func waitingTUNResumesIndependentlyAndHonorsStop() async throws {
+    let power = PowerSession {}
+    let store = SettingsStore()
+    store.attach(power)
+    power.connectLocal {} stop: {}
+    power.acquire = {}
+    var starts = 0
+    power.launchTUN = { starts += 1 }
+    power.activate(tun: true) { true }
+    for _ in 0..<100 where !power.usingTUN { try await Task.sleep(for: .milliseconds(5)) }
+    power.waitForTUNNetwork()
+    #expect(power.waitingForTUN && store.isActive(.tun))
+    power.launchTUN = { starts += 1; throw CancellationError() }
+    power.restoreTUN { _ in true }
+    while power.addingCapture { await Task.yield() }
+    #expect(power.waitingForTUN && starts == 2)
+    power.launchTUN = { starts += 1 }
+    power.restoreTUN { _ in false }
+    power.restoreTUN { _ in false }
+    while power.addingCapture { await Task.yield() }
+    #expect(starts == 3 && power.usingTUN && !power.waitingForTUN)
+    power.activate { true }
+    while power.addingCapture { await Task.yield() }
+    power.waitForTUNNetwork()
+    store.stopCapture(.system)
+    await power.waitUntilStopped()
+    #expect(!power.usingSystem && power.waitingForTUN)
+    store.togglePower()
+    await power.waitUntilStopped()
+    power.restoreTUN { _ in false }
+    #expect(!power.waitingForTUN && !power.usingTUN && starts == 3)
+}
+
+@Test @MainActor func cancellingTUNRestoreKeepsTheSystemLease() async throws {
+    let power = PowerSession {}
+    let store = SettingsStore()
+    power.connectLocal {} stop: {}
+    power.acquire = {}
+    power.launchTUN = {}
+    store.attach(power)
+    power.activate { true }
+    for _ in 0..<100 where !power.usingSystem { try await Task.sleep(for: .milliseconds(5)) }
+    power.activate(tun: true) { true }
+    for _ in 0..<100 where !power.bothActive { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(power.bothActive)
+    var events = [String]()
+    power.releaseTUN = { events.append("detach") }
+    power.launchTUN = {
+        events.append("restore")
+        defer { events.append("rollback") }
+        try await Task.sleep(for: .seconds(10))
+    }
+    power.waitForTUNNetwork()
+    power.restoreTUN { _ in Issue.record("Cancellation is not a network failure"); return false }
+    for _ in 0..<100 where events.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+    store.stopCapture(.tun)
+    await power.waitUntilStopped()
+    #expect(events == ["restore", "rollback", "detach"])
+    #expect(!power.waitingForTUN && !power.usingTUN && power.usingSystem && !power.addingCapture)
+    power.stop()
+    await power.waitUntilStopped()
+}
+
+@Test @MainActor func tunCancellationFinishesOnceAfterCleanup() async throws {
+    let power = PowerSession {}
+    var events = [String]()
+    power.connectLocal {} stop: { events.append("shutdown") }
+    power.acquire = {}
+    power.launchTUN = {
+        events.append("pause")
+        defer { events.append("rollback") }
+        try await Task.sleep(for: .seconds(10))
+    }
+    power.finishTUN = { events.append($0 ? "resume" : "discard") }
+    power.activate(tun: true) { true }
+    while events.isEmpty { await Task.yield() }
+    power.stop()
+    await power.waitUntilStopped()
+    #expect(events == ["pause", "rollback", "shutdown", "resume"])
+    power.launchTUN = {}
+    power.activate(tun: true) { true }
+    for _ in 0..<100 where !power.usingTUN { try await Task.sleep(for: .milliseconds(5)) }
+    power.lostTUN()
+    power.stop()
+    await power.waitUntilStopped()
+    #expect(events.suffix(2) == ["discard", "shutdown"])
 }
 
 @Test @MainActor func tunRejectsUnsupportedOptionsAndNeverFallsBackToSystemProxy() async throws {
@@ -252,12 +341,14 @@ import WaylineSystemProxy
         var events = [String]()
         var fail = false
         power.connectLocal { events.append("listen") } stop: { events.append("shutdown") }
-        power.acquire = {
+        power.acquire = { [weak power] in
+            #expect(power?.startingTUN == false)
             if fail { throw HelperFailure.busy }
             events.append("system")
         }
         power.release = { events.append("restore") }
-        power.launchTUN = {
+        power.launchTUN = { [weak power] in
+            #expect(power?.startingTUN == true)
             if fail { throw HelperFailure.tunConflict }
             events.append("tun")
         }
@@ -270,12 +361,12 @@ import WaylineSystemProxy
         fail = true
         store.startCapture(second)
         for _ in 0..<100 where power.addingCapture { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(store.isActive(first) && !store.isActive(second))
+        #expect(!power.startingTUN && store.isActive(first) && !store.isActive(second))
         fail = false
         store.startCapture(second)
         for _ in 0..<100 where !power.bothActive { try await Task.sleep(for: .milliseconds(5)) }
         #expect(store.isActive(.system) && store.isActive(.tun))
-        #expect(store.proxyStateAtExit == .running)
+        #expect(store.proxyStateAtExit == .systemAndTUN)
         store.stopCapture(first)
         await power.waitUntilStopped()
         #expect(store.isActive(second) && !store.isActive(first))
@@ -284,5 +375,50 @@ import WaylineSystemProxy
         store.stopCapture(second)
         await power.waitUntilStopped()
         #expect(power.phase == .stopped && events.last == "shutdown")
+    }
+}
+
+@Test @MainActor func restoreTUNAfterCleanExit() async throws {
+    for both in [false, true] {
+        let store = SettingsStore()
+        let power = PowerSession {}
+        var events = [String]()
+        power.connectLocal { events.append("local") } stop: {}
+        power.acquire = { events.append("system") }
+        power.launchTUN = { events.append("tun") }
+        store.attach(power)
+        let saved: SessionState.ProxyState = both ? .systemAndTUN : .tun
+        store.recordNormalExit(saved)
+        let data = try JSONEncoder().encode(store.state)
+        #expect(try JSONDecoder().decode(SessionState.self, from: data).lastProxyState == saved)
+        store.beginSession(timing: .afterAuthorization)
+        #expect(events.isEmpty)
+        store.completeAuthorization()
+        for _ in 0..<100 where !power.usingTUN { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(events == (both ? ["local", "system", "tun"] : ["tun"]))
+        #expect(store.proxyStateAtExit == saved)
+        power.stop()
+        await power.waitUntilStopped()
+        events.removeAll()
+        store.beginSession()
+        #expect(store.startupNotice == .interrupted)
+        #expect(power.phase == .stopped && events.isEmpty)
+    }
+}
+
+@Test @MainActor func restoreTUNFailureKeepsOnlyPreviouslyActiveSystemProxy() async throws {
+    for both in [false, true] {
+        let store = SettingsStore()
+        let power = PowerSession {}
+        var attempted = false
+        power.connectLocal {} stop: {}
+        power.acquire = { #expect(both) }
+        power.launchTUN = { attempted = true; throw HelperFailure.tunConflict }
+        store.attach(power)
+        store.recordNormalExit(both ? .systemAndTUN : .tun)
+        store.beginSession()
+        for _ in 0..<100 where !attempted { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(attempted && !power.usingTUN)
+        #expect(store.proxyStateAtExit == (both ? .running : .stopped))
     }
 }

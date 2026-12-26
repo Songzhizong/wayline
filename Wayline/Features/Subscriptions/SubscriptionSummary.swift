@@ -10,39 +10,6 @@ func subscriptionTime(_ date: Date) -> String {
                               calendar.component(.minute, from: date))
 }
 
-private struct QuotaStyle: ProgressViewStyle {
-    @Environment(\.wayline) private var theme
-    let tint: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        GeometryReader { geo in
-            Capsule().fill(theme.materials.divider)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(tint).frame(width: geo.size.width * (configuration.fractionCompleted ?? 0))
-                }
-        }.frame(height: theme.metrics.small)
-    }
-}
-
-struct UsageBar: View {
-    @Environment(\.wayline) private var theme
-    let usage: Subscription.Usage
-    let failed: Bool
-    var body: some View {
-        VStack(spacing: 6) {
-            ProgressView(value: min(usage.used, usage.total), total: usage.total)
-                .progressViewStyle(QuotaStyle(tint: failed ? theme.colors.warning : theme.colors.accent))
-            HStack {
-                let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
-                Text("\(usage.used.formatted(number)) / \(usage.total.formatted(number)) GiB")
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer()
-                Text((usage.used / usage.total).formatted(.percent.precision(.fractionLength(0))))
-            }.foregroundStyle(theme.colors.ink).monospacedDigit().lineLimit(1)
-        }
-    }
-}
-
 /// Callers only show a ring for a valid, positive quota.
 struct SubscriptionUsageRing: View {
     @Environment(\.wayline) private var theme
