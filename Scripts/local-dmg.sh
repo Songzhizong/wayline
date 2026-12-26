@@ -60,8 +60,6 @@ if ! plutil -extract WaylineLocalHelper raw "$info" >/dev/null 2>&1 &&
    untracked="$(git ls-files --others -- "${inputs[@]}")" && [[ -z "$untracked" ]]; then
     export WAYLINE_LOCAL_REUSE_HELPER=1
     echo '复用已验证的正式版 Helper。'
-else
-    echo '重新编译 Helper。已安装的系统服务如有差异，需先在旧版中准备更新。'
 fi
 if "$install"; then
     [[ -w /Applications ]] || { echo '当前用户无法写入 /Applications。' >&2; exit 1; }

@@ -2370,19 +2370,19 @@
         }
       }
     },
-    "先将当前应用保存为 ZIP，替换上一次更新备份，再恢复系统代理、停止内核并注销后台服务。保留登录偏好和个人数据。退出后将新版 Wayline 拖入“应用程序”并替换旧版，更新后请重新注册服务。" : {
+    "仅在安装程序或版本说明要求时使用。Wayline 会备份当前应用并替换上次备份，恢复网络、停止内核、移除系统服务并退出。个人数据和登录偏好会保留。安装新版后需重新授权。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "First, save the current application as ZIP, replace the last updated backup, and then restore the system proxy, stop the core and log out of the background service. Retain login preferences and personal data. After exiting, drag the new version of Wayline into the \"Application\" and replace the old version. After updating, please re-register the service."
+            "value" : "Only do this if the installer or release notes ask you to. Wayline will replace the previous backup with a copy of the current app, restore network settings, stop the core, remove the service, and quit. Your data and login preferences will be kept. You’ll need to authorize the service again after upgrading."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先将当前应用保存为 ZIP，替换上一次更新备份，再恢复系统代理、停止内核并注销后台服务。保留登录偏好和个人数据。退出后将新版 Wayline 拖入“应用程序”并替换旧版，更新后请重新注册服务。"
+            "value" : "仅在安装程序或版本说明要求时使用。Wayline 会备份当前应用并替换上次备份，恢复网络、停止内核、移除系统服务并退出。个人数据和登录偏好会保留。安装新版后需重新授权。"
           }
         }
       }
@@ -2795,53 +2795,53 @@
         }
       }
     },
-    "准备更新…" : {
+    "为手动升级移除服务…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prepare to update…"
+            "value" : "Remove Service for Manual Upgrade…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "准备更新…"
+            "value" : "为手动升级移除服务…"
           }
         }
       }
     },
-    "准备更新并退出" : {
+    "移除并退出" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prepare to update and exit"
+            "value" : "Remove and Quit"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "准备更新并退出"
+            "value" : "移除并退出"
           }
         }
       }
     },
-    "准备更新并退出 Wayline？" : {
+    "为手动升级移除系统服务？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ready to update and quit Wayline?"
+            "value" : "Remove the system service for a manual upgrade?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "准备更新并退出 Wayline？"
+            "value" : "为手动升级移除系统服务？"
           }
         }
       }

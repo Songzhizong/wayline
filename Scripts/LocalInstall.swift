@@ -86,7 +86,12 @@ enum LocalInstall {
         let config = app.appending(path: "Contents/Resources/local.wayline.helper.plist")
         guard files.contentsEqual(atPath: config.path, andPath: plist.path),
               matches(binary, id: HelperIdentity.label), matches(core, id: HelperIdentity.coreID) else {
-            throw Failure(reason: "已安装的系统服务或内核与本地包不同。请先在旧版「设置 → 高级」执行「准备更新…」，再安装本地 DMG 并重新授权。")
+            throw Failure(reason: """
+            已安装的系统服务或内核与本地包不匹配，已停止安装。
+            请在原应用中选择「设置 → 高级 → 系统服务 → 更多（…）→ 为手动升级移除服务…」。
+            较早版本请在「设置 → 高级 → 应用管理」中选择「准备更新…」。
+            等待应用退出后，安装已生成的本地 DMG，再按提示重新授权。
+            """)
         }
     }
 

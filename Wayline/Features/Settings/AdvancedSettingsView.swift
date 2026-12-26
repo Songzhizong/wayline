@@ -31,7 +31,6 @@ struct AdvancedSettingsView: View {
     @ViewState private var usage: Int64?
     @ViewState private var previous = MaintenanceFiles.Previous.missing
     @ViewState private var uninstall = false
-    @ViewState private var updatingApp = false
     private var hasBackup: Bool {
         if case .valid = previous { return true }
         return false
@@ -75,14 +74,6 @@ struct AdvancedSettingsView: View {
             }
         }
         .onChange(of: section) { result = nil }
-        .alert(String(localized: "准备更新并退出 Wayline？", table: "Settings"), isPresented: $updatingApp) {
-            Button("取消", role: .cancel) {}
-            Button(String(localized: "准备更新并退出", table: "Settings")) {
-                Task { await session.installation?.maintain(session, uninstall: false, deleteData: false) }
-            }
-        } message: {
-            Text("先将当前应用保存为 ZIP，替换上一次更新备份，再恢复系统代理、停止内核并注销后台服务。保留登录偏好和个人数据。退出后将新版 Wayline 拖入“应用程序”并替换旧版，更新后请重新注册服务。", tableName: "Settings")
-        }
         .sheet(item: $transfer) { mode in
             if let files {
                 SettingsTransferView(session: session, files: files, mode: mode)
@@ -125,16 +116,14 @@ struct AdvancedSettingsView: View {
                     WaylineSettingsRow(title: String(localized: "代理出现故障时通知我", table: "Settings")) {
                         NetworkAlertsToggle(installation: installation)
                     }
-                    HStack {
-                        Button(String(localized: "准备更新…", table: "Settings")) { updatingApp = true }.disabled(installation.preview)
-                            .buttonStyle(.waylineSecondary).controlSize(.regular)
+                    HStack(spacing: theme.metrics.medium) {
+                        note(String(localized: "卸载前会先恢复系统代理设置，默认保留个人数据。", table: "Settings"))
                         Spacer()
                         Button(String(localized: "卸载 Wayline…", table: "Settings"), role: .destructive) {
                             installation.message = nil
                             uninstall = true
-                        }.disabled(installation.preview).buttonStyle(.waylineSecondary).controlSize(.regular)
+                        }.fixedSize().disabled(installation.preview).buttonStyle(.waylineSecondary).controlSize(.regular)
                     }
-                    note(String(localized: "卸载前会先恢复系统代理设置，默认保留个人数据。", table: "Settings"))
                     if let error = installation.message { WaylineNotice(error, kind: .error) }
                 }.disabled(installation.busy || session.overview.local?.capture?.managing == true)
             }

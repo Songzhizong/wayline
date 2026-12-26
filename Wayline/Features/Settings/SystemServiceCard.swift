@@ -88,6 +88,7 @@ struct SystemServiceCard: View {
     let session: AppSession
     let diagnose: () -> Void
     @ViewState private var details = false
+    @ViewState private var preparingUpgrade = false
     @ViewState private var removing = false
     @ViewState private var registration: ServiceRegistration?
 
@@ -150,6 +151,14 @@ struct SystemServiceCard: View {
                 ServiceDetails(capture: capture, registration: registration)
                     .task { await readRegistration() }
             }
+        }
+        .alert(String(localized: "为手动升级移除系统服务？", table: "Settings"), isPresented: $preparingUpgrade) {
+            Button("取消", role: .cancel) {}
+            Button(String(localized: "移除并退出", table: "Settings"), role: .destructive) {
+                Task { await session.installation?.maintain(session, uninstall: false, deleteData: false) }
+            }.keyboardShortcut(nil)
+        } message: {
+            Text("仅在安装程序或版本说明要求时使用。Wayline 会备份当前应用并替换上次备份，恢复网络、停止内核、移除系统服务并退出。个人数据和登录偏好会保留。安装新版后需重新授权。", tableName: "Settings")
         }
         .alert(String(localized: "移除系统服务？", table: "Settings"), isPresented: $removing) {
             Button("取消", role: .cancel) {}
@@ -225,6 +234,11 @@ struct SystemServiceCard: View {
                     }
                     if installed {
                         Divider()
+                        if let installation = session.installation, !installation.preview {
+                            Button(String(localized: "为手动升级移除服务…", table: "Settings"), systemImage: "arrow.up.square") {
+                                preparingUpgrade = true
+                            }
+                        }
                         Button(String(localized: "移除服务…", table: "Settings"), systemImage: "trash", role: .destructive) { removing = true }
                             .disabled(!canRemove)
                     }
