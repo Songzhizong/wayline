@@ -89,6 +89,7 @@ func TestRuleValidationPaths(t *testing.T) {
 		code int
 	}{
 		{config("DOMAIN-REGEX,[,REJECT"), 400},
+		{config("DST-PORT,65537,REJECT"), 400},
 		{config("DOMAIN,example.org,missing"), 400},
 		{config("PROCESS-NAME,example,REJECT"), 422},
 		{[]byte(header + "rules: ['MATCH,DIRECT']\nsub-rules: {a: ['MATCH,REJECT']}"), 409},

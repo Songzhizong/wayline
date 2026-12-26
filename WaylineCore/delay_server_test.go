@@ -118,7 +118,7 @@ func TestDelayUsesSingleServerDial(t *testing.T) {
 			if accepts.Load() != 1 || tunnels.Load() != 1 || heads.Load() != expected || len(history) != 1 {
 				t.Fatal("unexpected native URLTest counts")
 			}
-			// Even when the second HEAD times out, v1.19.35 can keep a positive
+			// Even when the second HEAD times out, v1.19.36 can keep a positive
 			// history entry. The caller still needs the outer timeout.
 			if err != nil || native == 0 || history[0].Delay != native || proxy.LastDelayForTestUrl(target) != history[0].Delay {
 				t.Fatal("missing native history")

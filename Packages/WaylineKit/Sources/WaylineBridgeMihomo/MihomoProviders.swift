@@ -106,7 +106,7 @@ extension MihomoProxies {
         let items = Array(payload)
         var current = [Int: String](), used = [Data: Int](), renamed = Set<Data>()
         var remaining = YAML.byteLimit
-        // v1.19.35 scans mutable mappings once per segment. A previous
+        // v1.19.36 scans mutable mappings once per segment. A previous
         // override may make a later segment emit this same endpoint again.
         for pass in 0..<max(1, segments.count) {
             for (index, item) in items.enumerated() {

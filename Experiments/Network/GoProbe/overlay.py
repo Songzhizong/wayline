@@ -2,7 +2,7 @@
 import json, pathlib, subprocess, sys
 root=pathlib.Path(subprocess.check_output(['go','list','-mod=readonly','-f','{{.Dir}}','github.com/metacubex/mihomo/dns'],text=True).strip())
 out=pathlib.Path(sys.argv[1]).resolve()
-if out != pathlib.Path('../.build/phase2').resolve() or root.parent.name!='mihomo@v1.19.35':
+if out != pathlib.Path('../.build/phase2').resolve() or root.parent.name!='mihomo@v1.19.36':
     raise SystemExit('unexpected module or output directory')
 import shutil
 dest=out/'mihomo'

@@ -129,7 +129,7 @@ flowchart TD
 
 **第二层 · 默认分流。** 对从 TUN 进入且未命中个人规则的连接，先检查已启用的普通直连偏好（如局域网直连），命中则走 `DIRECT`。即使 TUN 同时开启本地端口，也不把这项偏好套到 HTTP 或 SOCKS5 入站。其余连接按默认代理模式处理。规则模式沿用当前配置合并后的规则顺序与兜底，需要可用的默认规则来源。全局模式使用全局出口，直连模式使用 `DIRECT`，两者均可不选默认配置。
 
-**生成运行配置。** 两层共用一个 mihomo 实例并保持 `mode: rule`。在个人规则和适用的 TUN 直连偏好之后，按模式生成当前配置规则及兜底、`MATCH,<全局出口>` 或 `MATCH,DIRECT`。避免直接切换[内核原生模式](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/tunnel/tunnel.go#L603-L653)跳过个人规则。应用所选模式与内核原始字段分别记录。本地回环测试和 UDP 会话隔离见[本地运行](local-runtime.md)。
+**生成运行配置。** 两层共用一个 mihomo 实例并保持 `mode: rule`。在个人规则和适用的 TUN 直连偏好之后，按模式生成当前配置规则及兜底、`MATCH,<全局出口>` 或 `MATCH,DIRECT`。避免直接切换[内核原生模式](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/tunnel/tunnel.go#L603-L653)跳过个人规则。应用所选模式与内核原始字段分别记录。本地回环测试和 UDP 会话隔离见[本地运行](local-runtime.md)。
 
 ### 匹配条件与验证
 

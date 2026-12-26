@@ -238,7 +238,7 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 	}
 }
 
-// A stock v1.19.35 Selector writes the selected name without synchronization.
+// A stock v1.19.36 Selector writes the selected name without synchronization.
 // Never compile this live update against a tree missing the pinned fix.
 const _ = outboundgroup.WaylineSelectorRevision
 

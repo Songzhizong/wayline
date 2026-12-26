@@ -77,7 +77,7 @@ enum MihomoSettings {
     }
 
     private static func tun(_ options: TUNSettings, ipv6: Bool) throws -> Node {
-        // v1.19.35 defaults to hijacking port 53 even if dns-hijack is omitted.
+        // v1.19.36 defaults to hijacking port 53 even if dns-hijack is omitted.
         guard options.dnsHijack == .disabled || options.dnsHijack == .automatic else {
             throw CompilationDiagnostic("dns_required", String(localized: "显式 DNS 劫持需要已准备的 DNS 方案。", table: "Runtime"))
         }

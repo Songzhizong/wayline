@@ -39,7 +39,7 @@
 
 **兼容性限制。** Proxifier 运行时曾在 TCP 53 进入 utun 前拒绝连接。退出 Proxifier 后保持 Wayline 双开，TCP 和 UDP 53 查询及劫持均通过。详见[抓包和扩展日志对照](research/tun-validation.md#proxifier-与-tcp-dns)。共存问题单独记录，不要求用户卸载扩展。
 
-**判定依据。** 旧方案已改用八条与 sing-tun 一致的前缀，但 Helper 写接口路由，原生实现写网关路由。八条前缀尚未通过正式版整机验收。已报告的 UDP6 errno 51 出现在[诊断套接字选源](../WaylineCore/tun_egress_darwin.go#L99)，真实 DIRECT UDP 走 [WriteTo](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/tunnel/connection.go#L159)。用真实双向收发判断，不能凭绑定成功、探针失败或提升权限推断业务结果。无需先证明旧方案修复成功。
+**判定依据。** 旧方案已改用八条与 sing-tun 一致的前缀，但 Helper 写接口路由，原生实现写网关路由。八条前缀尚未通过正式版整机验收。已报告的 UDP6 errno 51 出现在[诊断套接字选源](../WaylineCore/tun_egress_darwin.go#L99)，真实 DIRECT UDP 走 [WriteTo](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/tunnel/connection.go#L159)。用真实双向收发判断，不能凭绑定成功、探针失败或提升权限推断业务结果。无需先证明旧方案修复成功。
 
 试用代码已集成，整机验证通过前不将其标为稳定可用。若出现错误出口、持续回环或网络残留，先定位到上游、集成或测试环境，针对缺口补验。无法复现的项目保留待验证状态。只有证据表明原生路径无法满足基本需求时，再评估精简的外部 FD 备选。
 
@@ -146,7 +146,7 @@
 
 早期实验验证 Helper 创建 utun 后，普通用户运行的 Mihomo 能否使用同一设备，以及任一参与进程退出后能否安全撤销接管。
 
-[当前依赖](../WaylineCore/go.mod)为 Mihomo v1.19.35 和 sing-tun v0.4.30。Mihomo [接收外部描述符](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/listener/sing_tun/server.go)，但 sing-tun 的 [Darwin 实现](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go)在该分支跳过包含地址和自动路由设置的 create，仍会执行 configure。需分别证明接口配置、内核收发和路由生效。只打开 auto-route 不足以证明接管成功。
+[当前依赖](../WaylineCore/go.mod)为 Mihomo v1.19.36 和 sing-tun v0.4.30。Mihomo [接收外部描述符](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/sing_tun/server.go)，但 sing-tun 的 [Darwin 实现](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go)在该分支跳过包含地址和自动路由设置的 create，仍会执行 configure。需分别证明接口配置、内核收发和路由生效。只打开 auto-route 不足以证明接管成功。
 
 ### 1A · 离线准备
 

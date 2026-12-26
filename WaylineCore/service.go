@@ -229,7 +229,7 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		client, server := net.Pipe()
 		conn := &serviceConn{Conn: server, metadata: m, route: route}
 		if spec.Proxy != "" {
-			// v1.19.35 reads SpecialProxy from the global map without its
+			// v1.19.36 reads SpecialProxy from the global map without its
 			// config lock. Protect lookup only, releasing before any dial.
 			if trace == nil || rt.active.Proxies[spec.Proxy] == nil {
 				rt.gate.RUnlock()

@@ -1,7 +1,7 @@
 WaylineCore · 对应源码 / Corresponding Source
 
-WaylineCore is a separate executable incorporating MetaCubeX/mihomo v1.19.35
-(https://github.com/MetaCubeX/mihomo/tree/v1.19.35). WaylineCore is distributed
+WaylineCore is a separate executable incorporating MetaCubeX/mihomo v1.19.36
+(https://github.com/MetaCubeX/mihomo/tree/v1.19.36). WaylineCore is distributed
 under the GNU General Public License, version 3, without warranty. See COPYING
 for the full terms. You may copy, modify and redistribute it under those terms.
 The Wayline-specific host, controller and configuration checks are in the

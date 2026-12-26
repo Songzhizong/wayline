@@ -5,7 +5,7 @@ umask 077
 export GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOTOOLCHAIN=local GOTELEMETRY=off GOFLAGS="" GOOS=darwin CGO_ENABLED=1
 export MACOSX_DEPLOYMENT_TARGET=15.0 CGO_CFLAGS="-O2 -g -mmacosx-version-min=15.0" CGO_LDFLAGS="-mmacosx-version-min=15.0"
 [[ "$(go env GOVERSION)" == go1.27.5 ]]
-[[ "$(go list -mod=readonly -m -f '{{.Version}}' github.com/metacubex/mihomo)" == v1.19.35 ]]
+[[ "$(go list -mod=readonly -m -f '{{.Version}}' github.com/metacubex/mihomo)" == v1.19.36 ]]
 out=../.build/phase2
 mkdir -p "$out"
 clang support/guard.c -o "$out/guard"

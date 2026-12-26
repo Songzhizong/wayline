@@ -19,7 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// v1.19.35 has no public method to inspect nested conditional rules.
+// v1.19.36 has no public method to inspect nested conditional rules.
 // Check the already decoded scalar values, including subrules and inline sets.
 var processPredicate = regexp.MustCompile(`(?i)(^|[(,])[[:space:]]*PROCESS-(NAME|PATH)(-REGEX|-WILDCARD)?[[:space:]]*,`)
 

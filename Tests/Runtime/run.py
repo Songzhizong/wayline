@@ -118,8 +118,8 @@ def core(payload, failure=False, program=None, command="run", links=None):
                     assert event['event'] == 'failed' and proc.wait(timeout=4) != 0
                     assert event['code'] == failure, event.get('code')
                 else:
-                    assert event['event'] == 'ready' and event['version'] == 'v1.19.35', event.get('code')
-                    assert api('/version')['version'] == 'v1.19.35'
+                    assert event['event'] == 'ready' and event['version'] == 'v1.19.36', event.get('code')
+                    assert api('/version')['version'] == 'v1.19.36'
                 yield proc
             finally:
                 proc.stdin.close()

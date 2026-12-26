@@ -198,7 +198,7 @@ struct AboutSettingsView: View {
                 Link(String(localized: "在 GitHub 查看发布记录 ↗", table: "Settings"), destination: WaylineReleases.page)
             case .licenses:
                 DialogSection(title: "WaylineCore · GPLv3") {
-                    Link("Mihomo v1.19.35 ↗", destination: URL(string: "https://github.com/MetaCubeX/mihomo/tree/v1.19.35")!)
+                    Link("Mihomo v1.19.36 ↗", destination: URL(string: "https://github.com/MetaCubeX/mihomo/tree/v1.19.36")!)
                     Text("WaylineCore 包含 Mihomo，按 GNU 通用公共许可证第 3 版分发，不提供担保。", tableName: "Settings")
                         .font(theme.fonts.compactBody)
                     if let source = Bundle.main.url(forResource: "WaylineCore-source", withExtension: "tar.gz") {

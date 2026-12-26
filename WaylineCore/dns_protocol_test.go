@@ -25,7 +25,7 @@ import (
 )
 
 // Exercise only exported resolver APIs. A zero cache size is deliberately
-// used here: v1.19.35 still caches the second request, even with DO/CD set.
+// used here: v1.19.36 still caches the second request, even with DO/CD set.
 func compareDNS(t *testing.T, ns native.NameServer, server dnsServer, calls *atomic.Int32) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)

@@ -39,6 +39,9 @@ func TestOffline(t *testing.T) {
 		{"wrong guard", "mode: rule\nproxies: [{name: A, type: http, server: test.invalid, port: 80}]\nrules: ['NETWORK,UDP,DIRECT','NETWORK,UDP,REJECT','MATCH,A']", "invalid_fallback"},
 		{"implicit empty fallback", "mode: rule\nproxy-groups: [{name: g, type: select, proxies: [REJECT]}]\nrules: ['MATCH,DIRECT']", "unsafe_fallback"},
 		{"minimal", "mode: rule\nrules: ['MATCH,DIRECT']", ""},
+		{"maximum port", "mode: rule\nrules: ['DST-PORT,65535,REJECT','MATCH,DIRECT']", ""},
+		{"overflowing port", "mode: rule\nrules: ['DST-PORT,65537,REJECT','MATCH,DIRECT']", "invalid_rule"},
+		{"naive outbound", "mode: rule\nproxies: [{name: example, type: naive, server: proxy.example.org, port: 443}]\nrules: ['DOMAIN,example.org,example','MATCH,REJECT']", ""},
 		{"tun", "mode: rule\ntun: {enable: true, dns-hijack: []}\nrules: ['AND,((IN-TYPE,TUN),(DOMAIN,localhost)),DIRECT','MATCH,REJECT']", ""},
 		{"inline", "mode: rule\nproxy-providers: {pool: {type: inline, payload: [{name: local, type: http, server: proxy.example.org, port: 8080}]}}\nproxy-groups: [{name: class, type: select, use: [pool], default-selected: local, empty-fallback: REJECT}]\nrules: ['NETWORK,UDP,class','NETWORK,UDP,REJECT','MATCH,class']", ""},
 		{"two pools same name", `mode: rule

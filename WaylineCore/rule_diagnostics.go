@@ -10,7 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// v1.19.35 wraps parse failures with these prefixes. Never search for a
+// v1.19.36 wraps parse failures with these prefixes. Never search for a
 // position inside an arbitrary error, or forward the captured text.
 var ruleLocation = regexp.MustCompile(`^(rules|sub-rules\[([a-zA-Z0-9_-]+)\])\[([0-9]+)\] \[`)
 var proxyLocation = regexp.MustCompile(`^proxy(\[| )([0-9]+)(\]|:)`)

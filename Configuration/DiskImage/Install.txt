@@ -28,7 +28,7 @@ Wayline @VERSION@（Build @BUILD@）安装说明
 
 源码与许可
 Wayline 采用 GNU GPL 第 3 版（GPL-3.0-only），不提供担保。请从本版发布页获取完整对应源码：https://github.com/Songzhizong/wayline/releases 。
-WaylineCore 包含 MetaCubeX/mihomo v1.19.35，可在「关于 Wayline → 开源许可」定位随附的内核源码。也可在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
+WaylineCore 包含 MetaCubeX/mihomo v1.19.36，可在「关于 Wayline → 开源许可」定位随附的内核源码。也可在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
   WaylineCore-source.tar.gz    内核对应源码、依赖与构建脚本
   GPL-3.0.txt                  GPLv3 许可全文
   WaylineCore-SOURCE.txt       编译说明

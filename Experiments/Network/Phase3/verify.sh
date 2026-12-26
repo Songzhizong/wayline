@@ -10,7 +10,7 @@ mkdir -p .build/phase3 .build/phase2
 ./lab.sh build
 (
   cd GoProbe
-  [[ "$(go list -mod=readonly -m -f '{{.Version}}' github.com/metacubex/mihomo)" == v1.19.35 ]]
+  [[ "$(go list -mod=readonly -m -f '{{.Version}}' github.com/metacubex/mihomo)" == v1.19.36 ]]
   out=../.build/phase3
   clang support/guard.c -o ../.build/phase2/guard
   sandbox-exec -p '(version 1)(allow default)(deny network*)' ../.build/phase2/guard deny

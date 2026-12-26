@@ -2,13 +2,13 @@
 
 ## 运行范围
 
-桌面应用有匹配且已获准的[系统服务](architecture.md#tun-接管方向)时，优先由 Helper 托管一个 WaylineCore。无可用安装时按普通用户身份启动本地代理。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.35。只提供 127.0.0.1 上的 HTTP、SOCKS5 和 Mixed。IPv6 出站选项不会创建 ::1 监听。局域网访问需关闭。固定出站网卡由 Mihomo 应用，不改变入站监听范围。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
+桌面应用有匹配且已获准的[系统服务](architecture.md#tun-接管方向)时，优先由 Helper 托管一个 WaylineCore。无可用安装时按普通用户身份启动本地代理。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.36。只提供 127.0.0.1 上的 HTTP、SOCKS5 和 Mixed。IPv6 出站选项不会创建 ::1 监听。局域网访问需关闭。固定出站网卡由 Mihomo 应用，不改变入站监听范围。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
 
 正式环境从概览本地代理开关、菜单栏或内核设置启停本地代理。概览电源控制[系统接管](system-proxy.md)。仅运行本地代理和恢复上次本地状态沿用保存的启动策略。调试参数 `-RuntimePreview` 使用真实内核及内存数据，初始停止。原模拟预览和样例仍使用 MockEngine。
 
 本地代理和 TUN 转发的 TCP 连接在 Mihomo 选定出站后，DIRECT、单跳和多跳统一使用 [10 秒拨号预算](../WaylineCore/mihomo-tcp-timeout.patch)。同一连接的各跳和重试共享截止时间。此调整不改变已建立连接的读写超时、UDP、DNS 上游、节点测速或健康检查的超时设置。
 
-认证保护 TCP。mihomo v1.19.35 的 SOCKS UDP 数据报路径不验证已经认证的 TCP 关联。启用本地认证时，WaylineCore 占有对应 UDP 端口但不转发数据报，即使客户端收到 ASSOCIATE 成功也不能使用 UDP。关闭认证后，其他本机进程同样能够使用这些回环端口。
+认证保护 TCP。mihomo v1.19.36 的 SOCKS UDP 数据报路径不验证已经认证的 TCP 关联。启用本地认证时，WaylineCore 占有对应 UDP 端口但不转发数据报，即使客户端收到 ASSOCIATE 成功也不能使用 UDP。关闭认证后，其他本机进程同样能够使用这些回环端口。
 
 ## 配置兼容性
 
@@ -25,7 +25,9 @@
 
 [Go 宿主](../WaylineCore/run.go) 使用公开的 executor 和 Listener 构造接口，持有各监听对象。逐个绑定，校验 HTTP 与 SOCKS 握手，控制通道准备完成后才允许转发。失败即退出。Controller 对外只提供 0600 的 core.sock，检查真实父进程和获准的桌面应用身份，Swift 通过系统 libcurl 核对对端 PID。上游 UDS 忽略 secret，宿主在私有目录预连接后立即移除其路径，对父进程提供受限 API。普通用户路径的同用户访问窗口仅限初始化期间。托管 Core 的内部控制器在服务私有目录，外部受限套接字位于对应会话目录，应用用户可连接但不能替换路径。
 
-正式版应用签名标识为 local.wayline.app，内核必须使用 local.wayline.core。开发版分别为 local.wayline.app.dev 和 local.wayline.core.dev。在 Darwin 27 上，即使内核签名相同，不同的启动链也可能让 Mihomo 读取的 TCP 表只包含本进程的连接。含应用条件的配置在启动和重载前用短时子进程[验证跨进程 TCP 查询](../WaylineCore/process.go)。子进程通过私有管道报告回环连接两端的端口。若 Mihomo 查不到路径，则通过 [libproc](../WaylineCore/process_darwin.go) 核对套接字、子进程 PID 和可执行文件路径。两种方式都无法确认时拒绝启用该配置。
+正式版应用签名标识为 local.wayline.app，内核必须使用 local.wayline.core。开发版分别为 local.wayline.app.dev 和 local.wayline.core.dev。
+
+Mihomo [在 macOS 上查询进程路径](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/process/process_darwin.go#L112-L127)时，已找到 PID 但无法从可执行文件取得路径，会尝试读取启动路径。这样可以识别[自动更新后仍在运行的旧进程](../WaylineCore/run_test.go)。在 Darwin 27 上，即使内核签名相同，不同的启动链也可能让 Mihomo 读取的 TCP 表只包含本进程的连接。含应用条件的配置在启动和重载前用短时子进程[验证跨进程 TCP 查询](../WaylineCore/process.go)。子进程通过私有管道报告回环连接两端的端口。若 Mihomo 查不到路径，则通过 [libproc](../WaylineCore/process_darwin.go) 核对套接字、子进程 PID 和可执行文件路径。两种方式都无法确认时拒绝启用该配置。
 
 实际分流优先使用 Mihomo 的进程信息。「始终」在首条规则匹配前补查，「自动（按需）」只在规则要求查进程时补查。仅当配置含应用条件且进程名和路径均缺失时，才在当前用户的可见进程中查找两端地址和端口完全匹配、已建立的 IPv4 回环 TCP 连接。每条入站连接最多补查一次，只接受唯一归属，读取路径后复核套接字。规则求值及出口选择仍由 Mihomo 执行。「关闭」、内核内部连接和 UDP 不做此补查。短连接、共享端口和代发流量仍可能无法归属，需谨慎设置后续规则。
 
@@ -35,7 +37,7 @@
 - 完全停止会取消待应用配置。凭据变更在设置保存后立即触发监听撤销，新监听须等撤销完成。旧监听可在候选准备期间先行关闭；若内核正在执行写入，则先确保该次操作已结束再完成关闭。
 - 业务模式均编译为 mode: rule。组合或离线检查失败时不安装候选。[规则诊断](research/mihomo-round-two.md)只传递固定错误码和序号，按候选还原来源、覆写位置和保护规则。界面显示原始分区内的条目序号，无法精确定位时只显示可确认的范围。运行中的应用会区分预期配置和上次核验成功的配置。签名、版本、模式、端口、UDP 能力、规则数量、末尾出口和手选成员参与核验。端口和控制器就绪仅证明本地服务状态。
 - 启动时执行一次 executor.ApplyConfig。真实回环的 Go 竞态检测发现，重复调用会并发读写 Hosts、DNS 和日志状态。完整配置解析本身也会临时改写全局模式和 IPv6 设置，并发接入时可触发数据竞态。Swift 先确认候选已通过隔离的完整检查。[兼容重载](../WaylineCore/reload.go)使用官方分项接口解析节点、手选组和规则，调用公开的 tunnel.UpdateProxies 和 tunnel.UpdateRules。热替换不构造原生隐式 GLOBAL 组，业务全局模式始终使用编译后的规则。两个操作分别加锁，不能合并为原子操作。切换间隙使用 MATCH,REJECT，允许个别新连接失败，避免旧规则引用已移除的出口后落入 DIRECT。已建立的 TCP 可能保留旧出口。
-- 仅改变一个手选默认值时走 `PUT /proxies/{name}`。[编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 在候选树上还原原选项，序列化结果与运行配置逐字节相同且国家库摘要一致时，[Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 才能复用原校验。若内核拒绝切换并要求重启，须先通过完整候选校验。[Controller](../WaylineCore/controller.go) 先验证目标仍是当前组成员，再原地切换同一个 Mihomo Selector。v1.19.35 的读写缺少同步，使用[限定版本的原子读写修复](../WaylineCore/mihomo-selector.patch)。保留嵌套引用、集合与自动组历史，更新 DNS 授权和 UDP 代次。无效选择不切换。
+- 仅改变一个手选默认值时走 `PUT /proxies/{name}`。[编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 在候选树上还原原选项，序列化结果与运行配置逐字节相同且国家库摘要一致时，[Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 才能复用原校验。若内核拒绝切换并要求重启，须先通过完整候选校验。[Controller](../WaylineCore/controller.go) 先验证目标仍是当前组成员，再原地切换同一个 Mihomo Selector。v1.19.36 的读写缺少同步，使用[限定版本的原子读写修复](../WaylineCore/mihomo-selector.patch)。保留嵌套引用、集合与自动组历史，更新 DNS 授权和 UDP 代次。无效选择不切换。
 - 监听、认证、通用设置变化，或任一侧含非空 dialer-proxy、非手选组、外部或内联集合、子规则时，禁止整体热替换。仅切换现有手选组的一个成员不触发这个限制。需要重新排序依赖的嵌套组也走重启。按名称拨号可能在规则命中后再次读取全局代理表。宿主返回 409，Swift 使用已校验的完整候选受控重启，旧连接会中断。
 - 写请求结果不确定时停止该实例，恢复前确认申请仍有效、网络未换代、出站接口未变、个人库版本一致，且旧来源版本、覆写修订与集合内容摘要仍全部有效。重新离线检查旧候选的原始字节和数据库，重启并核验后才发布新的 DNS 出口版本。认证标识、用户名或密码字节改变时先撤销原监听，候选校验或启动失败也不恢复旧凭据。恢复失败则停止。异常退出或持续无法查询时会话报告失败，可手动重试。跨应用重启重新编译已保存数据，不把含密钥的 YAML 落盘。
 - 上游按 UDP 客户端来源复用会话，可能跳过第二个目标的规则。运行宿主在公开的 UDPPacket 边界将入口、来源、目的地址、端口、配置和手选代号纳入会话键，保留实际元数据。每个新会话仍由同一个 mihomo 实例完成分流。切换后旧代号的回包被丢弃。已发出的数据无法撤回，旧会话可能等到超时才释放。

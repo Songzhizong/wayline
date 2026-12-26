@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/process"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/rules/common"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -92,17 +94,23 @@ func TestProcessGuard(t *testing.T) {
 	}
 }
 
-func TestLocalTCPPeer(t *testing.T) {
+func localPeerConnection(t *testing.T) *net.TCPConn {
+	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	t.Cleanup(func() { listener.Close() })
 	client, err := net.Dial("tcp4", listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	t.Cleanup(func() { client.Close() })
+	return client.(*net.TCPConn)
+}
+
+func TestLocalTCPPeer(t *testing.T) {
+	client := localPeerConnection(t)
 	source := client.LocalAddr().(*net.TCPAddr).AddrPort().Port()
 	port := client.RemoteAddr().(*net.TCPAddr).AddrPort().Port()
 	exe, err := os.Executable()
@@ -122,6 +130,80 @@ func TestLocalTCPPeer(t *testing.T) {
 	client.Close()
 	if pid, path := localTCPPeer(source, port); pid != 0 || path != "" {
 		t.Fatal("stale process after close")
+	}
+}
+
+// Some updaters move the running image aside, install a replacement and
+// unlink the old image. A plain rename over the executable misses this case.
+func TestLocalTCPPeerAfterUpdate(t *testing.T) {
+	if os.Getenv("WAYLINE_UPDATED_PEER") == "1" {
+		source := localPeerConnection(t).LocalAddr().(*net.TCPAddr).AddrPort()
+		checkPath := func() {
+			_, path, err := process.FindProcessName(process.TCP, source.Addr(), int(source.Port()))
+			if err != nil || path != os.Args[0] {
+				t.Fatalf("incorrect process path: %v", err)
+			}
+		}
+		checkPath()
+		if _, err := os.Stdout.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		var updated [1]byte
+		if _, err := os.Stdin.Read(updated[:]); err != nil {
+			t.Fatal(err)
+		}
+		checkPath()
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// proc_pidpath resolves the /var symlink, while KERN_PROCARGS2 keeps argv's launch path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "Example")
+	if err := exec.Command("/bin/cp", exe, path).Run(); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(path, "-test.run=^TestLocalTCPPeerAfterUpdate$")
+	child.Env = append(os.Environ(), "WAYLINE_UPDATED_PEER=1")
+	child.Stderr = os.Stderr
+	ready, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		updated.Close()
+		if err := child.Wait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	// Wait until the child has loaded its image and verified the initial path.
+	var started [1]byte
+	if _, err := ready.Read(started[:]); err != nil || started[0] != 1 {
+		t.Fatal("child could not identify its initial process path")
+	}
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("/bin/cp", exe, path).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path + ".old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updated.Write([]byte{1}); err != nil {
+		t.Fatal(err)
 	}
 }
 

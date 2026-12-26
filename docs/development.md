@@ -6,7 +6,7 @@
 
 1. 在 macOS 15+ 安装 Command Line Tools 或完整 Xcode。用 `xcode-select -p`、`xcrun --sdk macosx --show-sdk-version`、`swift --version` 和 `uname -m` 记录环境。Swift 6 即可开始[只读网络实验](../Experiments/Network/README.md)。
 2. 首次运行 `./Scripts/build.sh` 会自动准备[本地代码签名](#本地代码签名)。不要从仓库导入私钥。重新构建后验证双向签名，旧机器的系统批准不可复用。需要在新 Mac 上构建正式签名的本地 DMG 时，按[证书迁移引导](distribution.md#迁移正式签名证书)操作。
-3. 构建正式内核需要 Go。DNS 和出站实验还需要 Python 3、clang、sandbox-exec，实验精确锁定 Go 1.27.5 和 mihomo v1.19.35。用 `go version`、`python3 --version` 核对。仅需 Swift 观察或 XPC 时可跳过 Go 实验。
+3. 构建正式内核需要 Go。DNS 和出站实验还需要 Python 3、clang、sandbox-exec，实验精确锁定 Go 1.27.5 和 mihomo v1.19.36。用 `go version`、`python3 --version` 核对。仅需 Swift 观察或 XPC 时可跳过 Go 实验。
 4. 在仓库根目录按需运行下列命令。首次准备依赖可能联网，受限环境请在实验前准备可信模块缓存。依赖校验失败时先排查缓存和工具版本，不放宽回环沙箱。
 
 ```sh

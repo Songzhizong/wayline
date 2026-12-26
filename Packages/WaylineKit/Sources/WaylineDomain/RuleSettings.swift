@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Supported spelling and payload constraints for Mihomo 1.19.35.
+/// Supported spelling and payload constraints for Mihomo 1.19.36.
 public enum RuleSettings {
     public static let sections: [(String, [String])] = [
         (String(localized: "常用"), ["DOMAIN-SUFFIX", "PROCESS-NAME", "PROCESS-PATH", "IP-CIDR", "RULE-SET", "MATCH"]),

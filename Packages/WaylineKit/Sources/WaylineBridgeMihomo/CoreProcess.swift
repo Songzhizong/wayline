@@ -33,7 +33,7 @@ private protocol RunningCore: AnyObject {
 /// Owns one instance. A handshake only establishes identity and initialization.
 /// The caller must separately verify the controller and all requested listeners.
 actor CoreProcess {
-    static let expectedVersion = "v1.19.35"
+    static let expectedVersion = "v1.19.36"
     private let executable: URL
     private let expectedSHA256: Data
     private let lockDirectory: URL?

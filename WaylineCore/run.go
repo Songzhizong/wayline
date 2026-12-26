@@ -182,7 +182,7 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 	return 204
 }
 
-// v1.19.35 indexes UDP NAT entries by packet.LocalAddr().String() alone.
+// v1.19.36 indexes UDP NAT entries by packet.LocalAddr().String() alone.
 // Metadata already holds the original peer for process lookup. Only namespace
 // the NAT key; all matching, dialing and replies still go through mihomo.
 type scopedAddr struct {
@@ -460,7 +460,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	syscall.Umask(0077)
 	C.SetHomeDir(dir)
 	C.Version = moduleVersion()
-	if C.Version != "v1.19.35" {
+	if C.Version != "v1.19.36" {
 		return "unsupported_core"
 	}
 	parent := os.Getppid()

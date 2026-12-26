@@ -1,5 +1,5 @@
 #!/bin/bash
-# Developer-only. Supply the unmodified extracted v1.19.35 release and
+# Developer-only. Supply the unmodified extracted v1.19.36 release and
 # optionally generated, synthetic positive fixtures. Never use live data.
 set -euo pipefail
 umask 077
@@ -14,8 +14,8 @@ official="$work/mihomo"
 cp "$1" "$official"
 shift
 case "$(shasum -a 256 "$official" | cut -d ' ' -f1)" in
-    059cdc6ea7b10b4fdbf61be6541160a833a095f53ba1618aec3363a8c37c0f05|4b60d500df44067371a76365a9d1538640274d8f39322b5d4a077604ea182aca) ;;
-    *) echo 'Unexpected mihomo v1.19.35 binary digest' >&2; exit 1 ;;
+    ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d|a4b9f3608978cf383ec40ab542ffc0112e44e8ecf00ae7c61f57801040449506) ;;
+    *) echo 'Unexpected mihomo v1.19.36 binary digest' >&2; exit 1 ;;
 esac
 i=0
 for fixture in "$@"; do
@@ -30,7 +30,7 @@ compare() {
     local expected="$1" fixture="$2" status=0
     "${offline[@]}" "$work/WaylineCore" check < "$fixture" > report.json 2>/dev/null || status=$?
     [[ $status -eq $expected ]]
-    grep -q '"mihomoVersion":"v1.19.35"' report.json
+    grep -q '"mihomoVersion":"v1.19.36"' report.json
     if [[ $expected == 0 ]]; then
         grep -q '"valid":true' report.json
     else
@@ -48,6 +48,7 @@ cat > positive <<'YAML'
 mode: rule
 proxies:
   - {name: relay, type: socks5, server: relay.example.org, port: 1080}
+  - {name: sample, type: naive, server: proxy.example.org, port: 443}
   - {name: chain, type: http, server: exit.example.org, port: 8080, dialer-proxy: relay}
 proxy-groups:
   - {name: group, type: select, proxies: [chain], default-selected: chain, empty-fallback: REJECT}
@@ -58,8 +59,11 @@ rules:
   - AND,((PROCESS-NAME,ssh),(DST-PORT,22),(NETWORK,UDP)),REJECT
   - AND,((IN-TYPE,TUN),(IP-CIDR,192.168.0.0/16,no-resolve)),DIRECT
   - RULE-SET,work,group
+  - DST-PORT,65535,sample
   - MATCH,REJECT
 YAML
 printf 'mode: rule\nrules: ["MATCH,missing"]\n' > negative
+printf 'mode: rule\nrules: ["DST-PORT,65537,REJECT","MATCH,DIRECT"]\n' > overflow
 compare 0 positive
 compare 1 negative
+compare 1 overflow

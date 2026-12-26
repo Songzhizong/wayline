@@ -141,7 +141,7 @@ func (e *dnsEngine) waitForGraph(ctx context.Context) bool {
 	}
 }
 
-// v1.19.35 treats lookup errors as an IP rule miss. Gate only the native
+// v1.19.36 treats lookup errors as an IP rule miss. Gate only the native
 // ResolveIP callback, preserving no-resolve, nested rule short circuiting,
 // and ordinary negative answers on an unchanged resolver.
 type dnsGuard struct {
