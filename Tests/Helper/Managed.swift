@@ -298,6 +298,23 @@ private final class MemoryBackend: ProxyBackend {
             }
             if trial != .invalidSnapshot {
                 try await api.installTUNDNS(session, settings: settings, network: .init(), routes: routes)
+                do {
+                    _ = try await api.tunDNS(UUID(), routes: routes, operation: .clear, after: 0)
+                    fatalError("wrong DNS owner")
+                } catch ControllerError.rejected(409) {}
+                var next = settings
+                next.record = true
+                next.hosts[0].addresses = "192.0.2.12"
+                for op in [TUNDNSOperation.stats, .update(next, 1), .clear, .erase, .update(settings, 2)] {
+                    let snapshot = try await api.tunDNS(session, routes: routes, operation: op, after: 0)
+                    guard snapshot.recording == (op != .stats && op != .update(settings, 2)),
+                          snapshot.cursor == 0, snapshot.count == 0 else { fatalError("unexpected DNS snapshot") }
+                }
+                var query = DNSRequest("probe", config: settings, network: .init(), routes: routes)
+                query.domain = host.name
+                query.tests = [DNSServer("policy")]
+                let result = try await api.probeTUNDNS(session, routes: routes, revision: 2, query: query)
+                guard result.records?.first?.address == host.addresses else { fatalError("TUN policy probe") }
                 for name in ["rule", "direct", "node", "dns-ready"] {
                     var info = stat()
                     guard lstat(Child.linkDirectory! + "/" + name, &info) != 0, errno == ENOENT else {

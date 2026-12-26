@@ -32,6 +32,10 @@ type dnsResult struct {
 // Each request measures one explicit route. Do not let a reserved server
 // ID, policy fallback or protected name replace the selected test target.
 func (cmd *dnsCommand) measure() dnsResult {
+	return cmd.measureContext(context.Background())
+}
+
+func (cmd *dnsCommand) measureContext(parent context.Context) dnsResult {
 	if len(cmd.Tests) != 1 || cmd.HTTPS || cmd.Domain != "example.com" || cmd.Kind != "A" || cmd.Config.Network.Conflict {
 		return dnsResult{}
 	}
@@ -39,10 +43,14 @@ func (cmd *dnsCommand) measure() dnsResult {
 		return dnsResult{}
 	}
 	cmd.Tests[0].ID = "measurement"
-	return dnsResult{Records: cmd.probe(), OK: true}
+	return dnsResult{Records: cmd.probeContext(parent), OK: true}
 }
 
 func (cmd *dnsCommand) probe() []dnsEntry {
+	return cmd.probeContext(context.Background())
+}
+
+func (cmd *dnsCommand) probeContext(parent context.Context) []dnsEntry {
 	c := &cmd.Config
 	if c.Network.Conflict || len(cmd.Tests) > 32 {
 		return nil
@@ -65,7 +73,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 			if cmd.Op == "measure" {
 				budget = dnsAttempt
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), budget)
+			ctx, cancel := context.WithTimeout(parent, budget)
 			defer cancel()
 			q := new(dns.Msg).SetQuestion(dns.Fqdn(cmd.Domain), kind)
 			// Only addressless placeholders represent built-in diagnostics.
@@ -130,7 +138,7 @@ func (cmd *dnsCommand) probe() []dnsEntry {
 				}
 				if cmd.HTTPS && len(ips) > 0 && role != "private" {
 					// Testing the destination is a separate direct request, outside DNS timing.
-					web, stop := context.WithTimeout(context.Background(), dnsAttempt)
+					web, stop := context.WithTimeout(parent, dnsAttempt)
 					e.Status += " · " + c.httpsProbe(web, cmd.Domain, ips[0], e.Probe)
 					stop()
 				}
@@ -340,8 +348,13 @@ func serveDNS(out io.Writer, session string) {
 			e.mu.Lock()
 			e.clearLocked()
 			e.mu.Unlock()
+		case "record":
+			e.mu.Lock()
+			e.recordLocked(cmd.Config.Record)
+			e.mu.Unlock()
 		case "erase":
 			e.mu.Lock()
+			e.recordEpoch++
 			e.entries = nil
 			e.mu.Unlock()
 		case "stats":

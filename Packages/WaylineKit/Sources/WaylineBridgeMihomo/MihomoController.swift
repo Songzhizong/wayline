@@ -260,6 +260,54 @@ struct MihomoController: Sendable {
         _ = try await request("/wayline/tun/dns", method: "PUT", body: JSONEncoder().encode(policy))
     }
 
+    func tunDNS(_ id: UUID, routes: DNSRoutes, operation: TUNDNSOperation, after: UInt64) async throws -> DNSResponse {
+        struct Command: Encodable {
+            let session: UUID
+            let version, op: String
+            let after: UInt64
+            var config: DNSSettings?
+            var revision: UInt64?
+        }
+        guard let version = routes.version else { throw ControllerError.invalidRequest }
+        let op = switch operation {
+        case .stats: "stats"
+        case .clear: "clear"
+        case .erase: "erase"
+        case .update: "update"
+        }
+        var command = Command(session: id, version: version, op: op, after: after)
+        if case .update(let settings, let revision) = operation {
+            command.config = settings
+            command.revision = revision
+        }
+        let data = try await request("/wayline/tun/dns/session", method: "POST",
+                                     body: JSONEncoder().encode(command), timeout: 1500)
+        let result = try JSONDecoder().decode(DNSResponse.self, from: data)
+        guard result.ok, let cursor = result.cursor, cursor >= after, result.recording != nil,
+              result.revision != nil, command.revision == nil || command.revision == result.revision else {
+            throw ControllerError.invalidResponse
+        }
+        return result
+    }
+
+    func probeTUNDNS(_ id: UUID, routes: DNSRoutes, revision: UInt64,
+                     query: DNSRequest, proxy: String? = nil) async throws -> DNSResponse {
+        struct Probe: Encodable {
+            let session: UUID
+            let version: String
+            let revision: UInt64
+            let query: DNSRequest
+            let proxy: String?
+        }
+        guard let version = routes.version else { throw ControllerError.invalidRequest }
+        let requestBody = Probe(session: id, version: version, revision: revision, query: query, proxy: proxy)
+        let data = try await request("/wayline/tun/dns/probe", method: "POST",
+                                     body: JSONEncoder().encode(requestBody), timeout: 20000)
+        let result = try JSONDecoder().decode(DNSResponse.self, from: data)
+        guard result.ok else { throw ControllerError.invalidResponse }
+        return result
+    }
+
     func proxies() async throws -> [String: Proxy] {
         struct Proxies: Decodable { let proxies: [String: Proxy] }
         return try await get("/proxies", Proxies.self).proxies
@@ -340,6 +388,7 @@ struct MihomoController: Sendable {
     // Reserve workers for monitoring, stop and selection during batch tests.
     // Match the separate request limits in WaylineCore/run.go.
     private static let delayQueue = workers(64)
+    private static let dnsProbeQueue = workers(5)
     private static let serviceQueue = workers(6)
     private static let queue = workers(6)
     private static func workers(_ limit: Int) -> OperationQueue {
@@ -356,6 +405,7 @@ struct MihomoController: Sendable {
             await withCheckedContinuation { continuation in
                 let queue: OperationQueue
                 if path.contains("/delay?") { queue = Self.delayQueue }
+                else if path == "/wayline/tun/dns/probe" { queue = Self.dnsProbeQueue }
                 else if method == "POST" { queue = Self.serviceQueue }
                 else { queue = Self.queue }
                 queue.addOperation {

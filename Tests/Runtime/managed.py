@@ -156,10 +156,15 @@ def check_tcp(client, path):
 
 
 def dns_policy(session, version, status=204):
-    server = dict(ID='fixture', Enabled=True, Transport='TCP', Route='sample', Address=f'{HOST}:{run.lab.dns}')
-    config = dict(Primary=['fixture'], Servers=[server], Plaintext=True, Cache=True, Capacity=16)
+    server = dict(ID='fixture', Name='Sample DNS', Enabled=True, Transport='TCP', Route='sample', Address=f'{HOST}:{run.lab.dns}')
+    config = dict(Primary=['fixture'], Servers=[server], Plaintext=True, Cache=True, Capacity=32)
     run.api('/wayline/tun/dns', 'PUT', dict(session=session, config=config, routes={'sample': 'Pick'},
                                             network={}, version=version), status)
+    return config
+
+
+def session_dns(session, version, op='stats', status=200, **fields):
+    return run.api('/wayline/tun/dns/session', 'POST', dict(session=session, version=version, op=op, **fields), status)
 
 
 def check_dns(expected, *, pooled=False):
@@ -282,9 +287,44 @@ def exercise(binary, work, *, pooled, service=None):
                         run.api('/wayline/tun/dns', 'PUT', dict(session=ident, config={}, routes={},
                                                                   network={'conflict': True}, version=version), 400)
                         if turn != 2:
-                            dns_policy(ident, version)
+                            policy = dns_policy(ident, version)
                             dns_policy(ident, version, 409)
+                            assert not session_dns(ident, version)['Recording']
+                            policy.update(Record=True)
+                            session_dns(ident, version, 'update', config=policy, revision=1)
+                            session_dns(ident, version, 'update', 409, config=policy, revision=1)
+                            probe = dict(session=ident, version=version, revision=1,
+                                         query=dict(op='measure', domain='example.com', kind='A', tests=policy['Servers']))
+                            endpoint = '/wayline/tun/dns/probe'
+                            run.api(endpoint, 'POST', dict(probe, revision=0), 409)
+                            for op in ('measure', 'probe'):
+                                probe['query']['op'] = op
+                                count = len(run.lab.dns_paths)
+                                row = run.api(endpoint, 'POST', probe)['Records'][0]
+                                assert row['Route'] == 'sample' and row['Status'] == 'NOERROR'
+                                assert run.lab.dns_paths[count:] == ['A' if turn == 0 else 'B']
+                            # Measure a candidate on the opposite path without changing Pick.
+                            candidate = dict(policy['Servers'][0], Route='temporary')
+                            node = dict(name='Candidate', type='socks5', server=HOST,
+                                        port=run.lab.b if turn == 0 else run.lab.a)
+                            request = dict(probe, query=dict(probe['query'], op='measure', tests=[candidate]),
+                                           proxy=json.dumps([node]))
+                            count = len(run.lab.dns_paths)
+                            row = run.api(endpoint, 'POST', request)['Records'][0]
+                            assert row['Route'] == 'temporary' and row['Status'] == 'NOERROR'
+                            assert run.lab.dns_paths[count:] == ['B' if turn == 0 else 'A']
+                            node['dialer-proxy'] = 'Pick'
+                            run.api(endpoint, 'POST', dict(request, proxy=json.dumps([node])), 400)
+                            assert run.api('/configs') == actual
+                            assert session_dns(ident, version)['Count'] == 0
                             check_dns('A' if turn == 0 else 'B', pooled=pooled)
+                            stats = session_dns(ident, version)
+                            assert stats['Count'] >= 1 and stats['Recording']
+                            assert any(row['Name'] == 'route.example.org' and row['Source'] == 'Sample DNS'
+                                       and row['Transport'] == 'TCP' for row in stats['Records'])
+                            assert not session_dns(ident, version, after=stats['Cursor'])['Records']
+                            assert session_dns(ident, version, 'clear')['Size'] == 0
+                            assert session_dns(ident, version, 'erase')['Count'] == stats['Count']
                         if turn == 0:
                             run.api('/proxies/Pick', 'PUT', {'name': 'Missing'}, 400)
                             if pooled:
@@ -296,6 +336,10 @@ def exercise(binary, work, *, pooled, service=None):
                             assert changed['wayline-generation'] == 2 and changed['tun']['session'] == ident
                             dns_policy(ident, version, 409)
                             dns_policy(ident, changed['wayline-dns-version'])
+                            session_dns(ident, version, 'update', 409, config=policy, revision=2)
+                            run.api(endpoint, 'POST', probe, 409)
+                            rotated = session_dns(ident, changed['wayline-dns-version'])
+                            assert rotated['Recording'] and rotated['Count'] == 0
                             check_dns('B', pooled=pooled)
                             if not pooled:
                                 run.reload(run.routed('IP-CIDR,192.0.2.0/24,A', 'NETWORK,TCP,Pick', selected='B'))

@@ -34,6 +34,16 @@ func (e *dnsEngine) clearLocked() {
 	clear(e.cache)
 }
 
+// Recording is independent of the resolver and its cache. An in-flight
+// lookup that started before a change must not cross the privacy boundary.
+func (e *dnsEngine) recordLocked(enabled bool) {
+	if e.recording != enabled {
+		e.recording = enabled
+		e.recordEpoch++
+		e.entries = nil
+	}
+}
+
 func (e *dnsEngine) install(c *dnsConfig) {
 	// A replaced policy can still be in use by outstanding lookups.
 	if len(c.Rules) > 0 {
@@ -52,9 +62,7 @@ func (e *dnsEngine) install(c *dnsConfig) {
 	}
 	e.cfg = c
 	e.canary = c.Canary
-	if !c.Record {
-		e.entries = nil
-	}
+	e.recordLocked(c.Record)
 }
 
 // Called with the engine lock held. Release it before any I/O.

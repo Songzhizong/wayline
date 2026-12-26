@@ -103,8 +103,15 @@ public struct DNSRecord: Decodable, Sendable, Identifiable {
     public let ms, time, ttl: Int
     public let hit: Bool
     public let builtinRule: Bool?
+    public let failure: String?
+    public let failureCode: Int?
+    public var failureTitle: String? {
+        guard let failure, !failure.isEmpty else { return nil }
+        return DNSProbeAttempt.failureTitle(failure, code: failureCode ?? 0, stage: "query")
+    }
     public let probe: DNSProbeReport?
     enum CodingKeys: String, CodingKey {
+        case failure = "Failure", failureCode = "FailureCode"
         case name = "Name", kind = "Kind", rule = "Rule", source = "Source", route = "Route"
         case transport = "Transport", status = "Status", address = "Address"
         case ms = "MS", time = "Time", ttl = "TTL", hit = "Hit", builtinRule = "BuiltinRule", probe = "Probe"
@@ -144,12 +151,19 @@ public extension DNSRecord {
     }
 }
 
+public enum TUNDNSOperation: Equatable, Sendable {
+    case stats, clear, erase, update(DNSSettings, UInt64)
+}
+
 public struct DNSResponse: Decodable, Sendable {
     public let ok: Bool
     public let port, count, hits, size: Int
     public let records: [DNSRecord]?
+    public let cursor, revision: UInt64?
+    public let recording: Bool?
     let tunFailure: String?
     enum CodingKeys: String, CodingKey {
+        case cursor = "Cursor", revision = "Revision", recording = "Recording"
         case tunFailure = "TUNFailure"
         case ok = "OK", port = "Port", count = "Count", hits = "Hits", size = "Size", records = "Records"
     }

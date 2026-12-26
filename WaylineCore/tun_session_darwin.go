@@ -2,14 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
@@ -17,8 +23,10 @@ import (
 	mdns "github.com/metacubex/mihomo/dns"
 	lc "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
+	"github.com/metacubex/mihomo/tunnel"
 	tun "github.com/metacubex/sing-tun"
 	"github.com/miekg/dns"
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
 )
 
@@ -80,6 +88,9 @@ func (r *tunResolver) ServeMsg(ctx context.Context, msg *dns.Msg) (*dns.Msg, err
 }
 
 type dailyAttachment struct {
+	// Keep only the accepted preferences across proxy graph changes.
+	settings *dnsConfig
+	revision uint64
 	ingress  tunIngress
 	stack    *sing_tun.Listener
 	lock     *os.File
@@ -333,18 +344,25 @@ func (rt *localRuntime) installTUNDNS(cmd tunDNSPolicy) int {
 	if cmd.Config == nil || cmd.Network == nil || cmd.Network.Conflict || cmd.Routes == nil || d.exit <= 0 {
 		return 400
 	}
-	cfg := cmd.Config
-	cfg.Version, cfg.Network, cfg.Routes = cmd.Version, *cmd.Network, cmd.Routes
-	cfg.pool = &dohPool{}
-	cfg.proxies = rt.dnsLinks.proxies
+	if d.revision == 0 {
+		d.settings = cmd.Config
+	}
+	engine := d.newResolver(session, cmd.Version, *cmd.Network, cmd.Routes, rt.dnsLinks.proxies)
+	session.policy.Store(engine)
+	close(d.ready)
+	return 204
+}
+
+func (d *dailyAttachment) newResolver(session *sessionDNS, version string, network dnsNetwork, routes map[string]string, proxies map[string]C.Proxy) *dnsEngine {
+	cfg := *d.settings
+	cfg.Version, cfg.Network, cfg.Routes = version, network, routes
+	cfg.pool, cfg.proxies = &dohPool{}, proxies
 	engine := newDNS()
 	cfg.egress = &dnsExit{index: d.exit, valid: func() bool {
 		return session.policy.Load() == engine && session.lifetime.Err() == nil
 	}}
-	engine.install(cfg)
-	session.policy.Store(engine)
-	close(d.ready)
-	return 204
+	engine.install(&cfg)
+	return engine
 }
 
 func retireSessionDNS() {
@@ -354,4 +372,182 @@ func retireSessionDNS() {
 			e.cfg.pool.close()
 		}
 	}
+}
+
+type tunDNSCommand struct {
+	Session, Version, Op string
+	After                uint64
+	Revision             uint64
+	Config               *dnsConfig
+}
+
+type tunDNSStats struct {
+	dnsResult
+	Cursor, Revision uint64
+	Recording        bool
+}
+
+// Serialize only the snapshot with graph retirement. Never use the DNS
+// subprocess protocol here: the managed listener owns an in-process engine.
+func (rt *localRuntime) tunDNSCommand(ctx context.Context, cmd tunDNSCommand) (tunDNSStats, int) {
+	if cmd.Op == "update" {
+		rt.gate.Lock()
+		defer rt.gate.Unlock()
+	} else {
+		rt.gate.RLock()
+		defer rt.gate.RUnlock()
+	}
+	session := dailyResolver.current.Load()
+	if !rt.ready.Load() || rt.daily == nil || session == nil || cmd.Session != rt.tunSession ||
+		cmd.Version == "" || cmd.Version != rt.dnsLinks.version || !managedGrant(cmd.Session) {
+		return tunDNSStats{}, http.StatusConflict
+	}
+	e := session.policy.Load()
+	if e == nil {
+		return tunDNSStats{}, http.StatusConflict
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if ctx.Err() != nil || !e.cfg.egress.current() || cmd.After > e.cursor {
+		return tunDNSStats{}, http.StatusConflict
+	}
+	if (cmd.Op == "update") != (cmd.Config != nil) {
+		return tunDNSStats{}, http.StatusBadRequest
+	}
+	switch cmd.Op {
+	case "stats":
+	case "clear":
+		e.clearLocked()
+	case "update":
+		d := rt.daily
+		if cmd.Revision <= d.revision {
+			return tunDNSStats{}, http.StatusConflict
+		}
+		if cmd.Config.Capacity < 32 || cmd.Config.Capacity > 65536 || cmd.Config.TTL < 0 || cmd.Config.TTL > 604800 {
+			return tunDNSStats{}, http.StatusBadRequest
+		}
+		previous := *d.settings
+		previous.Record = cmd.Config.Record
+		d.settings, d.revision = cmd.Config, cmd.Revision
+		if reflect.DeepEqual(previous, *cmd.Config) {
+			// Recording preferences do not invalidate live queries or cache.
+			e.recordLocked(cmd.Config.Record)
+		} else {
+			// Publish one immutable policy. dnsGuard compares engine identity
+			// across a lookup, including same-graph DNS-only edits.
+			next := d.newResolver(session, cmd.Version, e.cfg.Network, e.cfg.Routes, e.cfg.proxies)
+			next.queries, next.hits, next.cursor = e.queries, e.hits, e.cursor
+			if next.recording {
+				next.entries = e.entries
+			}
+			session.policy.Store(next)
+			e.pending.cancel()
+			e.cfg.pool.close()
+		}
+		return tunDNSStats{dnsResult: dnsResult{OK: true}, Revision: d.revision, Recording: cmd.Config.Record}, http.StatusOK
+	case "erase":
+		e.recordEpoch++
+		e.entries = nil
+	default:
+		return tunDNSStats{}, http.StatusBadRequest
+	}
+	// Only acknowledge previously delivered entries. A lost response can be
+	// read again with the same cursor. The engine bounds the backlog to 512.
+	skip := len(e.entries) - min(len(e.entries), int(e.cursor-cmd.After))
+	clear(e.entries[:skip])
+	e.entries = e.entries[skip:]
+	return tunDNSStats{
+		dnsResult: dnsResult{Count: e.queries, Hits: e.hits, Size: len(e.cache), Records: slices.Clone(e.entries), OK: true},
+		Cursor:    e.cursor, Revision: rt.daily.revision, Recording: e.recording,
+	}, http.StatusOK
+}
+
+// Snapshot the installed resolver, including its verified physical interface
+// and live adapters. Never hold the graph lock across a network operation.
+func (rt *localRuntime) probeSnapshot(id, version string, revision uint64) (dnsConfig, context.Context) {
+	rt.gate.RLock()
+	defer rt.gate.RUnlock()
+	session := dailyResolver.current.Load()
+	if !rt.ready.Load() || rt.daily == nil || session == nil || id != rt.tunSession ||
+		version == "" || version != rt.dnsLinks.version || revision != rt.daily.revision || !managedGrant(id) {
+		return dnsConfig{}, nil
+	}
+	e := session.policy.Load()
+	if e == nil {
+		return dnsConfig{}, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	cfg := *e.cfg
+	cfg.pool = nil
+	return cfg, e.pending.Context
+}
+
+func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Session, Version, Proxy string
+		Revision                uint64
+		Query                   dnsCommand
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxConfig))
+	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		w.WriteHeader(400)
+		return
+	}
+	q := input.Query
+	if _, valid := dns.IsDomainName(q.Domain); !valid || !strings.Contains(q.Domain, ".") || strings.ContainsAny(q.Domain, " /\\\r\n") ||
+		(q.Op != "measure" && q.Op != "probe") || len(q.Tests) == 0 || len(q.Tests) > 32 {
+		w.WriteHeader(400)
+		return
+	}
+	cfg, pending := rt.probeSnapshot(input.Session, input.Version, input.Revision)
+	if pending == nil || pending.Err() != nil || !cfg.currentVersion() {
+		w.WriteHeader(409)
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(pending, cancel)
+	defer stop()
+	// A Hosts editor can preview a draft without publishing it.
+	if q.Config.Hosts != nil {
+		cfg.Hosts = q.Config.Hosts
+	}
+	if input.Proxy != "" {
+		route := q.Tests[0].Route
+		if q.Op != "measure" || len(q.Tests) != 1 || route == "" || route == "main" || route == "direct" || cfg.Routes[route] != "" {
+			w.WriteHeader(400)
+			return
+		}
+		var doc yaml.Node
+		var items []map[string]any
+		if yaml.Unmarshal([]byte(input.Proxy), &doc) != nil || len(doc.Content) != 1 ||
+			!safeTree(doc.Content[0], 0) || !safeProxies(doc.Content[0]) || len(doc.Content[0].Content) != 1 ||
+			doc.Decode(&items) != nil || len(items) != 1 || items[0]["dialer-proxy"] != nil || items[0]["name"] == "direct" {
+			w.WriteHeader(400)
+			return
+		}
+		// Only independent source nodes are candidates. Never resolve a
+		// temporary adapter's dependencies against the running graph.
+		proxy, err := adapter.ParseProxy(items[0], adapter.WithTunnelForAPI(tunnel.Tunnel))
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		defer proxy.Close()
+		cfg.proxies = map[string]C.Proxy{proxy.Name(): proxy}
+		cfg.Routes = map[string]string{route: proxy.Name()}
+	}
+	q.Config = cfg
+	var result dnsResult
+	if q.Op == "measure" {
+		result = q.measureContext(ctx)
+	} else {
+		result = dnsResult{OK: true, Records: q.probeContext(ctx)}
+	}
+	if ctx.Err() != nil || pending.Err() != nil || !cfg.currentVersion() || !managedGrant(input.Session) {
+		w.WriteHeader(409)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(result)
 }

@@ -289,7 +289,7 @@ func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServ
 	}
 	if !current() || (s.Route != "direct" && (s.Transport == "UDP" || s.Transport == "DoQ")) {
 		report.finish(report.begin(s, "proxy"), dnsFailure{kind: "route"})
-		return nil, unavailable
+		return nil, dnsFailure{kind: "route"}
 	}
 	addr := s.Address
 	if s.Transport != "DoH" {
@@ -323,8 +323,9 @@ func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServ
 			fail = ctx.Err()
 		}
 		report.finish(bootstrap, fail)
-		return nil, unavailable
+		return nil, fail
 	}
+	var last error = unavailable
 	for _, ip := range ips {
 		if ctx.Err() != nil || dnsBudgetExpired(ctx) || !current() {
 			break
@@ -349,13 +350,14 @@ func (c *dnsConfig) exchangeIfCurrent(ctx context.Context, m *dns.Msg, s dnsServ
 		if dnsBudgetExpired(ctx) {
 			err = dnsFailure{kind: "budget"}
 		}
+		last = err
 		report.finish(trace, err)
 		cancel()
 		if err == nil {
 			return r, nil
 		}
 	}
-	return nil, unavailable
+	return nil, last
 }
 
 type dnsHTTPAttemptKey struct{}

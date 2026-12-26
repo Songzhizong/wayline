@@ -210,11 +210,10 @@ extension DNSPage {
         guard !model.readOnly, id != target,
               let from = settings.rules.firstIndex(where: { $0.id == id }),
               let to = settings.rules.firstIndex(where: { $0.id == target }) else { return false }
-        model.change { draft in
+        return model.change { draft in
             let rule = draft.rules.remove(at: from)
             draft.rules.insert(rule, at: to)
         }
-        return settings.rules[to].id == id
     }
 
     private var ruleBar: some View {

@@ -2,6 +2,8 @@ import Foundation
 import Testing
 import WaylineApplication
 import WaylineDomain
+import WaylineBridgeMihomo
+import WaylineRuntimeAPI
 
 struct DNSOutletTests {
     private func sources() throws -> [ConfigurationCatalog] {
@@ -67,6 +69,28 @@ struct DNSOutletTests {
         order.toggle()
         replies[ids[3]] = 0
         #expect(visible().first == ids[3])
+    }
+
+    @Test func tunMeasurementCompilesOnlySelectedIndependentAdapter() throws {
+        let doc = try compilationDocument("""
+        proxies:
+          - {name: Selected, type: socks5, server: selected.example.org, port: 1080}
+          - {name: Other, type: socks5, server: other.example.org, port: 1080}
+        """)
+        let catalog = ConfigurationCatalog(doc, label: "A")
+        let selected = try #require(catalog.nodes.first?.id)
+        let selection = ProxySelection(profile: "", groups: [], state: .init())
+        let route = GlobalRoute(selection: selection, sources: [catalog], library: nil, primary: nil, pin: nil)
+        let library = PersonalLibrary()
+        let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil, library: library,
+                                                     personal: nil, paused: true, mode: .direct, measurementNodes: [selected])
+        let input = RuntimeConfiguration(configuration: plan, documents: [doc.id:doc], library: library,
+                                         settings: .init(), target: .localOnly)
+        let adapters = try DNSMeasurement.compiledProxies(input, ids: Set(catalog.nodes.map(\.id)))
+        let payload = try #require(adapters[selected])
+        #expect(adapters.count == 1)
+        #expect(payload.contains("selected.example.org"))
+        #expect(!payload.contains("other.example.org"))
     }
 
     @Test func composeOnlySelectedSourceNodes() throws {

@@ -297,9 +297,9 @@ def dns_routes():
                         assert select.select([worker.stdout], [], [], 5)[0]
                         result = json.loads(worker.stdout.readline())
                         assert result['OK']
-                        return result['Port']
+                        return result
 
-                    resolver = configure('start')
+                    resolver = configure('start')['Port']
 
                     def lookup(label, expected):
                         question = bytes([len(label)]) + label + b'\x07example\x03org\0\0\1\0\1'
@@ -314,7 +314,16 @@ def dns_routes():
 
                     before = len(lab.dns_paths)
                     lookup(b'warm', '192.0.2.11')
+                    settings['Record'] = True
+                    assert configure('record')['Size'] == 1
                     lookup(b'warm', '192.0.2.11')
+                    hit, = configure('stats')['Records']
+                    assert hit['Hit'] and hit['Name'] == 'warm.example.org'
+                    settings['Record'] = False
+                    assert configure('record')['Size'] == 1
+                    lookup(b'warm', '192.0.2.11')
+                    stats = configure('stats')
+                    assert not stats['Records'] and stats['Hits'] == 2 and stats['Count'] == 3
                     with ThreadPoolExecutor(max_workers=1) as pool:
                         late = pool.submit(lookup, b'pending', None)
                         try:

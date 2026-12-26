@@ -42,9 +42,9 @@ extension DNSPage {
         let state = model.protection
         let status = Self.protectionStatus(state)
         let color = status.tone.color(c)
-        let scope = state.readOnly ? dnsStrategies[settings.strategy] : dnsScopes[settings.scope]
+        let scope = state.tunMode ? dnsStrategies[settings.strategy] : dnsScopes[settings.scope]
         let details = [scope ?? "", model.network.service, String(localized: "真实 IP", table: "DNS"),
-                       state.readOnly ? (model.tunIPv6Resolution ? "A / AAAA" : "A") : ""]
+                       state.tunMode ? (model.tunIPv6Resolution ? "A / AAAA" : "A") : ""]
             .filter { !$0.isEmpty }.joined(separator: "  ·  ")
         let title = switch state {
         case .enabled: String(localized: "DNS 保护已开启", table: "DNS")
@@ -96,7 +96,7 @@ extension DNSPage {
                     Image(systemName: "chevron.right").font(f.caption).accessibilityHidden(true)
                 }
             }.buttonStyle(.waylineSecondary)
-            if !model.readOnly {
+            if !model.tunMode {
                 Button(action: model.toggle) {
                     Image(systemName: "power").font(f.dialogTitle).foregroundStyle(.white)
                         .frame(width: 40, height: 40)
@@ -120,7 +120,7 @@ extension DNSPage {
                 Divider()
                 statistic(String(localized: "缓存条目", table: "DNS"), model.hasStatistics ? model.size.formatted() : "—")
             }.fixedSize(horizontal: false, vertical: true)
-            if model.readOnly {
+            if model.unavailableStatistics {
                 Text("TUN 会话统计暂不可用", tableName: "DNS")
                     .foregroundStyle(c.muted).frame(maxWidth: .infinity, minHeight: 126)
             } else {

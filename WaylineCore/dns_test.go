@@ -79,7 +79,17 @@ func TestDNSPolicyCacheAndHosts(t *testing.T) {
 	if e.hits != 1 || calls.Load() != 1 || len(e.entries) != 0 {
 		t.Fatal("cache or privacy")
 	}
-	e.cfg.Record = true
+	e.recordLocked(true)
+	e.answer(q, "system")
+	if len(e.entries) != 1 || !e.entries[0].Hit {
+		t.Fatal("enabling recording cleared cache")
+	}
+	e.recordLocked(false)
+	e.answer(q, "system")
+	if len(e.entries) != 0 || e.hits != 3 || calls.Load() != 1 {
+		t.Fatal("recording changed cache or retained history")
+	}
+	e.recordLocked(true)
 	e.cfg.Hosts = []dnsHost{{Name: "test.example.org", Enabled: true, Addresses: "192.0.2.5", Expiry: float64(time.Now().Unix() + 30)}}
 	q.SetQuestion("test.example.org.", dns.TypeA)
 	if got := answerIPs(e.answer(q, "system")); len(got) != 1 || got[0] != "192.0.2.5" {

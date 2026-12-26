@@ -52,7 +52,7 @@ private struct MenuSessionTests {
             throw Failure("将本次登记误报为冲突或混用了独立统计")
         }
         do { try dns.save(saved); throw Failure("接管时允许保存") } catch is DNSIssue {}
-        do { try dns.requireIndependentProbe(); throw Failure("接管时允许测速") } catch is DNSIssue {}
+        do { _ = try dns.probeNetwork(); throw Failure("未接入会话时允许测速") } catch is DNSIssue {}
         local.simulateTUN(.stoppingTUN)
         guard dns.protection == .stoppingTUN, dns.readOnly else { throw Failure("撤销中提前解锁") }
         dns.simulateIndependent(false)

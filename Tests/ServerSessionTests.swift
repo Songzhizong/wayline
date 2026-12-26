@@ -3,6 +3,69 @@ import WaylineMock
 import WaylineRuntime
 
 private extension MenuSessionTests {
+    private actor SessionDNSFixture {
+        var revision: UInt64 = 0
+        var policy = DNSSettings()
+        var loseReply = false
+        func loseNextUpdate() { loseReply = true }
+        var recording = false
+        var size = 1
+        var cursor: UInt64 = 0
+        func probe(_ query: DNSRequest, revision: UInt64) throws -> DNSResponse {
+            guard self.revision == revision, query.network.service == "Wi-Fi", query.domain == "example.com",
+                  let server = query.tests.first else { throw DNSIssue("fixture") }
+            let json = """
+            {"OK":true,"Port":0,"Count":0,"Hits":0,"Size":0,
+             "Records":[{"Name":"example.com","Kind":"A","Rule":"Sample","Source":"DNS A",
+             "Route":"\(server.route)","Transport":"DoH","Status":"NOERROR","Address":"192.0.2.12",
+             "MS":25,"Time":0,"TTL":30,"Hit":false}]}
+            """
+            return try JSONDecoder().decode(DNSResponse.self, from: Data(json.utf8))
+        }
+
+        var fail = false
+        var delay = false
+
+        func failNextRead() { fail = true }
+        func delayNextRead() { delay = true }
+
+        func send(_ operation: TUNDNSOperation, after: UInt64) async throws -> DNSResponse {
+            precondition(after <= cursor)
+            if fail { fail = false; throw DNSIssue("fixture") }
+            var records = "[]"
+            switch operation {
+            case .clear: size = 0
+            case .update(let next, let serial):
+                precondition(serial > revision && next.scope == "core")
+                revision = serial
+                policy = next
+                if next.record && !recording { cursor += 1 }
+                recording = next.record
+                if loseReply { loseReply = false; throw DNSIssue("fixture") }
+            case .erase: break
+            case .stats:
+                if recording && cursor > after {
+                    records = """
+                    [{"Name":"login.example.org","Kind":"A","Rule":"Sample","Source":"DNS A",
+                      "Route":"direct","Transport":"DoH","Status":"SERVFAIL","Address":"",
+                      "Failure":"certificate","MS":25,"Time":\(Int(Date.now.timeIntervalSince1970 * 1000)),"TTL":0,"Hit":false}]
+                    """
+                }
+            }
+            let json = """
+            {"OK":true,"Port":0,"Count":8,"Hits":2,"Size":\(size),"Records":\(records),
+             "Revision":\(revision),"Cursor":\(cursor),"Recording":\(recording)}
+            """
+            if delay {
+                delay = false
+                await withCheckedContinuation { c in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { c.resume() }
+                }
+            }
+            return try JSONDecoder().decode(DNSResponse.self, from: Data(json.utf8))
+        }
+    }
+
     private actor ServerCalls {
         private var calls = [String: Int]()
         func record(_ key: String) { calls[key, default: 0] += 1 }
@@ -389,6 +452,60 @@ private extension MenuSessionTests {
         try await Task.sleep(for: .milliseconds(120))
         try capture(page, "dns-starting")
         local.simulateTUN(.managedByTUN, network: baseline)
+        do {
+            // An isolated disk-backed model with no external network worker.
+            let files = DNSFiles(root: root.appending(path: "test-dns"))
+            var isolated = environment
+            isolated.dnsFiles = files
+            let finish = model.power.finishTUN
+            let active = DNSModel(isolated, overview: model)
+            defer { active.stopTUNStatistics(); model.power.finishTUN = finish }
+            let service = SessionDNSFixture()
+            active.observeTUNDNS(probe: { _, serial, request, adapter in
+                guard adapter == nil else { throw DNSIssue("fixture") }
+                return try await service.probe(request, revision: serial)
+            }) { _, operation, cursor in try await service.send(operation, after: cursor) }
+            var next = active.settings
+            next.record = true
+            try await active.apply(next)
+            guard try files.read() == next else { throw Failure("记录偏好未落盘") }
+            let rows = try await active.probe("example.com", servers: [DNSServer("policy")], https: true)
+            guard rows.first?.address == "192.0.2.12" else { throw Failure("未使用当前会话诊断") }
+            var measured = Set<String>()
+            try await active.measure(["direct", "main"], server: next.servers[0], config: next) { id, row in
+                if row?.route == id && row?.ms == 25 { measured.insert(id) }
+            }
+            guard measured == ["direct", "main"] else { throw Failure("测速未按当前会话出口归属") }
+            await service.loseNextUpdate()
+            next.ttl = 300
+            do { try await active.apply(next); throw Failure("丢失响应后仍提交") } catch is DNSIssue {}
+            guard try files.read() == active.settings, active.settings.ttl == 0, await service.policy.ttl == 0 else {
+                throw Failure("设置回滚与内核不一致")
+            }
+        }
+        let fixture = SessionDNSFixture()
+        let saved = dns.settings
+        dns.observeTUNDNS { _, op, cursor in try await fixture.send(op, after: cursor) }
+        try await waitFor("TUN 统计未接入") { dns.canManageStatistics }
+        guard !dns.recording, dns.total == 8, dns.hits == 2, dns.size == 1,
+              dns.trend.first?.count == 8, dns.cacheHitRate != "—" else { throw Failure("TUN 统计不符") }
+        guard !dns.readOnly, !dns.canToggle else { throw Failure("TUN 编辑或电源状态错误") }
+        var edited = saved
+        edited.capacity = 128
+        edited.ttl = 150
+        edited.retention = 900
+        edited.servers[0].name = "Sample DNS"
+        edited.ipv6.toggle()
+        try await dns.apply(edited)
+        guard dns.settings == edited, await fixture.policy.ttl == 150 else { throw Failure("未热更新") }
+        await fixture.loseNextUpdate()
+        do { try await dns.apply(saved); throw Failure("未报告丢失的应答") } catch is DNSIssue {}
+        guard dns.settings == edited, await fixture.policy.ttl == 150 else { throw Failure("未恢复上次配置") }
+        try await dns.apply(saved)
+        dns.change { $0.record = true }
+        try await waitFor("TUN 开启记录失败") { dns.recording && dns.currentRecords.count == 1 }
+        guard dns.currentRecords.first?.failureTitle == String(localized: "TLS 证书验证失败", table: "DNS"),
+              dns.settings.record, !dns.readOnly else { throw Failure("未显示失败原因或未保存记录偏好") }
         for (appearance, width) in [(NSAppearance.Name.darkAqua, 574.0), (.aqua, 980.0)] {
             window.appearance = NSAppearance(named: appearance)
             page.rootView = DNSPage(model: dns, compact: width < 800)
@@ -405,7 +522,72 @@ private extension MenuSessionTests {
         window.setContentSize(.init(width: 610, height: 520))
         try await Task.sleep(for: .milliseconds(250))
         try capture(queries, "dns-queries")
+        window.setContentSize(.init(width: 1040, height: 700))
+        try await Task.sleep(for: .milliseconds(200))
+        try capture(queries, "dns-tun-detail")
+        let controls = NSHostingView(rootView: DNSEditor(model: dns, panel: .advanced("缓存与记录")).waylineTheme(.standard))
+        window.contentView = controls
+        window.setContentSize(controls.fittingSize)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await Task.sleep(for: .milliseconds(220))
+        try capture(controls, "dns-tun-cache")
+        let diagnostics = NSHostingView(rootView: DNSDiagnostics(model: dns, domain: "example.com", create: { _ in })
+            .waylineTheme(.standard))
+        window.contentView = diagnostics
+        window.setContentSize(diagnostics.fittingSize)
+        try await Task.sleep(for: .milliseconds(200))
+        try capture(diagnostics, "dns-tun-diagnostics")
+        let serverEditor = NSHostingView(rootView: DNSEditor(model: dns, panel: .server(dns.settings.servers[0])).waylineTheme(.standard))
+        window.contentView = serverEditor
+        window.setContentSize(serverEditor.fittingSize)
+        try await Task.sleep(for: .milliseconds(200))
+        try capture(serverEditor, "dns-tun-server")
+        guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1),
+              serverEditor.performKeyEquivalent(with: key) else { throw Failure("TUN 运行中无法使用保存快捷键") }
+        let vpn = NSHostingView(rootView: DNSEditor(model: dns, panel: .advanced("VPN 与局域网")).waylineTheme(.standard))
+        window.contentView = vpn
+        window.setContentSize(vpn.fittingSize)
+        try await Task.sleep(for: .milliseconds(200))
+        try capture(vpn, "dns-tun-vpn")
+        dns.clear()
+        try await waitFor("TUN 清空缓存错误") { dns.canManageStatistics && dns.size == 0 }
+        guard dns.currentRecords.count == 1, dns.total == 8 else { throw Failure("清空缓存影响查询统计") }
+        let frozen = NSHostingView(rootView: DNSPage(model: dns, compact: false, tab: "查询记录", paused: dns.currentRecords)
+            .background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = frozen
+        window.setContentSize(.init(width: 1040, height: 720))
+        func queryTable(_ view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews { if let table = queryTable(child) { return table } }
+            return nil
+        }
+        try await waitFor("TUN 暂停快照未显示") { queryTable(frozen)?.numberOfRows == 1 }
+        let beforeErase = dns.recordsRevision
+        dns.erase()
+        try await waitFor("TUN 清空记录失败") { dns.canManageStatistics && dns.currentRecords.isEmpty }
+        try await waitFor("TUN 暂停快照未清空") { queryTable(frozen)?.numberOfRows == 0 }
+        guard dns.recordsRevision != beforeErase, dns.hits == 2 else { throw Failure("暂停快照未失效") }
+        await fixture.failNextRead()
+        DNSChannel.wake()
+        try await waitFor("未反映 TUN 读取失败") { dns.unavailableStatistics }
+        guard dns.protection == .managedByTUN, dns.cacheHitRate == "—" else { throw Failure("读取失败影响接管") }
+        DNSChannel.wake()
+        try await waitFor("读取未恢复") { dns.canManageStatistics }
+        dns.change { $0.record = false }
+        try await waitFor("TUN 关闭记录失败") { dns.canManageStatistics && !dns.recording }
+        try await Task.sleep(for: .milliseconds(150))
+        try capture(frozen, "dns-tun-off")
+        await fixture.delayNextRead()
+        dns.change { $0.record = true }
+        try await Task.sleep(for: .milliseconds(50))
+        dns.stopTUNStatistics()
         local.simulateTUN(.off)
+        try await Task.sleep(for: .milliseconds(300))
+        guard dns.total == 0, !dns.hasStatistics, dns.settings == saved else { throw Failure("迟到结果回填") }
+        window.appearance = NSAppearance(named: .aqua)
+        print("PASS TUN DNS hot updates, rollback, statistics, persistent recording, errors, clear, erase and late responses")
         let original = dns.settings
         let advanced = NSHostingView(rootView: DNSEditor(model: dns, panel: .advanced("保护与解析")).waylineTheme(.standard))
         window.contentView = advanced

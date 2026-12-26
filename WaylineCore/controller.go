@@ -285,6 +285,26 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		w.WriteHeader(403)
 		return
 	}
+	if path == "/wayline/tun/dns/probe" && r.Method == http.MethodPost {
+		rt.probeTUNDNS(w, r)
+		return
+	}
+	if path == "/wayline/tun/dns/session" && r.Method == http.MethodPost {
+		var cmd tunDNSCommand
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		if decoder.Decode(&cmd) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		data, status := rt.tunDNSCommand(r.Context(), cmd)
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		// A slow reader must never hold the graph or resolver lock.
+		_ = json.NewEncoder(w).Encode(data)
+		return
+	}
 	if path == "/wayline/check" && r.Method == http.MethodPost {
 		rt.checkService(w, r)
 		return

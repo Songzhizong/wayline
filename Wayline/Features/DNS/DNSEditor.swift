@@ -22,6 +22,7 @@ struct DNSEditor: View {
     @ViewState var result = ""
     @ViewState private var testTask: Task<Void, Never>?
     private var testing: Bool { testTask != nil }
+    @ViewState private var saving = false
     @ViewState var example = ""
     var colors: WaylineTheme.Palette { theme.colors }
     var labels: [String:String] { Dictionary(uniqueKeysWithValues: draft.servers.map { ($0.id,$0.name + ($0.enabled ? "" : String(localized: "（已停用）", table: "DNS"))) }) }
@@ -80,7 +81,7 @@ struct DNSEditor: View {
     private var editor: some View {
         FrostDialog(size: .large,title: editorTitle,subtitle: model.readOnly ? model.restriction : subtitle,symbol: symbol,
                     leadingAction: resetAction,
-                    error: error,busy: testing,enabled: !model.readOnly,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
+                    error: error,busy: testing || saving,enabled: !model.readOnly,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {
             case .advanced: advanced
             case .policy: policy.disabled(model.readOnly)
@@ -125,6 +126,7 @@ struct DNSEditor: View {
 
     private func configuration() throws -> DNSSettings {
         var next = draft
+        next.record = model.settings.record // The recording switch commits independently.
         func upsert<T: Identifiable>(_ item: T, into items: inout [T]) {
             if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item }
             else { items.append(item) }
@@ -147,7 +149,13 @@ struct DNSEditor: View {
     }
 
     private func save() {
-        do { try model.save(configuration()); dismiss() } catch { self.error = error.localizedDescription }
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do { try await model.apply(configuration()); dismiss() }
+            catch { self.error = error.localizedDescription }
+        }
     }
 
     func segments(_ name: String,_ selection: Binding<String>,_ values: [String],_ labels: [String:String] = [:]) -> some View {

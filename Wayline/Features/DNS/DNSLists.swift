@@ -90,9 +90,9 @@ extension DNSPage {
     }
 
     @ViewBuilder func emptyQueries(size: WaylineFeedbackSize) -> some View {
-        if model.readOnly {
+        if model.unavailableStatistics {
             WaylineEmptyState(title: String(localized: "TUN 会话查询记录暂不可用", table: "DNS"), size: size)
-        } else if !settings.record {
+        } else if !model.recording {
             WaylineEmptyState(title: String(localized: "查询记录已关闭", table: "DNS"), detail: String(localized: "开启后，记录仅保存在内存中。", table: "DNS"), size: size) {
                 Button("缓存与记录") { panel = .advanced("缓存与记录") }
                     .buttonStyle(.waylineGhost).controlSize(.small)
@@ -103,7 +103,7 @@ extension DNSPage {
             }
         } else {
             WaylineEmptyState(title: String(localized: "暂无查询记录", table: "DNS"),
-                              detail: model.running ? String(localized: "经过 Wayline 的新查询会显示在这里。", table: "DNS") : String(localized: "开启 DNS 保护后，这里会显示经过 Wayline 的查询。", table: "DNS"),
+                              detail: model.running || model.hasStatistics ? String(localized: "经过 Wayline 的新查询会显示在这里。", table: "DNS") : String(localized: "开启 DNS 保护后，这里会显示经过 Wayline 的查询。", table: "DNS"),
                               size: size)
         }
     }
@@ -262,6 +262,14 @@ extension DNSRecord {
         case "系统网络": String(localized: "系统网络")
         default: String(localized: "指定出口", table: "DNS")
         }
+    }
+
+    var sourceLabel: String {
+        if hit { return String(localized: "缓存原始来源", table: "DNS") }
+        if failure != nil || status == "已保护" || status == "出口或服务器不可用" {
+            return String(localized: "最后尝试", table: "DNS")
+        }
+        return String(localized: "解析来源", table: "DNS")
     }
 
     var queryStatus: WaylineStatus {

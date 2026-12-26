@@ -59,7 +59,7 @@ extension DNSPage {
                              : AnyLayout(HStackLayout(spacing: m.small))
         return layout {
             HStack(spacing: m.small) {
-                searchField(String(localized: "搜索域名、IP 或来源", table: "DNS")).disabled(model.readOnly)
+                searchField(String(localized: "搜索域名、IP 或来源", table: "DNS")).disabled(model.unavailableStatistics)
                 if compact { queryActions(empty: records.isEmpty) }
             }
             HStack(spacing: m.small) {
@@ -68,13 +68,13 @@ extension DNSPage {
                 WaylinePicker(title: all, selection: $querySource, choices: [("", all)] + sources.map { ($0, $0) }, style: .compact)
                     .frame(width: 152)
                 Toggle(String(localized: "仅异常", table: "DNS"), isOn: $extra).waylineCheckbox(.compact)
-            }.disabled(model.readOnly).fixedSize()
+            }.disabled(model.unavailableStatistics).fixedSize()
             if !compact { queryActions(empty: records.isEmpty) }
         }
     }
 
     private func queryActions(empty: Bool) -> some View {
-        let recording = settings.record && model.hasStatistics
+        let recording = model.recording && model.hasStatistics
         let pause = paused == nil ? String(localized: "暂停显示", table: "DNS") : String(localized: "继续显示", table: "DNS")
         let toggle = showsQueryDetails ? String(localized: "隐藏查询详情", table: "DNS") : String(localized: "显示查询详情", table: "DNS")
         return HStack(spacing: m.small) {
@@ -92,7 +92,7 @@ extension DNSPage {
             Button(String(localized: "清空查询记录", table: "DNS"), systemImage: "trash") {
                 paused = nil
                 model.erase()
-            }.buttonStyle(.waylineIcon).help(String(localized: "清空查询记录", table: "DNS")).disabled(empty)
+            }.buttonStyle(.waylineIcon).help(String(localized: "清空查询记录", table: "DNS")).disabled(empty || !model.canManageStatistics)
             Button(toggle, systemImage: "sidebar.right") { showsQueryDetails.toggle() }
                 .buttonStyle(.waylineIcon).help(toggle).disabled(empty)
                 .keyboardShortcut("i", modifiers: [.option, .command])
@@ -117,6 +117,15 @@ extension DNSPage {
                         }
                     }
                     theme.listDivider
+                    if let failure = record.failureTitle {
+                        WaylineInfoRow(String(localized: "失败原因", table: "DNS"), value: failure, column: 100)
+                    }
+                    Text("解析路径", tableName: "DNS").font(f.label)
+                    WaylineInfoRow(String(localized: "命中策略", table: "DNS"), value: record.ruleTitle.isEmpty ? "—" : record.ruleTitle, column: 100)
+                    WaylineInfoRow(record.sourceLabel, value: record.sourceTitle.isEmpty ? "—" : record.sourceTitle, column: 100)
+                    WaylineInfoRow(String(localized: "解析协议", table: "DNS"), value: record.transport.isEmpty ? "—" : record.transport, column: 100)
+                    WaylineInfoRow(String(localized: "查询出口", table: "DNS"), value: record.routeTitle, column: 100)
+                    theme.listDivider
                     Text("返回地址", tableName: "DNS").font(f.label)
                     if record.address.isEmpty {
                         Text("无地址记录", tableName: "DNS").foregroundStyle(c.muted)
@@ -129,25 +138,21 @@ extension DNSPage {
                     WaylineInfoRow(String(localized: "时间"), value: record.queryTime, column: 100)
                     WaylineInfoRow(String(localized: "类型"), value: record.kind, column: 100)
                     WaylineInfoRow(String(localized: "耗时"), value: "\(record.ms) ms", column: 100)
-                    theme.listDivider
-                    Text("解析路径", tableName: "DNS").font(f.label)
-                    WaylineInfoRow(String(localized: "命中策略", table: "DNS"), value: record.ruleTitle.isEmpty ? "—" : record.ruleTitle, column: 100)
-                    WaylineInfoRow(String(localized: "解析来源", table: "DNS"), value: record.sourceTitle.isEmpty ? "—" : record.sourceTitle, column: 100)
-                    WaylineInfoRow(String(localized: "解析协议", table: "DNS"), value: record.transport.isEmpty ? "—" : record.transport, column: 100)
-                    WaylineInfoRow(String(localized: "查询出口", table: "DNS"), value: record.routeTitle, column: 100)
                 }
                 .textSelection(.enabled).padding(m.large)
             }.id(record.id)
-            VStack(spacing: m.small) {
-                Button { diagnose(record.name) } label: {
-                    Label(String(localized: "诊断此域名", table: "DNS"), systemImage: "waveform.path.ecg")
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.waylineGhost).background(c.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: m.buttonRadius))
-                Button { panel = .rule(newRule(record.name)) } label: {
-                    Label(String(localized: "创建分域规则", table: "DNS"), systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.waylineSecondary)
-            }.controlSize(.regular).padding(m.large)
+            if !model.readOnly {
+                VStack(spacing: m.small) {
+                    Button { diagnose(record.name) } label: {
+                        Label(String(localized: "诊断此域名", table: "DNS"), systemImage: "waveform.path.ecg")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.waylineGhost).background(c.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: m.buttonRadius))
+                    Button { panel = .rule(newRule(record.name)) } label: {
+                        Label(String(localized: "创建分域规则", table: "DNS"), systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.waylineSecondary)
+                }.controlSize(.regular).padding(m.large)
+            }
         }
     }
 

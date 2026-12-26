@@ -517,3 +517,255 @@ func TestDailyTUNDNSPolicyLifetime(t *testing.T) {
 		t.Fatal("policy replacement under an unchanged graph was missed")
 	}
 }
+
+func TestTUNDNSStatistics(t *testing.T) {
+	dnsTestDirectory(t)
+	rt := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rt.ready.Store(true)
+	rt.advanceTUNGraph()
+	defer rt.unmountDaily()
+	activateTestDNS(t, rt)
+	e := dailyResolver.current.Load().policy.Load()
+	// Exercise the installed resolver with real loopback DNS, including fallback.
+	entered, release := make(chan struct{}), make(chan struct{})
+	bad := dnsPolicyServer(t, "primary", func(q *dns.Msg) *dns.Msg {
+		return new(dns.Msg).SetRcode(q, dns.RcodeRefused)
+	})
+	good := dnsPolicyServer(t, "fallback", func(q *dns.Msg) *dns.Msg {
+		if q.Question[0].Name == "slow.example.org." {
+			close(entered)
+			<-release
+		}
+		return fixedDNS(q, []string{"192.0.2.12"}, 60)
+	})
+	cfg := *e.cfg
+	cfg.Plaintext, cfg.Cache, cfg.Capacity = true, true, 32
+	cfg.Servers = []dnsServer{bad, good}
+	cfg.Primary, cfg.Fallback = []string{bad.ID}, good.ID
+	cfg.Rules = []dnsRule{{Enabled: true, Name: "sample", Kind: "exact", Domains: "error.example.org", Server: bad.ID}}
+	e.install(&cfg)
+	rt.daily.settings = &cfg
+	cmd := tunDNSCommand{Session: rt.tunSession, Version: rt.dnsLinks.version}
+	run := func(op string) tunDNSStats {
+		t.Helper()
+		cmd.Op = op
+		cmd.Config = nil
+		if op == "on" || op == "off" {
+			next := cfg
+			next.Record = op == "on"
+			cmd.Config = &next
+			cmd.Revision++
+			cmd.Op = "update"
+		}
+		data, status := rt.tunDNSCommand(t.Context(), cmd)
+		if status != 200 || !data.OK {
+			t.Fatalf("command %s: %d", op, status)
+		}
+		return data
+	}
+	query := func(label string) int {
+		return e.answer(new(dns.Msg).SetQuestion(label+".example.org.", dns.TypeA), "rule").Rcode
+	}
+	if query("first") != 0 || run("stats").Count != 1 || run("stats").Cursor != 0 {
+		t.Fatal("default privacy or total")
+	}
+	run("on")
+	if query("first") != 0 || query("error") != dns.RcodeServerFailure {
+		t.Fatal("lookup")
+	}
+	first := run("stats")
+	if first.Hits != 1 || first.Count != 3 || first.Cursor != 2 || first.Size != 1 || len(first.Records) != 2 || len(run("stats").Records) != 2 {
+		t.Fatal("missing cache hit, count or lost-response replay")
+	}
+	hit, failure := first.Records[0], first.Records[1]
+	if !hit.Hit || hit.Source != good.Name || hit.Rule != "默认策略" || hit.Transport != "UDP" ||
+		failure.Rule != "sample" || failure.Source != bad.Name || failure.Failure != "rcode" || failure.FailureCode != 5 || failure.Probe != nil {
+		t.Fatal("incorrect source, rule or sanitized failure")
+	}
+	cmd.After = first.Cursor
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, status := rt.tunDNSCommand(ctx, cmd); status != 409 {
+		t.Fatal("cancelled command")
+	}
+	stale := cmd
+	stale.Op = "clear"
+	stale.Version = "old"
+	if _, status := rt.tunDNSCommand(t.Context(), stale); status != 409 || run("stats").Size != 1 {
+		t.Fatal("stale clear")
+	}
+	if query("first") != 0 {
+		t.Fatal("cache")
+	}
+	clear := run("clear")
+	if clear.Size != 0 || clear.Count != 4 || clear.Hits != 2 || len(clear.Records) != 1 || !clear.Records[0].Hit {
+		t.Fatal("cache clear damaged history")
+	}
+	cmd.After = clear.Cursor
+	done := make(chan int, 1)
+	go func() { done <- query("slow") }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("loopback query missing")
+	}
+	run("erase")
+	close(release)
+	if <-done != 0 {
+		t.Fatal("erase cancelled DNS")
+	}
+	if data := run("stats"); data.Size != 1 || data.Count != 5 || len(data.Records) != 0 {
+		t.Fatal("late history, or cache erased")
+	}
+	query("slow")
+	if data := run("off"); data.Recording || len(data.Records) != 0 {
+		t.Fatal("retained history")
+	}
+	query("slow")
+	if len(run("stats").Records) != 0 {
+		t.Fatal("recording while disabled")
+	}
+	run("on")
+	for range 515 {
+		query("slow")
+	}
+	if data := run("stats"); len(data.Records) != 512 || data.Cursor != cmd.After+516 {
+		t.Fatal("history bound or cursor drift")
+	}
+	rt.retireTUNGraph()
+	rt.advanceTUNGraph()
+	rt.dnsLinks.version = "next"
+	if _, status := rt.tunDNSCommand(t.Context(), cmd); status != 409 {
+		t.Fatal("accepted stale operation")
+	}
+	cmd.Version = "next"
+	cmd.After = 0
+	if rt.installTUNDNS(tunDNSPolicy{Session: cmd.Session, Version: cmd.Version, Config: &dnsConfig{}, Network: &dnsNetwork{}, Routes: map[string]string{}}) != 204 {
+		t.Fatal("reload")
+	}
+	if data := run("stats"); !data.Recording || data.Count != 0 || data.Cursor != 0 {
+		t.Fatal("graph rotation")
+	}
+}
+
+type blockedDNSWriter struct {
+	*httptest.ResponseRecorder
+	started, release chan struct{}
+}
+
+func (w blockedDNSWriter) Write(b []byte) (int, error) {
+	close(w.started)
+	<-w.release
+	return w.ResponseRecorder.Write(b)
+}
+
+func TestTUNDNSBlockedStatsDoesNotHoldGraph(t *testing.T) {
+	dnsTestDirectory(t)
+	rt := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rt.ready.Store(true)
+	rt.advanceTUNGraph()
+	defer rt.unmountDaily()
+	activateTestDNS(t, rt, "sample")
+	writer := blockedDNSWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+	req := httptest.NewRequest(http.MethodPost, "/wayline/tun/dns/session", strings.NewReader(`{"session":"`+rt.tunSession+`","version":"v-test","op":"stats"}`))
+	done := make(chan struct{})
+	go func() { defer close(done); rt.handle(nil, writer, req) }()
+	defer func() { close(writer.release); <-done }()
+	select {
+	case <-writer.started:
+	case <-time.After(time.Second):
+		t.Fatal("no stats")
+	}
+	if !rt.gate.TryLock() {
+		t.Fatal("blocked stats prevented teardown")
+	}
+	defer rt.gate.Unlock()
+	e := dailyResolver.current.Load().policy.Load()
+	if r := e.answer(new(dns.Msg).SetQuestion("sample.example.org.", dns.TypeA), "rule"); r.Rcode != 0 {
+		t.Fatal("blocked DNS")
+	}
+	rt.retireTUNGraph()
+}
+
+func TestTUNDNSHotPolicyAndProbes(t *testing.T) {
+	dnsTestDirectory(t)
+	rt := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rt.ready.Store(true)
+	rt.advanceTUNGraph()
+	defer rt.unmountDaily()
+	activateTestDNS(t, rt, "first")
+	session := dailyResolver.current.Load()
+	original := session.policy.Load()
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := dnsPolicyServer(t, "primary", func(q *dns.Msg) *dns.Msg {
+		if q.Question[0].Name == "pending.example.org." {
+			close(entered)
+			<-release
+		}
+		return fixedDNS(q, []string{"192.0.2.25"}, 120)
+	})
+	defer close(release)
+	cfg := dnsConfig{Servers: []dnsServer{server}, Primary: []string{server.ID}, Plaintext: true, Cache: true, Capacity: 32, TTL: 30, Record: true,
+		Rules: []dnsRule{{Enabled: true, Name: "sample", Kind: "exact", Domains: "FIRST.example.org", Server: server.ID}}}
+	cmd := tunDNSCommand{Session: rt.tunSession, Version: rt.dnsLinks.version, Revision: 1, Config: &cfg, Op: "update"}
+	if _, status := rt.tunDNSCommand(t.Context(), cmd); status != 200 || original.cfg.currentVersion() || original.pending.Err() == nil {
+		t.Fatal("old resolver survived")
+	}
+	e := session.policy.Load()
+	q := new(dns.Msg).SetQuestion("first.example.org.", dns.TypeA)
+	if got := e.answer(q, "rule"); ttlOf(got) != 30 || answerIPs(got)[0] != "192.0.2.25" {
+		t.Fatal("rule or ttl not applied")
+	}
+	e.answer(q, "rule")
+	if e.hits != 1 || e.entries[0].Rule != "sample" {
+		t.Fatal("hot rule and cache")
+	}
+	invalid := cfg
+	invalid.Capacity = 0
+	cmd.Revision, cmd.Config = 2, &invalid
+	if _, status := rt.tunDNSCommand(t.Context(), cmd); status != 400 || session.policy.Load() != e || rt.daily.revision != 1 {
+		t.Fatal("invalid edit affected live state")
+	}
+	probe := func(name string, serial int) int {
+		payload := fmt.Sprintf(`{"session":%q,"version":%q,"revision":%d,"query":{"op":"probe","domain":%q,"kind":"A","tests":[{"id":"policy"}]}}`, cmd.Session, cmd.Version, serial, name)
+		w := httptest.NewRecorder()
+		rt.handle(nil, w, httptest.NewRequest("POST", "/wayline/tun/dns/probe", strings.NewReader(payload)))
+		if w.Code == 200 && name == "private.example.org" && !strings.Contains(w.Body.String(), "内网保护") {
+			return 0
+		}
+		return w.Code
+	}
+	done := make(chan int, 1)
+	go func() { done <- probe("pending.example.org", 1) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe did not use installed policy")
+	}
+	next := cfg
+	next.Cache = false
+	next.Hosts = []dnsHost{{Enabled: true, Name: "first.example.org", Addresses: "192.0.2.33"}}
+	next.Protected = "private.example.org"
+	cmd.Config = &next
+	if _, status := rt.tunDNSCommand(t.Context(), cmd); status != 200 {
+		t.Fatal("update blocked")
+	}
+	select {
+	case status := <-done:
+		if status != 409 {
+			t.Fatal("retired probe accepted")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe did not cancel")
+	}
+	if probe("private.example.org", 2) != 200 || probe("first.example.org", 1) != 409 {
+		t.Fatal("protected or stale probe")
+	}
+	latest := session.policy.Load()
+	if latest.queries != 2 || latest.hits != 1 || len(latest.entries) != 2 || len(latest.cache) != 0 {
+		t.Fatal("probe counted or session lost")
+	}
+	if got := latest.answer(q, "rule"); len(answerIPs(got)) != 1 || answerIPs(got)[0] != "192.0.2.33" {
+		t.Fatal("new Hosts did not override old rule")
+	}
+}

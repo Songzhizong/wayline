@@ -35,9 +35,9 @@ extension DNSModel {
     func measure(_ ids: Set<String>, server: DNSServer, config: DNSSettings,
                  receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Void) async throws {
         guard !preview else { throw DNSIssue(String(localized: "模拟模式未接管网络，无法执行真实查询。", table: "DNS")) }
-        try requireIndependentProbe()
-        let state = try snapshot()
-        let saved = settings
+        let state = try probeNetwork()
+        let context = probeContext
+        let probe = tunMode ? tunProbe : nil
         let config = try measurementSettings(config, network: state)
         guard local?.measurementReady != false else { throw DNSIssue(String(localized: "出口不可用")) }
         let live = routeSnapshot
@@ -46,25 +46,38 @@ extension DNSModel {
         let extra = DNSOutlet.independent(ids.subtracting(live.names.keys), in: overview?.configurations ?? [])
         let loaded = ids.subtracting(extra)
         let current: @MainActor @Sendable () -> Bool = {
-            !Task.isCancelled && !self.readOnly && self.settings == saved &&
+            !Task.isCancelled && !self.readOnly && self.probeContext == context &&
                 self.local?.measurementReady != false && self.routeSnapshot == live &&
                 self.overview?.generation == generation && self.local?.networkRevision == network &&
-                (try? self.snapshot()) == state
+                (try? self.probeNetwork()) == state
         }
         let deliver: @MainActor @Sendable (String, DNSRecord?) -> Bool = { id, row in
             guard current() else { return false }
             receive(id, row)
             return true
         }
+        let measurement = DNSMeasurement(liveRoutes: live, protectedCore: protectedCore)
         if !loaded.isEmpty {
-            await DNSMeasurement(liveRoutes: live, protectedCore: protectedCore).run(loaded.sorted(), server: server, config: config, network: state, receive: deliver)
+            let liveProbe: DNSMeasurement.Probe? = probe.map { send in
+                { @Sendable _, request in try await send(live, context.revision, request, nil) }
+            }
+            await measurement.run(loaded.sorted(), server: server, config: config, network: state, probe: liveProbe, receive: deliver)
         }
         try Task.checkCancellation()
         guard current() else { return }
         if !extra.isEmpty {
             guard let local else { throw DNSIssue(String(localized: "出口不可用")) }
-            let input = try await local.measurementInput(extra)
+            let input = try await local.measurementInput(extra, forTUNDNS: probe != nil)
             guard current() else { return }
+            if let probe {
+                let adapters = try await Task.detached { try DNSMeasurement.compiledProxies(input, ids: extra) }.value
+                guard current() else { return }
+                await measurement.run(extra.sorted(), server: server, config: config, network: state, probe: { id, request in
+                    guard let adapter = adapters[id] else { throw DNSOutletUnavailable() }
+                    return try await probe(live, context.revision, request, adapter)
+                }, receive: deliver)
+                return
+            }
             let session = try await makeDNSMeasurement(input)
             if current() {
                 await session.run(extra.sorted(), server: server, config: config, network: state, receive: deliver)

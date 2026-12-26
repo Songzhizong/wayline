@@ -55,7 +55,12 @@ public struct DNSProbeAttempt: Decodable, Sendable {
     }
 
     public var failureTitle: String {
+        Self.failureTitle(failure, code: code, stage: stage)
+    }
+
+    static func failureTitle(_ failure: String, code: Int, stage: String) -> String {
         let step = switch stage {
+        case "query": String(localized: "DNS 查询", table: "DNS")
         case "tcp": String(localized: "TCP 连接", table: "DNS")
         case "proxy": String(localized: "代理拨号", table: "DNS")
         case "tls": String(localized: "TLS 握手", table: "DNS")

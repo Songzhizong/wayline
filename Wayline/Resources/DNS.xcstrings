@@ -2176,19 +2176,19 @@
         }
       }
     },
-    "保留系统分域及搜索域。手动地址只用于上述后缀，且路由必须经过隧道。断开或解析失败时阻止查询，不回退到公共 DNS。" : {
+    "保留系统分域和搜索域。手动地址仅在独立保护下通过 VPN 使用。TUN 收到受保护的查询时会阻止外发，不回退到公共 DNS。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System split DNS and search domains stay in place. Manual servers apply only to these suffixes over the tunnel. Failed queries never fall back to public DNS."
+            "value" : "System split DNS and search domains stay in place. Only standalone protection uses manual servers over a VPN. TUN blocks protected queries instead of falling back to public DNS."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保留系统分域及搜索域。手动地址只用于上述后缀，且路由必须经过隧道。断开或解析失败时阻止查询，不回退到公共 DNS。"
+            "value" : "保留系统分域和搜索域。手动地址仅在独立保护下通过 VPN 使用。TUN 收到受保护的查询时会阻止外发，不回退到公共 DNS。"
           }
         }
       }
@@ -2928,7 +2928,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld entries used"
+            "value" : "%lld in use"
           }
         },
         "zh-Hans" : {
@@ -5376,7 +5376,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld queries recorded. Up to 2,000 entries are kept in memory. Stopping protection, turning off recording, or quitting clears them."
+            "value" : "Recorded queries · %lld. Up to 2,000 entries are kept in memory. Stopping protection, turning off recording, or quitting clears them."
           }
         },
         "zh-Hans" : {
@@ -5489,19 +5489,19 @@
         }
       }
     },
-    "关闭 TUN 后可编辑 DNS 设置、测速和诊断。" : {
+    "正在同步 TUN 的 DNS 设置，请稍后重试。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn off TUN to edit DNS settings, test servers, or run diagnostics."
+            "value" : "Syncing TUN DNS settings. Try again shortly."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭 TUN 后可编辑 DNS 设置、测速和诊断。"
+            "value" : "正在同步 TUN 的 DNS 设置，请稍后重试。"
           }
         }
       }
@@ -5774,6 +5774,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制返回地址"
+          }
+        }
+      }
+    },
+    "DNS 查询" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS query"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 查询"
+          }
+        }
+      }
+    },
+    "失败原因" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failure Reason"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败原因"
+          }
+        }
+      }
+    },
+    "缓存原始来源" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cached From"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存原始来源"
+          }
+        }
+      }
+    },
+    "最后尝试" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Attempt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最后尝试"
+          }
+        }
+      }
+    },
+    "开关立即保存，适用于所有接管方式。关闭后清除查询记录。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved immediately for all modes. Turning recording off clears query history."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开关立即保存，适用于所有接管方式。关闭后清除查询记录。"
+          }
+        }
+      }
+    },
+    "无法确认 DNS 操作是否完成，请检查当前会话后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not confirm the DNS operation. Check the current session and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认 DNS 操作是否完成，请检查当前会话后重试。"
           }
         }
       }

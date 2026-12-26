@@ -185,6 +185,15 @@ final class LocalProxy {
                     }
                 }
             }
+            dns.observeTUNDNS(probe: { [weak self] paths, revision, query, proxy in
+                guard let self else { throw CancellationError() }
+                try await self.verifyTUNNetwork()
+                let result = try await tunBridge.probeTUNDNS(grant.id, routes: paths, revision: revision, query: query, proxy: proxy)
+                try await self.verifyTUNNetwork()
+                return result
+            }) { paths, operation, cursor in
+                try await tunBridge.tunDNS(grant.id, routes: paths, operation: operation, after: cursor)
+            }
         } catch {
             throw await rollbackTUNStartup(grant.id, error: error)
         }
@@ -236,6 +245,7 @@ final class LocalProxy {
             await capture?.endTUN()
             return
         }
+        dns?.stopTUNStatistics()
         tunHeartbeat?.cancel()
         tunHeartbeat = nil
         // Cancellation of an in-flight activation must not cancel shutdown.
@@ -356,8 +366,8 @@ final class LocalProxy {
         return try await make(input, aliases)
     }
 
-    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil) async throws -> RuntimeConfiguration {
-        guard let model, !tearingDown, !usingTUN else { throw RuntimeFailure.unavailable }
+    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil, forTUNDNS: Bool = false) async throws -> RuntimeConfiguration {
+        guard let model, !tearingDown, usingTUN == forTUNDNS else { throw RuntimeFailure.unavailable }
         let stamp = model.generation
         let library = model.personal.value, personal = model.personal.catalog
         let route = model.global, active = model.current, sources = model.configurations
@@ -376,7 +386,7 @@ final class LocalProxy {
             docs[id] = try await self.sources.document(for: item, cacheForEditing: false)
         }
         try Task.checkCancellation()
-        guard stamp == model.generation, !usingTUN else { throw CancellationError() }
+        guard stamp == model.generation, usingTUN == forTUNDNS else { throw CancellationError() }
         return RuntimeConfiguration(configuration: plan, documents: docs, library: library,
                                     settings: settings, target: .localOnly)
     }
@@ -650,7 +660,7 @@ final class LocalProxy {
 
     // Adding our own utun changes the path revision. Recheck the actual
     // resolver bindings against the mounted profile, even during a settings edit.
-    private func verifyTUNNetwork() throws {
+    func verifyTUNNetwork() throws {
         if let tunInvalidation { throw tunInvalidation }
         guard let tunNetwork else { throw TUNStartupFailure.verify }
         do {

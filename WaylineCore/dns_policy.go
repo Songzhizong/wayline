@@ -47,6 +47,8 @@ type dnsConfig struct {
 	Canary                                                                         string
 }
 type dnsEntry struct {
+	Failure                                                     string     `json:",omitempty"`
+	FailureCode                                                 int        `json:",omitempty"`
 	standalone                                                  bool       // smart foreign policy selected while disconnected
 	Probe                                                       *dnsReport `json:",omitempty"`
 	BuiltinRule                                                 bool       `json:",omitempty"`
@@ -61,14 +63,16 @@ type dnsCached struct {
 	entry  dnsEntry
 }
 type dnsEngine struct {
-	pending       *dnsBatch
-	canary        string
-	mu            sync.Mutex
-	cfg           *dnsConfig
-	entries       []dnsEntry
-	cache         map[string]dnsCached
-	hits, queries int
-	gate          chan struct{}
+	recording           bool
+	recordEpoch, cursor uint64
+	pending             *dnsBatch
+	canary              string
+	mu                  sync.Mutex
+	cfg                 *dnsConfig
+	entries             []dnsEntry
+	cache               map[string]dnsCached
+	hits, queries       int
+	gate                chan struct{}
 }
 
 func inZone(name, zone string) bool {
@@ -218,12 +222,18 @@ func (c *dnsConfig) pick(id, route string) (dnsServer, bool) {
 	}
 	return dnsServer{}, false
 }
-func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report *dnsReport) (*dns.Msg, dnsServer) {
+
+type dnsOutcome struct {
+	dnsServer
+	failure dnsFailure
+}
+
+func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report *dnsReport) (*dns.Msg, dnsOutcome) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
 		msg   *dns.Msg
-		s     dnsServer
+		s     dnsOutcome
 		index int
 	}
 	// A graph may appear while a bootstrap or failed attempt is in flight.
@@ -235,12 +245,12 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report 
 		s, ok := c.pick(id, p.route)
 		if !ok {
 			probe.finish(probe.begin(s, "proxy"), dnsFailure{kind: "route"})
-			return result{s: s}
+			return result{s: dnsOutcome{s, dnsFailure{kind: "route"}}}
 		}
-		r, _ := c.exchangeIfCurrent(ctx, q, s, probe, current)
-		return result{msg: r, s: s}
+		r, err := c.exchangeIfCurrent(ctx, q, s, probe, current)
+		return result{msg: r, s: dnsOutcome{s, classifyDNSFailure(err)}}
 	}
-	var last dnsServer
+	var last dnsOutcome
 	if c.Parallel && len(p.ids) > 1 && len(p.ids) <= 8 {
 		results := make(chan result, len(p.ids))
 		var probes [8]*dnsReport
@@ -281,6 +291,7 @@ func (c *dnsConfig) upstream(ctx context.Context, q *dns.Msg, p dnsPlan, report 
 				last = v.s
 			case <-ctx.Done():
 				interrupt(ctx.Err())
+				last.failure = classifyDNSFailure(ctx.Err())
 				return nil, last
 			}
 		}
@@ -333,6 +344,7 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 		e.Source = "专用 DNS"
 		e.Route = "系统网络"
 		e.Transport = "UDP/TCP"
+		var last error = dnsFailure{kind: "private"}
 		if len(ips) == 0 {
 			e.Probe.finish(e.Probe.begin(dnsServer{Route: "system"}, "response"), dnsFailure{kind: "private"})
 		}
@@ -358,7 +370,9 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 			if err == nil {
 				return r
 			}
+			last = err
 		}
+		e.Failure = classifyDNSFailure(last).kind
 		e.Status = "已保护"
 		return nil
 	}
@@ -386,7 +400,13 @@ func (c *dnsConfig) resolve(ctx context.Context, q *dns.Msg, name, role string, 
 	e.Source = s.Name
 	e.Transport = s.Transport
 	e.Route = s.Route
-	if r == nil && (s.Name == "" || e.Probe.routeUnavailable()) {
+	if r == nil {
+		e.Failure, e.FailureCode = s.failure.kind, s.failure.code
+		if ctx.Err() != nil {
+			e.Failure = classifyDNSFailure(ctx.Err()).kind
+		}
+	}
+	if r == nil && (s.Name == "" || e.Failure == "route" || e.Probe.routeUnavailable()) {
 		e.Status = "出口或服务器不可用"
 	}
 	return r
@@ -428,6 +448,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	e.mu.Lock()
 	c := e.cfg
 	pending := e.pending
+	epoch := e.recordEpoch
 	if c != nil && !c.egress.current() {
 		e.mu.Unlock()
 		return fail
@@ -503,9 +524,11 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 		cp.Extra = nil
 		e.cache[key] = dnsCached{start, cp, entry}
 	}
-	if c.Record {
+	if e.recording && epoch == e.recordEpoch {
+		e.cursor++
 		e.entries = append(e.entries, entry)
 		if len(e.entries) > 512 {
+			e.entries[0] = dnsEntry{}
 			e.entries = e.entries[1:]
 		}
 	}

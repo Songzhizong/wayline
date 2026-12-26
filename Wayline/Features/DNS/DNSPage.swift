@@ -81,13 +81,18 @@ struct DNSPage: View {
         if model.preview { WaylineNotice(String(localized: "模拟模式 · 未接管网络，配置仅在本次预览中有效。", table: "DNS"), kind: .info) }
         if model.readOnly {
             WaylineNotice(model.restriction, kind: model.protection == .uncertain ? .error : .info)
-        } else if let error = model.protectionError {
+        } else if model.tunMode, let hint = model.resumeHint {
+            WaylineNotice(hint, kind: .info)
+        } else if !model.tunMode, let error = model.protectionError {
             WaylineNotice(error, kind: .error) {
                 if model.recoveryRequested && !model.switchedOn && !model.busy {
                     Button(String(localized: "取消自动恢复", table: "DNS"), action: model.cancelRecovery)
                         .buttonStyle(.waylineSecondary)
                 }
             }
+        }
+        if model.operationFailed {
+            WaylineNotice(model.operationFailureMessage, kind: .error).dismissible { model.operationFailed = false }
         }
         if let notice = model.notice, !model.readOnly {
             WaylineNotice(notice.message, kind: .error).dismissible {
@@ -172,7 +177,7 @@ struct DNSPage: View {
             model.clearMeasurementNotice()
             paused = nil
         }
-        .onChange(of: settings.record) { _, on in if !on { paused = nil } }
+        .onChange(of: model.recordsRevision) { _, _ in paused = nil; requestedQuery = nil; querySource = "" }
         .sheet(item: $panel) { item in
             if case .diagnostics(let name) = item {
                 DNSDiagnostics(model: model, domain: name) { rule in panel = .rule(rule) }
