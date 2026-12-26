@@ -13,12 +13,12 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Platform | macOS 登录项服务、只读网络服务及网卡列表、GitHub 发布版本查询，由 AppEnvironment 注入 |
 | Wayline/Navigation | 主窗口、侧边栏、窗口级选择状态 |
 | Wayline/Features/MenuBar | 原生 NSStatusItem 和 NSMenu，使用矢量模板图标，与主窗口共享 AppSession |
-| Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览卡片使用固定布局 |
+| Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览中排随窗口宽度重排，订阅与配置卡片按来源数量显示详情或列表 |
 | Wayline/Features/Connections | 原生连接表格、筛选与分流详情。OverviewModel 共享 ConnectionStore，正式运行从 RuntimeSession 发布连接快照，预览注入 WaylineMock 的 MockConnections，模拟记录仅存于内存 |
 | Wayline/Features/Logs | 会话日志、筛选工具栏和底部详情。AppSession 接收本地事件，正式会话接入内核状态事件和经过凭据过滤的 Mihomo 日志，预览注入模拟连接，WaylineApplication 的 LogJournal 维护有界缓冲和筛选分组，ApplicationLog、LogChanges 和 LogRecord 定义事件、变更分类和历史游标。LogDisk 合并写入并串行调度，WaylinePersistence 的 ApplicationLogs 实现匿名化、轮换和分页回读 |
 | Wayline/Features/DNS | [DNS 管理](dns.md)的五个分页、诊断与编辑弹窗。DNSModel 协调 DNSFiles、DNSProcess 和系统服务租约，WaylineCore 的 `dns` 子命令负责实际查询。 |
 | Wayline/Features/Settings | [设置中心](settings-center.md)的七个页面和设置项搜索定位。AppSession 持有本地代理、网络接管和内核编辑器。CaptureEditor 统一校验和保存共用绕过、系统代理与 TUN 参数。AppEnvironment 注入 SettingsFiles |
-| Wayline/Features/Subscriptions | Frost 配置列表、默认节点来源与成员编辑器、详情、空状态、订阅表单、本地文件导入、资源列表与 YAML 编辑器。SubscriptionStore 负责浏览、编辑和更新调度，ConfigurationLinks 保存关联，ConfigurationCatalog 提供静态预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
+| Wayline/Features/Subscriptions | 配置卡片、最近更新、资源列表与右侧详情、默认节点来源与成员编辑器、空状态、订阅表单、本地文件导入与 YAML 编辑器。SubscriptionStore 负责浏览、编辑、更新调度与汇总记录，ConfigurationLinks 保存关联，ConfigurationCatalog 提供资源计数和静态预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
 | Wayline/Features/Proxies | 代理页配置切换、策略组分栏、收藏排序及窄窗口选择 |
 | Wayline/Features/Rules | 个人规则导航、条件详情、Frost 编辑弹窗与出口选择。PersonalRuleModel 管理规则保存、出口检查与后台覆盖分析，PersonalModel 协调个人资源和规则的一致快照，WaylineDomain 的 PersonalRule 定义匹配条件，WaylineApplication 的 RulePlan 描述个人规则与默认分流 |
 | Wayline/Features/Nodes | 当前组成员网格与列表、筛选、详情、[节点延迟测速](local-runtime.md#节点延迟测速)和原节点收藏。正式运行通过 Mihomo 测速，隔离预览使用模拟数据 |

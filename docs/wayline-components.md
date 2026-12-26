@@ -140,4 +140,4 @@
 | 已加载出口 | [OutletPicker](../Wayline/SharedUI/Routing/OutletPicker.swift) | 服务检测、DNS 查询共用菜单与当前值，按出口 ID 读取地区 |
 | 节点与延迟 | [MemberIdentity、MemberLabel](../Wayline/SharedUI/Network/MemberIdentity.swift)、[MemberDelay](../Wayline/SharedUI/Network/MemberDelay.swift) | 在[功能层](../Wayline/Features/Nodes/MemberPresentation.swift)解析地区和测速状态。菜单与紧凑行沿用同一名称和地区。组内快捷切换用 `displayMembers`，排序只作用于展示 |
 | 出口选择行 | [ExitOption](../Wayline/SharedUI/Routing/ExitOption.swift) | 全局和规则选择器共用。传入原名、地区、选中及不可用状态，按需显示协议与已有延迟。由调用方保存实际出口 |
-| 跨页面业务展示 | [ProfileArtwork、UsageBar](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)、[ExitFlag](../Wayline/SharedUI/Network/ExitFlag.swift)、[ServerRegionIcon](../Wayline/SharedUI/Network/ServerRegionIcon.swift)、[ConnectionIcon](../Wayline/Features/Connections/ConnectionTable.swift) | 调用前检查业务值和选择语义，避免只凭外形替换 |
+| 跨页面业务展示 | [ProfileArtwork、SubscriptionUsageRing](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)、[ExitFlag](../Wayline/SharedUI/Network/ExitFlag.swift)、[ServerRegionIcon](../Wayline/SharedUI/Network/ServerRegionIcon.swift)、[ConnectionIcon](../Wayline/Features/Connections/ConnectionTable.swift) | 调用前检查业务值和选择语义，避免只凭外形替换 |

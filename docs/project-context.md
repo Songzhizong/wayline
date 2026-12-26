@@ -18,13 +18,15 @@ Wayline 是面向个人使用的 macOS 原生代理与分流客户端，支持 m
 | [配置与个人资源](configuration-and-proxies.md) | 订阅和本地配置共用来源列表，最多一份当前配置。浏览与启用分离。订阅覆写按原始资源键的 UTF-8 字节移除。支持覆写、跨来源成员、个人服务器、双跳链、个人组与有序个人规则。个人规则独立存储和修订，旧个人库自动拆分，备份仍按完整关联恢复。失效的指定出口不能静默改成直连。集合改名或筛选的[单词语义](mihomo-native-integration.md)无法确认时，安装前拒绝候选。 |
 | [本地代理](local-runtime.md) | HTTP、SOCKS5、Mixed 仅监听 IPv4 回环。启用认证时只转发 TCP。兼容配置可重载，涉及自动组、集合、子规则等变化时按兼容性检查受控重启。 |
 | [系统代理](system-proxy.md) | 管理员授权的独立 Helper 负责系统变更与恢复。本地代理可独立运行，停止接管默认保留本地服务。冷启动默认[恢复上次正常退出时的状态](settings-center.md#代理启动策略)，首次启动保持停止。服务已就绪和网络已接管分别判断。 |
-| [基础 TUN](tun-plan.md) | Debug 和 Release 的手动开关已接入[服务托管与原生 Listener](architecture.md#tun-接管方向)。本地代理、系统代理和 TUN 共用一个主内核，系统代理和 TUN 独立开关。首版仅支持 IPv4 与会话 DNS。[正式版单机验证](research/tun-validation.md)覆盖接管切换、显式 TCP 连续性、UDP 往返和 53 端口劫持。Proxifier 共存时曾拒绝 TCP DNS，退出后该项通过。针对[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)导致的 HTTPS 失败，已启用原生系统 DNS 登记，实机复验仍是首版阻塞项。[第一阶段](tun-plan.md#首版验收)仍需补验出口、配置切换、恢复和升级。 |
-| [DNS 管理](dns.md) | 默认关闭，独立启停。可仅供 Wayline 使用，或通过匹配的系统服务保护整个系统。支持分域、Hosts、查询记录、测速和诊断。独立 DNS 尚未接纳新出口版本时，内核拒绝依赖该结果的规则请求，跟随智能策略的直连域名也不能沿用离线默认解析，握手后发送查询前再次核验。 |
+| [基础 TUN](tun-plan.md) | Debug 和 Release 的手动开关已接入[服务托管与原生 Listener](architecture.md#tun-接管方向)。本地代理、系统代理、TUN 和会话 DNS 共用一个主内核，系统代理和 TUN 独立开关。默认通过 Mihomo 原生接管 IPv4 和 IPv6，会话 DNS 仍需物理 IPv4 出口。[双栈托管内核实测](research/tun-validation.md#双栈托管内核实测)已通过两轮真实 utun 收发与恢复。[正式版单机验证](research/tun-validation.md)覆盖接管切换、显式 TCP 连续性、UDP 往返和 53 端口劫持。Proxifier 共存时曾拒绝 TCP DNS，退出后该项通过。针对[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)导致的 HTTPS 失败，已启用原生系统 DNS 登记，[隔离域名的系统查询](research/tun-validation.md#精简检查后与-proxifier-共存复验)通过，公网复验仍是首版阻塞项。[第一阶段](tun-plan.md#首版验收)仍需补验出口、配置切换、恢复和升级。 |
+| [DNS 管理](dns.md) | 首次默认关闭，可从 DNS 页或菜单栏独立启停。开启后在重启和重连时按本机记录的范围恢复。开启 TUN 时自动暂停此前的独立保护，主动关闭 TUN 后按原范围恢复，真实切换空档待实测。可仅供 Wayline 使用，或通过匹配的系统服务保护整个系统。支持分域、Hosts、查询记录、测速和诊断。独立 DNS 尚未接纳新出口版本时，内核拒绝依赖该结果的规则请求，跟随智能策略的直连域名也不能沿用离线默认解析，握手后发送查询前再次核验。 |
 | [监测与诊断](configuration-and-proxies.md#连接诊断) | 概览、代理页和菜单栏共享选择。运行时提供连接快照、流量、日志、[服务可用性](local-runtime.md#服务可用性)和[节点测速](local-runtime.md#节点延迟测速)。连接历史默认不落盘。 |
 | [设置与数据](settings-center.md) | 界面语言默认跟随系统，可在通用设置选择简体中文或英文，重启应用生效。窗口状态、设置草稿和运行状态分别管理。[数据备份](settings-center.md)默认全选，支持 ZIP、可选密码、换机恢复及合并或覆盖。旧版设置 JSON 通过「从备份恢复」读取。开发版与正式版隔离数据，敏感业务文件明文保存并限制为当前用户读写。仅授权的一次性迁移可读取旧钥匙串条目。见[存储约定](development.md#业务数据与迁移)。 |
 | [分发与更新](distribution.md) | 开发版默认构建本机架构，正式版按架构分发 DMG。维护者可[本地签名打包和覆盖安装](distribution.md#本地自用-dmg)，沿用已安装版的更新基准。支持手动检查和可选自动更新。使用自签名，未经 Apple 公证。[托管发布](distribution.md#运行发布)支持推送版本标签触发和手动重试。0.1.6 已通过云端构建，优先载入版本说明的草稿流程待云端验证。原创内容采用 [GPL-3.0-only](../LICENSE)。 |
 
 ## 已确定但未实现
+
+[DNS 保护与 TUN 统一方案](dns.md#dns-保护与-tun-统一方案)已采纳。TUN 会话的统计与清理尚未接入。进度见 [TUN 开发计划](tun-plan.md#dns-统一工作)。
 
 实验入口仅在 Debug 构建中开放，自定义路由尚未开放。签名开发版已通过[单目标运行时验证](research/README.md#tun-应用运行时单目标验证)和[双目标事务验证](research/README.md#tun-双目标实机验证)。IPv4 默认接管已接入[现有方案短时验收入口](research/README.md#tun-现有方案运行时验证)，尚未在本机写入半区路由。设计上，路由排除发生在接管前，入站后的普通直连偏好排在个人规则之后。保留系统代理与 Proxifier 的组合用法，不要求完全替代 Proxifier。见[接管范围与 DNS](settings-center.md#接管范围与-dns)。
 

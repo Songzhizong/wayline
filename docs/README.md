@@ -11,7 +11,7 @@
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
-| 解析策略、分域和查询记录 | [DNS 管理](dns.md) | [诊断详情](dns.md#诊断详情) |
+| 解析策略、分域和查询记录 | [DNS 管理](dns.md) | [DNS 保护与 TUN 统一方案](dns.md#dns-保护与-tun-统一方案) · [诊断详情](dns.md#诊断详情) |
 | 偏好、认证、启动策略与日志 | [设置中心](settings-center.md) | [异常恢复](settings-center.md#异常恢复与退出保护) |
 | 构建、签名、本地化与数据目录 | [开发指南](development.md) | [应用验收清单](acceptance.md) · [运行测试](../Tests/Runtime/README.md) |
 | 打包、安装与在线更新 | [分发说明](distribution.md) | [Helper 升级核对](distribution.md#helper-升级核对) |
@@ -38,12 +38,12 @@
 
 [设计稿目录](design/)按[设计稿管理约定](../AGENTS.md#设计稿管理)维护。采纳设计稿不代表功能已上线。
 
-- 概览与菜单栏包括[概览](design/overview.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)和[菜单栏](design/menubar.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
-- [连接列表详细模式](design/connections.jpg)展示双行信息和按应用分组的汇总。
-- 配置来源包括[配置来源页](design/subscriptions.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
-- 代理包括[代理页](design/proxies.jpg)、[节点](design/nodes.jpg)、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)、[服务器](design/proxy-servers.jpg)、[代理链列表](design/proxy-chains.jpg)和[代理链编辑与中转排序](design/proxy-chain.jpg)。
-- 个人规则包括[个人规则列表与详情](design/rules-list.jpg)和[规则编辑](design/personal-rule-editor.jpg)。
+- 概览与菜单栏包括[概览](design/overview.jpg)、[概览单配置](design/overview-single.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
+- [连接列表详细模式](design/connections.jpg)展示应用名旁的连接数、无常驻底色的分组行和缩进的双行明细。另见[规则操作入口](design/connections-rule-menu.jpg)、[从连接创建规则](design/connections-create-rule.jpg)、[加入已有规则](design/connections-add-to-rule.jpg)和[拦截目标](design/connections-block-target.jpg)。
+- 配置来源包括[顶栏与卡片标题](design/subscriptions-toolbar.jpg)、[单配置卡片](design/subscriptions-single.jpg)、[多配置卡片与最近更新](design/subscriptions.jpg)、[当前配置高亮](design/subscriptions-active.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
+- 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)、[服务器](design/proxy-servers.jpg)、[代理链列表](design/proxy-chains.jpg)和[代理链编辑与中转排序](design/proxy-chain.jpg)。
+- 个人规则包括[个人规则列表与详情](design/rules-list.jpg)、[规则编辑](design/personal-rule-editor.jpg)和[拦截名单](design/rules-blocklist.jpg)。
 - DNS 页面和编辑器
-  - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，可切换至[服务器](design/dns-servers.jpg)、[分域规则](design/dns-rules.jpg)、[Hosts](design/dns-hosts.jpg)和[查询记录](design/dns-queries.jpg)，顶栏提供[诊断弹窗](design/dns-diagnostics.jpg)。
+  - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，对比返回地址、DNS 耗时和所选来源的连接详情。
   - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口](design/dns-outlet-picker.jpg)。
   - 高级设置包含[保护与解析](design/dns-advanced-protection.jpg)、[VPN 与局域网](design/dns-advanced-vpn.jpg)、[缓存与记录](design/dns-advanced-cache.jpg)和 [TUN 与 Fake-IP](design/dns-advanced-tun.jpg)。

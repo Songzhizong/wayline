@@ -46,7 +46,7 @@ Under **Proxies → My Proxies**, add your own servers or reference individual n
   <img src="docs/screenshots/en/chain.webp" width="680" alt="The chain editor uses a relay from Example Profile A and an exit from Example Profile B">
 </p>
 
-The two hops can come from different subscriptions. You can also use a subscription node as the relay and your own server as the exit. Choose a test URL for each chain to measure end-to-end response time. When available, Wayline also shows how long it took to establish each hop.
+The two hops can come from different subscriptions. You can also use a subscription node as the relay and your own server as the exit. Choose a test URL for each chain to measure end-to-end response time. When available, Wayline also shows how long it took to establish each hop. With a fixed exit, you can choose several relays across profiles and switch between them by priority or end-to-end latency.
 
 ### Add your proxies to an existing subscription group
 
@@ -60,7 +60,7 @@ You can also add individual nodes from another subscription, exclude specific me
 
 ## Check where your traffic goes
 
-- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a personal rule from a connection to prefill the app, destination, and port when available.
+- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a personal rule, add an app or destination to an existing rule, or block a destination. Choose an exact domain, a wildcard at any supported level, or the domain and all its subdomains. You can clear the built-in blocklist at any time. An empty list blocks nothing.
 - **Test a service.** Check a site from the overview to see which stage of a request took the most time or where it failed.
 - **Manage DNS independently.** Apply DNS settings to Wayline alone or to the whole Mac. Route queries by domain, use encrypted DNS, manage host mappings, and compare results in the query log and diagnostics. Switching profiles leaves your DNS policy intact.
 
@@ -87,9 +87,12 @@ Use the menu bar to switch profiles and nodes or toggle individual rules. When m
 
 Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable automatic updates. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
 
+**If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, first choose **Settings → Advanced → Prepare to update…** in the old version.
+
 ## Scope and privacy
 
-- **TUN capture is still in development.** Personal rules apply only to traffic that reaches Wayline. App conditions also require an identifiable source process. For apps that ignore the system proxy, configure a local proxy port directly if the app supports it.
+- **TUN mode (preview).** For apps that ignore the system proxy, specify a local proxy port or authorize the system service and try [TUN](docs/system-proxy.md#基础-tun). Use TUN on its own or alongside the system proxy. Start with one network, automatic interface selection and default settings. A physical IPv4 connection is required. Wayline pauses standalone DNS protection while TUN is active and tries to restore it when you turn TUN off. See [DNS limitations](docs/dns.md#tun-会话与独立保护) in Simplified Chinese.
+- **Personal rules** apply only to traffic that reaches Wayline. App conditions also require an identifiable source process.
 - **Local plaintext storage.** Wayline stores subscription URLs, configurations, and proxy credentials in local plaintext files. Release builds use `~/Library/Application Support/Wayline/` and development builds use `Local/` inside the checkout. Keep these directories out of bug reports and shared archives.
 
 ## Build from source
