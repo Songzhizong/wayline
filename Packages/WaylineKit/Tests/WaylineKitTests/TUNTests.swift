@@ -46,13 +46,13 @@ import Synchronization
     editor.draft.ipv6 = .disabled
     editor.draft.strictRoute = true
     editor.excluded = "192.168.0.0/16"
-    store.update { $0.systemProxy.socks = true }
+    store.update { $0.systemProxy.socks = false }
     editor.save()
     let reopened = try files.loadSettings()
     #expect(!editor.changed)
     #expect(reopened.tun == editor.draft)
     #expect(reopened.tun.mtu == 1400)
-    #expect(reopened.systemProxy.socks)
+    #expect(!reopened.systemProxy.socks)
     #expect(reopened.captureMode == "系统代理")
     editor.load(TUNSettings())
     editor.save()

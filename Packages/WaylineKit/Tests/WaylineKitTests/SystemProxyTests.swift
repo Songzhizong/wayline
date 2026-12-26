@@ -29,7 +29,7 @@ import WaylinePersistence
     editor.draft.serviceIDs = ["gone"]
     #expect(editor.issue != nil)
     editor.draft.serviceIDs = ["a"]
-    editor.draft.socks = true
+    editor.draft.socks = false
     editor.draft.reapplyOnChange = false
     editor.draft.conflictPolicy = .relinquish
     capture.text = "invalid URL"
@@ -44,6 +44,7 @@ import WaylinePersistence
     #expect(saved.captureMode == "系统代理")
     #expect(saved.bypass.bypassList == ["example.org"])
     #expect(saved.systemProxy == editor.draft)
+    #expect(!saved.systemProxy.socks)
     editor.load(SystemProxySettings())
     capture.save()
     #expect(try files.loadSettings().systemProxy == SystemProxySettings())
@@ -55,9 +56,10 @@ import WaylinePersistence
     ports.mixedPort.enabled = false
     #expect(system.issue(ports: ports) != nil)
     ports.httpPort.enabled = true
+    #expect(system.issue(ports: ports) != nil)
+    system.socks = false
     #expect(system.issue(ports: ports) == nil)
     system.socks = true
-    #expect(system.issue(ports: ports) != nil)
     ports.socksPort.enabled = true
     #expect(system.issue(ports: ports) == nil)
     system.socks = false

@@ -15,7 +15,6 @@ import WaylineSystemProxy
 
     @Test func liveEndpointsAndAuthentication() throws {
         var settings = AppSettings()
-        settings.systemProxy.socks = true
         var plan = try ProxyPlan(settings: settings, live: settings.proxy)
         #expect(plan.http == 7890 && plan.https == 7890 && plan.socks == 7890)
         #expect(plan.simple && plan.exceptions.contains("10.0.0.0/8"))

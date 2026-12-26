@@ -97,6 +97,7 @@ private struct ScratchSettings {
     store.update {
         $0.proxy.mixedPort.enabled = false
         $0.proxy.httpPort.enabled = true
+        $0.systemProxy.socks = false
     }
     let before = try Data(contentsOf: disk.url)
     let drafts = SettingsDrafts(store: store, services: { [] }, interfaces: { [] })

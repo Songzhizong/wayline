@@ -90,6 +90,7 @@ private struct RepairFixture {
         $0.proxy.socksPort.port = 99999
         $0.systemProxy.http = false
         $0.systemProxy.https = false
+        $0.systemProxy.socks = false
         $0.systemProxy.automatic = false
         $0.bypass.bypassList = ["bad entry"]
     }
@@ -116,6 +117,7 @@ private struct RepairFixture {
         $0.proxy.keepRunningWhenDisabled = false
         $0.systemProxy.http = false
         $0.systemProxy.https = false
+        $0.systemProxy.socks = false
     }
     defer { disk.remove() }
     let store = SettingsStore(repository: disk.files)

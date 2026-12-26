@@ -4,7 +4,7 @@ public struct SystemProxySettings: Codable, Equatable, Sendable {
     public enum ConflictPolicy: String, Codable, Sendable { case notify, relinquish }
     public var http = true
     public var https = true
-    public var socks = false
+    public var socks = true
     public var automatic = true
     public var serviceIDs: [String] = []
     public var reapplyOnChange = true

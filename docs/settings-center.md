@@ -125,7 +125,7 @@ Proxifier 可使用已有的回环 SOCKS5 或混合端口。按当前生效的�
 ### 端口和系统代理协议
 
 - [本地代理](../Wayline/Features/Settings/ProxySettingsView.swift)定义服务入口。混合端口默认启用 7890，HTTP 和 SOCKS5 独立端口默认关闭，预填 7891 和 7892。独立端口按需展开。校验 1–65535 和启用端口间的重复值，并[检查本机 TCP 端口](#端口占用检测)。
-- [系统代理](../Wayline/Features/Settings/SystemProxySettingsView.swift)选择 macOS 使用的协议。HTTP 与 HTTPS 共用 HTTP 地址，SOCKS5 使用 SOCKS 地址。独立端口优先，未启用时回退至混合端口。默认选择 HTTP 和 HTTPS。手动选中的网络服务按服务 ID 保存。
+- [系统代理](../Wayline/Features/Settings/SystemProxySettingsView.swift)默认选择 HTTP、HTTPS 和 SOCKS5。HTTP 与 HTTPS 共用 HTTP 地址，SOCKS5 使用 SOCKS 地址。独立端口优先，未启用时回退至混合端口。手动选中的网络服务按服务 ID 保存。
 - [SettingsStore](../Packages/WaylineKit/Sources/WaylineApplication/SettingsStore.swift) 在切到系统代理或启动系统代理时检查已保存端口。缺少端口时由[主窗口](../Wayline/Navigation/MainWindow.swift)请求确认。允许取消或进入本地代理管理，有本地草稿时需先处理草稿。确认启用后才保存混合端口并继续原操作。取消应保留原选择和端口配置。
 - 系统代理运行或正在启动时，不能保存会使其缺少所需端口的配置。开启保留本地服务或允许局域网连接时，至少要配置一个启用的端口。
 - 复制地址和单行终端命令取自校验通过的本地草稿，不含认证信息。本机代理地址和终端命令使用回环地址，局域网代理使用选中的 IPv4 地址。复制成功不代表端口已监听。

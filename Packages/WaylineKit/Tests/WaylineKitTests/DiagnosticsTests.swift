@@ -63,6 +63,7 @@ private extension DiagnosticInput {
     store.update {
         $0.proxy.mixedPort.enabled = false
         $0.proxy.httpPort.enabled = true
+        $0.systemProxy.socks = false
     }
     let drafts = editors(store)
     drafts.proxy.http.enabled = false
