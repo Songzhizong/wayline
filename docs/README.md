@@ -7,6 +7,7 @@
 | 需要了解 | 主要文档 | 相关入口 |
 | --- | --- | --- |
 | 产品边界、分流顺序和权限 | [整体架构](architecture.md) | [两层分流](architecture.md#两层分流) |
+| 逐项查看产品想法与待讨论问题 | [特色功能构想](feature-ideas.md) | [六项主要构想](feature-ideas.md#六项主要构想) · [十项日常功能](feature-ideas.md#十项日常功能) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
