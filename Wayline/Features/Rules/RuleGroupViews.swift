@@ -1,4 +1,5 @@
 import SwiftUI
+import WaylinePersistence
 import WaylineDomain
 
 struct RuleGroupEditor: View {
@@ -25,6 +26,25 @@ struct RuleGroupEditor: View {
                     headerAccessory: AnyView(Toggle("启用", isOn: $group.enabled).waylineSwitch(.compact)),
                     error: error, busy: saving || model.personal.busy, shortcut: .submitAndSave,
                     cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
+            if !editing && request.rule.members.isEmpty {
+                Menu(String(localized: "使用预置组", table: "Rules")) {
+                    ForEach((try? PersonalFiles.presets()) ?? [], id: \.name) { preset in
+                        Button(preset.title) {
+                            do {
+                                var next = group
+                                next.name = preset.title
+                                next.exit = next.exit ?? .unassigned
+                                next.members = []
+                                try next.appendServices(preset.services.map(\.id), from: model.personal.value.services)
+                                group = next
+                            } catch { self.error = sourceMessage(error) }
+                        }
+                    }
+                }.fixedSize()
+            }
+            if !editing && !group.members.isEmpty {
+                Text(group.members.map(\.name).joined(separator: " · ")).foregroundStyle(.secondary)
+            }
             WaylineFormField(title: String(localized: "名称"), inline: true) {
                 WaylineTextField(title: String(localized: "名称"), text: $group.name, prompt: String(localized: "规则组名称", table: "Rules"))
             }
@@ -69,6 +89,7 @@ struct RuleGroupDetail<Actions: View>: View {
     let edit: () -> Void
     let choose: (PersonalRule.Exit) -> Void
     let add: () -> Void
+    let services: () -> Void
     let select: (UUID) -> Void
     @ViewBuilder let actions: () -> Actions
 
@@ -104,6 +125,8 @@ struct RuleGroupDetail<Actions: View>: View {
                     Text("组内规则", tableName: "Rules").font(theme.fonts.section)
                     WaylineCountBadge(group.memberCount, inline: true)
                     Spacer()
+                    Button(String(localized: "添加服务", table: "Rules"), systemImage: "square.stack.3d.up", action: services)
+                        .buttonStyle(.waylineGhost)
                     Button(String(localized: "添加到组", table: "Rules"), systemImage: "plus", action: add)
                         .buttonStyle(.waylineGhost)
                 }.padding(.top, theme.metrics.small)
@@ -139,7 +162,9 @@ struct RuleGroupDetail<Actions: View>: View {
         if !member.applications.isEmpty {
             parts.append(member.applications.map { ($0.value as NSString).lastPathComponent }.joined(separator: ", "))
         }
-        if let address = member.addresses.first {
+        if member.hasServices {
+            parts.append(member.serviceSummary(model.personal.value.services))
+        } else if let address = member.addresses.first {
             parts.append(member.addresses.count == 1 ? address : member.addressCountTitle)
         }
         if !member.ports.isEmpty { parts.append(member.ports) }

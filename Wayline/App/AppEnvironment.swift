@@ -162,8 +162,24 @@ struct AppEnvironment: Sendable {
                 return try library.replacingRules([web, local, exception] + library.rules)
             }
         }
+        if CommandLine.arguments.contains("-PreviewServiceLibrary") {
+            environment.previewLibrary = {
+                let catalog = try PersonalFiles.bundledServices()
+                let groups = try PersonalFiles.presets().map { preset in
+                    var group = PersonalRule()
+                    group.name = preset.title
+                    group.exit = .unassigned
+                    group.members = []
+                    try group.appendServices(preset.services.map(\.id), from: catalog)
+                    return group
+                }
+                return try PersonalLibrary().binding(catalog).replacingRules(groups)
+            }
+        }
         if CommandLine.arguments.contains("-OpenConnections") {
-            environment.previewLibrary = MockConnections.previewLibrary
+            if !CommandLine.arguments.contains("-PreviewServiceLibrary") {
+                environment.previewLibrary = MockConnections.previewLibrary
+            }
             environment.makeConnections = { MockConnections(preview: true) }
         }
         if CommandLine.arguments.contains("-PreviewSourceLibrary") {

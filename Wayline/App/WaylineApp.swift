@@ -81,6 +81,9 @@ final class AppSession {
             overview.local = local
             if let bridge = environment.tunBridge {
                 local.connectTUN(bridge, dns: dns)
+                if let files = environment.personalFiles {
+                    overview.serviceLibrary = ServiceLibraryModel(files: files, bridge: bridge, model: overview)
+                }
             }
             let makeMeasurement = environment.makeMeasurement
             overview.nodes.prepare = { [weak local] nodes, test in
@@ -343,6 +346,14 @@ struct WaylineApp: App {
         }
     }
 
+    private var compactPreview: Bool {
+        #if DEBUG
+        session.overview.local == nil && CommandLine.arguments.contains("-PreviewServiceLibrary")
+        #else
+        false
+        #endif
+    }
+
     private var launchSilently: Bool {
         session.installation?.presenting != true && session.startup.silentLaunch && initialPage == .overview
     }
@@ -356,7 +367,7 @@ struct WaylineApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultLaunchBehavior(launchSilently ? .suppressed : .presented)
         .restorationBehavior(launchSilently ? .disabled : .automatic)
-        .defaultSize(width: 1180, height: 770)
+        .defaultSize(width: compactPreview ? 900 : 1180, height: compactPreview ? 560 : 770)
         .onChange(of: session.navigation.reopen, initial: true) { _, requested in
             guard requested else { return }
             session.navigation.reopen = false

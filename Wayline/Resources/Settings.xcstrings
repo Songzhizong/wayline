@@ -525,6 +525,23 @@
         }
       }
     },
+    "1 天" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 天"
+          }
+        }
+      }
+    },
     "%lld 天" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1513,7 +1530,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last inspection"
+            "value" : "Last checked"
           }
         },
         "zh-Hans" : {

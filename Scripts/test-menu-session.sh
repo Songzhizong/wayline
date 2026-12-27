@@ -91,7 +91,7 @@ SWIFT
         Wayline/Features/MenuBar/WaylineMenu.swift)
             cat "$file" Tests/MenuSessionTests.swift Tests/DNSHandoffTests.swift Tests/SoftwareUpdateTests.swift Tests/ServerSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
         Wayline/Features/Overview/OverviewModel.swift)
-            sed '/let output = try await Task.detached/i\
+            sed '/let rules = ruleCache/i\
             Self.testCompositionCount += 1
 ' "$file" > "$work/OverviewModel.swift"
             printf '\nextension OverviewModel { static var testCompositionCount = 0 }\n' >> "$work/OverviewModel.swift" ;;
@@ -168,10 +168,12 @@ xcrun swiftc -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayl
     "${sources[@]}" "$work"/*.swift "${objects[@]}" -o "$work/MenuSessionTests"
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
 cp "$work"/Wayline/Resources/Service-*.svg "$work/"
+cp -R "$work/Wayline/Resources/Routing" "$work/"
 cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
 if [[ "${1:-}" == --overview || "${1:-}" == --dns-handoff || "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYLINE_CAPTURE_PREVIEW:-}" ]]; then
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
+    cp -R "$work/Routing" "$app/Resources/"
     if [[ "${1:-}" == --overview || "${1:-}" == --server-checks ]]; then
         cp "$work"/Service-*.svg "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"
     elif [[ -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
@@ -218,6 +220,8 @@ if [[ "${1:-}" == --local-runtime ]]; then
     cp -R .build/Wayline.app "$app"
     cp "$work/MenuSessionTests" "$app/Contents/MacOS/Wayline"
     plutil -replace CFBundleIdentifier -string local.wayline.runtime-test "$app/Contents/Info.plist"
+    # Sign an offline service update with a disposable key trusted only by this copy.
+    python3 -B Tests/ServiceCandidate.py "$work" "$app/Contents/Resources/Routing"
     leaf="$(python3 -I Scripts/signing.py)"
     codesign --force --timestamp=none --sign "$leaf" "$app"
     python3 -I Tests/LocalApp.py "$app/Contents/MacOS/Wayline"

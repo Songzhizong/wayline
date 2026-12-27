@@ -1,4 +1,7 @@
 
+import WaylineBridgeMihomo
+import WaylinePersistence
+
 // Optional real-engine session in a disposable, locally signed app bundle.
 private extension MenuSessionTests {
     static func ruleDiagnostic() async throws {
@@ -74,7 +77,61 @@ private extension MenuSessionTests {
         print("PASS rejected profile retains verified DNS primary, stop withdraws it")
     }
 
+    static func serviceCandidate(_ port: Int) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let services = root.appending(path: "Services")
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        let app = Bundle.main.bundleURL
+        try FileManager.default.copyItem(at: app.deletingLastPathComponent().appending(path: "pending.json"),
+                                         to: services.appending(path: "pending.json"))
+        // Never contact the upstream endpoint with a test key.
+        try JSONEncoder().encode(Date()).write(to: services.appending(path: "checked"))
+        let files = PersonalFiles(directory: root.appending(path: "Data"))
+        var row = PersonalRule()
+        row.name = "示例规则"
+        row.serviceIDs = ["openai"]
+        row.exit = .reject
+        let user = try files.load().0.replacingRules([row])
+        let digest = try files.save(user, expected: nil)
+        let bridge = MihomoBridge(executable: app.appending(path: "Contents/Helpers/WaylineCore"),
+                                  expectedSHA256: try Data(contentsOf: app.appending(path: "Contents/Resources/Core.sha256")),
+                                  lockDirectory: root)
+        var environment = AppEnvironment.localTest
+        environment.personalFiles = files
+        environment.tunBridge = bridge
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("候选读取或初始组合失败") { model.effective != nil && model.serviceLibrary?.pending == true }
+        let stamp = model.generation
+        guard let local = model.local, model.settings.update({
+            $0.kernel.automaticServices = false
+            $0.kernel.serviceIntervalDays = .daily
+        }), model.isCurrent(stamp, store: session.subscriptions) else { throw Failure("检查间隔改变了当前配置") }
+        let missing = try JSONDecoder().decode(RoutingServices.self, from: Data(#"{"version":1,"entries":{}}"#.utf8))
+        do {
+            try await local.preflight(user.binding(missing), generation: stamp, using: bridge)
+            throw Failure("缺失服务的候选通过了预检")
+        } catch ConfigurationComposer.Issue.personal(1) {}
+        guard model.personal.value.services.official == user.services.official,
+              model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预检失败后有效版本已变化") }
+        model.settings.startLocal()
+        try await waitFor("服务候选启动超时") { model.power.phase == .localOnly || model.power.phase == .failed }
+        let active = local.status != nil && model.settings.activeCapture == nil
+        model.settings.stopPower()
+        await model.power.waitUntilStopped()
+        let (saved, unchanged) = try files.load()
+        guard active, unchanged == digest, saved.ruleSet.revision == user.ruleSet.revision,
+              saved.services.official != user.services.official, model.serviceLibrary?.pending == false,
+              model.effective?.serviceRevision == saved.services.revision,
+              saved.rules.first?.serviceAddresses == ["+.example.org"] else { throw Failure("候选生效或版本绑定失败") }
+        print("PASS signed service candidate, preflight rejection, local-only startup and persisted effective revision")
+    }
+
     static func localApp() async throws {
+        if CommandLine.arguments.contains("--service-candidate"), let port = Int(CommandLine.arguments.last ?? "") {
+            return try await serviceCandidate(port)
+        }
         if CommandLine.arguments.contains("--check-bind") {
             let session = AppSession(environment: .localTest)
             let model = session.overview

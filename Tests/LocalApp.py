@@ -105,3 +105,5 @@ with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as targ
                         '-AppleLanguages', f'({language})'], timeout=60, check=True)
     subprocess.run([sys.argv[1], '--configuration-burst', str(address[1]), str(website.server_port)],
                    timeout=120, check=True)
+
+subprocess.run([sys.argv[1], '--local-runtime', '--service-candidate', str(address[1])], timeout=60, check=True)

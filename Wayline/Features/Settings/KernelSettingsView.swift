@@ -340,6 +340,7 @@ struct KernelSettingsView: View {
                         .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(geo?.updating == true).disabled(geo == nil).fixedSize()
                 }.padding(.top, theme.metrics.medium)
             }.task { await geo?.refresh() }
+            serviceSettings
             if legacy || address {
                 WaylineSettingsSection(String(localized: "旧版自定义地址", table: "Settings"), icon: SettingsIcon.address) {
                     database("GeoIP", .geoIP, $editor.draft.geo.geoIP).setting(.geoIP)
@@ -348,6 +349,39 @@ struct KernelSettingsView: View {
                     database("ASN", .asn, $editor.draft.geo.asn).setting(.asn)
                     note(String(localized: "这些地址仅保留为旧版偏好。在线更新使用 MetaCubeX。", table: "Settings"))
                 }
+            }
+        }
+    }
+
+    private var serviceSettings: some View {
+        let service = model.serviceLibrary
+        let current = model.personal.value.services
+        return WaylineSettingsSection(String(localized: "服务库", table: "Rules"), icon: SettingsIcon.geoIP) {
+            WaylineSettingsRow(title: String(localized: "数据版本", table: "Settings")) {
+                Text(current.official?.uuidString ?? "—").textSelection(.enabled).font(theme.fonts.compactBody)
+            }
+            if !current.restored.isEmpty { note(String(localized: "部分服务来自备份", table: "Rules")) }
+            WaylineSettingsRow(title: String(localized: "上次检查", table: "Settings")) {
+                Text(service?.checked?.formatted(date: .abbreviated, time: .shortened) ?? "—")
+            }
+            toggle(String(localized: "自动更新"), Binding(get: { editor.draft.automaticServices ?? true },
+                                                      set: { editor.draft.automaticServices = $0 ? nil : false }))
+            WaylineSettingsRow(title: String(localized: "更新间隔")) {
+                WaylinePicker(title: String(localized: "更新间隔"),
+                              selection: Binding(get: { editor.draft.serviceIntervalDays ?? .weekly },
+                                                 set: { editor.draft.serviceIntervalDays = $0 == .weekly ? nil : $0 }),
+                              choices: KernelSettings.ServiceInterval.allCases.map {
+                                  ($0, $0 == .daily ? String(localized: "1 天", table: "Settings")
+                                       : String(localized: "\($0.rawValue) 天", table: "Settings"))
+                              }, style: .compact)
+            }.disabled(editor.draft.automaticServices == false)
+            HStack {
+                if let message = service?.message { note(message) }
+                else if service?.pending == true { note(String(localized: "新版本将在下次启动代理时生效。", table: "Rules")) }
+                Spacer()
+                Button(String(localized: "检查更新", table: "Settings")) {
+                    Task { await service?.check(manual: true) }
+                }.buttonStyle(.waylineSecondary).waylineLoading(service?.checking == true).disabled(service == nil)
             }
         }
     }

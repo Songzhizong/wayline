@@ -4,6 +4,7 @@ resources="$1"
 out="$2"
 work="$3"
 mkdir -p "$out/Resources"
+cp -R "$resources/Routing" "$out/Resources/"
 if catalog_tool="$(xcrun --find xcstringstool 2>/dev/null)"; then
     for catalog in "$resources"/*.xcstrings; do
         "$catalog_tool" compile --output-directory "$out/Resources" "$catalog"

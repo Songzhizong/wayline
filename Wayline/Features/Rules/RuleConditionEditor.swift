@@ -7,6 +7,12 @@ struct RuleConditionRequest: Identifiable {
     let revision: UUID
     let condition: RuleCondition
     let draft: PersonalRule
+
+    func updating(_ draft: PersonalRule, in library: PersonalLibrary) throws -> PersonalRule {
+        guard library.ruleSet.revision == revision,
+              let current = library.editableRules.rule(id: rule.id) else { throw SourceIssue.stale }
+        return try condition.replacing(in: current, with: draft)
+    }
 }
 
 struct RuleConditionEditor: View {
@@ -34,8 +40,11 @@ struct RuleConditionEditor: View {
             switch request.condition {
             case .application:
                 RuleApplicationField(lookup: model.ruleApplications, rule: $draft, entry: $entry, error: $error, height: 112)
-            case .address:
-                RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org", text: $addresses)
+            case .address, .exclusion:
+                if case .exclusion = request.condition {
+                    Text("IP 排除仅在连接已有目标 IP 时生效。要从服务范围中排除某个域名，请直接添加该域名。", tableName: "Rules")
+                }
+                RuleTextField(title: request.condition.title, hint: "example.org; *.example.org", text: $addresses)
                     .frame(height: 124)
                 Text("支持域名、IP 和网段。多项用分号或换行分隔。", tableName: "Rules").foregroundStyle(.secondary)
             }
@@ -50,12 +59,11 @@ struct RuleConditionEditor: View {
                     error = entry.pending.isEmpty ? String(localized: "请核对应用和通配范围，确认后再次保存。", table: "Rules") : String(localized: "请处理未确定的应用。", table: "Rules")
                     return
                 }
-            case .address:
+            case .address, .exclusion:
                 draft.addresses = PersonalRule.values(addresses)
             }
-            let updated = try request.condition.replacing(in: request.rule, with: draft)
             var rows = model.personal.value.editableRules
-            guard rows.rule(id: request.rule.id) == request.rule else { throw SourceIssue.stale }
+            let updated = try request.updating(draft, in: model.personal.value)
             guard !updated.enabled || !model.outlet(updated.exit).invalid else {
                 error = String(localized: "请先修复失效出口或停用规则。", table: "Rules")
                 return

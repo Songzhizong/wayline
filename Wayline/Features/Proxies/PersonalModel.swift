@@ -170,7 +170,7 @@ final class PersonalModel {
             do {
                 let files = files
                 let result = try await Task.detached {
-                    let (value, digest) = try files?.load() ?? (preview(), nil)
+                    let (value, digest) = try files?.load() ?? (preview().binding(PersonalFiles.bundledServices()), nil)
                     return (value, digest, try PersonalEditor.document(value))
                 }.value
                 install(result.0, result.1, result.2)
@@ -276,6 +276,13 @@ final class PersonalModel {
     @ObservationIgnored var logEvent: ((ApplicationEvent, UUID?, UUID, LogReason?) -> Void)?
     private func emit(_ event: ApplicationEvent, _ resource: UUID?, operation: UUID = UUID(), error: Error? = nil) {
         logEvent?(event, resource, operation, error.map(LogReason.classify))
+    }
+
+    func activate(_ candidate: ServiceUpdates.Candidate, from updates: ServiceUpdates) throws {
+        guard !busy, failure == nil, document != nil else { throw SourceIssue.stale }
+        try updates.activate(candidate, expected: digest)
+        value = value.binding(candidate.services)
+        ruleModel.install(value.ruleSet, sources: sources)
     }
 
     func saveRules(_ rows: [PersonalRule], revision: UUID) async throws {

@@ -16,6 +16,11 @@ struct RulesView: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
     @ViewState private var showHelp = false
+    private struct LibraryRequest: Identifiable {
+        let id = UUID()
+        var group: UUID?
+    }
+    @ViewState private var libraryRequest: LibraryRequest?
     @ViewState private var sheet: RuleSheet?
     @ViewState private var clearing: PersonalRule?
     @ViewState private var expanded = Set<UUID>()
@@ -55,7 +60,7 @@ struct RulesView: View {
         case .issues where warning(rule) == nil: return nil
         default: break
         }
-        return RuleSearch(rule: rule, query: query, outlet: model.outlet(rule.exit))
+        return RuleSearch(rule: rule, query: query, services: personal.value.services, outlet: model.outlet(rule.exit))
     }
 
     private var filtering: Bool { !query.isEmpty || filter != .all }
@@ -103,6 +108,11 @@ struct RulesView: View {
         .toolbar {
             WaylinePageHeader(title: Destination.rules.localizedTitle) { heading }
             ToolbarItem(placement: .primaryAction) {
+                Button(String(localized: "服务库", table: "Rules"), systemImage: "square.stack.3d.up") {
+                    libraryRequest = LibraryRequest()
+                }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked).padding(.trailing, 6)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button(String(localized: "新建规则组", table: "Rules"), systemImage: "folder.badge.plus") {
                     var group = PersonalRule()
                     group.members = []
@@ -135,6 +145,9 @@ struct RulesView: View {
 
     var body: some View {
         ruleList
+        .sheet(item: $libraryRequest) { request in
+            ServiceLibrary(model: model, group: request.group, reveal: reveal)
+        }
         .sheet(item: $sheet) { request in
             if request.rule.isGroup {
                 RuleGroupEditor(model: model, request: request, completed: reveal)
@@ -153,7 +166,9 @@ struct RulesView: View {
                 catch { notify(sourceMessage(error), .error) }
             }.keyboardShortcut(nil)
         } message: { item in
-            if item.rule.supportsQuickBlock {
+            if case .exclusion = item.condition {
+                Text("移除后，关联服务可再次匹配此范围。", tableName: "Rules")
+            } else if item.rule.supportsQuickBlock {
                 Text("从拦截名单移除「\(item.name)」。名单为空时不会拦截任何连接。", tableName: "Rules")
             } else {
                 Text("从「\(item.rule.name)」移除「\(item.name)」。清空某类条件后，该类将不再限制匹配范围。", tableName: "Rules")
@@ -174,7 +189,7 @@ struct RulesView: View {
                presenting: dissolving) { group in
             Button("取消", role: .cancel) {}
             Button(String(localized: "解散规则组", table: "Rules")) {
-                guard rows.contains(group) else { return }
+                guard rows.contains(personal.value.services.resolving(group)) else { return }
                 update(select: group.members.first?.id) { try $0.dissolveGroup(group.id) }
             }
         } message: { group in
@@ -184,7 +199,7 @@ struct RulesView: View {
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { row in
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
-                guard !row.supportsQuickBlock, rows.rule(id: row.id) == row else { return }
+                guard !row.supportsQuickBlock, rows.rule(id: row.id) == personal.value.services.resolving(row) else { return }
                 update(select: rows.parent(of: row.id)?.id) { try $0.removeRule(row.id) }
             }.keyboardShortcut(nil)
         } message: { row in
@@ -312,7 +327,7 @@ struct RulesView: View {
         if row.isGroup {
             RuleGroupDetail(model: model, group: row, priority: entry.offset, search: entry.search,
                             edit: { edit(row) }, choose: { setExit($0, for: row) },
-                            add: { edit(PersonalRule(), in: row) }, select: reveal) {
+                            add: { edit(PersonalRule(), in: row) }, services: { libraryRequest = LibraryRequest(group: row.id) }, select: reveal) {
                 actions(entry, includeEdit: false)
             }.id(row.id).disabled(locked)
         } else {
@@ -585,6 +600,11 @@ struct RulesView: View {
             }
             if let subtitle = entry.search.subtitle {
                 Text(subtitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            } else if row.hasServices {
+                HStack(spacing: 4) {
+                    if entry.parent == nil { Text(outlet.displayTitle).help(outlet.title); Text("·") }
+                    Text(row.serviceSummary(personal.value.services))
+                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
             } else if row.supportsQuickBlock {
                 Text(row.addressCountTitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
             } else if entry.parent == nil {
@@ -680,7 +700,7 @@ struct RulesView: View {
     }
 
     private func replace(_ row: PersonalRule, old: PersonalRule, selectAfterSave: Bool = true) {
-        guard rows.rule(id: old.id) == old else { return }
+        guard rows.rule(id: old.id) == personal.value.services.resolving(old) else { return }
         if row.enabled && model.outlet(row.exit).invalid { notify(String(localized: "请先修复失效出口。", table: "Rules"), .error); return }
         update { try $0.storeRule(row, in: rows.parent(of: row.id)?.id) }
         if selectAfterSave { selected = row.id }

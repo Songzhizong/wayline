@@ -9,7 +9,9 @@ struct RuleSearch {
     let applications: [Int]
     let addresses: [Int]
 
-    init?(rule: PersonalRule, query: String, outlet: @autoclosure () -> RuleOutlet) {
+    private var excluded = false
+    private var supplemented = false
+    init?(rule: PersonalRule, query: String, services: RoutingServices? = nil, outlet: @autoclosure () -> RuleOutlet) {
         self.query = query
         guard !query.isEmpty else {
             applications = []
@@ -18,20 +20,33 @@ struct RuleSearch {
         }
         let apps = rule.applications
         applications = apps.indices.filter { apps[$0].summary.localizedCaseInsensitiveContains(query) }
-        addresses = rule.addresses.indices.filter { rule.addresses[$0].localizedCaseInsensitiveContains(query) }
+        let addressQuery = query.contains(".") || query.contains(":")
+        addresses = rule.addresses.indices.filter {
+            rule.addresses[$0].localizedCaseInsensitiveContains(query) || RuleCoverage.includes(query, in: [rule.addresses[$0]])
+        }
+        if rule.hasServices {
+            excluded = RuleCoverage.includes(query, in: rule.excludedAddresses ?? [])
+            supplemented = RuleCoverage.includes(query, in: rule.addresses)
+            if excluded || RuleCoverage.includes(query, in: rule.serviceAddresses ?? []) ||
+                (rule.serviceIDs ?? []).contains(where: { services?.service($0)?.matches(query) == true }) { return }
+        }
         if applications.isEmpty && addresses.isEmpty {
             let exit = outlet()
             var fields = [rule.name, rule.ports, rule.transport.localizedTitle, exit.title, exit.detail]
             fields += rule.serviceIDs ?? []
-            fields += rule.serviceAddresses ?? []
-            fields += rule.excludedAddresses ?? []
+            if !addressQuery { fields += rule.serviceAddresses ?? [] }
+            if !addressQuery { fields += rule.excludedAddresses ?? [] }
             if rule.supportsQuickBlock { fields.append(Self.blockAction) }
             guard fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { return nil }
         }
     }
 
     var subtitle: String? {
-        switch (applications.count, addresses.count) {
+        if excluded {
+            return supplemented ? String(localized: "服务已排除，自定义地址已补回", table: "Rules")
+                : String(localized: "已从服务范围排除", table: "Rules")
+        }
+        return switch (applications.count, addresses.count) {
         case (0, 0): nil
         case (0, 1): String(localized: "1 个地址匹配", table: "Rules")
         case (0, let n): String(localized: "\(n) 个地址匹配", table: "Rules")

@@ -21,10 +21,10 @@ private extension Decoder {
 }
 
 /// The wire format is independent of the editor's text fields and of Swift's enum encoding.
-package struct RoutingAddress: Codable, Equatable, Sendable {
-    enum Kind: String, Codable { case domain, domainSuffix, subdomains, ip, cidr }
-    let type: Kind
-    let value: String
+public struct RoutingAddress: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable { case domain, domainSuffix, subdomains, ip, cidr }
+    public let type: Kind
+    public let value: String
 
     package init(_ text: String) throws {
         try PersonalRule.validateAddress(text)
@@ -35,7 +35,7 @@ package struct RoutingAddress: Codable, Equatable, Sendable {
         else { type = .domain; value = text }
     }
 
-    package var text: String {
+    public var text: String {
         switch type {
         case .domainSuffix: "+." + value
         case .subdomains: "*." + value
@@ -43,7 +43,7 @@ package struct RoutingAddress: Codable, Equatable, Sendable {
         }
     }
 
-    package init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let fields = try decoder.ruleFields(CodingKeys.self)
         type = try fields.decode(Kind.self, forKey: .type)
         value = try fields.decode(String.self, forKey: .value)

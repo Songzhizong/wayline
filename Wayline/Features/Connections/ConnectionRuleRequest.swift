@@ -35,7 +35,12 @@ struct ConnectionRuleRequest: Identifiable {
         rules = library.editableRules
         candidates = rules.flatMap { $0.isGroup ? $0.members : [$0] }
         let hosts = item.host.map { Self.domains.choices(for: $0) } ?? []
-        ranges = hosts.isEmpty ? Self.domains.choices(for: item.ip ?? "") : hosts
+        let ip = item.ip.flatMap { ServerRegion.isIP($0) ? RuleAddressRange.exact($0) : nil }
+        if action == .join, let ip, !hosts.contains(ip) {
+            ranges = hosts + [ip]
+        } else {
+            ranges = hosts.isEmpty ? [ip].compactMap { $0 } : hosts
+        }
         let process = item.process
         if let bundle = process.bundle, RuleApplications.available(bundle, id: process.bundleID) {
             application = .bundle(bundle)
@@ -44,6 +49,21 @@ struct ConnectionRuleRequest: Identifiable {
         } else {
             application = process.name.map(PersonalRule.Application.name)
         }
+    }
+
+    var knownAddresses: [String] { [item.host, item.ip].compactMap { $0 } }
+
+    func addressRange(_ range: RuleAddressRange?, subnet: String?) throws -> RuleAddressRange {
+        if let subnet {
+            guard let ip = item.ip, let prefix = RuleCoverage.subnet(subnet, containing: ip) else {
+                throw SourceIssue.invalid(String(localized: "请输入包含当前目标 IP 的有效网段。", table: "Connections"))
+            }
+            return .exact(prefix)
+        }
+        guard let range else {
+            throw SourceIssue.invalid(String(localized: "此连接缺少可用的匹配条件。", table: "Connections"))
+        }
+        return range
     }
 
     var editor: RuleSheet {
@@ -66,8 +86,11 @@ struct ConnectionRuleRequest: Identifiable {
             return String(localized: "规则组已停用", table: "Rules")
         }
         guard rule.enabled else { return String(localized: "此规则已停用，保存后仍保持停用。", table: "Connections") }
+        if rule.exit == .unassigned {
+            return String(localized: "尚未指定出口，保存后暂不参与分流。", table: "Connections")
+        }
         func matches(_ candidate: PersonalRule) -> Bool {
-            RuleCoverage.matches(candidate, process: item.process, hosts: [ranges.first?.addresses.first, item.ip].compactMap { $0 },
+            RuleCoverage.matches(candidate, process: item.process, hosts: knownAddresses,
                                  port: item.port, transport: item.transport)
         }
         guard matches(rule) else {

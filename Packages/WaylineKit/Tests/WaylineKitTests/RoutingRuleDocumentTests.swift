@@ -154,7 +154,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     custom.processes = []
     custom.ports = ""
     custom.addresses = ["login.example.org", "203.0.113.10"]
-    #expect(try custom.expression(target: "REJECT") == "OR,((" + service + "),(DOMAIN,login.example.org),(IP-CIDR,203.0.113.10/32)),REJECT")
+    #expect(try custom.expression(target: "REJECT") == "OR,((DOMAIN,login.example.org),(IP-CIDR,203.0.113.10/32),(" + service + ")),REJECT")
     custom.removeService("alpha")
     #expect(custom.serviceIDs == ["beta"] && custom.excludedAddresses == row.excludedAddresses)
     custom.removeService("beta")
@@ -187,7 +187,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     _ = try source.files.save(PersonalLibrary().replacingRules([list, group, disabled]), expected: nil)
     let archive = try source.archive(settings: AppSettings())
     #expect(archive.format == 4 && archive.missingServices.count == 2)
-    #expect(archive.referencedServices?.entries.count == 1)
+    #expect(archive.referencedServices?.services.entries.count == 1)
     let zip = try BackupZIP.unpack(archive.backup(password: nil))
     let object = try #require(JSONSerialization.jsonObject(with: zip) as? [String: Any])
     let personal = try #require(object["personal"] as? [String: Any])
@@ -212,7 +212,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
         _ = try target.maintenance.restore(decoded, store: store)
         let restored = try target.files.load().0
         #expect(!restored.isInitialRuleSet && restored.rules == [list, group, disabled])
-        #expect(restored.services.entries == archive.referencedServices?.entries)
+        #expect(restored.services.entries == archive.referencedServices?.services.entries)
         _ = try compilationInput(library: restored, mode: .direct)
         group.exit = .reject
         let missing = try restored.replacingRules([list, group, disabled])
@@ -295,7 +295,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     try Data("invalid".utf8).write(to: store.files.serviceFile)
     let previous = try store.files.load()
     #expect(previous.1 == first.1 && previous.0.services.revision == first.0.services.revision)
-    #expect(try store.archive().referencedServices?.revision == first.0.services.revision)
+    #expect(try store.archive().referencedServices?.services.revision == first.0.services.revision)
     try FileManager.default.removeItem(at: store.files.previousServiceFile)
     let partial = try store.archive()
     #expect(partial.referencedServices == nil && partial.missingServices.count == 1)

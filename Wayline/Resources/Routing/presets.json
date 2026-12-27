@@ -1,0 +1,78 @@
+[
+  {
+    "name": "AI 服务",
+    "english": "AI Services",
+    "services": [
+      {
+        "id": "openai",
+        "name": "ChatGPT"
+      },
+      {
+        "id": "claude",
+        "name": "Claude"
+      },
+      {
+        "id": "google-ai",
+        "name": "Google AI"
+      }
+    ]
+  },
+  {
+    "name": "流媒体",
+    "english": "Streaming",
+    "services": [
+      {
+        "id": "youtube",
+        "name": "YouTube"
+      },
+      {
+        "id": "netflix",
+        "name": "Netflix"
+      },
+      {
+        "id": "disney-plus",
+        "name": "Disney+"
+      }
+    ]
+  },
+  {
+    "name": "社交与通讯",
+    "english": "Social & Messaging",
+    "services": [
+      {
+        "id": "telegram",
+        "name": "Telegram"
+      },
+      {
+        "id": "x",
+        "name": "X"
+      },
+      {
+        "id": "instagram",
+        "name": "Instagram"
+      }
+    ]
+  },
+  {
+    "name": "开发工具",
+    "english": "Developer Tools",
+    "services": [
+      {
+        "id": "github",
+        "name": "GitHub"
+      },
+      {
+        "id": "gitlab",
+        "name": "GitLab"
+      },
+      {
+        "id": "docker",
+        "name": "Docker"
+      },
+      {
+        "id": "npm",
+        "name": "npm"
+      }
+    ]
+  }
+]

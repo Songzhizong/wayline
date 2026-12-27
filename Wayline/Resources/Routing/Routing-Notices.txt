@@ -1,0 +1,105 @@
+V2Fly domain-list-community — selected and modified
+https://github.com/v2fly/domain-list-community
+MIT License
+
+Copyright (c) 2018-2019 V2Ray
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Telegram network prefixes (official public routing information)
+https://core.telegram.org/resources/cidr.txt
+
+Brand marks identify their respective services. All trademarks belong to their owners.
+Simple Icons collection CC0, individual brand terms may apply.
+https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md
+ChatGPT · Simple Icons 11.15.0 · https://openai.com
+Claude · Simple Icons 16.42.0 · https://claude.ai
+Google AI · Simple Icons 16.42.0 · https://gemini.google.com
+Grok · Lobe Icons 1.107.0 · https://github.com/lobehub/lobe-icons
+Perplexity · Simple Icons 16.42.0 · https://www.perplexity.ai
+Cursor · Simple Icons 16.42.0 · https://cursor.com/brand
+GitHub Copilot · Simple Icons 16.42.0 · https://primer.style/foundations/icons/copilot-24 · MIT
+YouTube · Simple Icons 16.42.0 · https://www.youtube.com/howyoutubeworks/resources/brand-resources/#logos-icons-and-colors
+Netflix · Simple Icons 16.42.0 · https://brand.netflix.com/en/assets/logos
+Disney+ · Wikimedia Commons · https://commons.wikimedia.org/wiki/File:Disney%2B_logo.svg
+Spotify · Simple Icons 16.42.0 · https://developer.spotify.com/documentation/general/design-and-branding/#using-our-logo
+Prime Video · Simple Icons 11.15.0 · https://videodirect.amazon.com/home/help?topicId=GT7W7GJBTDJW6Z8W#G8T2JFQZXPMHJLRZ
+Twitch · Simple Icons 16.42.0 · https://brand.twitch.tv
+Telegram · Simple Icons 16.42.0 · https://telegram.org/tour/screenshots
+X · Simple Icons 16.42.0 · https://x.com · https://about.x.com/en/who-we-are/brand-toolkit
+Instagram · Simple Icons 16.42.0 · https://about.meta.com/brand/resources/instagram
+Facebook · Simple Icons 16.42.0 · https://about.meta.com/brand/resources/facebook/logo
+WhatsApp · Simple Icons 16.42.0 · https://about.meta.com/brand/resources/whatsapp/whatsapp-brand
+Discord · Simple Icons 16.42.0 · https://discord.com/branding
+Reddit · Simple Icons 16.42.0 · https://www.redditinc.com/brand
+TikTok · Simple Icons 16.42.0 · https://tiktok.com
+GitHub · Simple Icons 16.42.0 · https://github.com/logos
+GitLab · Simple Icons 16.42.0 · https://about.gitlab.com/press/press-kit/ · https://about.gitlab.com/handbook/marketing/corporate-marketing/brand-activation/trademark-guidelines/
+Docker · Simple Icons 16.42.0 · https://www.docker.com/company/newsroom/media-resources/
+npm · Simple Icons 16.42.0 · https://www.npmjs.com · https://docs.npmjs.com/policies/logos-and-usage
+Steam · Simple Icons 16.42.0 · https://partner.steamgames.com/doc/marketing/branding
+Epic Games · Simple Icons 16.42.0 · https://dev.epicgames.com/docs/services/en-US/EpicAccountServices/DesignGuidelines/index.html#epicgamesbrandguidelines
+PlayStation · Simple Icons 16.42.0 · https://www.playstation.com/en-us/
+Xbox · Simple Icons 11.15.0 · https://www.xbox.com/en-US/consoles
+Notion · Simple Icons 16.42.0 · https://www.notion.so
+Slack · Simple Icons 11.15.0 · https://slack.com/brand-guidelines
+Dropbox · Simple Icons 16.42.0 · https://www.dropbox.com/branding
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+Copyright (c) 2026 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

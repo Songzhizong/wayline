@@ -11,7 +11,7 @@
 | 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
-| 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md)（待实现） | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
+| 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |

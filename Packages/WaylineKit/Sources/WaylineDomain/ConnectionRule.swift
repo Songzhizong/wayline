@@ -81,8 +81,9 @@ extension PersonalRule {
         case address(RuleAddressRange)
     }
 
-    func adding(_ addition: Addition) throws -> Self {
+    func adding(_ addition: Addition, known: [String] = []) throws -> (rule: Self, restores: Bool) {
         var result = self
+        var restores = false
         switch addition {
         case .application(let app, let identifier):
             guard id != Self.blocklistID else {
@@ -92,12 +93,17 @@ extension PersonalRule {
                 try result.addApplication(app, identifier: identifier)
             }
         case .address(let scope):
-            for value in scope.addresses where !RuleCoverage.includes(value, in: addresses) {
+            for value in scope.addresses {
+                switch RuleCoverage.addition(value, to: self, known: known) {
+                case .covered: continue
+                case .restoresExcluded: restores = true
+                case .uncovered: break
+                }
                 try Self.validateAddress(value)
                 result.addresses.append(value)
             }
         }
-        return result
+        return (result, restores)
     }
 }
 
@@ -106,17 +112,22 @@ public struct ConnectionRuleChange: Sendable {
     public let rule: PersonalRule
     public let narrows: Bool
     public let duplicate: Bool
+    public let restoresExcluded: Bool
     public let rows: [PersonalRule]
 
-    public init(rules: [PersonalRule], target: PersonalRule, addition: PersonalRule.Addition) throws {
+    public init(rules: [PersonalRule], target: PersonalRule, addition: PersonalRule.Addition,
+                knownAddresses: [String] = []) throws {
         guard !target.isGroup, rules.rule(id: target.id) == target else { throw SourceIssue.stale }
-        let updated = try target.adding(addition)
+        let (updated, restores) = try target.adding(addition, known: knownAddresses)
+        restoresExcluded = restores
         if let issue = updated.issue { throw SourceIssue.invalid(issue) }
         var next = rules
         try next.storeRule(updated, in: rules.parent(of: target.id)?.id)
         switch addition {
-        case .application: narrows = target.applications.isEmpty
-        case .address: narrows = target.addresses.isEmpty && !target.hasServices && !target.supportsQuickBlock
+        case .application:
+            narrows = target.applications.isEmpty
+        case .address:
+            narrows = target.addresses.isEmpty && !target.hasServices && !target.supportsQuickBlock
         }
         rule = updated
         duplicate = updated == target

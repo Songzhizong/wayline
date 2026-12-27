@@ -246,7 +246,7 @@ public enum RuleCoverage {
         public let earlier: UUID
         public let complete: Bool
     }
-    private enum Address {
+    private enum Address: Equatable {
         case domain(String)
         case network(Data, Int)
 
@@ -257,8 +257,13 @@ public enum RuleCoverage {
             if let bytes = IPv4Address(host)?.rawValue ?? IPv6Address(host)?.rawValue {
                 self = .network(bytes, bits ?? bytes.count * 8)
             } else {
-                self = .domain(text.lowercased())
+                self = .domain((text.hasSuffix(".") ? String(text.dropLast()) : text).lowercased())
             }
+        }
+
+        func intersection(_ other: Self) -> Self? {
+            if contains(other) { return other }
+            return other.contains(self) ? self : nil
         }
 
         func contains(_ other: Self) -> Bool {
@@ -267,7 +272,11 @@ public enum RuleCoverage {
                 if pattern.hasPrefix("+.") {
                     return name == pattern.dropFirst(2) || name.hasSuffix(pattern.dropFirst())
                 }
-                return pattern == name || (pattern.hasPrefix("*.") && !name.hasPrefix("+.") && name.hasSuffix(pattern.dropFirst()))
+                if pattern.hasPrefix("*.") {
+                    let root = name.hasPrefix("+.") ? String(name.dropFirst(2)) : name
+                    return root.hasSuffix(pattern.dropFirst())
+                }
+                return pattern == name
             case let (.network(a, bits), .network(b, otherBits)):
                 guard a.count == b.count, bits >= 0, bits <= otherBits, otherBits <= b.count * 8 else { return false }
                 let bytes = bits / 8, remainder = bits % 8
@@ -278,7 +287,41 @@ public enum RuleCoverage {
         }
     }
 
-    static func includes(_ value: String, in addresses: [String]) -> Bool {
+    public static func subnet(_ text: String, containing ip: String) -> String? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard MatchValidation.cidr(value) == nil, includes(ip, in: [value]),
+              case .network(var bytes, let bits) = Address(value) else { return nil }
+        for i in bytes.indices {
+            bytes[i] &= UInt8.max << min(8, max(0, 8 * (i + 1) - bits))
+        }
+        guard let base = IPv4Address(bytes)?.debugDescription ?? IPv6Address(bytes)?.debugDescription else { return nil }
+        return base + "/" + String(bits)
+    }
+
+    enum Addition { case covered, uncovered, restoresExcluded }
+
+    static func addition(_ value: String, to rule: PersonalRule, known: [String]) -> Addition {
+        let target = Address(value)
+        let scope = Scope(rule)
+        func custom(_ item: Address) -> Bool { scope.custom.contains { $0.contains(item) } }
+        if custom(target) { return .covered }
+        // A known domain and IP belong to one connection. Don't infer a DNS answer.
+        let observed = known.map(Address.init)
+        if observed.contains(where: target.contains), !scope.matches(known),
+           observed.contains(where: { item in scope.services.contains { $0.contains(item) } }) {
+            return .restoresExcluded
+        }
+        for excluded in scope.excluded {
+            guard let hole = target.intersection(excluded), !custom(hole) else { continue }
+            if scope.services.contains(where: { service in
+                guard let affected = service.intersection(hole) else { return false }
+                return !custom(affected)
+            }) { return .restoresExcluded }
+        }
+        return scope.services.contains { $0.contains(target) } ? .covered : .uncovered
+    }
+
+    public static func includes(_ value: String, in addresses: [String]) -> Bool {
         let candidate = Address(value)
         return addresses.contains { Address($0).contains(candidate) }
     }
@@ -340,7 +383,10 @@ public enum RuleCoverage {
         func covers(_ other: Scope) -> Bool? {
             // Only report proven coverage. An exception can cut a hole in a larger prefix.
             guard !rule.missingServiceData, !other.rule.missingServiceData else { return nil }
-            if !excluded.isEmpty || !other.excluded.isEmpty {
+            let identical = custom == other.custom && services == other.services && excluded == other.excluded
+            if identical, custom.isEmpty, !services.isEmpty,
+               services.allSatisfy({ item in excluded.contains { $0.contains(item) } }) { return nil }
+            if !identical && (!excluded.isEmpty || !other.excluded.isEmpty) {
                 guard other.hosts.count == 1, let host = other.hosts.first else { return nil }
                 switch host {
                 case .domain(let name) where !name.hasPrefix("*.") && !name.hasPrefix("+."):
@@ -351,14 +397,26 @@ public enum RuleCoverage {
                 default: return nil
                 }
             }
+            // An unknown target IP may later exclude a host, or be resolved only
+            // by the later custom predicate. Neither proves full coverage.
+            for item in other.hosts where !identical && services.contains(where: { $0.contains(item) }) &&
+                !custom.contains(where: { $0.contains(item) }) {
+                switch item {
+                case .domain:
+                    if excluded.contains(where: { if case .network = $0 { true } else { false } }) { return nil }
+                case .network:
+                    if other.custom.contains(where: { $0.contains(item) }) ||
+                        excluded.contains(where: { if case .domain = $0 { true } else { false } }) { return nil }
+                }
+            }
             let network = rule.transport, next = other.rule.transport
             guard network == .any || next == .any || network == next,
-                  overlapsHosts(other),
+                  identical || overlapsHosts(other),
                   apps.isEmpty || other.apps.isEmpty || other.apps.contains(where: { item in apps.contains { $0.overlaps(item) } }),
                   ports.isEmpty || other.ports.isEmpty || other.ports.contains(where: { p in ports.contains { $0.overlaps(p) } })
             else { return nil }
             return (network == .any || network == next)
-                && coversHosts(other)
+                && (identical || coversHosts(other))
                 && (apps.isEmpty || (!other.apps.isEmpty && other.apps.allSatisfy { item in apps.contains { $0.contains(item) } }))
                 && (ports.isEmpty || ports == [0...65535] || (!other.ports.isEmpty && other.ports.allSatisfy { p in
                     ports.contains { $0.contains(p.lowerBound) && $0.contains(p.upperBound) }

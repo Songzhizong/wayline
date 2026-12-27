@@ -30,10 +30,10 @@ import WaylinePersistence
     @Test func blocklistAndScopeCoverage() throws {
         var list = PersonalRule.blocklist(named: "示例规则")
         #expect(list.supportsQuickBlock)
-        list = try list.adding(.address(.subdomains("example.org")))
-        #expect(try list.adding(.address(.exact("a.b.EXAMPLE.org"))) == list)
-        #expect(try list.adding(.address(.subdomains("b.example.org"))) == list)
-        list = try list.adding(.address(.entireDomain("example.org")))
+        list = try list.adding(.address(.subdomains("example.org"))).rule
+        #expect(try list.adding(.address(.exact("a.b.EXAMPLE.org"))).rule == list)
+        #expect(try list.adding(.address(.subdomains("b.example.org"))).rule == list)
+        list = try list.adding(.address(.entireDomain("example.org"))).rule
         #expect(list.addresses == ["*.example.org", "example.org"])
         #expect(list.exit == .reject && list.issue == nil)
         for host in ["example.org", "a.b.example.org", "otherexample.org"] {
@@ -55,12 +55,12 @@ import WaylinePersistence
         rule.transport = .tcp
         rule.addresses = ["192.0.2.0/24"]
         rule.processes = ["Example"]
-        #expect(try rule.adding(.address(.exact("192.0.2.12"))) == rule)
-        #expect(try rule.adding(.application(.name("example"), identifier: nil)) == rule)
-        let app = try rule.adding(.application(.bundle("/Applications/Test.app"), identifier: "org.example.test"))
+        #expect(try rule.adding(.address(.exact("192.0.2.12"))).rule == rule)
+        #expect(try rule.adding(.application(.name("example"), identifier: nil)).rule == rule)
+        let app = try rule.adding(.application(.bundle("/Applications/Test.app"), identifier: "org.example.test")).rule
         #expect(app.bundleIdentifiers?["/Applications/Test.app"] == "org.example.test")
         #expect(app.addresses == rule.addresses && app.processes == rule.processes)
-        let result = try app.adding(.address(.entireDomain("example.org")))
+        let result = try app.adding(.address(.entireDomain("example.org"))).rule
         #expect(result.applications == app.applications && result.ports == "443" && result.transport == .tcp)
         #expect(result.addresses == ["192.0.2.0/24", "example.org", "*.example.org"])
         #expect(result.exit == .direct && result.id == rule.id)
@@ -112,7 +112,7 @@ import WaylinePersistence
         let old = try library.replacingRules([ordinary])
         #expect(old.editableRules == [empty, ordinary])
         #expect(RuleCoverage.warnings([empty, ordinary]).isEmpty)
-        let full = try empty.adding(.address(.exact("example.org")))
+        let full = try empty.adding(.address(.exact("example.org"))).rule
         let blocked = try old.replacingRules([full, ordinary])
         #expect(RuleCoverage.warnings(blocked.rules)[ordinary.id]?.complete == true)
         #expect(throws: SourceIssue.self) { try blocked.replacingRules([ordinary]) }

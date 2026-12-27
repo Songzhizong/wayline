@@ -382,6 +382,11 @@ final class LocalProxy {
                 try Task.checkCancellation()
                 let generation = model.generation
                 do {
+                    if let services = model.serviceLibrary {
+                        try await waitForConfiguration(generation, allowRepair: true)
+                        await services.beforeStart()
+                        guard generation == model.generation else { continue }
+                    }
                     try await apply(restart: false, generation: generation)
                     if generation == model.generation { break }
                 } catch {
@@ -499,13 +504,16 @@ final class LocalProxy {
         return update
     }
 
-    private func apply(restart: Bool, generation stamp: UUID) async throws {
+    private func waitForConfiguration(_ stamp: UUID, allowRepair: Bool = false) async throws {
         guard let model else { throw CancellationError() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         while model.effective == nil || model.personal.busy || !model.personal.checkingNodes.isEmpty {
             try Task.checkCancellation()
             guard model.generation == stamp else { throw CancellationError() }
-            if let issue = model.compositionIssue, !model.personal.busy, model.personal.checkingNodes.isEmpty { throw issue }
+            if let issue = model.compositionIssue, !model.personal.busy, model.personal.checkingNodes.isEmpty {
+                if allowRepair { break }
+                throw issue
+            }
             guard ContinuousClock.now < deadline else { throw RuntimeFailure.unavailable }
             // All readiness changes run on the main actor. Register before suspending
             // so a composition that finishes on the next turn wakes us immediately.
@@ -525,11 +533,20 @@ final class LocalProxy {
             timeout.cancel()
         }
         try Task.checkCancellation()
-        await revocation?.value
-        try Task.checkCancellation()
         guard model.generation == stamp else { throw CancellationError() }
-        guard let plan = model.effective, model.settings.loadError == nil else { throw RuntimeFailure.invalid }
-        let library = model.personal.value, saved = model.settings.settings, profile = model.profile
+    }
+
+    func preflight(_ library: PersonalLibrary, generation stamp: UUID, using bridge: MihomoBridge) async throws {
+        guard let model, status == nil else { throw SourceIssue.stale }
+        let plan = try await model.servicePlan(library, sources: sources)
+        let (input, labels) = try await runtimeInput(plan, library: library, generation: stamp)
+        _ = try await bridge.prepare(input(networkRevision), profile: model.profile, labels: labels, reusing: nil)
+    }
+
+    private func runtimeInput(_ plan: EffectiveConfiguration, library: PersonalLibrary, generation stamp: UUID)
+        async throws -> ((UUID) -> RuntimeConfiguration, [String: String]) {
+        guard let model, model.settings.loadError == nil else { throw RuntimeFailure.invalid }
+        let saved = model.settings.settings
         let primary = model.current?.defaultOutlet ?? "group:" + model.primaryID
         var docs = [UUID: SourceDocument]()
         var labels = [String:String]()
@@ -557,7 +574,25 @@ final class LocalProxy {
         try Task.checkCancellation()
         guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
               (!usingTUN || saved.tun == model.settings.settings.tun),
-              saved.kernel == model.settings.settings.kernel else { throw RuntimeFailure.invalid }
+              saved.kernel.runtimeSettings == model.settings.settings.kernel.runtimeSettings else { throw RuntimeFailure.invalid }
+        let dynamicTUN = tunBridge != nil
+        return ({ network in
+            RuntimeConfiguration(configuration: plan, documents: docs, library: library,
+                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
+                networkRevision: network, dnsPrimary: primary, dynamicTUN: dynamicTUN)
+        }, labels)
+    }
+
+    private func apply(restart: Bool, generation stamp: UUID) async throws {
+        guard let model else { throw CancellationError() }
+        try await waitForConfiguration(stamp)
+        try Task.checkCancellation()
+        await revocation?.value
+        try Task.checkCancellation()
+        guard model.generation == stamp else { throw CancellationError() }
+        guard let plan = model.effective, model.settings.loadError == nil else { throw RuntimeFailure.invalid }
+        let library = model.personal.value, saved = model.settings.settings, profile = model.profile
+        let (makeInput, labels) = try await runtimeInput(plan, library: library, generation: stamp)
         // An issued write must finish verification. If only the network
         // changed, revalidate the same input on the new network before
         // accepting it. Never repeat a requested restart after it succeeded.
@@ -568,9 +603,7 @@ final class LocalProxy {
         let result: RuntimeStatus
         while true {
             let network = networkRevision
-            let input = RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
-                networkRevision: network, dnsPrimary: primary, dynamicTUN: tunBridge != nil)
+            let input = makeInput(network)
             let verified: RuntimeStatus
             do {
                 verified = try await engine.apply(input, profile: profile, labels: labels, restart: needsRestart) { @MainActor [weak self] in
@@ -587,6 +620,7 @@ final class LocalProxy {
                   saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
             if usingTUN || network == networkRevision || !model.isCurrent(stamp, store: sources) {
                 result = verified
+                outletRegions = input.outletRegions
                 break
             }
             needsRestart = false
@@ -600,7 +634,6 @@ final class LocalProxy {
                 chainHops[key] = hops
             }
         }
-        self.outletRegions = outletRegions
         managed = await tunBridge?.isManaged == true
         status = result
         model.settings.runningListeners = ListenerPorts(result.listeners)

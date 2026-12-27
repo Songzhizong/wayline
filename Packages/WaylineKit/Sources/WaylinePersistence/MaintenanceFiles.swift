@@ -65,7 +65,7 @@ public struct MaintenanceFiles: Sendable {
                 if portable {
                     let library = try personal.withWriter { try personal.archiveLocked() }
                     archive.personal = library
-                    archive.referencedServices = library.services.snapshot(for: library.referencedServiceIDs)
+                    archive.referencedServices = library.services.snapshot(for: library.referencedServiceIDs).map(RoutingServices.Snapshot.init)
                 } else {
                     let (library, digest) = try personal.load()
                     // Legacy encrypted exports cannot carry v3-only conditions.
@@ -114,6 +114,7 @@ public struct MaintenanceFiles: Sendable {
         let ids = Set(existing.map(\.id))
         let missing = replaceSources ? archive.sources : archive.sources.filter { !ids.contains($0.item.id) }
         var previousPersonal: PersonalFiles.Snapshot?
+        var previousServices: PersonalFiles.ServiceState?
         var moved = [(URL, URL)]()
         var inserted = [UUID]()
         // Keep rollback copies on the same volume. Restoring them by rename needs no second data write.
@@ -203,22 +204,25 @@ public struct MaintenanceFiles: Sendable {
                 // Even if the undo write runs out of space, recovery retains the pair.
                 _ = try preserve(data.appending(path: "personal.json"))
                 _ = try preserve(data.appending(path: "personal-rules.json"))
-                if let services = archive.referencedServices {
+                let beforeServices = try personal.serviceStateLocked()
+                var nextServices = beforeServices
+                nextServices.pending = nil
+                if let services = archive.referencedServices?.services {
                     let preferBackup = mode == .replace || current.isInitialRuleSet
-                    let ids = library.referencedServiceIDs
+                    let ids = archive.personal?.referencedServiceIDs ?? []
                     let local = current.services.entries
-                    let combined = local.merging(services.entries.filter { ids.contains($0.key) }) {
-                        preferBackup ? $1 : $0
-                    }
-                    if combined != local {
-                        let catalog = try RoutingServices(entries: combined)
+                    let catalog = try current.services.restoring(services, ids: ids, preferBackup: preferBackup)
+                    if catalog.revision != current.services.revision || catalog.restored != current.services.restored {
                         if !local.isEmpty {
-                            try replace(personal.previousServiceFile, with: JSONEncoder().encode(current.services))
+                            nextServices.previous = try JSONEncoder().encode(current.services)
                         }
-                        try replace(personal.serviceFile, with: JSONEncoder().encode(catalog))
+                        nextServices.current = try JSONEncoder().encode(catalog)
                     }
                 }
-                _ = try personal.saveLocked(library, expected: digest, newStore: mode == .replace)
+                let changed = beforeServices.pending != nil || nextServices.current != beforeServices.current
+                _ = try personal.saveLocked(library, expected: digest, newStore: mode == .replace,
+                                            services: changed ? nextServices : nil)
+                if changed { previousServices = beforeServices }
                 previousPersonal = before
             }
             if let dns = archive.dns {
@@ -249,7 +253,7 @@ public struct MaintenanceFiles: Sendable {
             return inserted.count
         } catch {
             if let previousPersonal {
-                do { try personal.commitLocked(previousPersonal, replacing: personal.snapshotLocked()) }
+                do { try personal.commitLocked(previousPersonal, replacing: personal.snapshotLocked(), services: previousServices) }
                 catch { keepCopies = true }
             }
             var manifestRestored = true

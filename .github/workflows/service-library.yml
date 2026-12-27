@@ -1,0 +1,92 @@
+name: Service library
+on:
+  schedule:
+    - cron: '24 4 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Sign and publish reviewed changes (requires SERVICE_LIBRARY_PUBLISH_ENABLED=true)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: wayline-service-data
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      PUBLISH_ENABLED: ${{ vars.SERVICE_LIBRARY_PUBLISH_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.publish == true) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Verify generator and load last published data
+        run: |
+          set -euo pipefail
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3
+          python3 -m unittest discover -s Scripts -p 'test_service_library.py'
+          remote="$(git ls-remote --heads origin service-data)"
+          if test -n "$remote"; then
+            git fetch --depth=1 origin refs/heads/service-data:refs/remotes/origin/service-data
+            git worktree add --detach published origin/service-data
+            # A first run can stop after uploading just the immutable package.
+            if test -e published/manifest.json; then
+              python3 Scripts/service_library.py --verify published
+            fi
+          else
+            git worktree add --orphan -b service-data published
+          fi
+      - name: Generate reviewed package
+        run: |
+          set -euo pipefail
+          args=(--output candidate)
+          if test -f published/manifest.json; then
+            args+=(--previous published/current.json)
+          else
+            args+=(--first)
+          fi
+          python3 Scripts/service_library.py "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: service-review
+          path: candidate/report.json
+      - name: Sign verified changes with the service key
+        if: env.PUBLISH_ENABLED == 'true' && hashFiles('candidate/services.json') != ''
+        env:
+          SIGNING_KEY: ${{ secrets.SERVICE_ED25519_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          python3 Scripts/service_library.py --output candidate --sign "$key"
+          python3 Scripts/service_library.py --verify candidate
+      - name: Publish immutable data before switching manifest
+        if: env.PUBLISH_ENABLED == 'true' && hashFiles('candidate/manifest.json') != ''
+        run: |
+          set -euo pipefail
+          name="$(python3 -c 'import json; print(json.load(open("candidate/services.json"))["revision"])').json"
+          test ! -e "published/$name" || cmp "candidate/$name" "published/$name"
+          cp "candidate/$name" published/
+          cp Wayline/Resources/Routing/Routing-Notices.txt published/
+          cd published
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$name" Routing-Notices.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish reviewed service data'
+            git push origin HEAD:refs/heads/service-data
+          fi
+          cp ../candidate/manifest.json .
+          git add manifest.json
+          git commit -m 'Activate service manifest'
+          git push origin HEAD:refs/heads/service-data

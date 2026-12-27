@@ -2,6 +2,19 @@ import SwiftUI
 import WaylineDomain
 
 extension PersonalRule {
+    func serviceSummary(_ catalog: RoutingServices) -> String {
+        let ids = serviceIDs ?? []
+        var parts = ids.map(catalog.name)
+        if ids.count == 1, parts.first == name, let id = ids.first, let rows = catalog.entries[id] {
+            parts = [rows.count == 1 ? String(localized: "1 个地址", table: "Rules")
+                     : String(localized: "\(rows.count) 个地址", table: "Rules")]
+        }
+        var summary = parts.joined(separator: ", ")
+        if !addresses.isEmpty { summary += " · +\(addresses.count)" }
+        if let excludedAddresses, !excludedAddresses.isEmpty { summary += " · −\(excludedAddresses.count)" }
+        return summary
+    }
+
     var addressCountTitle: String {
         addresses.count == 1 ? String(localized: "1 个地址", table: "Rules")
             : String(localized: "\(addresses.count) 个地址", table: "Rules")
@@ -11,6 +24,7 @@ extension PersonalRule {
 struct RuleDetail<Actions: View>: View {
     @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
+    @ViewState private var inspected: ServiceInspection?
     @ViewState private var expanded = Set<RuleEditorField>()
     let model: OverviewModel
     let rule: PersonalRule
@@ -53,15 +67,19 @@ struct RuleDetail<Actions: View>: View {
                     }
                     if let ids = rule.serviceIDs, !ids.isEmpty {
                         VStack(alignment: .leading, spacing: theme.metrics.small) {
-                            ForEach(ids, id: \.self) { id in
-                                if model.personal.value.services.contains(id) {
-                                    Text(verbatim: id)
-                                } else {
-                                    Text("缺少服务数据 · \(id)", tableName: "Rules").foregroundStyle(theme.colors.warning)
-                                }
+                            Text("关联服务", tableName: "Rules").font(theme.fonts.label)
+                            ServiceTags(services: model.personal.value.services, ids: ids, inspect: { inspected = ServiceInspection(id: $0) })
+                            HStack {
+                                Text("已排除地址", tableName: "Rules").font(theme.fonts.label)
+                                WaylineCountBadge(rule.excludedAddresses?.count ?? 0, inline: true)
+                                Spacer()
+                                Button { change(.exclusion(nil)) } label: { Image(systemName: "plus") }
+                                    .buttonStyle(.waylineIcon).accessibilityLabel(String(localized: "添加排除地址", table: "Rules"))
                             }
                             if let excluded = rule.excludedAddresses {
-                                Text("排除地址 · \(excluded.joined(separator: "、"))", tableName: "Rules")
+                                ForEach(excluded.indices, id: \.self) { index in
+                                    addressItem(excluded[index], condition: .exclusion(index))
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, theme.metrics.small)
                     }
@@ -75,6 +93,9 @@ struct RuleDetail<Actions: View>: View {
                 .waylineCardSurface(.compact)
             }
             .padding(theme.metrics.large)
+        }
+        .sheet(item: $inspected) { selection in
+            ServiceLibrary(model: model, inspect: selection.id)
         }
         .onChange(of: search.query) { expanded.removeAll() }
     }
@@ -145,13 +166,16 @@ struct RuleDetail<Actions: View>: View {
         let info = rule.hasServices ? String(localized: "自定义地址", table: "Rules") : rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules")
         return group(String(localized: "目标地址"), field: .hosts, info: info, add: .address(nil),
                      matches: search.addresses, total: rule.addresses.count) { index in
-            let address = rule.addresses[index]
-            let network = address.contains("/") || ServerRegion.isIP(address)
-            let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :
-                (address.hasPrefix("+.") ? String(localized: "域名后缀", table: "Rules") : address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
-            item(address, value: address, tag: kind, wildcard: !network && address.hasPrefix("*."), condition: .address(index)) {
-                theme.colors.muted.opacity(0.32).frame(width: 2, height: 26)
-            }
+            addressItem(rule.addresses[index], condition: .address(index))
+        }
+    }
+
+    private func addressItem(_ address: String, condition: RuleCondition) -> some View {
+        let network = address.contains("/") || ServerRegion.isIP(address)
+        let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :
+            (address.hasPrefix("+.") ? String(localized: "域名后缀", table: "Rules") : address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
+        return item(address, value: address, tag: kind, wildcard: !network && address.hasPrefix("*."), condition: condition) {
+            theme.colors.muted.opacity(0.32).frame(width: 2, height: 26)
         }
     }
 

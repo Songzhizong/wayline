@@ -20,6 +20,12 @@ struct PersonalRuleEditor: View {
     @ViewState private var draft: PersonalRule
     @ViewState private var entry = ApplicationEntry()
     @ViewState private var hosts: String
+    @ViewState private var exclusions: String
+    @ViewState private var expanded = false
+    @ViewState private var picking = false
+    @ViewState private var inspecting: ServiceInspection?
+    @ViewState private var viewingGroup = false
+    @ViewState private var removedService = false
     @ViewState private var selectedRange: RuleAddressRange?
     @ViewState private var error: String?
     @ViewState private var saving = false
@@ -40,6 +46,7 @@ struct PersonalRuleEditor: View {
             _selectedRange = State(initialValue: request.ranges.first)
             _includePort = State(initialValue: false)
         }
+        _exclusions = State(initialValue: (request.rule.excludedAddresses ?? []).joined(separator: "\n"))
         _hosts = State(initialValue: request.rule.addresses.joined(separator: "\n"))
     }
 
@@ -54,24 +61,27 @@ struct PersonalRuleEditor: View {
         if !includeHost { rule.addresses = [] }
         else if hosts != input.addresses.joined(separator: "\n") { rule.addresses = RuleInputReport.addresses(hosts) }
         if !includePort { rule.ports = "" }
+        if !includeHost { rule.serviceIDs = nil }
+        let excluded = RuleInputReport.addresses(exclusions)
+        rule.excludedAddresses = rule.hasServices && !excluded.isEmpty ? excluded : nil
         rule.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if rule.name.isEmpty {
-            rule.name = rule.addresses.first ?? rule.applications.first.map { ($0.value as NSString).lastPathComponent }
+            rule.name = rule.serviceIDs?.first.map(personal.value.services.name) ?? rule.addresses.first ?? rule.applications.first.map { ($0.value as NSString).lastPathComponent }
                 ?? (rule.ports.isEmpty ? rule.transport.localizedTitle : String(localized: "端口 \(rule.ports)"))
         }
-        return rule
+        return personal.value.services.resolving(rule)
     }
 
     @Environment(\.wayline) private var theme
     @Environment(\.dialogHeight) private var available
     @FocusState private var focus: RuleEditorField?
-    @ViewState private var matchPreview: String?
+    @ViewState private var showingPreview = false
     @ViewState private var review: PersonalRule?
     @ViewState private var broadened: PersonalRule?
 
     var body: some View {
         let limit = theme.metrics.dialogLimit(available)
-        let height = min(78, max(54, (limit - 528) / 2))
+        let height = draft.hasServices ? CGFloat(42) : min(78, max(54, (limit - 528) / 2))
         let busy = saving || personal.busy
         ScrollViewReader { scroll in
             FrostDialog(size: .large, title: editorTitle,
@@ -111,6 +121,16 @@ struct PersonalRuleEditor: View {
                 focus = request.editingPorts ? .ports : includeApp ? .apps : .hosts
             }
             .onChange(of: entry.text) { error = nil }
+            .sheet(isPresented: $picking) {
+                ServiceLibrary(model: model, linked: draft.serviceIDs ?? [], attach: { ids in
+                    draft.serviceIDs = (draft.serviceIDs ?? []) + ids
+                    includeHost = true
+                })
+            }
+            .sheet(item: $inspecting) { selection in
+                ServiceLibrary(model: model, inspect: selection.id)
+            }
+            .onChange(of: exclusions) { error = nil }
             .onChange(of: hosts) { error = nil }
             .onChange(of: draft) { error = nil }
             .onChange(of: [includeApp, includeHost, includePort]) { error = nil }
@@ -167,6 +187,9 @@ struct PersonalRuleEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 RuleFieldLabel(field: .hosts, include: request.fromConnection ? $includeHost : nil)
+                Spacer()
+                Button(String(localized: "关联服务", table: "Rules"), systemImage: "plus") { picking = true }
+                    .buttonStyle(.waylineGhost)
                 if request.ranges.count > 1 {
                     Spacer()
                     WaylinePickerMenu(style: .compact) {
@@ -180,34 +203,43 @@ struct PersonalRuleEditor: View {
                     } label: { Text("选择域名范围", tableName: "Connections") }
                 }
             }
-            if let ids = draft.serviceIDs {
-                ForEach(ids, id: \.self) { id in
-                    HStack {
-                        Text(verbatim: id)
-                        if !personal.value.services.contains(id) {
-                            Text("缺少服务数据", tableName: "Rules").foregroundStyle(theme.colors.warning)
-                        }
-                        Spacer()
-                        Button(String(localized: "移除服务", table: "Rules")) {
-                            draft.removeService(id)
-                            draft = personal.value.services.resolving(draft)
-                        }.buttonStyle(.waylineSecondary)
-                    }
+            if includeHost, let ids = draft.serviceIDs {
+                ServiceTags(services: personal.value.services, ids: ids, inspect: { inspecting = ServiceInspection(id: $0) }) { id in
+                    draft.removeService(id)
+                    if !draft.hasServices { exclusions = ""; expanded = false; removedService = true }
                 }
-                if let excluded = draft.excludedAddresses {
-                    Text("排除地址 · \(excluded.joined(separator: "、"))", tableName: "Rules")
-                }
+                Text("自定义地址", tableName: "Rules").font(theme.fonts.label)
             }
-            RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.168.1.0/24",
+            RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.0.2.0/24",
                           text: $hosts, field: .hosts, focus: $focus, issue: report.issue)
                 .frame(height: height).disabled(!includeHost)
-            if draft.hasServices && hosts.isEmpty { Text("自定义地址", tableName: "Rules").font(theme.fonts.compactBody) }
-            else { RuleFeedback(report: report) }
+            if !draft.hasServices || !hosts.isEmpty { RuleFeedback(report: report) }
+            if includeHost && draft.hasServices { exclusionField(height) }
             if includeHost, let selectedRange, let hint = selectedRange.hint,
                PersonalRule.values(hosts).starts(with: selectedRange.addresses) {
                 Text(hint).font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
             }
         }
+    }
+
+    private func exclusionField(_ height: CGFloat) -> some View {
+        let input = RuleInputReport(hosts: exclusions)
+        return DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                RuleTextField(title: String(localized: "已排除地址", table: "Rules"), hint: "login.example.org; 192.0.2.12",
+                              text: $exclusions, issue: input.issue).frame(height: height)
+                if !exclusions.isEmpty { RuleFeedback(report: input) }
+                Text("IP 排除仅在连接已有目标 IP 时生效。要从服务范围中排除某个域名，请直接添加该域名。", tableName: "Rules")
+                    .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+            }
+        } label: {
+            HStack {
+                Text("已排除地址", tableName: "Rules").font(theme.fonts.label)
+                WaylineCountBadge(RuleInputReport.addresses(exclusions).count, inline: true)
+                Spacer()
+                Text("仅对关联服务生效", tableName: "Rules").foregroundStyle(.secondary)
+            }
+        }.padding(9).waylineCardSurface(.compact)
     }
 
     private var portIssue: String? {
@@ -235,20 +267,38 @@ struct PersonalRuleEditor: View {
         }
     }
 
+    private var editedGroup: PersonalRule? {
+        guard var group = request.parent else { return nil }
+        group.exit = draft.exit
+        return group
+    }
+
     private var exitField: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
             Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
-            RuleOutletCard(model: model, rule: draft, compact: true, owner: request.parent) { draft.exit = $0 }
+            RuleOutletCard(model: model, rule: draft, compact: true, owner: request.parent,
+                           showOwner: request.parent.map { _ in { viewingGroup = true } }) { draft.exit = $0 }
+                .popover(isPresented: $viewingGroup) {
+                    if let group = editedGroup {
+                        WaylineHelpPopover(title: group.name, width: 380) {
+                            Text("组内所有规则共用此出口。", tableName: "Rules")
+                            RuleOutletCard(model: model, rule: group, compact: true) { draft.exit = $0 }
+                        }
+                    }
+                }
+            if let group = request.parent, draft.exit != group.exit {
+                Text("保存时将同时更改整个规则组的出口。", tableName: "Rules").foregroundStyle(theme.colors.warning)
+            }
         }
     }
 
     private var previewButton: some View {
         Button("匹配预览", systemImage: "eye") {
-            matchPreview = preview() ?? String(localized: "请先检查匹配条件并选择出口。", table: "Rules")
+            showingPreview = true
         }.buttonStyle(.waylineGhost).controlSize(.regular)
-            .popover(isPresented: Binding(get: { matchPreview != nil }, set: { if !$0 { matchPreview = nil } })) {
+            .popover(isPresented: $showingPreview) {
                 WaylineHelpPopover(title: String(localized: "匹配预览"), width: 430) {
-                    RulePreview(text: matchPreview ?? "")
+                    RulePreview(text: preview() ?? String(localized: "请先检查匹配条件并选择出口。", table: "Rules"))
                 }
             }
     }
@@ -275,9 +325,14 @@ struct PersonalRuleEditor: View {
         if includeApp {
             guard (try? input.apply(to: &copy, using: model.ruleApplications)) != nil, input.pending.isEmpty else { return nil }
         }
+        if includeHost && draft.hasServices && RuleInputReport(hosts: exclusions).issue != nil { return nil }
         let rule = resolved(copy)
         guard rule.issue == nil else { return nil }
-        return model.core.preview(rule, target: model.outlet(rule.exit).title)
+        if rule.missingServiceData {
+            let missing = (rule.serviceIDs ?? []).filter { !personal.value.services.contains($0) }
+            return String(localized: "缺少服务数据 · \(missing.joined(separator: "、"))", table: "Rules")
+        }
+        return model.core.preview(rule, target: model.outlet(request.parent?.exit ?? rule.exit).title)
     }
 
     private func save() {
@@ -306,13 +361,19 @@ struct PersonalRuleEditor: View {
             error = nil
             return
         }
+        if includeHost, draft.hasServices, let issue = RuleInputReport(hosts: exclusions).issue {
+            expanded = true
+            error = issue
+            return
+        }
         let rule = resolved(copy)
         if let issue = rule.issue {
             if issue == portIssue { focus = .ports; error = nil }
             else { error = issue }
             return
         }
-        if model.outlet(rule.exit).invalid && rule.enabled {
+        let changingGroup = request.parent.map { $0.enabled && $0.exit != rule.exit } ?? false
+        if model.outlet(rule.exit).invalid && (rule.enabled || changingGroup) {
             error = String(localized: "出口不可用，请更换出口或停用此规则。", table: "Rules")
             return
         }
@@ -322,13 +383,19 @@ struct PersonalRuleEditor: View {
     }
 
     private func confirmDestination(_ rule: PersonalRule) {
-        if request.rule.hasServices && !rule.hasServices && rule.addresses.isEmpty { broadened = rule }
+        if (removedService || draft.hasServices || request.rule.hasServices) && !rule.hasServices && rule.addresses.isEmpty { broadened = rule }
         else { persist(rule) }
     }
 
     private func persist(_ rule: PersonalRule) {
         var rows = personal.value.editableRules
-        do { try rows.storeRule(rule, in: request.parent?.id, after: request.after) }
+        do {
+            try rows.storeRule(rule, in: request.parent?.id, after: request.after)
+            if let parent = request.parent, rule.exit != parent.exit,
+               let i = rows.firstIndex(where: { $0.id == parent.id }) {
+                rows[i].exit = rule.exit
+            }
+        }
         catch { self.error = sourceMessage(error); return }
         saving = true
         Task {

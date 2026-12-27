@@ -26,7 +26,7 @@ extension PersonalRule {
         if !applications.isEmpty {
             parts.append(combine("OR", applications.map { $0.predicate() }))
         }
-        var destinations = [String]()
+        var destinations = addresses.map(Self.address)
         if hasServices {
             guard let serviceAddresses, !serviceAddresses.isEmpty else { throw SourceIssue.stale }
             func serviceAddress(_ value: String) -> String {
@@ -40,7 +40,6 @@ extension PersonalRule {
             }
             destinations.append(condition)
         }
-        destinations += addresses.map(Self.address)
         if !destinations.isEmpty { parts.append(combine("OR", destinations)) }
         if !ports.isEmpty { parts.append("DST-PORT," + ports) }
         if transport != .any { parts.append("NETWORK," + transport.rawValue) }

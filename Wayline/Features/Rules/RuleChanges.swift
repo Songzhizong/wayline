@@ -35,11 +35,12 @@ enum RuleMove {
 
 /// Only the item being edited enters the input field. Unrelated scopes and bundle IDs stay intact.
 enum RuleCondition {
-    case application(Int?), address(Int?)
+    case application(Int?), address(Int?), exclusion(Int?)
 
     var title: String {
         switch self {
         case .application(let index): index == nil ? String(localized: "添加应用程序", table: "Rules") : String(localized: "编辑应用程序", table: "Rules")
+        case .exclusion(let index): index == nil ? String(localized: "添加排除地址", table: "Rules") : String(localized: "编辑排除地址", table: "Rules")
         case .address(let index): index == nil ? String(localized: "添加目标地址", table: "Rules") : String(localized: "编辑目标地址", table: "Rules")
         }
     }
@@ -51,6 +52,9 @@ enum RuleCondition {
             guard rule.applications.indices.contains(index) else { throw SourceIssue.stale }
             let app = rule.applications[index]
             try draft.addApplication(app, identifier: rule.bundleIdentifiers?[app.value])
+        case .exclusion(let index?):
+            guard let excluded = rule.excludedAddresses, excluded.indices.contains(index) else { throw SourceIssue.stale }
+            draft.addresses = [excluded[index]]
         case .address(let index?):
             guard rule.addresses.indices.contains(index) else { throw SourceIssue.stale }
             draft.addresses = [rule.addresses[index]]
@@ -77,6 +81,16 @@ enum RuleCondition {
                 let id = draft?.bundleIdentifiers?[app.value] ?? rule.bundleIdentifiers?[app.value]
                 try result.addApplication(app, identifier: id)
             }
+        case .exclusion(let index):
+            guard rule.hasServices else { throw SourceIssue.stale }
+            if let draft, draft.addresses.isEmpty { throw SourceIssue.invalid(String(localized: "请输入目标地址。", table: "Rules")) }
+            var values = rule.excludedAddresses ?? []
+            if let index {
+                guard values.indices.contains(index) else { throw SourceIssue.stale }
+                values.remove(at: index)
+            }
+            values.insert(contentsOf: draft?.addresses ?? [], at: index ?? values.count)
+            result.excludedAddresses = values.isEmpty ? nil : values
         case .address(let index):
             if let draft, draft.addresses.isEmpty { throw SourceIssue.invalid(String(localized: "请输入目标地址。", table: "Rules")) }
             if let index {

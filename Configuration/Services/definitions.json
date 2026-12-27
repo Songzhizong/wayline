@@ -1,0 +1,497 @@
+[
+  {
+    "id": "openai",
+    "name": "ChatGPT",
+    "category": "ai",
+    "aliases": [
+      "OpenAI",
+      "聊天助手"
+    ],
+    "zh": "网页、应用、OpenAI API 与静态资源。共享 openai.com 的其他产品也会匹配。",
+    "en": "Web, apps, OpenAI API and assets. Other products on openai.com also match.",
+    "icon": "openai",
+    "color": "412991",
+    "source": "openai",
+    "add": []
+  },
+  {
+    "id": "claude",
+    "name": "Claude",
+    "category": "ai",
+    "aliases": [
+      "Anthropic",
+      "Claude Code",
+      "克劳德"
+    ],
+    "zh": "网页、客户端、Claude Code、Anthropic API 和相关开发工具。",
+    "en": "Web, clients, Claude Code, Anthropic API and developer tools.",
+    "icon": "claude",
+    "color": "D97757",
+    "source": "anthropic",
+    "add": []
+  },
+  {
+    "id": "google-ai",
+    "name": "Google AI",
+    "category": "ai",
+    "aliases": [
+      "Gemini",
+      "谷歌 AI",
+      "DeepMind",
+      "NotebookLM",
+      "Google AI Studio"
+    ],
+    "zh": "Gemini、AI Studio、相关 API、DeepMind、NotebookLM、Jules、Labs 与 Antigravity，不含通用 Google 登录。",
+    "en": "Gemini, AI Studio, related APIs, DeepMind, NotebookLM, Jules, Labs and Antigravity. Excludes general Google sign-in.",
+    "icon": "google-ai",
+    "color": "8E75B2",
+    "source": "google-deepmind",
+    "add": []
+  },
+  {
+    "id": "grok",
+    "name": "Grok",
+    "category": "ai",
+    "aliases": [
+      "xAI",
+      "格罗克"
+    ],
+    "zh": "Grok 与 xAI API。grok.x.com 与 X 重叠，先匹配的规则生效。",
+    "en": "Grok and xAI API. grok.x.com overlaps X. The first matching rule wins.",
+    "icon": "grok",
+    "color": "000000",
+    "source": "xai",
+    "add": []
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity",
+    "category": "ai",
+    "aliases": [
+      "pplx",
+      "问答搜索"
+    ],
+    "zh": "搜索、API 和专用文件资源域名。",
+    "en": "Search, API and dedicated file hosts.",
+    "icon": "perplexity",
+    "color": "1FB8CD",
+    "source": "perplexity",
+    "add": []
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "category": "ai",
+    "aliases": [
+      "Cursor IDE",
+      "代码编辑器"
+    ],
+    "zh": "编辑器、API、虚拟机及下载域名。",
+    "en": "Editor, API, VM and download domains.",
+    "icon": "cursor",
+    "color": "000000",
+    "source": "cursor",
+    "add": []
+  },
+  {
+    "id": "github-copilot",
+    "name": "GitHub Copilot",
+    "category": "ai",
+    "aliases": [
+      "Copilot",
+      "代码助手"
+    ],
+    "zh": "Copilot API、代理和附件。共享的 GitHub 登录与仓库请求仍属于 GitHub。",
+    "en": "Copilot API, proxy and attachments. Shared sign-in and repository requests still use GitHub.",
+    "icon": "github-copilot",
+    "color": "000000",
+    "source": "github-copilot",
+    "add": []
+  },
+  {
+    "id": "youtube",
+    "name": "YouTube",
+    "category": "media",
+    "aliases": [
+      "油管",
+      "YouTube Music"
+    ],
+    "zh": "网页、音乐、视频播放和缩略图。googlevideo.com 也可能承载其他视频。父域也覆盖部分广告地址。",
+    "en": "Web, Music, playback and thumbnails. googlevideo.com may serve other video. Parent domains also cover some ad hosts.",
+    "icon": "youtube",
+    "color": "FF0000",
+    "source": "youtube",
+    "add": []
+  },
+  {
+    "id": "netflix",
+    "name": "Netflix",
+    "category": "media",
+    "aliases": [
+      "奈飞",
+      "网飞"
+    ],
+    "zh": "登录、播放与专用 CDN 域名，不含动态 AWS 主机和测速站。",
+    "en": "Sign-in, playback and dedicated CDN domains. Excludes dynamic AWS hosts and speed tests.",
+    "icon": "netflix",
+    "color": "E50914",
+    "source": "netflix",
+    "add": []
+  },
+  {
+    "id": "disney-plus",
+    "name": "Disney+",
+    "category": "media",
+    "aliases": [
+      "Disney Plus",
+      "迪士尼"
+    ],
+    "zh": "Disney+ 登录和播放域名，含共享 BAM 流媒体基础设施。未纳入整个集团或动态 CDN。",
+    "en": "Disney+ sign-in and playback, including shared BAM streaming hosts. Excludes unrelated brands and dynamic CDNs.",
+    "icon": "disney-plus",
+    "color": "102565",
+    "source": "disney",
+    "add": []
+  },
+  {
+    "id": "spotify",
+    "name": "Spotify",
+    "category": "media",
+    "aliases": [
+      "声田",
+      "音乐"
+    ],
+    "zh": "客户端、网页、音乐流和专用资源域名。父域也覆盖部分广告地址。",
+    "en": "Clients, web player, music streams and dedicated assets. Parent domains also cover some ad hosts.",
+    "icon": "spotify",
+    "color": "1ED760",
+    "source": "spotify",
+    "add": []
+  },
+  {
+    "id": "prime-video",
+    "name": "Prime Video",
+    "category": "media",
+    "aliases": [
+      "Amazon Prime Video",
+      "亚马逊视频"
+    ],
+    "zh": "视频站点、播放与专用 CDN，不含通用 Amazon 账户和商城。",
+    "en": "Video sites, playback and dedicated CDNs. Excludes general Amazon accounts and shopping.",
+    "icon": "prime-video",
+    "color": "1F2E3E",
+    "source": "primevideo",
+    "add": []
+  },
+  {
+    "id": "twitch",
+    "name": "Twitch",
+    "category": "media",
+    "aliases": [
+      "图奇",
+      "直播"
+    ],
+    "zh": "直播、聊天、扩展与已知视频资源域名。",
+    "en": "Live streams, chat, extensions and known media domains.",
+    "icon": "twitch",
+    "color": "9146FF",
+    "source": "twitch",
+    "add": []
+  },
+  {
+    "id": "telegram",
+    "name": "Telegram",
+    "category": "social",
+    "aliases": [
+      "电报",
+      "TG"
+    ],
+    "zh": "客户端、网页、媒体域名及官方 IPv4、IPv6 网段。",
+    "en": "Client, web and media domains plus official IPv4 and IPv6 networks.",
+    "icon": "telegram",
+    "color": "26A5E4",
+    "source": "telegram",
+    "add": []
+  },
+  {
+    "id": "x",
+    "name": "X",
+    "category": "social",
+    "aliases": [
+      "Twitter",
+      "推特"
+    ],
+    "zh": "X、Twitter 与媒体域名，含 grok.x.com。与 Grok 按规则顺序匹配。",
+    "en": "X, Twitter and media domains, including grok.x.com. Order matters with Grok.",
+    "icon": "x",
+    "color": "000000",
+    "source": "twitter",
+    "add": []
+  },
+  {
+    "id": "instagram",
+    "name": "Instagram",
+    "category": "social",
+    "aliases": [
+      "Ins",
+      "照片分享"
+    ],
+    "zh": "网页、应用和 Instagram CDN，不含共享 Facebook 登录。父域也覆盖部分广告地址。",
+    "en": "Web, apps and Instagram CDN. Excludes shared Facebook sign-in. Parent domains also cover some ad hosts.",
+    "icon": "instagram",
+    "color": "FF0069",
+    "source": "instagram",
+    "add": []
+  },
+  {
+    "id": "facebook",
+    "name": "Facebook",
+    "category": "social",
+    "aliases": [
+      "脸书",
+      "Messenger"
+    ],
+    "zh": "Facebook、Messenger 和共享的 Facebook 静态资源，不含全部 Meta 产品。父域也覆盖部分广告地址。",
+    "en": "Facebook, Messenger and shared Facebook assets. Excludes other Meta products. Parent domains also cover some ad hosts.",
+    "icon": "facebook",
+    "color": "0866FF",
+    "source": "facebook",
+    "add": [
+      "domain:messenger.com",
+      "domain:m.me"
+    ]
+  },
+  {
+    "id": "whatsapp",
+    "name": "WhatsApp",
+    "category": "social",
+    "aliases": [
+      "瓦次普",
+      "即时通信"
+    ],
+    "zh": "消息、网页和媒体域名，不含直接 IP 通话。",
+    "en": "Messaging, web and media hosts. Direct IP calls are excluded.",
+    "icon": "whatsapp",
+    "color": "25D366",
+    "source": "whatsapp",
+    "add": []
+  },
+  {
+    "id": "discord",
+    "name": "Discord",
+    "category": "social",
+    "aliases": [
+      "语音聊天",
+      "游戏聊天"
+    ],
+    "zh": "社区、邀请和附件域名，不含直连语音 IP。",
+    "en": "Communities, invites and attachment hosts. Direct voice IPs are excluded.",
+    "icon": "discord",
+    "color": "5865F2",
+    "source": "discord",
+    "add": []
+  },
+  {
+    "id": "reddit",
+    "name": "Reddit",
+    "category": "social",
+    "aliases": [
+      "红迪"
+    ],
+    "zh": "社区、短链接、静态资源和上传域名。",
+    "en": "Communities, short links, assets and upload hosts.",
+    "icon": "reddit",
+    "color": "FF4500",
+    "source": "reddit",
+    "add": []
+  },
+  {
+    "id": "tiktok",
+    "name": "TikTok",
+    "category": "social",
+    "aliases": [
+      "国际版抖音",
+      "短视频"
+    ],
+    "zh": "国际版网页、播放和商店域名，不含抖音。父域也覆盖部分广告地址。",
+    "en": "International web, video and shop domains. Excludes Douyin. Parent domains also cover some ad hosts.",
+    "icon": "tiktok",
+    "color": "000000",
+    "source": "tiktok",
+    "add": []
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "category": "developer",
+    "aliases": [
+      "代码托管",
+      "Git Hub"
+    ],
+    "zh": "仓库、登录、API 和常用下载。拆出 npm 和 Copilot 专用地址，通用登录和 API 仍可能共享。父域也覆盖部分遥测地址。",
+    "en": "Repositories, sign-in, API and common downloads. Excludes dedicated npm and Copilot addresses. Sign-in and API can be shared. Parent domains also cover some telemetry hosts.",
+    "icon": "github",
+    "color": "181717",
+    "source": "github",
+    "add": [
+      "full:raw.githubusercontent.com",
+      "full:objects.githubusercontent.com",
+      "full:avatars.githubusercontent.com",
+      "full:user-images.githubusercontent.com",
+      "full:private-user-images.githubusercontent.com",
+      "full:media.githubusercontent.com",
+      "full:release-assets.githubusercontent.com",
+      "full:camo.githubusercontent.com"
+    ]
+  },
+  {
+    "id": "gitlab",
+    "name": "GitLab",
+    "category": "developer",
+    "aliases": [
+      "Git Lab",
+      "代码仓库"
+    ],
+    "zh": "GitLab 托管站点、Pages 和静态资源，不含自建实例。",
+    "en": "Hosted GitLab, Pages and assets. Excludes self-hosted instances.",
+    "icon": "gitlab",
+    "color": "FC6D26",
+    "source": "gitlab",
+    "add": []
+  },
+  {
+    "id": "docker",
+    "name": "Docker",
+    "category": "developer",
+    "aliases": [
+      "Docker Hub",
+      "容器"
+    ],
+    "zh": "Docker Hub、镜像拉取和静态资源，不含第三方仓库。",
+    "en": "Docker Hub, image pulls and assets. Excludes third-party registries.",
+    "icon": "docker",
+    "color": "6172FF",
+    "source": "docker",
+    "add": []
+  },
+  {
+    "id": "npm",
+    "name": "npm",
+    "category": "developer",
+    "aliases": [
+      "npmjs",
+      "Node 包管理"
+    ],
+    "zh": "npm 注册表、官网和社区域名，不含第三方镜像。",
+    "en": "npm registry, website and community domains. Excludes mirrors.",
+    "icon": "npm",
+    "color": "CB3837",
+    "source": "npmjs",
+    "add": []
+  },
+  {
+    "id": "steam",
+    "name": "Steam",
+    "category": "games",
+    "aliases": [
+      "V社",
+      "蒸汽平台"
+    ],
+    "zh": "商店、登录、社区及部分地区下载域名，不含游戏直连 IP。",
+    "en": "Store, sign-in, community and regional download hosts. No direct game IPs.",
+    "icon": "steam",
+    "color": "000000",
+    "source": "steam",
+    "add": []
+  },
+  {
+    "id": "epic-games",
+    "name": "Epic Games",
+    "category": "games",
+    "aliases": [
+      "Epic",
+      "虚幻商城"
+    ],
+    "zh": "商城、账户和部分下载域名，不含动态 CDN 和游戏直连 IP。",
+    "en": "Store, accounts and selected downloads. No dynamic CDNs or direct game IPs.",
+    "icon": "epic-games",
+    "color": "313131",
+    "source": "epicgames",
+    "add": []
+  },
+  {
+    "id": "playstation",
+    "name": "PlayStation",
+    "category": "games",
+    "aliases": [
+      "PSN",
+      "索尼游戏"
+    ],
+    "zh": "商店、PSN 登录和部分下载域名，不含第三方游戏连接。",
+    "en": "Store, PSN sign-in and selected downloads. Excludes third-party game connections.",
+    "icon": "playstation",
+    "color": "0070D1",
+    "source": "playstation",
+    "add": []
+  },
+  {
+    "id": "xbox",
+    "name": "Xbox",
+    "category": "games",
+    "aliases": [
+      "Game Pass",
+      "微软游戏"
+    ],
+    "zh": "商店、Xbox Live、Game Pass 及部分下载，不含通用微软登录和游戏直连 IP。",
+    "en": "Store, Xbox Live, Game Pass and some downloads. No general Microsoft sign-in or direct game IPs.",
+    "icon": "xbox",
+    "color": "107C10",
+    "source": "xbox",
+    "add": []
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "category": "productivity",
+    "aliases": [
+      "笔记",
+      "文档"
+    ],
+    "zh": "工作区、公开页面、附件与静态资源域名。",
+    "en": "Workspaces, public pages, attachments and asset domains.",
+    "icon": "notion",
+    "color": "000000",
+    "source": "notion",
+    "add": []
+  },
+  {
+    "id": "slack",
+    "name": "Slack",
+    "category": "productivity",
+    "aliases": [
+      "团队协作",
+      "工作聊天"
+    ],
+    "zh": "工作区、消息与文件域名，不含直接 IP 通话。",
+    "en": "Workspaces, messaging and files. Direct IP calls are excluded.",
+    "icon": "slack",
+    "color": "4A154B",
+    "source": "slack",
+    "add": []
+  },
+  {
+    "id": "dropbox",
+    "name": "Dropbox",
+    "category": "productivity",
+    "aliases": [
+      "网盘",
+      "云存储"
+    ],
+    "zh": "同步、分享、Paper 和 API 域名，不含其他签名与传真产品。",
+    "en": "Sync, sharing, Paper and API domains. Excludes e-signature and fax products.",
+    "icon": "dropbox",
+    "color": "0061FF",
+    "source": "dropbox",
+    "add": []
+  }
+]

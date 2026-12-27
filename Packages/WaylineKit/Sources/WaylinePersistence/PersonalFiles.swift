@@ -95,29 +95,53 @@ public struct PersonalFiles: Sendable {
 
     var previousServiceFile: URL { root.appending(path: "Services/previous.json") }
 
-    private func servicesLocked() -> RoutingServices {
+    func readServices() -> RoutingServices {
         let candidates = [serviceFile, previousServiceFile,
-                          Bundle.main.url(forResource: "services", withExtension: "json", subdirectory: "Routing")]
+                          Self.resource("services")]
         for url in candidates.compactMap({ $0 }) {
             guard let bytes = try? Data(contentsOf: url) else { continue }
-            if let catalog = try? JSONDecoder().decode(RoutingServices.self, from: bytes) { return catalog }
+            guard let catalog = try? JSONDecoder().decode(RoutingServices.self, from: bytes),
+                  !catalog.entries.isEmpty else { continue }
+            if catalog.official == nil, let bundled = try? Self.bundledServices() {
+                return catalog.upgrading(with: bundled)
+            }
+            return catalog
         }
         return RoutingServices()
     }
 
-    struct Preset: Decodable {
-        let name: String
-        let services: [Member]
-        struct Member: Decodable { let id, name: String }
+    public static func resource(_ name: String, extension suffix: String = "json") -> URL? {
+        Bundle.main.url(forResource: name, withExtension: suffix, subdirectory: "Routing") ??
+        Bundle.main.url(forResource: name, withExtension: suffix)
+    }
+
+    public static func bundledServices() throws -> RoutingServices {
+        guard let url = resource("services") else { throw SourceIssue.stale }
+        return try JSONDecoder().decode(RoutingServices.self, from: Data(contentsOf: url))
+    }
+
+    public static func presets() throws -> [Preset] {
+        guard let url = resource("presets") else { return [] }
+        return try JSONDecoder().decode([Preset].self, from: Data(contentsOf: url))
+    }
+
+    public struct Preset: Decodable, Sendable {
+        public let name: String
+        public var english: String? = nil
+        public let services: [Member]
+        public struct Member: Decodable, Sendable { public let id, name: String }
+        public var title: String {
+            Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? name : english ?? name
+        }
     }
 
     // Called only when creating a new storage root, never inferred from an empty item list.
     func initializeLocked(_ presets: [Preset]) throws {
-        let catalog = servicesLocked()
+        let catalog = readServices()
         var library = PersonalLibrary().binding(catalog)
         let groups = try presets.map { definition in
             var group = PersonalRule()
-            group.name = definition.name
+            group.name = definition.title
             group.exit = .unassigned
             group.members = try definition.services.map { service in
                 guard catalog.contains(service.id) else { throw SourceIssue.stale }
@@ -135,7 +159,7 @@ public struct PersonalFiles: Sendable {
 
     func loadLocked() throws -> (PersonalLibrary, Data?) {
         let snapshot = try snapshotLocked()
-        let catalog = servicesLocked()
+        let catalog = readServices()
         guard let bytes = snapshot.proxies else {
             guard snapshot.rules == nil else { throw SourceIssue.stale }
             var empty = PersonalLibrary()
@@ -241,7 +265,8 @@ public struct PersonalFiles: Sendable {
         }
     }
 
-    func saveLocked(_ library: PersonalLibrary, expected: Data?, newStore: Bool = false) throws -> Data {
+    func saveLocked(_ library: PersonalLibrary, expected: Data?, newStore: Bool = false,
+                    services: ServiceState? = nil) throws -> Data {
         guard library.version == 1 else { throw SourceIssue.stale }
         try library.validateRuleReferences()
         let old = try snapshotLocked()
@@ -253,7 +278,7 @@ public struct PersonalFiles: Sendable {
             if !newStore { id = storeID }
         }
         let next = try encoded(library, id: id)
-        try commitLocked(next, replacing: old)
+        try commitLocked(next, replacing: old, services: services)
         return next.digest!
     }
 
@@ -273,7 +298,22 @@ public struct PersonalFiles: Sendable {
 
     // The presence of a journal means the previous pair is authoritative. Recovery
     // is idempotent, even if the process exits while restoring the first file.
+    struct ServiceState: Codable {
+        var current, previous, pending: Data?
+    }
+
+    func serviceStateLocked() throws -> ServiceState {
+        try ServiceState(current: read(serviceFile), previous: read(previousServiceFile), pending: read(pendingServiceFile))
+    }
+
+    private func installServices(_ state: ServiceState) throws {
+        try install(state.previous, at: previousServiceFile)
+        try install(state.current, at: serviceFile)
+        try install(state.pending, at: pendingServiceFile)
+    }
+
     struct Undo: Codable {
+        var services: ServiceState?
         let before: Snapshot
         let after: Snapshot
         let beforeDigest: Data
@@ -295,24 +335,28 @@ public struct PersonalFiles: Sendable {
               undo.afterDigest == (undo.after.digest ?? Data()),
               (current.proxies == undo.before.proxies || current.proxies == undo.after.proxies),
               (current.rules == undo.before.rules || current.rules == undo.after.rules) else { throw SourceIssue.stale }
+        if let services = undo.services { try installServices(services) }
         if current.proxies != undo.before.proxies { try install(undo.before.proxies, at: proxies) }
         if current.rules != undo.before.rules { try install(undo.before.rules, at: rules) }
         guard try snapshotLocked().digest == undo.before.digest else { throw SourceIssue.stale }
         try FileManager.default.removeItem(at: journal)
     }
 
-    func commitLocked(_ next: Snapshot, replacing old: Snapshot, verifyPair: Bool = false) throws {
-        if !verifyPair && next.proxies == old.proxies {
+    func commitLocked(_ next: Snapshot, replacing old: Snapshot, verifyPair: Bool = false, services: ServiceState? = nil) throws {
+        if services == nil && !verifyPair && next.proxies == old.proxies {
             if next.rules != old.rules { try install(next.rules, at: rules) }
             return
         }
-        if next.rules == old.rules {
+        if services == nil && next.rules == old.rules {
             if next.proxies != old.proxies { try install(next.proxies, at: proxies) }
             return
         }
-        let undo = try JSONEncoder().encode(Undo(before: old, after: next))
+        var record = Undo(before: old, after: next)
+        if services != nil { record.services = try serviceStateLocked() }
+        let undo = try JSONEncoder().encode(record)
         try PrivateFiles.write(undo, to: journal, replace: false)
         do {
+            if let services { try installServices(services) }
             try install(next.rules, at: rules)
             if next.proxies != old.proxies { try install(next.proxies, at: proxies) }
             let actual = try snapshotLocked()

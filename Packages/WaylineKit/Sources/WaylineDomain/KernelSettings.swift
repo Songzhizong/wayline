@@ -17,6 +17,20 @@ public struct KernelSettings: Codable, Equatable, Sendable {
     public var sniffer = Sniffer()
     public var speedTest = SpeedTest()
     public var geo = Geography()
+    public var automaticServices: Bool?
+    public enum ServiceInterval: Int, Codable, Sendable, CaseIterable {
+        case daily = 1, everyThreeDays = 3, weekly = 7, fortnightly = 14, everyThirtyDays = 30
+    }
+    public var serviceIntervalDays: ServiceInterval?
+
+    // Scheduling an offline catalog check does not change Mihomo's configuration.
+    public var runtimeSettings: Self {
+        var copy = self
+        copy.automaticServices = nil
+        copy.serviceIntervalDays = nil
+        return copy
+    }
+
     public init() {}
 
     public struct Sniffer: Codable, Equatable, Sendable {

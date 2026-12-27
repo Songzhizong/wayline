@@ -16,9 +16,9 @@ public struct SettingsArchive: Codable, Sendable {
     public internal(set) var dns: DNSSettings?
     var format: Int?
     var portable: Bool { format == 3 || format == 4 }
-    var referencedServices: RoutingServices?
+    var referencedServices: RoutingServices.Snapshot?
     public var missingServices: [String] {
-        personal?.missingServices(in: referencedServices ?? RoutingServices()) ?? []
+        personal?.missingServices(in: referencedServices?.services ?? RoutingServices()) ?? []
     }
     public var usesServices: Bool { personal?.referencedServiceIDs.isEmpty == false }
 
@@ -32,7 +32,7 @@ public struct SettingsArchive: Codable, Sendable {
         guard let personal else { return [] }
         return personal.rules.resolvedRules.compactMap { row in
             let missing = (row.serviceIDs ?? []).filter {
-                referencedServices?.contains($0) != true && !current.services.contains($0)
+                referencedServices?.services.contains($0) != true && !current.services.contains($0)
             }
             return missing.isEmpty ? nil : row.name + " · " + missing.joined(separator: ", ")
         }
@@ -203,7 +203,7 @@ public struct SettingsArchive: Codable, Sendable {
             try library.validateRuleReferences()
             _ = try PersonalEditor.document(library)
         }
-        if let services = value.referencedServices {
+        if let services = value.referencedServices?.services {
             guard value.format == 4, let library = value.personal,
                   Set(services.entries.keys).isSubset(of: library.referencedServiceIDs) else { throw SourceIssue.stale }
         }

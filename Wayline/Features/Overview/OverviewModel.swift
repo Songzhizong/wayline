@@ -10,6 +10,7 @@ final class OverviewModel {
     let personal = PersonalModel()
     let exitIP = ExitInspection()
     var geography: GeographyModel?
+    var serviceLibrary: ServiceLibraryModel?
     let ruleApplications: RuleApplications
     let data: DashboardData
     let nodes: NodesViewModel
@@ -313,12 +314,46 @@ final class OverviewModel {
 
     private func compositionInput(_ store: SubscriptionStore) -> CompositionInput {
         let state = desiredState
-        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, bypass: power.supportsTUN ? settings.settings.bypass : nil, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel, items: store.items, revisions: store.revisions, profile: state.mockProfile,
+        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, bypass: power.supportsTUN ? settings.settings.bypass : nil, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel.runtimeSettings, items: store.items, revisions: store.revisions, profile: state.mockProfile,
                                 mode: state.mockMode, pin: state.globalExits?[profile],
                                 selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
                                 personal: personal.catalog?.snapshotID, library: personal.value.revision,
                                 ruleRevision: personal.value.ruleSet.revision, serviceRevision: personal.value.services.revision,
                                 paused: personal.paused, failed: store.loadFailed, inaccessible: personal.failure != nil)
+    }
+
+    func refreshServicePlan(_ store: SubscriptionStore) {
+        updateComposition(compositionInput(store), store: store)
+    }
+
+    func servicePlan(_ library: PersonalLibrary, sources: SubscriptionStore) async throws -> EffectiveConfiguration {
+        guard let catalog = personal.catalog, catalog.revision == library.revision, personal.failure == nil,
+              !personal.busy, let input = lastInput, isCurrent(generation, store: sources) else { throw SourceIssue.stale }
+        return try await makePlan(library, catalog: catalog, input: input, store: sources, token: generation)
+    }
+
+    private func makePlan(_ library: PersonalLibrary, catalog: PersonalCatalog, input: CompositionInput,
+                          store: SubscriptionStore, token: UUID) async throws -> EffectiveConfiguration {
+        let active = current, result = previewCache?.result
+        let selectedMode = self.mode
+        let route = GlobalRoute(selection: selection(desiredState), sources: configurations, library: catalog,
+                                primary: active?.defaultOutlet, pin: input.pin)
+        if let active, mode == .rule, ruleCache?.matches(active) != true,
+           let item = input.items.first(where: { $0.id == active.id }) {
+            let doc = try await store.document(for: item, cacheForEditing: false)
+            try Task.checkCancellation()
+            let index = try await Task.detached { try ConfigurationRules(doc) }.value
+            guard !Task.isCancelled, generation == token else { throw CancellationError() }
+            guard index.matches(active) else { throw SourceIssue.stale }
+            ruleCache = index
+        }
+        if active?.id != ruleCache?.source { ruleCache = nil }
+        let rules = ruleCache
+        return try await Task.detached {
+            try ConfigurationComposer.compose(route: route, preview: result, rules: rules,
+                library: library, personal: catalog, paused: input.paused, mode: selectedMode,
+                measurementNodes: DNSOutlet.independent(input.dnsOutlets, in: route.sources))
+        }.value
     }
 
     private func observeCatalog(_ store: SubscriptionStore) {
@@ -329,6 +364,10 @@ final class OverviewModel {
                 if let self, let store { self.observeCatalog(store) }
             }
         }
+        updateComposition(input, store: store)
+    }
+
+    private func updateComposition(_ input: CompositionInput, store: SubscriptionStore) {
         // Session state also changes on selection history, layout and power updates. Re-arm observation
         // without invalidating an in-flight composition for these unrelated changes.
         guard input != lastInput else { return }
@@ -416,26 +455,8 @@ final class OverviewModel {
             return
         }
         guard let catalog, catalog.revision == library.revision else { return }
-        let selectedMode = self.mode
-        let route = GlobalRoute(selection: selection(desiredState), sources: configurations, library: catalog,
-                                primary: active?.defaultOutlet, pin: input.pin)
         do {
-            if let active, mode == .rule, ruleCache?.matches(active) != true,
-               let item = input.items.first(where: { $0.id == active.id }) {
-                let doc = try await store.document(for: item, cacheForEditing: false)
-                try Task.checkCancellation()
-                let index = try await Task.detached { try ConfigurationRules(doc) }.value
-                guard !Task.isCancelled, generation == token else { return }
-                guard index.matches(active) else { throw SourceIssue.stale }
-                ruleCache = index
-            }
-            if active?.id != ruleCache?.source { ruleCache = nil }
-            let rules = ruleCache
-            let output = try await Task.detached {
-                try ConfigurationComposer.compose(route: route, preview: result, rules: rules,
-                    library: library, personal: catalog, paused: input.paused, mode: selectedMode,
-                    measurementNodes: DNSOutlet.independent(input.dnsOutlets, in: route.sources))
-            }.value
+            let output = try await makePlan(library, catalog: catalog, input: input, store: store, token: token)
             guard !Task.isCancelled, generation == token else { return }
             effective = output
             checkedConfiguration?(nil)

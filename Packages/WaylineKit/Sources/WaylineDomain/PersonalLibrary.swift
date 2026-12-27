@@ -171,17 +171,17 @@ public struct PersonalLibrary: Codable, Sendable {
         return next
     }
 
-    package func binding(_ catalog: RoutingServices) -> Self {
+    public func binding(_ catalog: RoutingServices) -> Self {
         var next = self
         next.services = catalog
         if !ruleSet.rules.isEmpty {
-            next.ruleSet = PersonalRuleSet(revision: ruleSet.revision, rules: catalog.binding(rules))
+            next.ruleSet = PersonalRuleSet(revision: ruleSet.revision, rules: rules.map(catalog.resolving))
         }
         return next
     }
 
     public func replacingRules(_ rows: [PersonalRule]) throws -> Self {
-        var next = try attaching(ruleSet.replacing(services.binding(rows)))
+        var next = try attaching(ruleSet.replacing(rows.map(services.resolving)))
         next.isInitialRuleSet = false
         return next
     }

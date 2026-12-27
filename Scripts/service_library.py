@@ -1,0 +1,313 @@
+"""Generate a complete, reviewed Wayline service release. No application signing keys."""
+import argparse
+import base64
+import hashlib
+import ipaddress
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+import urllib.request
+import uuid
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "Configuration/Services"
+BUNDLE = ROOT / "Wayline/Resources/Routing"
+CATEGORIES = ["ai", "media", "social", "developer", "games", "productivity"]
+
+
+def encode(value):
+    return (json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False) + '\n').encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def download(url):
+    with urllib.request.urlopen(url, timeout=90) as response:
+        return response.read()
+
+
+def parse(data):
+    import yaml
+    document = yaml.load(data, Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader))
+    if not isinstance(document, dict) or not isinstance(document.get('lists'), list):
+        raise ValueError('unexpected release format')
+    result = {}
+    for item in document['lists']:
+        name, rules = item['name'], item['rules']
+        if (not isinstance(name, str) or not name or name in result or not isinstance(rules, list)
+                or len(rules) != item['length'] or not all(isinstance(row, str) for row in rules)):
+            raise ValueError(name)
+        result[name] = rules
+    return result
+
+
+def normalized(row):
+    value, marker, attributes = row.partition(':@')
+    return value + marker + ',@'.join(sorted(set(attributes.split(',@'))))
+
+
+def extract(lines, decisions, previous=(), network=False):
+    # Scope approvals to this service, source, category, type and all attributes.
+    include = set(map(normalized, decisions['include']))
+    ignored = {normalized(item) for reason, rows in decisions.items() if reason != 'include' for item in rows}
+    reviewed_hosts = {row.partition(':')[2].partition(':@')[0] for row in include | ignored}
+    if ignored & include:
+        raise ValueError('contradictory decisions')
+    approved = [item[7:] for item in include if item.startswith('domain:') and ':@' not in item]
+    prior = {('full:' if r['type'] == 'domain' else 'domain:') + r['value']
+             for r in previous if r['type'] in ('domain', 'domainSuffix')}
+    suffixes = {r['value'] for r in previous if r['type'] == 'domainSuffix'}
+    accepted, pending = set(), []
+    for raw in sorted(set(map(normalized, lines))):
+        if raw in ignored:
+            continue
+        if raw not in include:
+            kind, _, host = raw.partition(':')
+            ordinary = (not network and kind in ('domain', 'full') and ':' not in host
+                        and any(host.endswith('.' + base) for base in approved)
+                        and (raw in prior or any(host.endswith('.' + base) for base in suffixes))
+                        and not (kind == 'domain' and 'full:' + host in prior and raw not in prior)
+                        and host not in reviewed_hosts
+                        and not re.search(r'(^|[.-])(cdn|cloudfront|edge|akamai)', host))
+            if not ordinary:
+                pending.append(raw)
+                continue
+        accepted.add(raw)
+    if pending:
+        raise ValueError('unreviewed scope or attributes: ' + ", ".join(pending))
+    return accepted
+
+
+def address(raw):
+    if raw.startswith(('full:', 'domain:')):
+        kind, host = raw.split(':', 1)
+        host = host.split(':@')[0].lower()
+        if len(host) > 253 or '.' not in host or not all(
+                re.fullmatch('[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?', label) for label in host.split('.')):
+            raise ValueError(raw)
+        return ('domain' if kind == 'full' else 'domainSuffix', host)
+    if '/' in raw:
+        return ('cidr', str(ipaddress.ip_network(raw)))
+    return ('ip', str(ipaddress.ip_address(raw)))
+
+
+def overlaps(entries):
+    hosts, nets = [], []
+    for key, rows in entries.items():
+        if not rows:
+            raise ValueError(key)
+        for row in rows:
+            kind, value = row['type'], row['value']
+            if kind in ('domain', 'domainSuffix'):
+                if address(('full:' if kind == 'domain' else 'domain:') + value) != (kind, value):
+                    raise ValueError(value)
+                hosts.append((key, value, kind == 'domainSuffix'))
+            else:
+                if address(value) != (kind, value):
+                    raise ValueError(value)
+                nets.append((key, ipaddress.ip_network(value)))
+    issues = []
+    for a, x, suffix in hosts:
+        for b, y, _ in hosts:
+            if a != b and (x == y or suffix and y.endswith('.' + x)):
+                if (a, x, b, y) != ('x', 'x.com', 'grok', 'grok.x.com'):
+                    issues.append((a, b, x, y))
+    for a, x in nets:
+        for b, y in nets:
+            if a != b and x.version == y.version and x.overlaps(y):
+                issues.append((a, b, str(x), str(y)))
+    return issues
+
+
+def generate(definitions, review, sources, previous, report):
+    entries, catalog = {}, {}
+    old = previous.get('entries', {})
+    metadata = {item['id']: item for item in previous.get('catalog', [])}
+    seen = set()
+    required = {'github': 'github.com', 'npm': 'npmjs.org', 'github-copilot': 'githubcopilot.com',
+                'openai': 'openai.com', 'google-ai': 'gemini.google.com', 'claude': 'claude.ai'}
+
+    def retain(key, reason):
+        report['held'][key] = reason
+        if key in old:
+            entries[key], catalog[key] = old[key], metadata[key]
+        else:
+            entries.pop(key, None)
+            catalog.pop(key, None)
+
+    for definition in definitions:
+        item = definition.copy()
+        key = item['id']
+        source = 'v2fly/' + item.pop('source')
+        extra = item.pop('add')
+        approved_drop = item.pop('approvedDrop', None)
+        if not re.fullmatch('[a-z0-9-]+', key) or key in seen or item['category'] not in CATEGORIES:
+            raise ValueError(key)
+        seen.add(key)
+        try:
+            if (not all(isinstance(item[field], str) and item[field].strip() for field in ('name', 'zh', 'en'))
+                    or not re.fullmatch('[a-z0-9-]+', item['icon'])
+                    or not re.fullmatch('[a-fA-F0-9]{6}', item['color'])
+                    or not isinstance(item['aliases'], list) or not all(isinstance(a, str) for a in item['aliases'])):
+                raise ValueError('invalid metadata')
+            raw = extract(sources[source], review[key][source], old.get(key, []))
+            if key == 'telegram':
+                raw |= extract(sources['telegram/cidr'], review[key]['telegram/cidr'], network=True)
+            rows = sorted(set(map(address, raw | set(extra))))
+            candidate = [dict(type=k, value=v) for k, v in rows]
+            if not rows or key in required and not any(value == required[key] for _, value in rows):
+                raise ValueError('empty or missing core host')
+            if len(rows) < len(old.get(key, [])) * .75:
+                change = digest(encode([old[key], candidate]))
+                if change != approved_drop:
+                    raise ValueError('more than 25% removed, review approvedDrop ' + change)
+            entries[key] = candidate
+            catalog[key] = item
+        except (ValueError, KeyError) as error:
+            retain(key, f'{source}: {error}')
+    for a, b, x, y in overlaps(entries):
+        for key in [a, b]:
+            if entries.get(key) != old.get(key):
+                retain(key, f'overlap {a}/{b}: {x}, {y}')
+    if not entries or overlaps(entries):
+        raise ValueError('inconsistent combined package')
+    # Ignoring an upstream row does not subtract it from a retained suffix.
+    report['coveredIgnored'] = {}
+    for key, rows in entries.items():
+        parents = [row['value'] for row in rows if row['type'] == 'domainSuffix']
+        for source, decisions in review[key].items():
+            present = set(map(normalized, sources.get(source, [])))
+            for reason, ignored in decisions.items():
+                if reason == 'include':
+                    continue
+                for row in ignored:
+                    if not row.startswith(('full:', 'domain:')) or normalized(row) not in present:
+                        continue
+                    host = row.partition(':')[2].partition(':@')[0]
+                    covering = [p for p in parents if host == p or host.endswith('.' + p)]
+                    if covering:
+                        report['coveredIgnored'].setdefault(key, []).append(
+                            dict(source=source, reason=reason, row=row, suffixes=covering))
+    for key in sorted(set(entries) | set(old)):
+        def terms(mapping):
+            return {r['type'] + ':' + r['value'] for r in mapping.get(key, [])}
+        before, after = terms(old), terms(entries)
+        if before != after or metadata.get(key) != catalog.get(key):
+            report['changed'][key] = dict(added=sorted(after-before), removed=sorted(before-after),
+                                          sources=list(review.get(key, {})),
+                                          manual=next((d['add'] for d in definitions if d['id'] == key), []))
+    body = dict(version=1, entries=entries, catalog=[catalog[d['id']] for d in definitions if d['id'] in catalog])
+    body['revision'] = str(uuid.UUID(hex=digest(encode(body))[:32]))
+    return body
+
+
+def sign(body, key):
+    with tempfile.TemporaryDirectory() as temp:
+        payload = Path(temp) / 'payload'
+        payload.write_bytes(body)
+        return subprocess.check_output(['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', str(key), '-in', str(payload)])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--inputs', type=Path)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--verify', type=Path)
+    parser.add_argument('--first', action='store_true')
+    parser.add_argument('--previous', type=Path)
+    parser.add_argument('--sign', type=Path)
+    args = parser.parse_args()
+    if args.verify:
+        return verify(args.verify)
+    out = args.output
+    if args.sign:
+        return publish(out, args.sign)
+    out.mkdir(exist_ok=True, parents=True)
+    if (out/'services.json').exists() or (out/'manifest.json').exists():
+        raise ValueError('use an empty staging directory')
+    release = json.loads((args.inputs/'latest').read_bytes() if args.inputs else download(
+        'https://api.github.com/repos/v2fly/domain-list-community/releases/latest'))
+    asset = next(a for a in release['assets'] if a['name'] == 'dlc.dat_plain.yml')
+    data = (args.inputs/'dlc').read_bytes() if args.inputs else download(asset['browser_download_url'])
+    if 'sha256:' + digest(data) != asset['digest']:
+        raise ValueError('release digest mismatch')
+    sources = {'v2fly/' + name: rows for name, rows in parse(data).items()}
+    report = dict(v2fly=release['tag_name'], sha256=digest(data), held={}, changed={})
+    try:
+        cidr = (args.inputs/'cidr').read_bytes() if args.inputs else download('https://core.telegram.org/resources/cidr.txt')
+        report['telegram'] = digest(cidr)
+        sources['telegram/cidr'] = cidr.decode().split()
+    except OSError:
+        report['telegram'] = 'unavailable'
+    if args.first:
+        args.previous = BUNDLE/'services.json'
+    previous = json.loads(args.previous.read_bytes()) if args.previous else {}
+    result = generate(json.loads((CONFIG/'definitions.json').read_bytes()),
+                      json.loads((CONFIG/'review.json').read_bytes()), sources, previous, report)
+    (out/'report.json').write_text(json.dumps(report, indent=2) + '\n')
+    if all(previous.get(field) == result[field] for field in ('catalog', 'entries')):
+        if not args.first:
+            return
+        (out/'services.json').write_bytes(encode(previous))
+        return
+    # Retrying after a failed manifest switch must not overwrite a staged package.
+    result['published'] = int(time.time())
+    result['origins'] = {k: report[k] for k in ('v2fly', 'sha256', 'telegram')}
+    result['revision'] = str(uuid.UUID(hex=digest(encode(result))[:32]))
+    (out/'services.json').write_bytes(encode(result))
+
+
+def verify(folder):
+    envelope = json.loads((folder/'manifest.json').read_bytes())
+    payload = base64.b64decode(envelope['payload'], validate=True)
+    signature = base64.b64decode(envelope['signature'], validate=True)
+    keys = (BUNDLE/'Routing-Keys.txt').read_text().splitlines()
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp)
+        (path/'sig').write_bytes(signature)
+        (path/'body').write_bytes(payload)
+        for key in keys:
+            if key.startswith('#') or not key:
+                continue
+            raw = base64.b64decode(key, validate=True)
+            if len(raw) != 32:
+                raise ValueError('invalid public key length')
+            (path/'key.der').write_bytes(bytes.fromhex('302a300506032b6570032100') + raw)
+            cmd = ['openssl', 'pkeyutl', '-verify', '-rawin', '-pubin', '-keyform', 'DER',
+                   '-inkey', str(path/'key.der'), '-sigfile', str(path/'sig'), '-in', str(path/'body')]
+            if subprocess.run(cmd, capture_output=True).returncode == 0:
+                break
+        else:
+            raise ValueError('untrusted service signing key')
+    manifest = json.loads(payload)
+    name = str(uuid.UUID(manifest['revision'])) + '.json'
+    data = (folder/name).read_bytes()
+    body = json.loads(data)
+    if (manifest['file'] != name or manifest['length'] != len(data) or manifest['sha256'] != digest(data)
+            or any(body[k] != manifest[k] for k in ('revision', 'published', 'version'))):
+        raise ValueError('invalid published package')
+    (folder/'current.json').write_bytes(data)
+
+
+def publish(out, key):
+    data = (out/'services.json').read_bytes()
+    result = json.loads(data)
+    if len(data) > 4194304 or overlaps(result['entries']):
+        raise ValueError('invalid candidate')
+    name = result['revision'] + '.json'
+    (out/name).write_bytes(data)
+    manifest = encode(dict(version=1, revision=result['revision'], published=result['published'],
+                           file=name, length=len(data), sha256=digest(data)))
+    def b64(value):
+        return base64.b64encode(value).decode()
+    (out/'manifest.json').write_bytes(encode(dict(payload=b64(manifest), signature=b64(sign(manifest, key)))))
+
+
+if __name__ == '__main__':
+    main()

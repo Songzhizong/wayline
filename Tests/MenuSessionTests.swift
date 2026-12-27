@@ -1366,7 +1366,55 @@ private struct MenuSessionTests {
         guard search("名单") != nil, search("example") == nil else { throw Failure("空名单搜索异常") }
         rule.addresses = ["192.0.2.12", "login.example.org"]
         guard search("login")?.addresses == [1] else { throw Failure("拦截地址搜索异常") }
-        print("PASS routing rule search, highlighting and original condition indices")
+        let catalog = try PersonalFiles.bundledServices()
+        var linked = PersonalRule()
+        linked.name = "示例规则"
+        linked.exit = .direct
+        linked.serviceIDs = ["google-ai", "openai", "telegram"]
+        linked.excludedAddresses = ["login.openai.com"]
+        func serviceSearch(_ query: String) -> RuleSearch? {
+            RuleSearch(rule: catalog.resolving(linked), query: query, services: catalog, outlet: outlet)
+        }
+        guard serviceSearch("Gemini") != nil, serviceSearch("api.openai.com") != nil,
+              serviceSearch("badopenai.com") == nil, serviceSearch("2001:b28:f23d::1") != nil,
+              let excluded = serviceSearch("login.openai.com")?.subtitle else { throw Failure("服务搜索或排除提示不正确") }
+        linked.addresses = ["login.openai.com"]
+        guard let restored = serviceSearch("login.openai.com"), restored.addresses == [0],
+              restored.subtitle != nil, restored.subtitle != excluded else { throw Failure("服务排除补回未显示") }
+        let now = Date()
+        let flow = Connection(session: now, started: now, process: .init(), host: "api.openai.com", ip: "192.0.2.12",
+                              port: 443, transport: "TCP", inbound: "", capture: "", domainSource: nil,
+                              origin: .unknown, rule: "", exit: .reject, revision: UUID(), profile: "")
+        let join = ConnectionRuleRequest(.join, item: flow, library: PersonalLibrary())
+        let subnet = try join.addressRange(nil, subnet: "192.0.2.12/24")
+        linked.excludedAddresses = ["192.0.2.12"]
+        let resolved = catalog.resolving(linked)
+        let change = try ConnectionRuleChange(rules: [resolved], target: resolved, addition: .address(join.ranges[0]),
+                                              knownAddresses: join.knownAddresses)
+        guard join.ranges.contains(.exact("192.0.2.12")), subnet.addresses == ["192.0.2.0/24"],
+              (try? join.addressRange(nil, subnet: "192.0.2.128/25")) == nil,
+              serviceSearch("api.openai.com.") != nil, change.restoresExcluded, !change.duplicate,
+              join.warning(for: change.rule) == nil else { throw Failure("连接范围与服务排除不一致") }
+        var unassigned = change.rule
+        unassigned.exit = .unassigned
+        guard join.warning(for: unassigned) == String(localized: "尚未指定出口，保存后暂不参与分流。", table: "Connections")
+        else { throw Failure("未指定出口时需说明规则尚未参与分流") }
+        let original = try PersonalLibrary().replacingRules([linked])
+        let request = RuleConditionRequest(rule: linked, revision: original.ruleSet.revision,
+                                           condition: .exclusion(0), draft: PersonalRule())
+        var replacement = request.draft
+        replacement.addresses = ["login.example.org"]
+        let refreshed = original.binding(catalog)
+        let updated = try request.updating(replacement, in: refreshed)
+        guard updated.excludedAddresses == replacement.addresses, !updated.missingServiceData,
+              updated.serviceAddresses == resolved.serviceAddresses,
+              (try? request.updating(replacement, in: refreshed.replacingRules([updated]))) == nil else {
+            throw Failure("单项编辑必须复用新服务数据并拒绝旧规则修订")
+        }
+        let cleared = try RuleCondition.exclusion(0).replacing(in: linked, with: nil)
+        guard cleared.excludedAddresses == nil, cleared.addresses == linked.addresses,
+              cleared.serviceIDs == linked.serviceIDs else { throw Failure("移除排除项改动了其他条件") }
+        print("PASS routing rule search, service links, highlighting and original condition indices")
     }
 
     static func ruleMenuChecks() async throws {
