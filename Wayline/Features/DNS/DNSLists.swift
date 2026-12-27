@@ -46,7 +46,7 @@ extension DNSPage {
     @ViewBuilder func menuActions(_ id: String, _ item: DNSPanel) -> some View {
         if case .server(let server) = item {
             Button(String(localized: "复制地址", table: "DNS"), systemImage: "doc.on.doc") {
-                WaylineClipboard.write(server.address)
+                notify.copy(server.address)
             }
         }
         if !model.readOnly { editingActions(id, item) }

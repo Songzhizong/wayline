@@ -12,19 +12,19 @@ struct AppearanceSettingsView: View {
         WaylineScrollView {
             VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
                 HStack {
-                    Text("外观").font(theme.fonts.pageTitle)
+                    Text("外观").font(theme.fonts.contentTitle)
                     Spacer()
                     SettingsDefaultsButton(field: .appearanceDefaults, isDefault: status.appearance == Appearance(),
                                            detail: String(localized: "将恢复外观模式、透明度、流量显示和菜单栏设置。", table: "Settings")) {
                         status.appearance = Appearance()
                     }
-                }.padding(.bottom, 5)
+                }
                 display
                 menu
             }
             .font(theme.fonts.body)
             .disabled(model.settings.loadError != nil)
-            .padding(20)
+            .padding(theme.metrics.large)
         }
     }
 
@@ -35,12 +35,12 @@ struct AppearanceSettingsView: View {
     }
 
     private var display: some View {
-        WaylineSettingsSection(String(localized: "界面与流量", table: "Settings"), symbol: "paintpalette") {
+        WaylineSettingsSection(String(localized: "界面与流量", table: "Settings"), icon: SettingsIcon.appearance) {
             WaylineSettingsRow(title: String(localized: "外观模式", table: "Settings"), width: .wide) {
                 WaylineSegments(title: String(localized: "外观模式", table: "Settings"), values: [.system, .light, .dark],
                                 selection: $status.appearance.scheme) {
                     switch $0 {
-                    case .system: String(localized: "跟随系统")
+                    case .system: String(localized: "系统")
                     case .light: String(localized: "浅色")
                     case .dark: String(localized: "深色")
                     }
@@ -67,7 +67,7 @@ struct AppearanceSettingsView: View {
     }
 
     private var menu: some View {
-        WaylineSettingsSection(String(localized: "菜单栏", table: "Settings"), symbol: "menubar.rectangle") {
+        WaylineSettingsSection(String(localized: "菜单栏", table: "Settings"), icon: SettingsIcon.menuBar) {
             let icon = RouteIcon(model: model, sample: status.sample, reduceMotion: reduceMotion)
             HStack {
                 Text("当前预览", tableName: "Settings").font(theme.fonts.caption).foregroundStyle(.secondary)

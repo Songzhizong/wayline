@@ -26,11 +26,10 @@ struct DialogHeader: View {
                     .font(size == .small ? theme.fonts.rowIcon : theme.fonts.dialogSymbol)
                     .foregroundStyle(color)
                     .frame(width: side, height: side)
-                    .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: side * 0.27))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .center) {
                     Text(title).font(size == .small ? theme.fonts.cardTitle : theme.fonts.dialogTitle)
                         .lineLimit(2).truncationMode(.middle).help(title)
                         .accessibilityAddTraits(.isHeader).layoutPriority(1)

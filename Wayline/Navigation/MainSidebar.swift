@@ -27,6 +27,19 @@ enum Destination: String, CaseIterable, Identifiable {
         case .settings: "gearshape"
         }
     }
+
+    fileprivate var sidebarColor: Color {
+        switch self {
+        case .overview: .blue
+        case .proxies: .indigo
+        case .subscriptions: .orange
+        case .rules: .purple
+        case .dns: .cyan
+        case .connections: .green
+        case .logs: Color.blue.mix(with: .gray, by: 0.6)
+        case .settings: .gray
+        }
+    }
 }
 
 struct MainSidebar: View {
@@ -73,8 +86,7 @@ struct MainSidebar: View {
             }
             Divider().padding(.horizontal, 15)
             Button { selection = .settings } label: {
-                Label(Destination.settings.localizedTitle, systemImage: Destination.settings.icon)
-                    .font(theme.fonts.input)
+                navigationLabel(.settings)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(9)
                     .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
                     .contentShape(Rectangle())
@@ -88,11 +100,18 @@ struct MainSidebar: View {
         .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 245)
     }
 
+    private func navigationLabel(_ page: Destination) -> some View {
+        Label {
+            Text(page.localizedTitle).font(theme.fonts.navigation)
+        } icon: {
+            WaylineSymbolTile(symbol: page.icon, color: page.sidebarColor)
+        }
+    }
+
     private func entries(_ destinations: [Destination]) -> some View {
         ForEach(destinations) { page in
             // The native highlight moves on mouse-down, before the binding changes.
-            Label(page.localizedTitle, systemImage: page.icon)
-                .font(theme.fonts.button)
+            navigationLabel(page)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 5)
                 .waylineScrollContent()

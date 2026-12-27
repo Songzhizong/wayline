@@ -1,9 +1,10 @@
 import SwiftUI
 import WaylineDomain
 import WaylineApplication
+import WaylinePersistence
 
 enum PersonalPage: String, Identifiable, CaseIterable {
-    case servers = "代理服务器", chains = "代理链"
+    case servers = "代理服务器", chains = "代理链", groups = "策略组"
     var id: Self { self }
     @MainActor private static let serverImage = image(named: "PersonalServer")
     @MainActor private static let chainImage = image(named: "PersonalChain")
@@ -12,17 +13,57 @@ enum PersonalPage: String, Identifiable, CaseIterable {
         Bundle.main.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))
     }
 
-    @MainActor func icon(size: CGFloat) -> some View {
-        let artwork = self == .servers ? Self.serverImage : Self.chainImage
-        let fallback = self == .servers ? "server.rack" : "link"
-        return (artwork.map { Image(nsImage: $0) } ?? Image(systemName: fallback))
-            .renderingMode(.original)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+    @MainActor @ViewBuilder func icon(size: CGFloat) -> some View {
+        if self == .groups {
+            Image(systemName: "square.3.layers.3d")
+                .font(.system(size: size * 0.85, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.indigo, .purple, .blue)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            let artwork = self == .servers ? Self.serverImage : Self.chainImage
+            let fallback = self == .servers ? "server.rack" : "link"
+            (artwork.map { Image(nsImage: $0) } ?? Image(systemName: fallback))
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
     }
-    var add: String { self == .servers ? String(localized: "添加服务器") : String(localized: "新建代理链", table: "Proxies") }
+
+    var compactTitle: String {
+        switch self {
+        case .servers: String(localized: "服务器")
+        case .chains: String(localized: "personal.chains.short", defaultValue: "Chains", table: "Proxies")
+        case .groups: String(localized: "profiles.groups.short", defaultValue: "Groups", table: "Subscriptions")
+        }
+    }
+
+    func count(in library: PersonalLibrary) -> Int {
+        switch self {
+        case .servers: library.servers.count + library.links.count
+        case .chains: library.chains.count
+        case .groups: library.groups.count
+        }
+    }
+
+    var add: String {
+        switch self {
+        case .servers: String(localized: "添加服务器")
+        case .chains: String(localized: "新建代理链", table: "Proxies")
+        case .groups: String(localized: "新建策略组", table: "Proxies")
+        }
+    }
+
+    var create: PersonalAction {
+        switch self {
+        case .servers: .edit(.nodes, nil)
+        case .chains: .chain(nil)
+        case .groups: .edit(.groups, nil)
+        }
+    }
 }
 
 enum PersonalAction {
@@ -39,6 +80,7 @@ struct PersonalSheet: Identifiable {
 }
 
 struct PersonalDialog: View {
+    @Environment(\.wayline) private var theme
     @Environment(\.dismiss) private var dismiss
     let model: PersonalModel
     let sheet: PersonalSheet
@@ -51,6 +93,7 @@ struct PersonalDialog: View {
     @ViewState private var search = ""
     @ViewState private var preferences = ServerPreferences()
     @ViewState private var members: [UUID] = []
+    @ViewState private var references = [String: PersonalLibrary.GroupNode]()
     @ViewState private var loading = false
 
     var body: some View {
@@ -60,14 +103,26 @@ struct PersonalDialog: View {
                 if let doc = model.document, let store = model.sources {
                     let row = index.flatMap { doc[kind].indices.contains($0) ? doc[kind][$0] : nil }
                     let request = SourceEditorRequest(document: doc, action: .record(kind, row, copy: copy))
-                    let original = kind == .groups ? index.flatMap { model.value.groups.indices.contains($0) ? model.value.groups[$0].memberSources : nil } ?? [] : []
+                    let group = kind == .groups ? index.flatMap { model.value.groups.indices.contains($0) ? model.value.groups[$0] : nil } : nil
+                    let original = group?.memberSources ?? []
                     let initial = kind == .nodes ? index.flatMap { model.value.servers.indices.contains($0) ? model.value.servers[$0].preferences : nil } ?? .init() : ServerPreferences()
                     SourceEditor(request: request, item: nil, store: store,
                                  memberSources: kind == .groups ? $members : nil, initialSources: original,
+                                 groupNodes: kind == .groups ? $references : nil,
                                  serverPreferences: kind == .nodes ? $preferences : nil, initialPreferences: initial) { change in
-                        try await model.save(.resource(change, sources: members, preferences: kind == .nodes ? preferences : nil), revision: sheet.revision)
+                        var selected = [PersonalLibrary.GroupNode]()
+                        if case .fragment(.groups, _, let yaml) = change, !references.isEmpty {
+                            let fields = try PersonalEditor.draft(.groups, yaml: yaml, fields: [:]).values
+                            selected = GroupSettings.list(fields["proxies"]).compactMap { references[$0] }
+                        }
+                        try await model.save(.resource(change, sources: members, preferences: kind == .nodes ? preferences : nil,
+                                                       nodes: selected), revision: sheet.revision)
                         completed(sheet.action)
-                    }.onAppear { members = original; preferences = initial }
+                    }.onAppear {
+                        members = original
+                        preferences = initial
+                        references = Dictionary(uniqueKeysWithValues: (group?.memberNodes ?? []).map { ($0.key, $0) })
+                    }
                 }
             case .chain(let chain):
                 ChainEditor(model: model, chain: chain, error: error, cancel: { dismiss() }) { save(.chain($0)) }
@@ -122,7 +177,8 @@ struct PersonalDialog: View {
                         HStack { MemberLabel.sourceNode(item); Spacer(); if item == selected { Image(systemName: "checkmark") } }
                             .contentShape(Rectangle())
                     }.buttonStyle(.waylineRow).accessibilityAddTraits(selected == item ? .isSelected : [])
-                }.waylineNativeList().frame(height: 180)
+                        .waylineScrollContent(parentInset: theme.metrics.section)
+                }.waylineNativeList(parentInset: theme.metrics.section).frame(height: 180)
             }
             if existing == nil { DialogField(title: String(localized: "个人代理名称", table: "Proxies"), text: $name) }
             ServerPreferencesForm(preferences: $preferences)

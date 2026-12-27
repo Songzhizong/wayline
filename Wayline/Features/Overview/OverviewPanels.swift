@@ -25,7 +25,7 @@ struct DistributionSummary: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             WaylineCardHeader(String(localized: "流量分流", table: "Overview"), size: .compact)
                 .frame(minHeight: theme.metrics.button(.small, fonts: theme.fonts).height)
             Spacer(minLength: 0)
@@ -55,7 +55,7 @@ struct DistributionSummary: View {
 
     private func statistics(_ counts: Counts) -> some View {
         let results = Connection.Result.allCases.filter { $0 != .unknown || counts.results[$0] != nil }
-        return VStack(spacing: 6) {
+        return VStack(spacing: theme.metrics.titleGap) {
             HStack {
                 Text("最近 5 分钟").foregroundStyle(theme.colors.muted)
                 Spacer()
@@ -65,10 +65,21 @@ struct DistributionSummary: View {
             GeometryReader { geometry in
                 HStack(spacing: 0) {
                     ForEach(results, id: \.self) { result in
-                        color(result).frame(width: geometry.size.width * CGFloat(counts.results[result, default: 0]) / CGFloat(max(1, counts.rows)))
+                        let share = Double(counts.results[result, default: 0]) / Double(max(1, counts.rows))
+                        let width = geometry.size.width * share
+                        color(result)
+                            .overlay(Color.black.opacity(theme.increasedContrast ? 0.40 : 0.18))
+                            .frame(width: width)
+                            .overlay {
+                                if width >= 36 {
+                                    Text(share, format: .percent.precision(.fractionLength(0)))
+                                        .font(.caption2.weight(.regular)).monospacedDigit().foregroundStyle(.white)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                     }
                 }
-            }.frame(height: 8).background(theme.colors.field).clipShape(Capsule())
+            }.frame(height: 14).background(theme.colors.field).clipShape(RoundedRectangle(cornerRadius: 4))
             HStack(spacing: 3) {
                 ForEach(results, id: \.self) { result in
                     if result != .proxy { Spacer(minLength: 0) }
@@ -78,13 +89,13 @@ struct DistributionSummary: View {
                         Text(counts.results[result, default: 0].formatted()).monospacedDigit()
                     }.accessibilityElement(children: .combine)
                 }
-            }.minimumScaleFactor(0.8).frame(minHeight: 22)
+            }.minimumScaleFactor(0.8).frame(minHeight: 20)
             Divider()
             HStack {
                 Text("个人规则命中", tableName: "Overview")
                 Spacer(minLength: 0)
                 Text("\(counts.personal) 次 · \(counts.hitRate)%", tableName: "Overview").monospacedDigit()
-            }.foregroundStyle(theme.colors.muted).frame(minHeight: 22)
+            }.foregroundStyle(theme.colors.muted).frame(minHeight: 20)
         }.font(theme.fonts.caption)
     }
 
@@ -106,34 +117,31 @@ struct RecentConnections: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let gap: CGFloat = 4
             let height = theme.metrics.list.compact
-            let count = max(1, Int((geo.size.height - 2 * height - gap) / (height + gap)))
-            let rows = model.connections.overviewConnections.sorted { $0.started > $1.started }
-            VStack(spacing: gap) {
+            let titleHeight = theme.metrics.button(.small, fonts: theme.fonts).height
+            let available = max(height, geo.size.height - titleHeight - height)
+            let count = max(1, Int(available / height))
+            let rowHeight = min(32, available / CGFloat(count))
+            let rows = model.connections.overviewConnections.sorted { $0.started > $1.started }.prefix(count)
+            VStack(spacing: 0) {
                 WaylineCardHeader(String(localized: "最近连接", table: "Overview"), size: .compact) {
                     Button(String(localized: "全部 ›", table: "Overview")) { open(nil) }.buttonStyle(.waylineGhost).controlSize(.small)
-                }
+                }.frame(height: titleHeight)
                 WaylineTableHeader(density: .compact, embedded: true) {
                     columns(nil, width: width)
                 }
                 if rows.isEmpty {
                     WaylineEmptyState(title: String(localized: "暂无连接", table: "Overview"), size: .compact).frame(maxHeight: .infinity)
                 }
-                ForEach(rows.prefix(count)) { row in
-                    connectionRow(row, width: width)
+                ForEach(rows) { row in
+                    Button { open(row.id) } label: {
+                        columns(row, width: width).frame(height: rowHeight)
+                    }.buttonStyle(.waylineRow)
+                        .waylineListRow(.compact, separator: row.id != rows.last?.id, radius: theme.metrics.iconRadius)
+                        .help(row.process.label + " · " + row.target + " · " + row.rule + " → " + row.exit.name)
                 }
             }.font(theme.fonts.compactBody).buttonStyle(.plain)
         }
-    }
-
-    private func connectionRow(_ row: WaylineDomain.Connection, width: CGFloat) -> some View {
-        Button { open(row.id) } label: {
-            columns(row, width: width)
-                .frame(minHeight: theme.metrics.list.compact)
-        }.buttonStyle(.waylineRow)
-            .waylineListRow(.compact, radius: theme.metrics.iconRadius)
-            .help(row.process.label + " · " + row.target + " · " + row.rule + " → " + row.exit.name)
     }
 
     private func columns(_ row: WaylineDomain.Connection?, width: CGFloat) -> some View {
@@ -148,8 +156,12 @@ struct RecentConnections: View {
                     .foregroundStyle(row?.origin == .personal ? theme.colors.accent : theme.colors.muted)
                     .waylineColumn(.init(88))
             }
-            MemberLabel(row?.exit.name ?? String(localized: "实际出口", table: "Overview"), region: row?.exit.region, size: 15)
-                .waylineColumn(.init(width * 0.21))
+            HStack(spacing: 5) {
+                if let exit = row?.exit, exit.region == nil {
+                    Circle().fill(exit.result.color(theme)).frame(width: 7, height: 7).accessibilityHidden(true)
+                }
+                MemberLabel(row?.exit.name ?? String(localized: "实际出口", table: "Overview"), region: row?.exit.region, size: 15)
+            }.waylineColumn(.init(width * 0.23))
         }.lineLimit(1).truncationMode(.middle).padding(.horizontal, 5)
     }
 }

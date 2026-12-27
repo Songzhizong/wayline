@@ -2,6 +2,20 @@ import SwiftUI
 import WaylineApplication
 import WaylineDomain
 
+extension ConnectionFilter {
+    // The result tabs, search field and quick toggles each have their own controls.
+    var withoutMenuFilters: Self {
+        var cleared = Self()
+        cleared.query = query
+        cleared.result = result
+        cleared.startedSince = startedSince
+        cleared.hideInternal = hideInternal
+        return cleared
+    }
+
+    var hasMenuFilters: Bool { self != withoutMenuFilters }
+}
+
 /// Keep one native menu tree for the entire interaction. Periodic table updates
 /// supply the next snapshot without replacing the submenu under the pointer.
 struct ConnectionFilterMenu: NSViewRepresentable {
@@ -51,7 +65,7 @@ struct ConnectionFilterMenu: NSViewRepresentable {
         choices(String(localized: "入站"), $filter.inbound, inbounds)
         choices(String(localized: "协议"), $filter.transport, ["TCP", "UDP"].map { ($0, $0) })
 
-        let visible = source.filter { !filter.hideInternal || !$0.isInternal }
+        let visible = source.filter(filter.includesInTab)
         var apps = [String: String]()
         for row in visible { apps[row.process.key] = row.process.label }
         let options = apps.map { ($0.value, $0.key) }.sorted { $0 < $1 }
@@ -70,11 +84,14 @@ struct ConnectionFilterMenu: NSViewRepresentable {
         choices(String(localized: "应用归属", table: "Connections"), $filter.identified, [(String(localized: "已识别"), true), (String(localized: "未知应用", table: "Connections"), false)])
         menu.command(String(localized: "仅看失败连接", table: "Connections")) {
             history = true
-            filter = ConnectionFilter()
-            filter.failedOnly = true
+            var failures = filter.withoutMenuFilters
+            failures.failedOnly = true
+            filter = failures
         }
         menu.divide()
-        menu.command(String(localized: "清除筛选")) { filter = ConnectionFilter() }
+        menu.command(String(localized: "清除筛选"), enabled: filter.hasMenuFilters) {
+            filter = filter.withoutMenuFilters
+        }
         return menu
     }
 }

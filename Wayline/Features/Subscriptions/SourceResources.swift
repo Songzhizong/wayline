@@ -52,6 +52,16 @@ extension SourceTab {
     static let sections: [Self] = [.nodes, .groups, .rules, .raw]
     var symbol: String { kind?.symbol ?? "chevron.left.forwardslash.chevron.right" }
 
+    @MainActor var sectionIcon: WaylineSectionIcon {
+        switch self {
+        case .nodes, .proxyProviders: .init(symbol, .blue)
+        case .groups: .groups
+        case .rules, .ruleProviders: .init(symbol, .indigo)
+        case .raw: .init(symbol, .orange)
+        case .overview: .document
+        }
+    }
+
     func cardTitle(compact: Bool) -> String {
         compact && self == .groups ? String(localized: "profiles.groups.short", defaultValue: "Groups", table: "Subscriptions") : localizedTitle
     }
@@ -113,10 +123,9 @@ struct ResourceOverview: View {
                             HStack(spacing: compact ? 6 : 12) {
                                 Image(systemName: kind.symbol)
                                     .font(.system(size: compact ? 21 : 27, weight: .medium))
-                                    .foregroundStyle(kind == .groups ? theme.colors.indigo :
-                                        kind == .rules ? theme.colors.mint : theme.colors.accent)
+                                    .foregroundStyle(kind.tab.sectionIcon.color)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(document[kind].count.formatted()).font(theme.fonts.itemTitle)
+                                    Text(document[kind].count.formatted()).font(theme.fonts.metric)
                                         .lineLimit(1).minimumScaleFactor(0.65)
                                     Text(kind.tab.localizedTitle).foregroundStyle(theme.colors.muted)
                                 }
@@ -260,7 +269,7 @@ struct ResourceList: View {
         return WaylineCard(height: .fill) {
             controls
             if kind == .nodes { nodeHeader(detailed: detailed) }
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.cardInset) {
                 results(detailed: detailed)
             }.frame(maxHeight: .infinity)
             if let listing, loadedKey == key {
@@ -355,11 +364,7 @@ struct ResourceList: View {
         HStack(spacing: theme.metrics.small) {
             if let row {
                 HStack(spacing: 6) {
-                    let name = MemberLabel.sourceNode(row.title)
-                    if name.region == .unknown {
-                        Image(systemName: "server.rack").foregroundStyle(theme.colors.accent).accessibilityHidden(true)
-                        Text(row.title).truncationMode(.middle)
-                    } else { name }
+                    MemberLabel.sourceNode(row.title)
                     if row.conflict { WaylineTag(String(localized: "名称冲突", table: "Subscriptions"), kind: .highlighted) }
                     if NodeSettings(row.type).secure(row.values), row.values["skip-cert-verify"] == "true" {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
@@ -535,7 +540,7 @@ struct ResourceList: View {
                     } else if rules && !row.yaml.isEmpty {
                         ruleText(row)
                     } else {
-                        Text(row.title).truncationMode(.middle).font(theme.fonts.body.weight(.medium))
+                        Text(row.title).truncationMode(.middle).font(theme.fonts.label)
                         Spacer()
                         if row.conflict { WaylineStatusBadge(.init(String(localized: "名称冲突", table: "Subscriptions"), .warning), style: .text, size: .compact) }
                         else if row.origin.custom && !document.local { WaylineTag(String(localized: "附加", table: "Subscriptions"), kind: .highlighted, inline: true) }

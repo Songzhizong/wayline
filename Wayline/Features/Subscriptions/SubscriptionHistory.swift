@@ -24,7 +24,7 @@ struct SubscriptionHistory: View {
                     }
                 }.buttonStyle(.waylineGhost).controlSize(.small)
             }
-            rows(store.updateHistory(limit: showSource ? 3 : 5))
+            rows(store.updateHistory(limit: showSource ? 3 : 7))
         }
         .sheet(isPresented: $showingAll) { historyDialog { showingAll = false } }
     }

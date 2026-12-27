@@ -68,6 +68,11 @@ struct MainWindow: View {
                         .padding(.vertical, 4)
                 }
             }
+            // A zero-width sizing pass can wrap a notice one character per line.
+            // Let the window set the minimum height for the entire detail column.
+            .frame(minHeight: 0)
+            .modifier(MainWindowFeedback(store: subscriptions, nodes: model.nodes))
+            .waylineFeedbackLayer()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { detailSize = $0 }
             .scrollContentBackground(.hidden)
             .toolbarBackground(.hidden, for: .windowToolbar)
@@ -91,8 +96,7 @@ struct MainWindow: View {
                             }
                             Button("查看代理") { page = .proxies }
                             Button("查看连接") { page = .connections }
-                        }.menuStyle(.button)
-                            .buttonStyle(.waylineIcon).controlSize(.regular).menuIndicator(.hidden).help("更多操作")
+                        }.menuIndicator(.hidden).help("更多操作")
                     }
                 }
             }
@@ -100,7 +104,12 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var notices: some View {
-        // A wrapped notice measured at minimum width must not set the split view's minimum height.
+        if page == .proxies, !model.nodes.ready, model.nodes.errorMessage != nil {
+            WaylineNotice(String(localized: "无法重新读取收藏。", table: "Nodes"), kind: .error) {
+                Button("重新读取") { Task { await model.nodes.load() } }
+                    .buttonStyle(.waylineGhost).controlSize(.small)
+            }.padding(.horizontal, 20).padding(.top, 10)
+        }
         if let capture = model.local?.capture,
            let warning = capture.warning ?? (capture.uncertain ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {
             if let item = capture.replacement, !capture.uncertain {
@@ -119,9 +128,11 @@ struct MainWindow: View {
             HStack {
                 WaylineNotice(warning, kind: .error)
                 if model.running { Button("重新应用") { model.local?.schedule() } }
-            }.padding(.horizontal, 20).padding(.top, 10).frame(minHeight: 0)
+            }.padding(.horizontal, 20).padding(.top, 10)
         }
-        if let issue = model.compositionIssue, page == .overview || page == .proxies || page == .rules {
+        // The rules and proxy pages already show the library failure with a reload action.
+        if let issue = model.compositionIssue, page == .overview || page == .proxies || page == .rules,
+           page == .overview || issue != .library || model.personal.failure == nil {
             HStack {
                 WaylineNotice(issue.message, kind: .error)
                 Spacer()
@@ -308,10 +319,6 @@ struct MainWindow: View {
                               hasDrafts: model.settings.storageFailure != nil && !session.drafts.changed.isEmpty) {
             model.settings.errorMessage = nil
         }
-        .alert(String(localized: "收藏操作失败", table: "Navigation"), isPresented: Binding(
-            get: { model.nodes.errorMessage != nil },
-            set: { if !$0 { model.nodes.errorMessage = nil } }
-        )) { Button("好") {} } message: { Text(model.nodes.errorMessage ?? "") }
     }
 
     @ViewBuilder private var content: some View {
@@ -370,5 +377,46 @@ private extension View {
             .allowsHitTesting(visible)
             .accessibilityHidden(!visible)
             .disabled(!visible)
+    }
+}
+
+private struct MainWindowFeedback: ViewModifier {
+    @Environment(\.waylineNotify) private var notify
+    let store: SubscriptionStore
+    let nodes: NodesViewModel
+    @ViewState private var beforeRefresh: [UUID: UUID?]?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: nodes.ready && nodes.errorMessage != nil, initial: true) { _, failed in
+                guard failed else { return }
+                nodes.errorMessage = nil
+                notify(String(localized: "收藏操作失败", table: "Navigation"), .error)
+            }
+            .onChange(of: store.busy) { _, busy in
+                // Record existing histories once per batch. An import, a cancelled refresh or
+                // a scheduled update should never announce a successful manual refresh.
+                if !busy.isEmpty {
+                    if beforeRefresh == nil {
+                        var snapshot: [UUID: UUID?] = [:]
+                        for item in store.items where !item.isLocal {
+                            snapshot.updateValue(item.history.first?.id, forKey: item.id)
+                        }
+                        beforeRefresh = snapshot
+                    }
+                    return
+                }
+                guard let previous = beforeRefresh else { return }
+                beforeRefresh = nil
+                let results = store.items.compactMap { item -> Subscription.Update.Result? in
+                    guard let old = previous[item.id], let event = item.history.first,
+                          event.id != old, !event.automatic, !item.isLocal else { return nil }
+                    return event.result
+                }
+                guard !results.isEmpty, results.allSatisfy({ $0.problem == nil }) else { return }
+                notify(results.allSatisfy { $0 == .unchanged }
+                    ? String(localized: "订阅已是最新", table: "Subscriptions")
+                    : String(localized: "订阅更新成功", table: "Subscriptions"))
+            }
     }
 }

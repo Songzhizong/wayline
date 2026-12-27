@@ -19,7 +19,6 @@ struct WaylineSearchField: View {
     var size: WaylineFieldSize = .standard
     var focus: FocusState<Bool>.Binding?
     var autofocus = false
-    var endSearch: (() -> Void)?
     var navigation: ResultNavigation?
 
     var body: some View {
@@ -36,10 +35,10 @@ struct WaylineSearchField: View {
                         .accessibilityLabel(label ?? title)
                         .onAppear { if autofocus { target.wrappedValue = true } }
                 }
-                if !query.isEmpty || endSearch != nil {
-                    let action = endSearch == nil ? String(localized: "清除搜索") : String(localized: "结束搜索")
+                if !query.isEmpty {
+                    let action = String(localized: "清除搜索")
                     Button(action, systemImage: "xmark.circle.fill") {
-                        if let endSearch { endSearch() } else { query = "" }
+                        query = ""
                     }
                     .buttonStyle(.plain).labelStyle(.iconOnly)
                     .foregroundStyle(.secondary).help(action)

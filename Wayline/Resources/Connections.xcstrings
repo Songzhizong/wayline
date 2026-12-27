@@ -829,6 +829,40 @@
         }
       }
     },
+    "只显示从 %@ 起建立的连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only connections opened since %@ are shown."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只显示从 %@ 起建立的连接。"
+          }
+        }
+      }
+    },
+    "只看新增连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New connections only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看新增连接"
+          }
+        }
+      }
+    },
     "同时匹配 %@ 和 *.%@。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1457,6 +1491,23 @@
         }
       }
     },
+    "显示更早的连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show earlier connections"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更早的连接"
+          }
+        }
+      }
+    },
     "暂停视图刷新，不影响网络" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1487,6 +1538,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无可加入的普通规则。可从此连接创建规则，或通过「拦截目标」加入拦截名单。"
+          }
+        }
+      }
+    },
+    "暂无新增连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No new connections yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无新增连接"
           }
         }
       }

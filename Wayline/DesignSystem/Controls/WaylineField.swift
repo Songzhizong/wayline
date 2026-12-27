@@ -8,48 +8,61 @@ struct WaylineField<Content: View>: View {
     var symbol: String? = nil
     let focused: Bool
     var size: WaylineFieldSize = .standard
-    var invalid = false
+    var trailingInset: CGFloat?
+    var issue: String?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         let metrics = theme.metrics
-        HStack(spacing: metrics.medium) {
+        let inset = size == .compact ? metrics.compactFieldInset : metrics.fieldInset
+        HStack(spacing: metrics.small) {
             if let symbol {
                 Image(systemName: symbol).font(theme.fonts.fieldIcon)
-                    .foregroundStyle(theme.colors.muted).frame(width: 20).accessibilityHidden(true)
+                    .foregroundStyle(theme.colors.muted).frame(width: 16).accessibilityHidden(true)
             }
             content()
+            if let issue { WaylineValidationMark(message: issue, focused: focused) }
         }
         .textFieldStyle(.plain).font(theme.fonts.input)
-        .padding(.horizontal, size == .compact ? metrics.compactFieldInset : metrics.fieldInset)
+        .padding(.leading, inset)
+        .padding(.trailing, trailingInset ?? inset)
         .frame(minHeight: size == .compact ? metrics.secondaryHeight : metrics.fieldHeight)
-        .modifier(WaylineFieldSurface(focused: focused, invalid: invalid))
+        .modifier(WaylineFieldSurface(focused: focused, invalid: issue != nil))
     }
 }
 
 struct WaylineFieldSurface: ViewModifier {
+    enum Style { case standard, welcome }
+
     @Environment(\.wayline) private var theme
     @Environment(\.isEnabled) private var enabled
     @ViewState private var hovered = false
     let focused: Bool
     var invalid = false
+    var style: Style = .standard
 
     func body(content: Content) -> some View {
-        let metrics = theme.metrics
-        let border = RoundedRectangle(cornerRadius: metrics.fieldRadius)
+        let radius = style == .welcome ? theme.metrics.welcomeRadius : theme.metrics.fieldRadius
+        let ring = theme.metrics.fieldRingWidth
+        let border = RoundedRectangle(cornerRadius: radius)
         let tint = invalid ? theme.colors.error : theme.colors.accent
         let active = focused && enabled
-        let idle = hovered && enabled ? theme.colors.muted : theme.materials.dialogBorder
+        let idle = style == .welcome ? theme.materials.divider : theme.materials.dialogBorder
+        let outline = active || invalid ? tint : (hovered && enabled ? theme.colors.muted : idle)
         content
-            .background(theme.materials.dialogField, in: border)
+            .background(style == .welcome ? theme.materials.control : theme.materials.dialogField, in: border)
             .overlay {
-                border.stroke(active || invalid ? tint : idle)
-                    .allowsHitTesting(false)
-                if active {
-                    border.inset(by: -1.5).stroke(tint.opacity(0.32), lineWidth: 3)
-                        .allowsHitTesting(false)
+                ZStack {
+                    border.strokeBorder(outline.opacity(invalid && !theme.increasedContrast ? 0.82 : 1), lineWidth: active && theme.increasedContrast ? 2 : 1)
+                    if active {
+                        RoundedRectangle(cornerRadius: radius + ring)
+                            .strokeBorder(tint.opacity(invalid && !theme.increasedContrast ? 0.10 : 0.16), lineWidth: ring)
+                            .padding(-ring)
+                    }
                 }
+                .allowsHitTesting(false)
             }
+            .waylineValidationBounds()
             .opacity(enabled ? 1 : theme.increasedContrast ? 0.8 : 0.65)
             .onHover { hovered = $0 }
     }

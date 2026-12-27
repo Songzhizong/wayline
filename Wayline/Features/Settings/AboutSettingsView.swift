@@ -68,7 +68,7 @@ struct AboutSettingsView: View {
         WaylineScrollView {
             VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
                 HStack {
-                    Text("关于").font(theme.fonts.pageTitle)
+                    Text("关于").font(theme.fonts.contentTitle)
                     Spacer()
                     WaylineCopyButton(title: String(localized: "复制版本信息", table: "Settings")) { info.summary }
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
@@ -92,7 +92,7 @@ struct AboutSettingsView: View {
                         }.buttonStyle(.plain).accessibilityLabel(SettingItem[.licenses].title).setting(.licenses)
                     }
                 }
-            }.padding(20)
+            }.padding(theme.metrics.large)
         }
         .sheet(isPresented: $showingLicenses) { licensesDialog }
     }
@@ -103,7 +103,7 @@ struct AboutSettingsView: View {
                 HStack(spacing: theme.metrics.large) {
                     Self.appIcon.view(size: 88).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: theme.metrics.small) {
-                        Text("Wayline").font(theme.fonts.pageTitle)
+                        Text("Wayline").font(theme.fonts.itemTitle)
                         Text("macOS 代理与应用分流客户端", tableName: "Settings").foregroundStyle(theme.colors.muted)
                         Text("版本 \(info.version)（构建 \(info.build)） · \(info.channel)", tableName: "Settings")
                             .font(theme.fonts.compactBody).textSelection(.enabled)
@@ -118,7 +118,7 @@ struct AboutSettingsView: View {
                         .disabled(updates.checking || (updates.phase != .idle && updates.phase != .failed)).fixedSize()
                     if !updates.checking {
                         if canOffer {
-                            Button(status) { updates.offer() }.buttonStyle(.link)
+                            Button(status) { updates.offer() }.buttonStyle(.waylineGhost).controlSize(.regular)
                         } else {
                             Text(status).foregroundStyle(theme.colors.muted)
                         }
@@ -159,7 +159,7 @@ struct AboutSettingsView: View {
     }
 
     private var environment: some View {
-        WaylineSettingsSection(String(localized: "运行环境", table: "Settings"), symbol: "desktopcomputer") {
+        WaylineSettingsSection(String(localized: "运行环境", table: "Settings"), icon: SettingsIcon.environment) {
             row(String(localized: "macOS 版本", table: "Settings"), info.macOS)
             row(String(localized: "CPU 与运行架构", table: "Settings"), info.architecture)
             Divider()

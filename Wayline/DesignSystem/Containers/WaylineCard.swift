@@ -19,7 +19,7 @@ struct WaylineCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.medium) { content }
+        VStack(alignment: .leading, spacing: theme.metrics.cardContentGap) { content }
             .padding(.horizontal, theme.metrics.cardInset)
             .padding(.vertical, theme.metrics.cardVertical)
             .fixedSize(horizontal: false, vertical: height == .content)

@@ -146,7 +146,7 @@ extension DNSPage {
                     Button { diagnose(record.name) } label: {
                         Label(String(localized: "诊断此域名", table: "DNS"), systemImage: "waveform.path.ecg")
                             .frame(maxWidth: .infinity)
-                    }.buttonStyle(.waylineGhost).background(c.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: m.buttonRadius))
+                    }.buttonStyle(.waylineGhost)
                     Button { panel = .rule(newRule(record.name)) } label: {
                         Label(String(localized: "创建分域规则", table: "DNS"), systemImage: "plus")
                             .frame(maxWidth: .infinity)
@@ -200,10 +200,8 @@ private struct DNSQueryResults<Empty: View, Details: View>: View {
                         if pending > 0 {
                             Button { latest() } label: {
                                 Label(String(localized: "\(pending) 条新记录", table: "DNS"), systemImage: "arrow.up")
-                                    .padding(.horizontal, theme.metrics.small)
                             }.buttonStyle(.waylineGhost).controlSize(.small)
                                 .keyboardShortcut(.upArrow, modifiers: .command)
-                                .background(theme.colors.accent.opacity(0.12), in: Capsule())
                         }
                         Spacer(minLength: 0)
                         if paused { Text("已暂停显示", tableName: "DNS") }

@@ -27,7 +27,7 @@ struct AdvancedSettingsView: View {
     let session: AppSession
     @ViewState private var section = AdvancedSection.service
     @ViewState private var action: MaintenanceAction?
-    @ViewState private var result: WaylineStatus?
+    @Environment(\.waylineNotify) private var notify
     @ViewState private var usage: Int64?
     @ViewState private var previous = MaintenanceFiles.Previous.missing
     @ViewState private var uninstall = false
@@ -42,16 +42,11 @@ struct AdvancedSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("高级").font(theme.fonts.pageTitle).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: theme.metrics.medium) {
+                Text("高级").font(theme.fonts.contentTitle).frame(maxWidth: .infinity, alignment: .leading)
                 WaylineSegments(title: String(localized: "高级分类", table: "Settings"), values: AdvancedSection.allCases, selection: $section) { $0.localizedTitle }
                     .frame(maxWidth: .infinity)
-            }.padding(.horizontal, 20).padding(.top, 20)
-            if let result {
-                WaylineNotice(result.title, kind: result.tone == .success ? .success : .error)
-                    .dismissible { self.result = nil }
-                    .padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.small)
-            }
+            }.padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.large)
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
                     switch section {
@@ -60,7 +55,7 @@ struct AdvancedSettingsView: View {
                     case .storage: storage
                     case .backups: backup
                     }
-                }.padding(20)
+                }.padding(theme.metrics.large)
             }.id(section)
         }
         .font(theme.fonts.body)
@@ -73,7 +68,6 @@ struct AdvancedSettingsView: View {
                 RemovalDialog(session: session, installation: installation)
             }
         }
-        .onChange(of: section) { result = nil }
         .sheet(item: $transfer) { mode in
             if let files {
                 SettingsTransferView(session: session, files: files, mode: mode)
@@ -112,7 +106,7 @@ struct AdvancedSettingsView: View {
                 diagnose()
             }.setting(.service)
             if let installation = session.installation {
-                WaylineSettingsSection(String(localized: "应用管理", table: "Settings"), symbol: "app.badge", spacing: theme.metrics.small) {
+                WaylineSettingsSection(String(localized: "应用管理", table: "Settings"), icon: SettingsIcon.apps, spacing: theme.metrics.small) {
                     WaylineSettingsRow(title: String(localized: "代理出现故障时通知我", table: "Settings")) {
                         NetworkAlertsToggle(installation: installation)
                     }
@@ -127,7 +121,7 @@ struct AdvancedSettingsView: View {
                     if let error = installation.message { WaylineNotice(error, kind: .error) }
                 }.disabled(installation.busy || session.overview.local?.capture?.managing == true)
             }
-            WaylineSettingsSection(String(localized: "网络恢复", table: "Settings"), symbol: "arrow.counterclockwise", spacing: theme.metrics.small) {
+            WaylineSettingsSection(String(localized: "网络恢复", table: "Settings"), icon: SettingsIcon.recovery, spacing: theme.metrics.small) {
                 note(String(localized: "关闭接管后恢复仍由 Wayline 管理的设置。如提示残留，请重新批准服务并检查连接，或按应急恢复文档执行独立恢复。", table: "Settings"))
                 Button(String(localized: "查看本地诊断", table: "Settings")) { session.navigation.show(.diagnostics); diagnose() }
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
@@ -150,7 +144,7 @@ struct AdvancedSettingsView: View {
 
     private var logging: some View {
         Group {
-            WaylineSettingsSection(String(localized: "日志与隐私", table: "Settings"), symbol: "doc.text") {
+            WaylineSettingsSection(String(localized: "日志与隐私", table: "Settings"), icon: SettingsIcon.logs) {
                 level(String(localized: "应用日志级别", table: "Settings"), \.appLevel).setting(.appLevel)
                 level(String(localized: "内核日志级别", table: "Settings"), \.kernelLevel).setting(.kernelLevel)
                 toggle(String(localized: "保存日志到磁盘", table: "Settings"), \.saveToDisk).setting(.disk)
@@ -184,12 +178,12 @@ struct AdvancedSettingsView: View {
                 note(String(localized: "磁盘默认只保存应用事件。内核日志可能包含域名、IP 和节点名称。关闭保存后已有文件仍会保留。", table: "Settings"))
                 if let issue = session.logs.disk?.issue { note(issue) }
             }.disabled(store.loadError != nil)
-            WaylineSettingsSection(String(localized: "本地诊断", table: "Settings"), symbol: "stethoscope", spacing: theme.metrics.small) {
+            WaylineSettingsSection(String(localized: "本地诊断", table: "Settings"), icon: SettingsIcon.diagnostics, spacing: theme.metrics.small) {
                 Text(session.overview.runtimeNotice + " · " + (session.overview.local?.capture?.service ?? String(localized: "隔离环境", table: "Settings")))
                 DiagnosticsPanel(feedback: session.feedback, check: diagnose, canExport: files != nil) { report in
                     let state = session.overview.runtimeNotice + " · " + (session.overview.local?.capture?.service ?? String(localized: "隔离环境", table: "Settings"))
                     do { try export(Data((report.redacted + String(localized: "\n导出时状态 · ", table: "Settings") + state).utf8), name: "Wayline-diagnostics.txt", type: .plainText) }
-                    catch { session.log(.reportExportFailed); self.result = .init(String(localized: "报告导出失败，请选择数据目录以外的可写位置。", table: "Settings"), .error) }
+                    catch { session.log(.reportExportFailed); notify(String(localized: "报告导出失败，请选择数据目录以外的可写位置。", table: "Settings"), .error) }
                 }
             }.setting(.diagnostics)
                 .onChange(of: session.feedback.report?.date) { _, date in
@@ -222,7 +216,7 @@ struct AdvancedSettingsView: View {
 
     private var storage: some View {
         Group {
-            WaylineSettingsSection(String(localized: "应用数据", table: "Settings"), symbol: "internaldrive", spacing: theme.metrics.small) {
+            WaylineSettingsSection(String(localized: "应用数据", table: "Settings"), icon: SettingsIcon.data, spacing: theme.metrics.small) {
                 WaylineSettingsRow(title: String(localized: "数据占用", table: "Settings")) {
                     Text(usage.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—")
                 }
@@ -232,15 +226,15 @@ struct AdvancedSettingsView: View {
                         Button(String(localized: "打开数据目录", table: "Settings")) {
                             do {
                                 try FileManager.default.createDirectory(at: files.root, withIntermediateDirectories: true)
-                                if !NSWorkspace.shared.open(files.root) { self.result = .init(String(localized: "无法打开数据目录。", table: "Settings"), .error) }
-                            } catch { self.result = .init(String(localized: "无法创建数据目录。", table: "Settings"), .error) }
+                                if !NSWorkspace.shared.open(files.root) { notify(String(localized: "无法打开数据目录。", table: "Settings"), .error) }
+                            } catch { notify(String(localized: "无法创建数据目录。", table: "Settings"), .error) }
                         }.buttonStyle(.waylineSecondary).controlSize(.regular)
                         Button("刷新", systemImage: "arrow.clockwise") { refresh() }
                             .buttonStyle(.waylineSecondary).controlSize(.regular)
                     }
                 } else { note(String(localized: "预览使用独立的内存数据。", table: "Settings")) }
             }.setting(.storage)
-            WaylineSettingsSection("缓存与记录", symbol: "trash", spacing: theme.metrics.small) {
+            WaylineSettingsSection("缓存与记录", icon: SettingsIcon.cache, spacing: theme.metrics.small) {
                 ForEach([MaintenanceAction.delays, .traffic, .logs]) { item in
                     Button(item.localizedTitle) { action = item }.disabled(item == .logs && files == nil)
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
@@ -263,8 +257,8 @@ struct AdvancedSettingsView: View {
                 do {
                     try await session.logs.disk?.clear()
                     refresh()
-                    self.result = .init(String(localized: "已清除磁盘日志。", table: "Settings"), .success)
-                } catch { self.result = .init(String(localized: "无法清除磁盘日志。", table: "Settings"), .error) }
+                    notify(String(localized: "已清除磁盘日志。", table: "Settings"), .success)
+                } catch { notify(String(localized: "无法清除磁盘日志。", table: "Settings"), .error) }
             }
             return
         case .traffic:
@@ -283,7 +277,7 @@ struct AdvancedSettingsView: View {
             }
             guard saved else { return }
         }
-        self.result = .init(item.localizedTitle + String(localized: "完成。", table: "Settings"), .success)
+        notify(item.localizedTitle + String(localized: "完成。", table: "Settings"), .success)
     }
 
     private func export(_ bytes: Data, name: String, type: UTType) throws {
@@ -295,12 +289,12 @@ struct AdvancedSettingsView: View {
         try files.checkExport(url)
         try bytes.write(to: url, options: .atomic)
         session.log(.reportExported)
-        self.result = .init(String(localized: "文件已导出。", table: "Settings"), .success)
+        notify(String(localized: "文件已导出。", table: "Settings"), .success)
     }
 
     private var backup: some View {
         Group {
-            WaylineSettingsSection(String(localized: "数据备份", table: "Settings"), symbol: "archivebox", spacing: theme.metrics.small) {
+            WaylineSettingsSection(String(localized: "数据备份", table: "Settings"), icon: SettingsIcon.backup, spacing: theme.metrics.small) {
                 note(String(localized: "将设置、订阅、个人代理和规则等保存到一个文件，用于换机或恢复数据。", table: "Settings"))
                 HStack {
                     Button(String(localized: "创建备份…", table: "Settings")) { transfer = .create }.disabled(store.loadError != nil || !store.issues.isEmpty).setting(.backup)
@@ -309,7 +303,7 @@ struct AdvancedSettingsView: View {
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
                 }
             }
-            WaylineSettingsSection(String(localized: "设置恢复", table: "Settings"), symbol: "arrow.counterclockwise", spacing: theme.metrics.small) {
+            WaylineSettingsSection(String(localized: "设置恢复", table: "Settings"), icon: SettingsIcon.recovery, spacing: theme.metrics.small) {
                 note(String(localized: "恢复上次保存前的全局设置，或将全局设置重置为默认值。订阅、个人代理和规则保持不变。", table: "Settings"))
                 HStack {
                     Button("恢复上一版") { transfer = .previous }

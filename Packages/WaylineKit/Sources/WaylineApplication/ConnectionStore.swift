@@ -42,7 +42,12 @@ public struct ConnectionFilter: Equatable, Sendable {
     public var identified: Bool?
     public var failedOnly = false
     public var hideInternal = true
+    public var startedSince: Date?
     public init() {}
+
+    public mutating func toggleNewOnly() {
+        startedSince = startedSince == nil ? .now : nil
+    }
 
     public mutating func setHideInternal(_ hidden: Bool, in rows: [Connection]) {
         hideInternal = hidden
@@ -58,13 +63,18 @@ public struct ConnectionFilter: Equatable, Sendable {
         if let target, internalOnly({ $0.target == target }) { self.target = nil }
     }
 
+    public func includesInTab(_ row: Connection) -> Bool {
+        if let startedSince, row.started < startedSince { return false }
+        return !hideInternal || !row.isInternal
+    }
+
     public func tabCount(_ rows: [Connection]) -> Int {
-        hideInternal ? rows.count(where: { !$0.isInternal }) : rows.count
+        rows.count(where: includesInTab)
     }
 
     public func matches(_ row: Connection, ignoringResult: Bool = false) -> Bool {
         let process = row.process
-        guard !hideInternal || !row.isInternal,
+        guard includesInTab(row),
               ignoringResult || result == nil || row.exit.result == result,
               origin == nil || row.origin == origin, inbound == nil || row.inbound == inbound,
               transport == nil || row.transport == transport, application == nil || process.key == application,

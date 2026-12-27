@@ -10,7 +10,7 @@ struct WaylineNumberField: View {
     var step = 1
     var fallback: Int?
     var prompt = ""
-    var invalid = false
+    var issue: String?
     var stepped: () -> Void = {}
 
     static func adjacent(_ value: Int, in bounds: ClosedRange<Int>, by delta: Int) -> Int {
@@ -23,15 +23,16 @@ struct WaylineNumberField: View {
         let number = Int(text)
         let current = number ?? fallback ?? bounds.lowerBound
         let valid = number.map(bounds.contains) == true
+        let range = String(localized: "范围 \(bounds.lowerBound)–\(bounds.upperBound) \(unit)")
         HStack(spacing: theme.metrics.small) {
             WaylineTextField(title: title, text: $text, prompt: prompt, kind: .number,
-                             size: .compact, invalid: invalid || !valid)
+                             size: .compact, issue: valid ? issue : range)
                 .frame(width: theme.metrics.shortNumberWidth)
             if !unit.isEmpty { Text(unit).frame(minWidth: 28, alignment: .leading) }
             Stepper(title, onIncrement: current >= bounds.upperBound ? nil : { change(current, step) },
                     onDecrement: current <= bounds.lowerBound ? nil : { change(current, -step) })
                 .labelsHidden().accessibilityValue("\(current) \(unit)")
-        }.help("范围 \(bounds.lowerBound)–\(bounds.upperBound) \(unit)")
+        }.help(valid && issue == nil ? range : "")
     }
 
     private func change(_ current: Int, _ delta: Int) {

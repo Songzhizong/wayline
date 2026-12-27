@@ -59,14 +59,15 @@ struct SettingLocation: Equatable {
             if timing == .testInterval { return explain(.automatic, String(localized: "开启定时测速后可设置测速间隔。", table: "Settings")) }
             return explain(.keepAlive, String(localized: "开启连接保活后可设置\(item.title)。", table: "Settings"))
         }
+        if kernel.sniffer.mode != .custom, [.protocols, .override, .force, .skip].contains(field) {
+            return explain(.sniffer, String(localized: "将嗅探模式设为「自定义」后可设置\(item.title)。", table: "Settings"))
+        }
         if session.overview.settings.issues.contains(where: { $0.id == field }) { return self }
         switch field {
         case .lanAddress where !session.proxyEditor.allowLan:
             return explain(.lan, String(localized: "开启「允许局域网连接」后可查看局域网代理地址。", table: "Settings"))
         case .rateStyle, .refresh, .hideRates:
             if !session.menuStatus.showsRates { return explain(.rates, String(localized: "开启实时网速后可设置\(item.title)。", table: "Settings")) }
-        case .protocols, .override:
-            if !kernel.sniffer.enabled { return explain(.sniffer, String(localized: "启用域名嗅探后可设置\(item.title)。", table: "Settings")) }
         case .manual where session.captureEditor.system.draft.automatic:
             return explain(.services, String(localized: "切换到手动选择后可管理网络服务。", table: "Settings"))
         case .strict where !session.captureEditor.tun.draft.autoRoute:

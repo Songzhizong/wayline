@@ -3,11 +3,11 @@ import SwiftUI
 enum RuleEditorField: String {
     case apps = "应用程序", hosts = "目标地址", ports = "目标端口"
 
-    var symbol: String {
+    @MainActor var icon: WaylineSectionIcon {
         switch self {
-        case .apps: "macwindow"
-        case .hosts: "globe"
-        case .ports: "point.3.connected.trianglepath.dotted"
+        case .apps: .init("square.grid.2x2", .indigo)
+        case .hosts: .domain
+        case .ports: .init("point.topleft.down.to.point.bottomright.curvepath", .blue)
         }
     }
 }
@@ -22,8 +22,7 @@ struct RuleFieldLabel: View {
             if let include {
                 Toggle(field.localizedTitle, isOn: include).waylineCheckbox()
             } else {
-                Image(systemName: field.symbol).foregroundStyle(theme.colors.accent)
-                    .font(theme.fonts.rowIcon).frame(width: 24).accessibilityHidden(true)
+                field.icon.frame(width: 24)
                 Text(field.localizedTitle)
             }
         }.font(theme.fonts.label).fixedSize()
@@ -38,11 +37,11 @@ struct RuleTextField: View {
     @Binding var text: String
     var field: RuleEditorField = .apps
     var focus: FocusState<RuleEditorField?>.Binding?
-    var invalid = false
+    var issue: String?
 
     var body: some View {
         let binding = focus ?? $localFocus
-        WaylineEditor(title: title, focused: binding.wrappedValue == field, invalid: invalid,
+        WaylineEditor(title: title, focused: binding.wrappedValue == field, issue: issue,
                       placeholder: text.isEmpty ? hint : "") {
             TextEditor(text: $text).focused(binding, equals: field)
         }
@@ -54,18 +53,19 @@ struct RuleFeedback: View {
     let report: RuleInputReport
 
     var body: some View {
-        Text(verbatim: report.issue ?? report.summary)
+        Text(verbatim: report.summary)
             .font(theme.fonts.compactBody)
-            .foregroundStyle(report.issue == nil ? theme.colors.muted : theme.colors.error)
+            .foregroundStyle(theme.colors.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 struct RuleRecognitionList: View {
+    @Environment(\.wayline) private var theme
     let items: [String]
 
     var body: some View {
-        WaylineScrollView {
+        WaylineScrollView(parentInset: theme.metrics.large) {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(items.indices, id: \.self) { index in
                     Text(verbatim: items[index]).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

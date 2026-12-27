@@ -38,7 +38,8 @@ struct SubscriptionForm: View {
                     cancel: { dismiss() }, primary: original == nil ? String(localized: "添加订阅", table: "Subscriptions") : String(localized: "保存"), submit: submit) {
             DialogSection {
                 WaylineFormField(title: String(localized: "订阅地址", table: "Subscriptions")) {
-                    WaylineField(symbol: "link", focused: focus, invalid: !address.isEmpty && url == nil) {
+                    WaylineField(symbol: "link", focused: focus,
+                                 issue: !address.isEmpty && url == nil ? String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions") : nil) {
                         TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $address).focused($focus).accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
                         if original != nil {
                             WaylineCopyButton(title: String(localized: "复制")) { address }
@@ -47,9 +48,7 @@ struct SubscriptionForm: View {
                         PasteSubscriptionLink(text: $address) { focus = true }
                     }
                 }
-                if !address.isEmpty && url == nil {
-                    WaylineNotice(String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions"), kind: .error)
-                } else if url?.scheme?.lowercased() == "http" {
+                if url?.scheme?.lowercased() == "http" {
                     WaylineNotice(String(localized: "HTTP 会明文传输链接和配置，建议使用 HTTPS。", table: "Subscriptions"))
                 }
             }
@@ -92,14 +91,14 @@ struct SubscriptionForm: View {
 struct PasteSubscriptionLink: View {
     @Binding var text: String
     let focus: () -> Void
-    @ViewState private var unavailable = false
+    @Environment(\.waylineNotify) private var notify
 
     var body: some View {
         Button {
             focus()
             guard let value = NSPasteboard.general.string(forType: .string),
                   subscriptionURL(value) != nil else {
-                unavailable = true
+                notify(String(localized: "剪贴板中没有有效的订阅链接。", table: "Subscriptions"), .warning)
                 return
             }
             text = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -108,8 +107,5 @@ struct PasteSubscriptionLink: View {
         }
         .buttonStyle(.waylineIcon).controlSize(.small)
         .accessibilityLabel(String(localized: "粘贴订阅链接", table: "Subscriptions")).help(String(localized: "从剪贴板粘贴订阅链接", table: "Subscriptions"))
-        .popover(isPresented: $unavailable) {
-            WaylineNotice(String(localized: "剪贴板中没有有效的订阅链接。", table: "Subscriptions")).padding(8)
-        }
     }
 }

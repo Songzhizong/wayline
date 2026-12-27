@@ -90,7 +90,7 @@ struct MembershipDialog: View {
             : String(localized: "只使用指定成员，不自动添加新节点。", table: "Subscriptions")
         return VStack(alignment: .leading, spacing: compact ? 6 : theme.metrics.medium) {
             HStack(spacing: theme.metrics.medium) {
-                Image(systemName: "square.stack.3d.up").font(theme.fonts.pageTitle)
+                Image(systemName: "square.stack.3d.up").font(theme.fonts.featureSymbol)
                     .accessibilityHidden(true).foregroundStyle(.white).frame(width: 48, height: 48)
                     .background(theme.colors.action.gradient, in: RoundedRectangle(cornerRadius: theme.metrics.groupRadius))
                 VStack(alignment: .leading, spacing: 3) {
@@ -172,6 +172,6 @@ struct MembershipDialog: View {
             Spacer(minLength: 0)
             DialogActions(busy: saving, enabled: enabled, shortcut: .submitAndSave,
                           cancel: { dismiss() }, primary: String(localized: "保存"), submit: save)
-        }.controlSize(.large).padding(.horizontal, theme.metrics.section)
+        }.controlSize(.large)
     }
 }

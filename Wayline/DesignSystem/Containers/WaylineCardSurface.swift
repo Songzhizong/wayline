@@ -29,7 +29,8 @@ private struct WaylineCardSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: compact ? theme.metrics.groupRadius : theme.metrics.cardRadius)
         let active = selected == true
         let border = style == .dialogList ? theme.materials.dialogBorder : theme.materials.cardBorder
-        let outline = active ? theme.colors.accent : tint ?? border
+        let subtle = style == .standard && !theme.increasedContrast
+        let outline = active ? theme.colors.accent.opacity(subtle ? 0.42 : 1) : tint ?? border
         let selection = style == .standard ? theme.materials.accentWash : theme.colors.accent.opacity(theme.metrics.list.selection)
         let fill = active ? selection : tint?.opacity(0.12)
         // A single layout root lets LazyVGrid skip offscreen cells during large jumps.
@@ -53,7 +54,7 @@ private struct WaylineCardSurface: ViewModifier {
             if let fill { shape.fill(fill).allowsHitTesting(false) }
         }
         .overlay {
-            shape.strokeBorder(outline, lineWidth: active ? 1.5 : 1).allowsHitTesting(false)
+            shape.strokeBorder(outline, lineWidth: active && !subtle ? 1.5 : 1).allowsHitTesting(false)
             if focused {
                 shape.inset(by: 3).strokeBorder(theme.colors.muted, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .allowsHitTesting(false)

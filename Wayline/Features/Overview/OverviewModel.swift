@@ -284,9 +284,10 @@ final class OverviewModel {
         if verified {
             let accepted = pendingChoices.filter { $0.key == profile || $0.key == "personal" }
             guard !accepted.isEmpty else { return }
+            let live = proxies
             settings.updateState { state in
-                for (scope, choices) in accepted {
-                    state.mockSelections[scope, default: [:]].merge(choices) { _, latest in latest }
+                for choices in accepted.values {
+                    for (id, member) in choices { live.choose(member, in: id, state: &state) }
                 }
             }
             for scope in accepted.keys { pendingChoices[scope] = nil }
@@ -327,7 +328,7 @@ final class OverviewModel {
                 if let self, let store { self.observeCatalog(store) }
             }
         }
-        // Session state also changes on favorites, layout and power updates. Re-arm observation
+        // Session state also changes on selection history, layout and power updates. Re-arm observation
         // without invalidating an in-flight composition for these unrelated changes.
         guard input != lastInput else { return }
         if let old = lastInput,
@@ -529,8 +530,7 @@ final class OverviewModel {
         let key = profile
         let prefix = key + ":"
         let groups = usingFiles ? (key.isEmpty ? [] : configuredGroups.filter { $0.id.hasPrefix(prefix) }) : data.groups[key] ?? []
-        return ProxySelection(profile: key, groups: groups + personal.groups, state: state,
-                       initialFavorites: usingFiles ? [] : ["media", Policy.developer.rawValue])
+        return ProxySelection(profile: key, groups: groups + personal.groups, state: state)
     }
 
     func select(_ member: ProxyMember, in group: ProxyGroup, using snapshot: ProxySelection) {
@@ -541,26 +541,10 @@ final class OverviewModel {
             settings.updateState { live.choose(member.id, in: group.id, state: &$0) }
             return
         }
-        let scope = group.id.hasPrefix("personal:") ? "personal" : profile
-        var next = desiredState
-        guard next.mockSelections[scope]?[group.id] != member.id else { return }
-        live.choose(member.id, in: group.id, state: &next)
-        guard next.mockSelections[scope]?[group.id] == member.id else { return }
+        let scope = live.scope(for: group.id)
+        guard desiredState.mockSelections[scope]?[group.id] != member.id,
+              live.canChoose(member.id, in: group.id, state: settings.state) else { return }
         pendingChoices[scope, default: [:]][group.id] = member.id
-    }
-
-    func toggleFavorite(_ id: String, using snapshot: ProxySelection) {
-        guard profile == snapshot.profile else { return }
-        let current = proxies
-        let ids = current.favorites.map(\.id)
-        let next = ids.contains(id) ? ids.filter { $0 != id } : ids + [id]
-        settings.updateState { current.saveFavorites(next, state: &$0) }
-    }
-
-    @discardableResult
-    func moveFavorite(_ id: String, to target: String, using snapshot: ProxySelection) -> Bool {
-        guard profile == snapshot.profile, let next = proxies.moving(id, to: target) else { return false }
-        return settings.updateState { snapshot.saveFavorites(next, state: &$0) }
     }
 
     func exit(_ policy: Policy) -> ProxyMember? {

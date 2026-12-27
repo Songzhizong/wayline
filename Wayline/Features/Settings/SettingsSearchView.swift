@@ -11,6 +11,7 @@ struct SettingsResults: View {
     let clear: () -> Void
 
     var body: some View {
+        let inset: CGFloat = 10
         VStack(alignment: .leading, spacing: 6) {
             if hits.isEmpty {
                 WaylineEmptyState(title: String(localized: "未找到相关设置", table: "Settings"), size: .compact, actions: {
@@ -20,11 +21,11 @@ struct SettingsResults: View {
                 Text("\(hits.count) 个结果", tableName: "Settings").font(theme.fonts.caption).foregroundStyle(.secondary)
                     .padding(.leading, 8)
                 ScrollViewReader { reader in
-                    WaylineScrollView {
+                    WaylineScrollView(parentInset: inset) {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
                                 if !pagesOnly && (index == 0 || hits[index - 1].item.category != hit.item.category) {
-                                    Text(hit.item.category.localizedTitle).font(theme.fonts.label)
+                                    Text(hit.item.category.localizedTitle).font(theme.fonts.section)
                                         .foregroundStyle(.secondary).padding(.leading, 8).padding(.top, 5)
                                 }
                                 result(hit).id(hit.id)
@@ -37,7 +38,7 @@ struct SettingsResults: View {
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.bottom, 12)
+        .padding(.horizontal, inset).padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -46,7 +47,7 @@ struct SettingsResults: View {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(pagesOnly ? hit.item.category.localizedTitle : hit.item.title)
-                        .font(theme.fonts.body).fixedSize(horizontal: false, vertical: true)
+                        .font(theme.fonts.secondaryNavigation).fixedSize(horizontal: false, vertical: true)
                     Text(hit.subtitle).font(theme.fonts.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)

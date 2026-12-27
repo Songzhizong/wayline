@@ -128,13 +128,13 @@ final class DNSModel {
     // Protection failures must survive unrelated actions, including a settings save.
     private(set) var protectionError: String?
     enum Notice: Equatable {
-        case hosts, network, settings(String), measurement(String), outletUnavailable
+        case hosts, network, settings(String), outletUnavailable
 
         var message: String {
             switch self {
             case .hosts: String(localized: "无法读取系统 Hosts。", table: "DNS")
             case .network: String(localized: "无法读取系统 DNS 状态。", table: "DNS")
-            case .settings(let message), .measurement(let message): message
+            case .settings(let message): message
             case .outletUnavailable: DNSOutletUnavailable().localizedDescription
             }
         }
@@ -142,10 +142,7 @@ final class DNSModel {
     var notice: Notice?
 
     func clearMeasurementNotice() {
-        switch notice {
-        case .measurement, .outletUnavailable: notice = nil
-        default: break
-        }
+        if notice == .outletUnavailable { notice = nil }
     }
 
     var preview: Bool { files == nil }

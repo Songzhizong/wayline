@@ -15,15 +15,15 @@ struct WaylinePickerLabel<Content: View>: View {
             content()
             if fillsWidth { Spacer(minLength: 0) }
             if showsIndicator {
-                Image(systemName: "chevron.down")
-                    .font(theme.fonts.caption.weight(.semibold))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(theme.fonts.caption.weight(.medium))
                     .fixedSize().accessibilityHidden(true)
             }
         }
         .lineLimit(1).truncationMode(.middle)
         .font(theme.fonts.input)
-        .padding(.horizontal, style == .inline ? 0 : theme.metrics.medium)
-        .frame(minHeight: style == .inline ? 28 : style == .compact ? theme.metrics.secondaryHeight : theme.metrics.fieldHeight)
+        .padding(.horizontal, style == .inline ? 0 : theme.metrics.fieldInset)
+        .frame(minHeight: style == .standard ? theme.metrics.fieldHeight : theme.metrics.segmentHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -42,7 +42,7 @@ struct WaylinePickerButtonStyle: ButtonStyle {
         configuration.label
             .background {
                 if style != .inline {
-                    shape.fill(theme.materials.control).strokeBorder(theme.materials.controlBorder)
+                    shape.fill(theme.materials.dialogField).strokeBorder(theme.materials.dialogBorder)
                 }
             }
             .overlay {
@@ -52,7 +52,6 @@ struct WaylinePickerButtonStyle: ButtonStyle {
             .overlay {
                 if focused && enabled {
                     shape.stroke(accent).allowsHitTesting(false)
-                    shape.inset(by: -1.5).stroke(accent.opacity(0.32), lineWidth: 3).allowsHitTesting(false)
                 }
             }
             .opacity(enabled ? 1 : theme.increasedContrast ? 0.65 : 0.48)

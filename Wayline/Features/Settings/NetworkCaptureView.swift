@@ -39,8 +39,8 @@ struct NetworkCaptureView: View {
         VStack(spacing: 0) {
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
-                    Text("网络接管").font(theme.fonts.pageTitle).padding(.bottom, 5)
-                    WaylineSettingsSection("接管方式", symbol: "network", spacing: theme.metrics.small, actions: {
+                    Text("网络接管").font(theme.fonts.contentTitle)
+                    WaylineSettingsSection("接管方式", icon: SettingsIcon.network, spacing: theme.metrics.small, actions: {
                         HStack(spacing: theme.metrics.cardGap) {
                             Toggle("系统代理", isOn: $model.systemProxyEnabled).waylineSwitch(.compact)
                                 .disabled(!model.canToggle(.system))
@@ -75,7 +75,7 @@ struct NetworkCaptureView: View {
                     SystemProxySettingsView(editor: system, openPorts: openPorts)
                     sectionHeader(.tun)
                     TUNSettingsView(editor: tun)
-                }.padding(20)
+                }.padding(theme.metrics.large)
             }
             if feedback.presentation.changed.contains(.capture) || feedback.presentation.changed.count > 1 {
                 DraftActions(page: .capture, discard: editor.discard) {

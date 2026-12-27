@@ -6,6 +6,7 @@ import WaylinePersistence
 
 @Test func kernelValidation() throws {
     var value = KernelSettings()
+    value.sniffer.mode = .custom
     value.speedTest.url = "https://speed.example.org/204?x=1"
     let valid = try value.validated(force: " Example.org\nexample.org\n*.test", skip: "+.local")
     #expect(valid.sniffer.forceDomains == ["example.org", "*.test"])
@@ -18,17 +19,75 @@ import WaylinePersistence
         #expect(throws: KernelSettings.Issue.self) { try value.validated(force: "", skip: "") }
     }
     value = KernelSettings()
+    value.sniffer.mode = .custom
     for bad in ["example.org", "https://x", "a..b", "*."] {
         #expect(throws: KernelSettings.Issue.self) { try value.validated(force: bad, skip: "EXAMPLE.ORG") }
     }
     value.speedTest.fastMilliseconds = value.speedTest.slowMilliseconds
     #expect(throws: KernelSettings.Issue.self) { try value.validated(force: "", skip: "") }
     value = KernelSettings()
-    value.sniffer.enabled = true
+    value.sniffer.mode = .custom
     value.sniffer.http = false
     value.sniffer.tls = false
     value.sniffer.quic = false
     #expect(throws: KernelSettings.Issue.self) { try value.validated(force: "", skip: "") }
+}
+
+@Test func snifferModeMigrationAndBackup() throws {
+    #expect(KernelSettings().sniffer.mode == .automatic)
+    for enabled in [false, true] {
+        let legacy = Data(#"{"schemaVersion":1,"kernel":{"sniffer":{"enabled":\#(enabled),"http":false,"skipDomains":["example.org"]}}}"#.utf8)
+        let settings = try SettingsArchive.readSettings(legacy).settings
+        #expect(settings.kernel.sniffer.mode == (enabled ? .custom : .automatic))
+        #expect(!settings.kernel.sniffer.http)
+        #expect(settings.kernel.sniffer.skipDomains == ["example.org"])
+    }
+    let old = Data(#"{"enabled":true,"http":true,"tls":false,"quic":false,"overrideDestination":true,"forceDomains":[],"skipDomains":[]}"#.utf8)
+    let decoded = try JSONDecoder().decode(KernelSettings.Sniffer.self, from: old)
+    #expect(decoded.mode == .custom && decoded.overrideDestination)
+    for mode in [KernelSettings.Sniffer.Mode.automatic, .off, .custom] {
+        var settings = AppSettings()
+        settings.kernel.sniffer.mode = mode
+        let backup = try SettingsArchive(settings: settings).plainSettings()
+        #expect(try SettingsArchive.readSettings(backup).settings.kernel.sniffer.mode == mode)
+    }
+}
+
+@Test @MainActor func snifferHiddenOptionsStayInactiveUntilCustom() throws {
+    let editor = KernelEditor(store: SettingsStore()) { [] }
+    editor.draft.sniffer.mode = .custom
+    editor.draft.sniffer.http = false
+    editor.force = "unfinished domain"
+    editor.skip = "example.org"
+    #expect(editor.saveIssue != nil)
+    for mode in [KernelSettings.Sniffer.Mode.off, .automatic] {
+        editor.draft.sniffer.mode = mode
+        editor.save()
+        #expect(editor.store.settings.kernel.sniffer.mode == mode)
+        #expect(editor.issue == nil && !editor.changed)
+        editor.draft.sniffer.mode = .custom
+        #expect(!editor.draft.sniffer.http && editor.skip == "example.org")
+        #expect(editor.force == "unfinished domain" && editor.saveIssue != nil)
+    }
+    editor.force = "example.org"
+    #expect(editor.saveIssue != nil)
+    editor.force = "login.example.org"
+    editor.save()
+    #expect(editor.store.settings.kernel.sniffer.mode == .custom)
+}
+
+@Test func speedTestResultInvalidationUsesEffectiveRequest() {
+    let saved = KernelSettings()
+    var draft = saved
+    draft.speedTest.url = " " + KernelSettings.SpeedTest.defaultURL + " "
+    draft.speedTest.scope = .all
+    draft.speedTest.concurrency = 1
+    #expect(draft.hasSameMeasurementSettings(as: saved))
+    draft.speedTest.timeout += 1
+    #expect(!draft.hasSameMeasurementSettings(as: saved))
+    draft.speedTest.timeout = saved.speedTest.timeout
+    draft.speedTest.url = "https://speed.example.org/204"
+    #expect(!draft.hasSameMeasurementSettings(as: saved))
 }
 
 @Test func speedTestAddress() throws {
@@ -63,6 +122,7 @@ import WaylinePersistence
     editor.draft.geo.geoIP = "https://example.org/db"
     editor.draft.speedTest.automatic = true
     editor.draft.speedTest.url = "http://speed.example.org/check"
+    editor.draft.sniffer.mode = .custom
     editor.force = "example.org"
     editor.skip = "EXAMPLE.ORG"
     editor.save()

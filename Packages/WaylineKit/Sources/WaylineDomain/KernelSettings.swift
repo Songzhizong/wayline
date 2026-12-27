@@ -20,13 +20,36 @@ public struct KernelSettings: Codable, Equatable, Sendable {
     public init() {}
 
     public struct Sniffer: Codable, Equatable, Sendable {
-        public var enabled = false
+        public enum Mode: String, Codable, Sendable { case automatic, off, custom }
+        public var mode = Mode.automatic
         public var http = true
         public var tls = true
         public var quic = true
         public var overrideDestination = false
         public var forceDomains: [String] = []
         public var skipDomains: [String] = []
+
+        init() {}
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            if values.contains(.mode) {
+                mode = try values.decode(Mode.self, forKey: .mode)
+            } else {
+                // The old switch selected custom settings over the automatic profile.
+                enum Legacy: String, CodingKey { case enabled }
+                let old = try decoder.container(keyedBy: Legacy.self)
+                if old.contains(.enabled) {
+                    mode = try old.decode(Bool.self, forKey: .enabled) ? .custom : .automatic
+                }
+            }
+            http = try values.decode(Bool.self, forKey: .http)
+            tls = try values.decode(Bool.self, forKey: .tls)
+            quic = try values.decode(Bool.self, forKey: .quic)
+            overrideDestination = try values.decode(Bool.self, forKey: .overrideDestination)
+            forceDomains = try values.decode([String].self, forKey: .forceDomains)
+            skipDomains = try values.decode([String].self, forKey: .skipDomains)
+        }
     }
 
     public struct SpeedTest: Codable, Equatable, Sendable {
@@ -143,22 +166,25 @@ public struct KernelSettings: Codable, Equatable, Sendable {
         }
         range(keepAliveIdle, saved?.keepAliveIdle, Timing.idle.bounds, String(localized: "保活空闲时间（秒）", table: "Settings"), .connection, .idle)
         range(keepAliveInterval, saved?.keepAliveInterval, Timing.interval.bounds, String(localized: "保活探测间隔（秒）"), .connection, .interval)
-        if sniffer.enabled && !sniffer.http && !sniffer.tls && !sniffer.quic,
-           saved?.sniffer.enabled != true || saved?.sniffer.http == true ||
+        if sniffer.mode == .custom && !sniffer.http && !sniffer.tls && !sniffer.quic,
+           saved?.sniffer.mode != .custom || saved?.sniffer.http == true ||
             saved?.sniffer.tls == true || saved?.sniffer.quic == true {
             issues.append(Issue(String(localized: "开启嗅探时请至少选择一种协议。", table: "Settings"), .sniffing, .protocols))
         }
         func list(_ text: String, _ old: [String]?, _ name: String, _ field: SettingID) -> [String] {
+            // Inactive lists are editable presets. Validate them when switching back to Custom.
+            guard sniffer.mode == .custom else { return text.split(whereSeparator: \.isNewline).map(String.init) }
             do { return try Self.domains(text, name: name, field: field) }
             catch {
-                if let old, old.joined(separator: "\n") == text { return old }
+                if saved?.sniffer.mode == .custom, let old, old.joined(separator: "\n") == text { return old }
                 issues.append(error)
                 return []
             }
         }
         value.sniffer.forceDomains = list(force, saved?.sniffer.forceDomains, String(localized: "强制嗅探"), .force)
         value.sniffer.skipDomains = list(skip, saved?.sniffer.skipDomains, String(localized: "跳过嗅探"), .skip)
-        if !Set(value.sniffer.forceDomains).isDisjoint(with: value.sniffer.skipDomains),
+        if sniffer.mode == .custom, !Set(value.sniffer.forceDomains).isDisjoint(with: value.sniffer.skipDomains),
+           saved?.sniffer.mode != .custom ||
            saved?.sniffer.forceDomains.joined(separator: "\n") != force ||
             saved?.sniffer.skipDomains.joined(separator: "\n") != skip {
             issues.append(Issue(String(localized: "同一域名不能同时强制和跳过嗅探。", table: "Settings"), .sniffing, .skip))

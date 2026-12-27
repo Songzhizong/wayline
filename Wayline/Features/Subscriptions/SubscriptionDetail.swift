@@ -38,7 +38,7 @@ struct SubscriptionDetail: View {
                 if let document, document.version == item.cacheID {
                     if let error { WaylineNotice(error, kind: .error).dismissible { self.error = nil } }
                     if tab == .overview {
-                        WaylineScrollView {
+                        WaylineScrollView(parentInset: theme.metrics.large) {
                             VStack(spacing: theme.metrics.cardGap) {
                                 warnings(document)
                                 configuration(document, compact: viewport.size.width < 770)
@@ -46,7 +46,7 @@ struct SubscriptionDetail: View {
                         }
                     } else {
                         if document.mergeBlocked || document.damagedOverrides || !document.enabled || item.targetKindChanged == true {
-                            WaylineScrollView { warnings(document) }
+                            WaylineScrollView(parentInset: theme.metrics.large) { warnings(document) }
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxHeight: viewport.size.height * 0.32)
                         }
@@ -296,7 +296,7 @@ struct SubscriptionDetail: View {
     }
 
     private var information: some View {
-        WaylineSettingsSection(String(localized: "配置信息", table: "Subscriptions"), symbol: "doc.text") {
+        WaylineSettingsSection(String(localized: "配置信息", table: "Subscriptions"), icon: WaylineSectionIcon.document) {
             infoRow(String(localized: "文件格式", table: "Subscriptions"), item.sizeKB == nil ? "—" : "YAML")
             separator
             infoRow(String(localized: "文件大小", table: "Subscriptions"), item.sizeKB.map { "\($0) KB" } ?? "—")

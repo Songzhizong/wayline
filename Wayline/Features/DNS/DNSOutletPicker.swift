@@ -136,7 +136,7 @@ struct DNSOutletPanel: View {
                     .fixedSize(horizontal: false, vertical: true).lineLimit(3).help(error)
             }
             if !directOnly || tests.running {
-                Divider()
+                DialogDivider()
                 footer
             }
         }
@@ -166,7 +166,7 @@ struct DNSOutletPanel: View {
                      title: String(localized: "地区"), all: String(localized: "全部地区", table: "DNS"))
                 Spacer(minLength: 0)
                 Button(String(localized: "重置筛选", table: "DNS")) { tests.filter = .init() }
-                    .buttonStyle(.link).foregroundStyle(theme.colors.accent).fixedSize()
+                    .buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
             }
         }
     }
@@ -236,7 +236,7 @@ struct DNSOutletPanel: View {
                 WaylineEmptyState(title: tests.rows.isEmpty ? String(localized: "暂无可选项") : String(localized: "没有匹配项"),
                                   size: .compact).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
+                WaylineScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
                             node(row, in: rows)
@@ -325,7 +325,7 @@ struct DNSOutletPanel: View {
             } else {
                 Text("已选 \(tests.selected.count) 个节点", tableName: "DNS")
                 Button(String(localized: "清空选择", table: "DNS")) { tests.selected.removeAll() }
-                    .buttonStyle(.link).foregroundStyle(theme.colors.accent).disabled(tests.selected.isEmpty)
+                    .buttonStyle(.waylineGhost).controlSize(.small).disabled(tests.selected.isEmpty)
                 Spacer()
                 Button(String(localized: "测速 (\(tests.selected.count))", table: "DNS"), systemImage: "speedometer") {
                     position.scrollTo(edge: .top)

@@ -30,9 +30,10 @@ struct SourceInspector: View {
                     .buttonStyle(.waylineIcon).keyboardShortcut(.cancelAction).help("关闭")
             }
             theme.listDivider
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.cardInset) {
                 VStack(alignment: .leading, spacing: theme.metrics.large) {
-                    Label(row.title, systemImage: kind.symbol).font(theme.fonts.section)
+                    Label { Text(verbatim: row.title) } icon: { kind.tab.sectionIcon }
+                        .font(theme.fonts.section)
                         .lineLimit(3).truncationMode(.middle)
                     if !row.origin.custom && row.origin != .removed {
                         Label(String(localized: "原始资源 · 只读", table: "Subscriptions"), systemImage: "lock")

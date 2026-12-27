@@ -17,13 +17,17 @@ struct OverviewView: View {
             let paused = activity.closed || activity.retainedPage == .overview
             let gap = theme.metrics.cardGap
             let width = max(0, geometry.size.width - 2 * theme.metrics.large)
-            let statusWidth = max(284, (width - gap) * 0.492)
+            let statusWidth = max(284, (width - gap) * 0.44)
             let narrow = width < 850
-            let middle: CGFloat = 260 + (model.mode == .global ? 30 : 0)
+            // Align the two right-hand cards when the network controls share the middle row.
+            let rightWidth = (width - 2 * gap) * 0.40
+            let middle: CGFloat = 216 + (model.mode == .global ? 30 : 0)
             let extra = narrow ? 98 + gap : 0
             let fixedHeight = 2 * theme.metrics.large + 2 * gap + middle + extra
             let available = geometry.size.height - fixedHeight
-            let activityHeight = min(240, max(186, available - 216))
+            // Leave room for the card title, column header and six compact rows.
+            let detailHeight = 2 * theme.metrics.cardVertical + 8 * theme.metrics.list.compact
+            let activityHeight = min(200, max(186, available - detailHeight))
             let bottomHeight = min(352, max(216, available - activityHeight))
             WaylineScrollView {
                 if activity.suspended {
@@ -40,19 +44,19 @@ struct OverviewView: View {
 
                         if narrow { network(compact: true).frame(height: 98) }
                         HStack(spacing: gap) {
-                            let networkWidth = narrow ? 0 : (width - 2 * gap) * 0.26
-                            if !narrow { network(compact: false).frame(width: networkWidth) }
+                            if !narrow { network(compact: false).frame(width: (width - 2 * gap) * 0.26) }
                             WaylineCard(height: .fill) {
                                 DistributionSummary(model: model, open: openConnections, openRules: openRules,
                                                     paused: paused || activity.occluded)
-                            }.frame(width: narrow ? (width - gap) * 0.48 : (width - 2 * gap) * 0.34)
+                            }
                             WaylineCard(height: .fill) { OverviewProfile(model: model, store: subscriptions, open: openProfile) }
+                                .frame(width: narrow ? (width - gap) * 0.52 : rightWidth)
                         }.frame(height: middle)
 
                         HStack(spacing: gap) {
                             WaylineCard(height: .fill) { RecentConnections(model: model, open: openConnections) }
                             WaylineCard(height: .fill) { ServicesView(model: model) }
-                                .frame(width: max(286, (width - gap) * 0.432))
+                                .frame(width: max(286, rightWidth))
                         }.frame(height: bottomHeight)
                     }.padding(theme.metrics.large)
                 }
@@ -64,7 +68,7 @@ struct OverviewView: View {
 
     private func network(compact: Bool) -> some View {
         WaylineCard(height: .fill) {
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 6))
+            let layout = compact ? AnyLayout(HStackLayout(spacing: theme.metrics.medium)) : AnyLayout(VStackLayout(spacing: 6))
             layout {
                 VStack(alignment: .leading, spacing: 0) {
                     WaylineCardHeader(String(localized: "网络接入", table: "Overview"), size: .compact) {
@@ -78,9 +82,10 @@ struct OverviewView: View {
                 }
                 if compact { Divider() }
                 VStack(spacing: 0) {
-                    capture("系统代理", symbol: "desktopcomputer", mode: .system, value: $model.systemProxyEnabled)
+                    capture("系统代理", symbol: "desktopcomputer", color: .blue, mode: .system, value: $model.systemProxyEnabled)
                     Divider()
-                    capture("TUN 模式", symbol: "globe", mode: .tun, value: $model.tunEnabled)
+                    capture("TUN 模式", symbol: "globe", color: .indigo.mix(with: .purple, by: 0.45),
+                            mode: .tun, value: $model.tunEnabled)
                 }
                 Divider()
                 LocalPorts(model: model, open: openPorts)
@@ -88,10 +93,10 @@ struct OverviewView: View {
         }
     }
 
-    private func capture(_ title: LocalizedStringKey, symbol: String, mode: CaptureMode, value: Binding<Bool>) -> some View {
+    private func capture(_ title: LocalizedStringKey, symbol: String, color: Color, mode: CaptureMode, value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
-            HStack {
-                Image(systemName: symbol).foregroundStyle(theme.colors.accent).frame(width: 19)
+            HStack(spacing: theme.metrics.small) {
+                WaylineSymbolTile(symbol: symbol, color: color, compact: true)
                 Text(title).lineLimit(1)
             }
         }
@@ -103,6 +108,7 @@ struct OverviewView: View {
 }
 
 private struct LocalPorts: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
     let model: OverviewModel
     let open: () -> Void
@@ -110,9 +116,9 @@ private struct LocalPorts: View {
     var body: some View {
         let current = model.local?.status?.listeners
         let ports = current ?? model.settings.settings.proxy
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: "powerplug").foregroundStyle(theme.colors.accent).frame(width: 19)
+        VStack(alignment: .leading, spacing: theme.metrics.small) {
+            HStack(spacing: theme.metrics.small) {
+                WaylineSymbolTile.localProxy
                 Text("本地代理").font(theme.fonts.compactBody)
                 Spacer()
                 if current != nil && (model.power.capturing || !model.power.supportsSystem) {
@@ -126,11 +132,11 @@ private struct LocalPorts: View {
                               (model.power.phase != .stopped && model.power.phase != .failed && model.power.phase != .localOnly))
                     .help(model.power.capturing ? String(localized: "请先停止网络接管", table: "Overview") : String(localized: "启动或停止本地代理", table: "Overview"))
                 } else { Text("已保存").font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
-            }.frame(height: 19)
+            }.frame(height: 20)
             HStack(spacing: 3) {
                 Menu {
-                    if let http = ports.httpAddress { Button("HTTP  " + http, systemImage: "doc.on.doc") { WaylineClipboard.write(http) } }
-                    if let socks = ports.socksAddress { Button("SOCKS5  " + socks, systemImage: "doc.on.doc") { WaylineClipboard.write(socks) } }
+                    if let http = ports.httpAddress { Button("HTTP  " + http, systemImage: "doc.on.doc") { notify.copy(http) } }
+                    if let socks = ports.socksAddress { Button("SOCKS5  " + socks, systemImage: "doc.on.doc") { notify.copy(socks) } }
                     Button(String(localized: "本地代理设置…", table: "Overview"), action: open)
                 } label: {
                     Text(ports.httpAddress ?? ports.socksAddress ?? String(localized: "设置端口…", table: "Overview")).lineLimit(1).minimumScaleFactor(0.8)
@@ -142,7 +148,7 @@ private struct LocalPorts: View {
                 if let command = ports.terminalCommand {
                     WaylineCopyButton(title: String(localized: "复制终端命令", table: "Overview"), symbol: "terminal") { command }.buttonStyle(.waylineIcon).controlSize(.small)
                 }
-            }.frame(height: 28)
+            }.font(theme.fonts.compactBody).frame(height: theme.metrics.list.compact)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

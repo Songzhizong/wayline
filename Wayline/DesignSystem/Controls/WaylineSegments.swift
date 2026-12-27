@@ -16,12 +16,12 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
     let label: (Value) -> String
     @ViewBuilder let content: (Value) -> Content
 
-    private let trackInset: CGFloat = 3
+    private let trackInset: CGFloat = 2
 
     private var compact: Bool { controlSize == .small || controlSize == .mini }
     private var height: CGFloat {
-        if compact { return 28 }
-        return controlSize == .large ? theme.metrics.fieldHeight : theme.metrics.secondaryHeight
+        if compact { return 24 }
+        return controlSize == .large ? theme.metrics.fieldHeight : theme.metrics.segmentHeight
     }
 
     private struct Slider<BodyContent: View>: View, Animatable {
@@ -121,7 +121,7 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: theme.metrics.iconRadius)
         return ZStack(alignment: .topLeading) {
             track(in: size, selection: shape.path(in: rect))
-            shape.strokeBorder(theme.materials.controlBorder)
+            shape.fill(subdued ? Color.clear : theme.materials.dialogField).strokeBorder(theme.materials.controlBorder)
                 .frame(width: rect.width, height: rect.height)
                 .offset(x: rect.minX)
             labels(position: position)

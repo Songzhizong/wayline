@@ -31,27 +31,31 @@ struct SubscriptionCard: View {
     }
 
     var body: some View {
-        WaylineCard(selected: store.items.count > 1 ? active : nil) {
+        WaylineCard(selected: !fullWidth && active) {
             heading
             if fullWidth {
-                HStack(spacing: compact ? theme.metrics.medium : theme.metrics.section) {
-                    summary.frame(width: max(0, (width - 2 * theme.metrics.cardInset) * 0.38))
+                HStack(spacing: compact ? theme.metrics.medium : theme.metrics.large) {
+                    summary.frame(width: max(0, (width - 2 * theme.metrics.cardInset) * 0.40))
                     Divider()
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: theme.metrics.small), count: 2),
                               spacing: theme.metrics.small) {
                         shortcuts
                     }
                 }
-                .padding(.vertical, compact ? 0 : theme.metrics.small)
+                .padding(.vertical, compact ? 0 : theme.metrics.titleGap)
                 theme.listDivider
                 status
             } else {
                 summary
                 status
                 theme.listDivider
-                HStack(spacing: 0) { shortcuts }
+                HStack(spacing: theme.metrics.titleGap) { shortcuts }
                 theme.listDivider
-                actions.frame(maxWidth: .infinity)
+                HStack(spacing: theme.metrics.small) {
+                    nextUpdate
+                    Spacer(minLength: 0)
+                    actions.fixedSize()
+                }
             }
         }
         .alert(String(localized: "从文件替换配置？", table: "Subscriptions"), isPresented: $confirmingReplace) {
@@ -91,11 +95,11 @@ struct SubscriptionCard: View {
 
     private var heading: some View {
         HStack(spacing: theme.metrics.small) {
-            WaylineCardTitle(title: title, size: compact ? .compact : .standard).truncationMode(.middle).help(title)
+            WaylineCardTitle(title: title, size: fullWidth ? .standard : .medium)
+                .truncationMode(.middle).help(title)
+            if active { ActiveProfileBadge() }
             Spacer(minLength: 0)
-            if active {
-                ActiveProfileBadge()
-            } else {
+            if !active {
                 Button(compact ? String(localized: "使用此配置", table: "Subscriptions") : String(localized: "设为当前配置", table: "Subscriptions")) { model.profile = item.id.uuidString }
                     .buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
                     .disabled(!model.choices.contains(item.id.uuidString) || busy)
@@ -112,43 +116,63 @@ struct SubscriptionCard: View {
                 Button(String(localized: "删除配置", table: "Subscriptions"), role: .destructive) { deleting = true }
                     .disabled(item.isLocal && busy)
             }
-        }.lineLimit(1).frame(minHeight: 32)
+        }.lineLimit(1).frame(minHeight: fullWidth ? theme.metrics.secondaryHeight : theme.metrics.button(.small, fonts: theme.fonts).height)
     }
 
     private var summary: some View {
-        HStack(spacing: fullWidth && compact ? theme.metrics.medium : theme.metrics.large) {
+        HStack(spacing: theme.metrics.medium) {
             if let usage = item.usage, let remaining = usage.remaining, !item.isLocal {
                 let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
-                let diameter: CGFloat = fullWidth ? (compact ? 78 : 106) : (compact ? 70 : 82)
-                SubscriptionUsageRing(usage: usage, diameter: diameter)
-                if !fullWidth { Divider().frame(height: 68) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("剩余流量", tableName: "Subscriptions").font(theme.fonts.compactBody)
-                    Text(verbatim: "\(remaining.formatted(number)) GiB").font(theme.fonts.pageTitle)
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                    if fullWidth {
-                        Text(usage.amountDescription)
-                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                            .lineLimit(1).minimumScaleFactor(0.8)
+                SubscriptionUsageRing(usage: usage, diameter: fullWidth ? 72 : 56, showsUsedLabel: false)
+                VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                    HStack(alignment: .firstTextBaseline, spacing: theme.metrics.titleGap) {
+                        Text("剩余流量", tableName: "Subscriptions").font(theme.fonts.compactBody)
+                        Text(verbatim: remaining.formatted(number))
+                            .font(fullWidth ? theme.fonts.sheetTitle : theme.fonts.metric)
+                        Text(verbatim: "GiB").font(theme.fonts.label).foregroundStyle(theme.colors.muted)
                     }
-                    expiry
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    let amount = Text(usage.amountDescription)
+                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    ViewThatFits(in: .horizontal) {
+                        if !fullWidth && !compact {
+                            HStack(spacing: theme.metrics.titleGap) {
+                                amount
+                                if expiryDate != nil { Text(verbatim: "·").foregroundStyle(theme.colors.muted) }
+                                expiry
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: fullWidth ? theme.metrics.titleGap : 1) {
+                            amount
+                            expiry
+                        }
+                    }
                 }
+                .lineLimit(1).minimumScaleFactor(0.8)
             } else {
-                ProfileArtwork(local: item.isLocal, size: 56)
-                VStack(alignment: .leading, spacing: 5) {
+                ProfileArtwork(local: item.isLocal, size: fullWidth ? 56 : 48)
+                VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                     Text(item.isLocal ? String(localized: "本地配置") : String(localized: "未提供流量额度", table: "Subscriptions"))
                         .font(theme.fonts.cardTitle)
-                    if let size = item.sizeKB { Text(verbatim: "YAML · \(size) KB") }
-                    if item.editedSizeKB != nil { WaylineTag(String(localized: "已修改"), kind: .highlighted) }
+                    if item.sizeKB != nil || item.editedSizeKB != nil {
+                        HStack(spacing: theme.metrics.titleGap) {
+                            if let size = item.sizeKB { Text(verbatim: "YAML · \(size) KB") }
+                            if item.editedSizeKB != nil { WaylineTag(String(localized: "已修改"), kind: .highlighted) }
+                        }
+                    }
                     expiry
-                }
+                }.font(theme.fonts.compactBody)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 98, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: fullWidth ? 92 : 64, alignment: .leading)
+    }
+
+    private var expiryDate: String? {
+        item.expiresAt?.formatted(date: .abbreviated, time: .omitted) ?? item.expiry
     }
 
     @ViewBuilder private var expiry: some View {
-        if let date = item.expiresAt?.formatted(date: .abbreviated, time: .omitted) ?? item.expiry {
+        if let date = expiryDate {
             Text("\(date)到期", tableName: "Subscriptions")
                 .foregroundStyle(item.expiresAt.map { $0 < Date() } == true ? theme.colors.warning : theme.colors.muted)
                 .font(theme.fonts.compactBody)
@@ -186,16 +210,7 @@ struct SubscriptionCard: View {
             } else {
                 Text(String(localized: "本机明文文件", table: "Subscriptions")).foregroundStyle(theme.colors.muted)
             }
-            if fullWidth, !busy, let next = item.nextUpdate {
-                Label {
-                    Text("下次更新 \(subscriptionTime(next))", tableName: "Subscriptions")
-                } icon: {
-                    Image(systemName: "clock")
-                }
-                .foregroundStyle(theme.colors.muted)
-                .padding(.leading, compact ? 0 : theme.metrics.large)
-                .lineLimit(1).minimumScaleFactor(0.85)
-            }
+            if fullWidth { nextUpdate.padding(.leading, compact ? 0 : theme.metrics.large) }
             Spacer(minLength: 0)
             let count = catalog?.summary.notices ?? 0
             if count > 0 || catalog?.blocked == true || item.targetKindChanged == true ||
@@ -211,6 +226,24 @@ struct SubscriptionCard: View {
         }.font(theme.fonts.compactBody).frame(minHeight: theme.metrics.badge.regular.height)
     }
 
+    @ViewBuilder private var nextUpdate: some View {
+        if !busy, let next = item.nextUpdate {
+            let time = subscriptionTime(next)
+            let title = String(localized: "下次更新 \(time)", table: "Subscriptions")
+            HStack(spacing: theme.metrics.titleGap) {
+                Image(systemName: "clock")
+                ViewThatFits(in: .horizontal) {
+                    Text(title)
+                    Text(time)
+                    Text(next, style: .time).minimumScaleFactor(0.8)
+                }
+            }
+            .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            .lineLimit(1).help(title)
+            .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: title))
+        }
+    }
+
     private var failureContext: String {
         if item.cacheID != nil { return String(localized: "，已保留上次成功的配置。", table: "Subscriptions") }
         return item.isLocal ? String(localized: "，尚未导入配置。", table: "Subscriptions")
@@ -220,38 +253,37 @@ struct SubscriptionCard: View {
     private var shortcuts: some View {
         let summary = catalog?.summary
         return ForEach(SourceTab.sections, id: \.self) { tab in
-            let name = tab.cardTitle(compact: compact)
+            let name = tab.cardTitle(compact: compact || !fullWidth)
             let count = tab.cardCount(summary)
             let label = name + (count.map { " " + $0 } ?? "")
+            let icon = tab.sectionIcon
             Button { open(tab) } label: {
                 if fullWidth {
                     HStack(spacing: theme.metrics.small) {
-                        Image(systemName: tab.symbol).foregroundStyle(theme.colors.accent)
-                            .font(compact ? theme.fonts.fieldIcon : theme.fonts.rowIcon)
-                            .frame(width: compact ? 20 : 26)
-                        Text(name).font(compact ? theme.fonts.body.weight(.medium) : theme.fonts.label)
+                        icon
+                        Text(name).font(compact ? theme.fonts.secondaryNavigation : theme.fonts.label)
                         Spacer(minLength: 0)
                         if let count { Text(count).monospacedDigit().foregroundStyle(theme.colors.muted) }
                         Image(systemName: "chevron.right").font(theme.fonts.caption.bold()).foregroundStyle(theme.colors.muted)
                     }
                     .lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, compact ? theme.metrics.small : theme.metrics.large)
-                    .frame(height: compact ? theme.metrics.list.comfortable : theme.metrics.rowHeight)
-                    .background(theme.materials.accentWash, in: RoundedRectangle(cornerRadius: theme.metrics.fieldRadius))
-                    .waylineListRow(radius: theme.metrics.fieldRadius)
+                    .padding(.horizontal, compact ? theme.metrics.small : theme.metrics.medium)
+                    .frame(height: theme.metrics.list.comfortable)
+                    .background(theme.materials.control, in: RoundedRectangle(cornerRadius: theme.metrics.groupRadius))
+                    .waylineListRow(radius: theme.metrics.groupRadius)
                 } else {
-                    VStack(spacing: 7) {
-                        Image(systemName: tab.symbol).font(theme.fonts.rowIcon).foregroundStyle(theme.colors.accent)
+                    let layout = compact ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 5))
+                    layout {
+                        icon
                         Text(label).font((compact ? theme.fonts.caption : theme.fonts.compactBody).weight(.medium))
-                            .lineLimit(1).minimumScaleFactor(0.74)
+                            .lineLimit(1).minimumScaleFactor(0.76)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 5)
-                    .waylineListRow(radius: theme.metrics.fieldRadius)
+                    .frame(maxWidth: .infinity)
+                    .waylineListRow(.compact, radius: theme.metrics.fieldRadius)
                 }
             }
             .buttonStyle(.waylineRow).help(label)
             .accessibilityLabel(Text(verbatim: title + " · " + label))
-            if !fullWidth && tab != .raw { Divider().frame(height: 30) }
         }.disabled(item.cacheID == nil)
     }
 
@@ -261,7 +293,7 @@ struct SubscriptionCard: View {
     }
 
     private var actions: some View {
-        HStack(spacing: theme.metrics.medium) {
+        HStack(spacing: theme.metrics.small) {
             if item.isLocal {
                 Button(String(localized: "编辑配置", table: "Subscriptions"), systemImage: "pencil") { open(.raw) }
             } else {
@@ -279,6 +311,6 @@ struct SubscriptionCard: View {
             }.waylineLoading(busy).disabled(item.isLocal && store.importing)
                 .keyboardShortcut(refreshShortcut)
         }
-        .buttonStyle(.waylineSecondary).controlSize(compact ? .small : .regular)
+        .buttonStyle(.waylineSecondary).controlSize(fullWidth && !compact ? .regular : .small)
     }
 }

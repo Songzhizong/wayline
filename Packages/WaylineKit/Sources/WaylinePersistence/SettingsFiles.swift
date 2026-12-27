@@ -233,9 +233,14 @@ public struct SettingsFiles: SettingsRecoveryRepository {
         guard header.schemaVersion == 1 else { throw CocoaError(.fileReadUnknown) }
         guard var base = try JSONSerialization.jsonObject(with: JSONEncoder().encode(defaults)) as? Object
         else { throw CocoaError(.fileReadCorruptFile) }
-        // Leave legacy bypass and startup keys visible to the respective decoders.
+        // Leave legacy bypass, sniffer and startup keys visible to the respective decoders.
         if defaults is AppSettings {
             base.removeValue(forKey: "bypass")
+            if var kernel = base["kernel"] as? Object, var sniffer = kernel["sniffer"] as? Object {
+                sniffer.removeValue(forKey: "mode")
+                kernel["sniffer"] = sniffer
+                base["kernel"] = kernel
+            }
             if var general = base["general"] as? Object {
                 general.removeValue(forKey: "proxyStartup")
                 base["general"] = general

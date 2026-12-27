@@ -3,6 +3,7 @@ import WaylineApplication
 import WaylineDomain
 
 struct ConnectionsView: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
     let session: AppSession
     let navigate: (Destination) -> Void
@@ -43,7 +44,8 @@ struct ConnectionsView: View {
                         feedbackBanner(feedback).padding(.horizontal, theme.metrics.large)
                     }
                     let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
-                    controls(matching, compact: tableWidth < 840).padding(.horizontal, 16).padding(.vertical, 10)
+                    controls(matching, width: tableWidth).padding(.horizontal, 16).padding(.vertical, 10)
+                        .zIndex(1)
                     Divider()
                     if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else {
@@ -94,9 +96,9 @@ struct ConnectionsView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新"), systemImage: paused ? "play.circle" : "pause.circle") {
                     paused.toggle()
-                }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停视图刷新，不影响网络", table: "Connections")).buttonStyle(.waylineIcon).controlSize(.regular)
+                }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停视图刷新，不影响网络", table: "Connections"))
                 Button(String(localized: "连接详情", table: "Connections"), systemImage: "sidebar.right") { inspector.toggle() }.disabled(current == nil)
-                    .buttonStyle(.waylineIcon).controlSize(.regular).help(String(localized: "连接详情", table: "Connections"))
+                    .help(String(localized: "连接详情", table: "Connections"))
                 Menu(String(localized: "连接操作", table: "Connections"), systemImage: "ellipsis.circle") {
                     Picker(String(localized: "列表显示", table: "Connections"), selection: $detailed) {
                         Text("详细模式", tableName: "Connections").tag(true)
@@ -119,8 +121,7 @@ struct ConnectionsView: View {
                         .disabled(history || selected.isEmpty)
                     Button(String(localized: "断开全部活跃连接…", table: "Connections"), role: .destructive) { requestClose(store.active) }
                         .disabled(store.active.isEmpty)
-                }.menuStyle(.button)
-                    .buttonStyle(.waylineIcon).controlSize(.regular).menuIndicator(.hidden).help(String(localized: "连接操作", table: "Connections"))
+                }.menuIndicator(.hidden).help(String(localized: "连接操作", table: "Connections"))
             }
         }
         let refreshing = layout.task(id: !session.panel.activity.closed && !paused && model.running) {
@@ -144,6 +145,7 @@ struct ConnectionsView: View {
                     model.connectionJump = nil
                     return
                 }
+                if let since = filter.startedSince, row.started < since { filter.startedSince = nil }
                 if row.isInternal { filter.hideInternal = false }
                 if history != (recent != nil) { history = recent != nil; return }
                 model.connectionJump = nil
@@ -182,48 +184,38 @@ struct ConnectionsView: View {
             rule: locateRule(item), proxy: locateProxy(item))
     }
 
-    private func controls(_ matching: [Connection], compact: Bool) -> some View {
-        WaylineFilterBar {
+    private func controls(_ matching: [Connection], width: CGFloat) -> some View {
+        let compact = width < 840
+        let layout = width < 690
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: theme.metrics.small))
+            : AnyLayout(HStackLayout(spacing: theme.metrics.small))
+        return layout {
             resultFilter(matching, compact: compact)
-            WaylineSearchField(title: String(localized: "搜索应用、地址、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
-                .frame(maxWidth: compact ? 216 : 340).waylineFilterSearch()
-            ConnectionFilterMenu(filter: $filter, history: $history, source: source)
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Image(systemName: filter == ConnectionFilter()
-                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                        .font(theme.fonts.rowIcon)
-                        .foregroundStyle(theme.colors.accent)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+            HStack(spacing: theme.metrics.small) {
+                WaylineSearchField(title: String(localized: "搜索应用、地址、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
+                    .frame(minWidth: theme.metrics.shortControlWidth, maxWidth: 340)
+                ConnectionFilterMenu(filter: $filter, history: $history, source: source)
+                    .frame(width: 28, height: 28)
+                    .overlay {
+                        Image(systemName: filter.hasMenuFilters
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            .font(theme.fonts.rowIcon)
+                            .foregroundStyle(theme.colors.accent)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                if filter.hasMenuFilters {
+                    WaylineClearFilters(help: "清除筛选") { filter = filter.withoutMenuFilters }
                 }
-            if filter != ConnectionFilter() {
-                WaylineClearFilters { filter = ConnectionFilter() }
-            }
-            filterButton(String(localized: "隐藏内部连接", table: "Connections"), icon: "eye.slash",
-                         active: filter.hideInternal, compact: compact) {
-                filter.setHideInternal(!filter.hideInternal, in: source)
-            }
-            filterButton(String(localized: "按应用分组", table: "Connections"), icon: "point.3.connected.trianglepath.dotted",
-                         active: grouped, compact: compact) {
-                grouped.toggle()
-            }
+                ConnectionQuickFilters(filter: $filter, grouped: $grouped, source: source, newConnectionsHint: newConnectionsHint)
+            }.frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
-    private func filterButton(_ title: String, icon: String, active: Bool, compact: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: active && !compact ? "checkmark" : icon).frame(width: 16)
-                if !compact { Text(title) }
-            }
-            .padding(.horizontal, 8).frame(height: 28)
-            .foregroundStyle(active ? theme.colors.accent : theme.colors.ink)
-            .background(active ? theme.materials.accentWash : theme.materials.control,
-                        in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
-        }
-        .buttonStyle(.plain).fixedSize().help(title)
-        .accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
+    private var newConnectionsHint: String? {
+        guard let since = filter.startedSince else { return nil }
+        let time = since.formatted(date: .omitted, time: .standard)
+        return String(localized: "只显示从 \(time) 起建立的连接。", table: "Connections")
     }
 
     private func resultFilter(_ matching: [Connection], compact: Bool) -> some View {
@@ -288,6 +280,11 @@ struct ConnectionsView: View {
         } else if (history ? recentCount : activeCount) > 0 && filter != ConnectionFilter() {
             WaylineEmptyState(title: String(localized: "没有匹配的连接", table: "Connections"), detail: String(localized: "请尝试其他关键词或筛选条件。"),
                               reset: .init { filter = ConnectionFilter() })
+        } else if let hint = newConnectionsHint {
+            WaylineEmptyState(title: String(localized: "暂无新增连接", table: "Connections"), symbol: "clock", detail: hint) {
+                Button(String(localized: "显示更早的连接", table: "Connections")) { filter.startedSince = nil }
+                    .buttonStyle(.waylineSecondary).controlSize(.regular)
+            }
         } else if history {
             WaylineEmptyState(title: String(localized: "暂无最近结束的连接", table: "Connections"), symbol: "clock",
                               detail: String(localized: "这里保留最近 30 分钟内结束的连接。", table: "Connections")) {
@@ -371,7 +368,7 @@ struct ConnectionsView: View {
 
     private func copy(_ label: String, _ text: String) -> some View {
         Button(label) {
-            WaylineClipboard.write(text)
+            notify.copy(text)
         }
     }
 
@@ -430,7 +427,8 @@ struct ConnectionsView: View {
                             do {
                                 try await model.personal.saveRules(change.previous, revision: change.revision)
                                 lastChange = nil
-                                feedback = .init(String(localized: "已撤销规则更改。", table: "Connections"), .success)
+                                feedback = nil
+                                notify(String(localized: "已撤销规则更改。", table: "Connections"))
                             } catch { feedback = .init(sourceMessage(error), .warning) }
                         }
                     }.disabled(model.personal.busy)
@@ -440,5 +438,82 @@ struct ConnectionsView: View {
                 }
             }
         }.dismissible { feedback = nil; lastChange = nil }
+    }
+}
+
+private struct ConnectionQuickFilters: View {
+    @Environment(\.wayline) private var theme
+    @Binding var filter: ConnectionFilter
+    @Binding var grouped: Bool
+    let source: [Connection]
+    let newConnectionsHint: String?
+    @ViewState private var hovered: String?
+    @ViewState private var showingHint = false
+    private let buttonHeight: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: theme.metrics.small) {
+            filterButton(String(localized: "只看新增连接", table: "Connections"), icon: "clock",
+                         active: filter.startedSince != nil, detail: newConnectionsHint) {
+                filter.toggleNewOnly()
+            }
+            filterButton(String(localized: "隐藏内部连接", table: "Connections"), icon: "eye.slash",
+                         active: filter.hideInternal) {
+                filter.setHideInternal(!filter.hideInternal, in: source)
+            }
+            filterButton(String(localized: "按应用分组", table: "Connections"), icon: "point.3.connected.trianglepath.dotted",
+                         active: grouped) {
+                grouped.toggle()
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if !inside {
+                hovered = nil
+                showingHint = false
+            }
+        }
+        .task(id: hovered) {
+            guard hovered != nil, !showingHint else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled { showingHint = true }
+        }
+    }
+
+    private func filterButton(_ title: String, icon: String, active: Bool, detail: String? = nil,
+                              action: @escaping () -> Void) -> some View {
+        Button {
+            hovered = nil
+            action()
+        } label: {
+            Image(systemName: icon)
+                .frame(width: 32, height: buttonHeight)
+                .foregroundStyle(active ? theme.colors.accent : theme.colors.muted)
+                .background(active ? theme.materials.accentWash : theme.materials.control,
+                            in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityHint(Text(verbatim: detail ?? ""))
+        .onHover { inside in
+            if inside { hovered = icon }
+            else if hovered == icon { hovered = nil }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showingHint, hovered == icon {
+                Text(verbatim: detail.map { "\(title)\n\($0)" } ?? title)
+                    .font(theme.fonts.caption)
+                    .foregroundStyle(theme.colors.ink)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(theme.colors.card, in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                    .overlay { RoundedRectangle(cornerRadius: theme.metrics.iconRadius).strokeBorder(theme.colors.line) }
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                    .fixedSize()
+                    .offset(y: buttonHeight + 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

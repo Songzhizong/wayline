@@ -25,7 +25,6 @@ extension AppSession {
             if old.mockProfile != new.mockProfile {
                 log(.profileChanged, link: UUID(uuidString: new.mockProfile).map(LogLink.configuration))
             }
-            if old.mockGroupFavorites != new.mockGroupFavorites { log(.favoritesSaved) }
             if old.mockMode != new.mockMode { log(.modeChanged) }
             if old.mockSelections != new.mockSelections { log(.proxyChanged) }
             if old.globalExits != new.globalExits { log(.globalChanged, link: .proxies) }

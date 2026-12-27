@@ -4,11 +4,11 @@ import WaylineDomain
 /// A configuration-scoped read model. Only the mock adapter treats a saved choice as applied.
 public struct ProxySelection: Sendable {
     public let groups: [ProxyGroup]
-    public let favorites: [ProxyGroup]
+    private let history: [String: [String: [SessionState.RecentChoice]]]
     private let choices: [String: String]
     public let profile: String
 
-    public init(profile: String, groups: [ProxyGroup], state: SessionState, initialFavorites: [String] = []) {
+    public init(profile: String, groups: [ProxyGroup], state: SessionState) {
         self.groups = groups
         self.profile = profile
         var selection = state.mockSelections[profile] ?? [:]
@@ -16,20 +16,20 @@ public struct ProxySelection: Sendable {
             selection[id] = member
         }
         choices = selection
-        var seen = Set<String>()
-        let local = state.mockGroupFavorites?[profile] ?? initialFavorites
-        let shared = state.mockGroupFavorites?["personal"] ?? []
-        var sharedOrder = shared.makeIterator()
-        let ids = local.compactMap { id in id.hasPrefix("personal:") ? sharedOrder.next() : id } + shared
-        favorites = ids.filter { seen.insert($0).inserted }.compactMap { id in groups.first { $0.id == id } }
+        history = state.recentChoices ?? [:]
     }
 
-    public func moving(_ id: String, to target: String) -> [String]? {
-        var ids = favorites.map(\.id)
-        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target), from != to else { return nil }
-        ids.remove(at: from)
-        ids.insert(id, at: to)
-        return ids
+    public func scope(for id: String) -> String {
+        id.hasPrefix("personal:") ? "personal" : profile
+    }
+
+    public func recentChoices(in id: String) -> [SessionState.RecentChoice] {
+        history[scope(for: id)]?[id] ?? []
+    }
+
+    public func clearHistory(in id: String, state: inout SessionState) {
+        guard isCurrent(state) else { return }
+        state.recentChoices?[scope(for: id)]?[id] = nil
     }
 
     func hasPin(_ group: ProxyGroup) -> Bool {
@@ -72,22 +72,20 @@ public struct ProxySelection: Sendable {
         state.mockProfile == profile || (profile.isEmpty && UUID(uuidString: state.mockProfile) == nil)
     }
 
-    public func choose(_ memberID: String, in id: String, state: inout SessionState) {
-        guard isCurrent(state), let group = groups.first(where: { $0.id == id }),
-              group.mode == .select, group.member(id: memberID) != nil else { return }
-        state.mockSelections[id.hasPrefix("personal:") ? "personal" : profile, default: [:]][id] = memberID
+    public func canChoose(_ memberID: String, in id: String, state: SessionState) -> Bool {
+        guard isCurrent(state), let group = groups.first(where: { $0.id == id }) else { return false }
+        return group.mode == .select && group.member(id: memberID) != nil
     }
 
-    public func saveFavorites(_ ids: [String], state: inout SessionState) {
-        guard isCurrent(state) else { return }
-        let valid = Set(groups.map(\.id))
-        var seen = Set<String>()
-        if state.mockGroupFavorites == nil { state.mockGroupFavorites = [:] }
-        let ordered = ids.filter { valid.contains($0) && seen.insert($0).inserted }
-        var shared = ordered.filter { $0.hasPrefix("personal:") }
-        // A pending or locked personal library is absent from this snapshot.
-        shared += (state.mockGroupFavorites?["personal"] ?? []).filter { !valid.contains($0) }
-        state.mockGroupFavorites?[profile] = ordered
-        state.mockGroupFavorites?["personal"] = shared
+    /// Commit only a manual selection, after runtime verification if the core is running.
+    public func choose(_ memberID: String, in id: String, state: inout SessionState) {
+        guard canChoose(memberID, in: id, state: state) else { return }
+        let scope = scope(for: id)
+        state.mockSelections[scope, default: [:]][id] = memberID
+        var recent = state.recentChoices?[scope]?[id] ?? []
+        recent.removeAll { $0.id == memberID }
+        recent.insert(.init(id: memberID, selectedAt: .now), at: 0)
+        if state.recentChoices == nil { state.recentChoices = [:] }
+        state.recentChoices?[scope, default: [:]][id] = Array(recent.prefix(10))
     }
 }

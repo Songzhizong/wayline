@@ -40,11 +40,11 @@ struct TrafficView: View {
         TimelineView(.animation(minimumInterval: 1, paused: paused || !model.running || activity.occluded)) { context in
             let values = history(at: context.date)
             let current = model.currentTraffic(at: context.date)
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 WaylineCardHeader(String(localized: "实时流量", table: "Overview"), size: .compact) {
                     Text("最近 \(Self.historySeconds) 秒", tableName: "Overview").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                 }
-                HStack(spacing: 18) {
+                HStack(spacing: theme.metrics.large) {
                     rate(current.down, "arrow.down", theme.colors.accent)
                     rate(current.up, "arrow.up", theme.colors.mint)
                 }
@@ -59,6 +59,12 @@ struct TrafficView: View {
                     LinePlot(values, x: .value(String(localized: "时间"), \.id), y: .value(String(localized: "上传"), \.up),
                              series: .value(String(localized: "上传"), \.uploadSeries))
                         .foregroundStyle(theme.colors.mint).interpolationMethod(.monotone)
+                    if let latest = values.last, latest.kind != .missing {
+                        PointMark(x: .value(String(localized: "时间"), latest.id), y: .value(String(localized: "下载"), latest.down))
+                            .foregroundStyle(theme.colors.accent).symbolSize(28)
+                        PointMark(x: .value(String(localized: "时间"), latest.id), y: .value(String(localized: "上传"), latest.up))
+                            .foregroundStyle(theme.colors.mint).symbolSize(28)
+                    }
                 }
                 .chartXScale(domain: 0...Self.historySeconds)
                 .chartYScale(domain: 0...max(16, values.map { max($0.down, $0.up) }.max() ?? 0))
@@ -84,7 +90,7 @@ struct TrafficView: View {
                     Button(String(localized: "\(model.connectionCount) 个活跃连接 ›", table: "Overview"), action: open)
                         .buttonStyle(.waylineGhost).controlSize(.small)
 
-                }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).lineLimit(1).minimumScaleFactor(0.75)
+                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted).lineLimit(1).minimumScaleFactor(0.75)
                     .help(model.local == nil ? String(localized: "最近 60 秒内的模拟流量", table: "Overview") : String(localized: "当前内核会话累计流量", table: "Overview"))
             }
         }
@@ -193,14 +199,13 @@ struct TrafficView: View {
     }
 
     private func rate(_ value: Double, _ icon: String, _ color: Color) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Image(systemName: icon).font(theme.fonts.compactBody).foregroundStyle(color)
                 .frame(width: 22, height: 22).background(color.opacity(0.1), in: Circle())
             let parts = model.settings.settings.appearance.rate(value).split(separator: " ", maxSplits: 1)
             Text(parts.first.map(String.init) ?? "—").monospacedDigit()
-                .frame(minWidth: 52, alignment: .trailing)
             if parts.count > 1 { Text(String(parts[1])).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted) }
-        }.font(theme.fonts.itemTitle).lineLimit(1).minimumScaleFactor(0.75)
+        }.font(theme.fonts.metric).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

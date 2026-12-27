@@ -114,6 +114,12 @@ private extension MenuSessionTests {
         guard groups().custom.isEmpty, groups().system == system, groups(conflicts: true).system.isEmpty
         else { throw Failure("仅系统 Hosts 时分组或筛选错误") }
         dns.change { $0.hosts = custom }
+        // NavigationSplitView probes the minimum size before assigning the actual column width.
+        for compact in [false, true] {
+            let page = DNSPage(model: dns, compact: compact, tab: "Hosts")
+            let minimum = NSHostingController(rootView: page).sizeThatFits(in: .zero)
+            guard minimum.height <= 508 else { throw Failure("Hosts 提示撑高了主窗口的最小内容高度") }
+        }
         let match = groups("Wayline", login.addresses, conflicts: true)
         guard groups().custom == custom, groups().system == system, match.custom == [login], match.system.isEmpty,
               match.systemAddresses[domain] == system[0].addresses,
@@ -285,19 +291,329 @@ private extension MenuSessionTests {
         guard let group = model.proxies.groups.first, model.browsing[model.profile] == group.id else {
             throw Failure("点击未打开策略组")
         }
-        // After favoriting, the same horizontal position belongs to the star.
-        model.browsing[model.profile] = nil
-        model.toggleFavorite(group.id, using: model.proxies)
-        try await Task.sleep(for: .milliseconds(300))
-        let starY = try rowCenter()
-        send(.leftMouseDown, at: starY)
-        send(.leftMouseUp, at: starY)
-        guard model.proxies.favorites.isEmpty, model.browsing[model.profile] == nil else {
-            throw Failure("星标未独立取消收藏")
+        guard let find = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
+            host.performKeyEquivalent(with: find) else { throw Failure("成员搜索快捷键不可用") }
+        try await Task.sleep(for: .milliseconds(100))
+        guard window.firstResponder is NSTextView else { throw Failure("⌘F 未聚焦成员搜索框") }
+    }
+
+    private static func checkMemberCheckboxes(_ host: NSView, in window: NSWindow) throws {
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获成员列表") }
+        host.cacheDisplay(in: host.bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let metrics = WaylineTheme.standard.metrics
+        let rowHeight = Int(metrics.list.comfortable * scale)
+        let inset = Int((metrics.section + metrics.small / 2) * scale)
+        let checkbox = inset + Int(metrics.medium * scale)
+        // The first and third rows are selected. Locate them by their leading background,
+        // below the form fields, then compare each checkbox with its own row centre.
+        let selected = (image.pixelsHigh / 3..<image.pixelsHigh).filter { y in
+            guard let color = image.colorAt(x: inset, y: y) else { return false }
+            return color.blueComponent - color.redComponent > 0.075
+        }
+        guard let start = selected.first, let end = selected.last, abs(end - start + 1 - 3 * rowHeight) <= 2 * Int(scale) else {
+            throw Failure("未定位到已选成员行")
+        }
+        for top in stride(from: start, to: start + 3 * rowHeight, by: rowHeight) {
+            let mark = (top..<(top + rowHeight)).filter { y in
+                guard let base = image.colorAt(x: inset, y: y), let box = image.colorAt(x: checkbox, y: y) else { return false }
+                return abs(box.redComponent - base.redComponent) > 0.05
+            }
+            guard let first = mark.first, let last = mark.last,
+                  abs(CGFloat(first + last + 1 - 2 * top - rowHeight) / (2 * scale)) <= 2 else {
+                throw Failure("成员复选框未在双行内容中垂直居中")
+            }
+        }
+        // Select the second node via its label. Check the saved membership below.
+        let point = host.convert(NSPoint(x: host.bounds.width / 8, y: CGFloat(start + rowHeight * 3 / 2) / scale), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        }
+    }
+
+    // Measure the native viewport even while the overlay thumb is hidden.
+    // Match the owning edge instead of assuming the first pane is the target.
+    @discardableResult
+    static func checkScrollEdge(_ host: NSView, _ name: String, inset: CGFloat = 0,
+                                count: Int = 1) throws -> NSScrollView {
+        var scrolls = [NSScrollView]()
+        func collect(_ view: NSView) {
+            guard !view.isHidden, !view.bounds.isEmpty else { return }
+            if let scroll = view as? NSScrollView, scroll.hasVerticalScroller {
+                scrolls.append(scroll)
+                return
+            }
+            for child in view.subviews { collect(child) }
+        }
+        host.layoutSubtreeIfNeeded()
+        collect(host)
+        let gaps = scrolls.map { host.bounds.maxX - $0.convert($0.bounds, to: host).maxX }
+        let matches = zip(scrolls, gaps).filter { abs($1 - inset) <= 1 }
+        guard matches.count == count, let first = matches.first?.0,
+              matches.allSatisfy({ $0.0.scrollerStyle == .overlay && $0.0.autohidesScrollers }) else {
+            throw Failure("\(name) 滚动区域未贴边或未使用浮动滚动条，预期 \(count) 个右边距 \(inset) pt，实测 \(gaps)")
+        }
+        return first
+    }
+
+    static func scrollLayouts(_ session: AppSession) async throws {
+        let m = WaylineTheme.standard.metrics
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 420),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func show(_ view: some View, width: CGFloat, height: CGFloat) async throws -> NSView {
+            let host = NSHostingView(rootView: view.waylineTheme(.standard))
+            window.contentView = host
+            window.setContentSize(.init(width: width, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(180))
+            return host
+        }
+        // The native list has its own row insets. Compare the actual row width
+        // with a regular inset list rather than assuming a particular OS value.
+        var baseline: CGFloat?
+        for inset in [CGFloat.zero, m.section] {
+            var rowWidth: CGFloat?
+            let list = List(0..<40, id: \.self) { index in
+                Text(verbatim: "Item \(index)").frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+                    .waylineScrollContent(parentInset: inset)
+            }
+            .waylineNativeList(parentInset: inset)
+            .padding(.horizontal, m.section)
+            let host = try await show(list, width: 360, height: 180)
+            try checkScrollEdge(host, "原生列表", inset: m.section - inset)
+            guard let rowWidth, rowWidth > 0, abs(rowWidth - (baseline ?? rowWidth)) <= 1 else {
+                throw Failure("原生列表的滚动区域改变了行内容宽度")
+            }
+            baseline = rowWidth
+        }
+        let hits = SettingsSearch(drafts: session.drafts).results("DNS")
+        let results = SettingsResults(hits: hits, selected: nil, pagesOnly: false, open: { _ in }, clear: {})
+        let host = try await show(results, width: 230, height: 180)
+        for width in [230.0, 390.0] {
+            window.setContentSize(.init(width: width, height: 180))
+            try await Task.sleep(for: .milliseconds(100))
+            let scroll = try checkScrollEdge(host, "设置搜索")
+            let before = scroll.contentSize.width
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            scroll.flashScrollers()
+            try await Task.sleep(for: .milliseconds(100))
+            guard scroll.contentView.bounds.minY > 0, scroll.contentSize.width == before else {
+                throw Failure("设置搜索未滚动或滚动时正文宽度变化")
+            }
+            try checkScrollEdge(host, "设置搜索滚动后")
+        }
+        let help = WaylineHelpPopover(title: "Help") {
+            ForEach(0..<40) { index in Text(verbatim: "Item \(index)") }
+        }
+        try checkScrollEdge(try await show(help, width: 360, height: 450), "帮助浮层")
+        let lines = (0..<40).map { "Item \($0)" }
+        let review = RuleRecognitionList(items: lines).padding(m.large)
+        try checkScrollEdge(try await show(review, width: 400 + 2 * m.large, height: 320), "规则识别列表")
+        let dialog = FrostDialog(size: .standard, title: "Sample", subtitle: "", symbol: "gear",
+                                 error: lines.joined(separator: "\n"), primary: "OK", submit: {}) {
+            ForEach(lines, id: \.self) { Text(verbatim: $0) }
+        }
+        try checkScrollEdge(try await show(dialog, width: m.sheetWidth, height: 720), "弹窗正文及长错误", count: 2)
+        print("PASS scroll edges: native list, settings search, help, rule review and dialog body/footer")
+    }
+
+    static func checkPersonalGroupEditor(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = SubscriptionFiles(data: root, subscriptions: root.appending(path: "sources"))
+        var sources = [Subscription]()
+        for suffix in ["A", "B"] {
+            var item = Subscription(name: "示例订阅 " + suffix, host: "example.org", automatic: false)
+            let version = UUID()
+            item.cacheID = version
+            try files.register(item.id, url: URL(string: "https://example.org/" + suffix)!)
+            let yaml = """
+            proxies:
+              - {name: 示例节点 01, type: http, server: example.org, port: 8080}
+              - {name: 示例节点 02, type: socks5, server: example.org, port: 1080}
+            """
+            try files.writeCache(Data(yaml.utf8), for: item.id, version: version)
+            sources.append(item)
+        }
+        try files.save(sources, replacing: [], checking: nil)
+        var environment = AppEnvironment.preview
+        environment.repository = files
+        environment.previewLibrary = { PersonalLibrary() }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("未载入示例订阅") { model.personal.document != nil && session.subscriptions.items.count == 2 }
+        try await scrollLayouts(session)
+        for tab in [SourceTab.overview, .nodes] {
+            let detail = SubscriptionDetail(item: sources[0], store: session.subscriptions, initial: tab, back: {})
+            let host = NSHostingView(rootView: detail.environment(model)
+                .background { WaylineWindowBackground() }.waylineTheme(.standard))
+            window.contentView = host
+            window.setContentSize(.init(width: 860, height: 430))
+            try await waitFor("未载入配置详情滚动区域") {
+                (try? checkScrollEdge(host, tab.rawValue, inset: tab == .overview ? 0 : WaylineTheme.standard.metrics.large)) != nil
+            }
+            try capture(host, tab == .overview ? "scroll-source" : "scroll-resources")
+        }
+        let refs = sources.map { PersonalLibrary.GroupNode(source: $0.id, original: "示例节点 01") }
+        let yaml = "{name: Sample, type: select, proxies: ['\(refs[0].key)', '\(refs[1].key)', DIRECT], default-selected: '\(refs[1].key)'}"
+        for (mode, width, height) in [("create", 860.0, 660.0), ("edit", 860.0, 660.0), ("compact", 560.0, 480.0)] {
+            if mode == "edit" {
+                try await model.personal.save(.resource(.fragment(.groups, nil, yaml), nodes: refs), revision: model.personal.value.revision)
+                try await waitFor("未载入跨订阅成员") { model.personal.groups.first?.members.count == 3 }
+                guard session.subscriptions.removalBlocker?(sources[0].id) != nil,
+                      session.subscriptions.nodeBlocker?(sources[1].id, ["示例节点 01"]) != nil,
+                      session.subscriptions.nodeBlocker?(sources[1].id, ["示例节点 02"]) == nil else {
+                    throw Failure("跨订阅成员引用保护不正确")
+                }
+            }
+            let sheet = PersonalSheet(action: .edit(.groups, mode == "create" ? nil : 0), revision: model.personal.value.revision)
+            let host = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: sheet, completed: { _ in })
+                .environment(model).environment(\.membershipViewport, CGSize(width: width + 48, height: height + 24))
+                .waylineTheme(.standard))
+            window.appearance = NSAppearance(named: mode == "edit" ? .darkAqua : .aqua)
+            window.contentView = host
+            window.setContentSize(.init(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(500))
+            host.layoutSubtreeIfNeeded()
+            try capture(host, "personal-editor-" + mode)
+            if mode == "edit" { try checkMemberCheckboxes(host, in: window) }
+            guard host.bounds.width <= width + 1, host.bounds.height <= height + 1 else { throw Failure("策略组编辑器超出窗口") }
+            guard let find = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
+                host.performKeyEquivalent(with: find) else { throw Failure("策略组搜索快捷键不可用") }
+            try await Task.sleep(for: .milliseconds(100))
+            guard let search = window.firstResponder as? NSTextView else { throw Failure("策略组搜索框未聚焦") }
+            search.insertText("02", replacementRange: search.selectedRange())
+            try await Task.sleep(for: .milliseconds(100))
+
+            func selectTab(_ index: Int) async throws {
+                let x = width * (CGFloat(index) + 0.5) / 3
+                let point = host.convert(NSPoint(x: x, y: mode == "compact" ? 124 : 162), to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                }
+                try await Task.sleep(for: .milliseconds(260))
+                host.layoutSubtreeIfNeeded()
+                guard host.bounds.width <= width + 1, host.bounds.height <= height + 1 else { throw Failure("切换策略组标签后超出窗口") }
+            }
+            try await selectTab(1)
+            try capture(host, "personal-settings-" + mode)
+            let scroll = try checkScrollEdge(host, "个人策略组更多设置")
+            if mode == "compact" {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: 90))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                scroll.flashScrollers()
+                try await Task.sleep(for: .milliseconds(150))
+                try capture(host, "personal-settings-scrolled")
+            }
+            try await selectTab(2)
+            try capture(host, "personal-yaml-" + mode)
+            guard let buffer = window.firstResponder as? NSTextView, buffer.string.contains("select") else {
+                throw Failure("未切换到策略组 YAML")
+            }
+            if mode == "edit" {
+                let edited = try PersonalEditor.draft(.groups, yaml: buffer.string, fields: ["exclude-filter":"02$"]).yaml
+                buffer.insertText("proxies: [", replacementRange: NSRange(location: 0, length: buffer.string.utf16.count))
+                try await selectTab(0)
+                guard buffer.window === window, buffer.string == "proxies: [" else { throw Failure("切换时丢失错误的 YAML 草稿") }
+                buffer.insertText(edited, replacementRange: NSRange(location: 0, length: buffer.string.utf16.count))
+                try await selectTab(1)
+                try capture(host, "personal-filtered")
+            }
+            try await selectTab(0)
+            guard host.performKeyEquivalent(with: find) else { throw Failure("返回后无法搜索成员") }
+            try await Task.sleep(for: .milliseconds(150))
+            guard (window.firstResponder as? NSTextView)?.string == "02" else { throw Failure("切换标签后丢失成员搜索词") }
+            if mode == "edit" {
+                let revision = model.personal.value.revision
+                guard let save = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1),
+                    host.performKeyEquivalent(with: save) else { throw Failure("策略组保存快捷键不可用") }
+                try await waitFor("编辑策略组未保存") { model.personal.value.revision != revision }
+                let added = PersonalLibrary.GroupNode(source: sources[0].id, original: "示例节点 02")
+                guard Set(model.personal.value.groupNodes) == Set(refs + [added]),
+                      model.personal.document?[.groups].first?.values["exclude-filter"] == "02$",
+                      model.personal.document?[.groups].first?.values["default-selected"] == refs[1].key else {
+                    throw Failure("编辑后丢失跨订阅成员或默认选择")
+                }
+            }
+        }
+    }
+
+    static func checkPersonalGroups(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.preview
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            library.groups = [.init(yaml: "{name: Sample, type: select, proxies: [DIRECT, REJECT]}")]
+            return library
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("个人组未载入") { model.personal.groups.count == 1 }
+        let group = model.personal.groups[0]
+        for (appearance, width) in [(NSAppearance.Name.aqua, 1040.0), (.darkAqua, 574.0)] {
+            model.proxyJump = group.id
+            let host = NSHostingView(rootView: ProxiesView(model: model, layout: ProxyLayout(width: width))
+                .background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard))
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = host
+            window.setContentSize(.init(width: width, height: 540))
+            try await waitFor("未打开个人组成员") { model.proxyJump == nil && model.browsing[model.profile] == group.id }
+            try await Task.sleep(for: .milliseconds(250))
+            guard let back = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33),
+                host.performKeyEquivalent(with: back) else { throw Failure("无法从个人组成员返回列表") }
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            guard host.bounds.width <= width + 1, !host.performKeyEquivalent(with: back) else {
+                throw Failure("返回后仍在成员页或策略组列表超出窗口")
+            }
+            try checkScrollEdge(host, "个人策略组列表")
+            try capture(host, "personal-groups-\(Int(width))")
+        }
+        let library = model.personal.value
+        try await model.personal.save(.remove(library.groups[0].id), revision: library.revision)
+        try await waitFor("最后一个个人组未移除") { model.personal.groups.isEmpty }
+        try await Task.sleep(for: .milliseconds(250))
+        if let host = window.contentView { try capture(host, "personal-groups-empty") }
+    }
+
+    private static func serverFormLayouts() throws {
+        let document = try PersonalEditor.document(.init())
+        let metrics = WaylineTheme.Metrics()
+        let width = DialogSize.large.width(metrics) - 2 * metrics.section
+        for type in NodeSettings.protocols {
+            for useKey in (type == "ssh" ? [false, true] : [false]) {
+                var fields = NodeSettings(type).defaults
+                if useKey { fields["private-key"] = "fixture" }
+                let form = NodeForm(document: document, index: nil, readOnly: false, values: .constant(fields),
+                                    automaticPort: .constant(true), options: .constant(.init()), selectProtocol: { _ in },
+                                    personal: true, serverPreferences: .constant(.init()))
+                let host = NSHostingController(rootView: form.waylineTheme(.standard))
+                let size = host.sizeThatFits(in: .init(width: width, height: 1200))
+                // Leave room for the fixed header, footer and insets in a 720 pt workspace.
+                guard size.width <= width + 1, size.height <= 540 else {
+                    throw Failure("\(type) 默认表单超出弹窗可见区域：\(size)")
+                }
+            }
         }
     }
 
     static func serverChecks() async throws {
+        try serverFormLayouts()
         var environment = AppEnvironment.preview
         environment.runtime = RuntimeSession(bridge: MockBridge())
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -400,6 +716,7 @@ private extension MenuSessionTests {
             try await Task.sleep(for: .milliseconds(300))
             host.layoutSubtreeIfNeeded()
             guard host.bounds.width <= width + 1 else { throw Failure("服务器列表超出窗口") }
+            try checkScrollEdge(host, "服务器表格", inset: WaylineTheme.standard.metrics.large)
             try capture(host, "servers-\(Int(width))")
         }
         window.selectNextKeyView(nil)
@@ -416,6 +733,8 @@ private extension MenuSessionTests {
             window.appearance = NSAppearance(named: appearance)
             try await checkGroupRow(model, in: window, capture: capture)
         }
+        try await checkPersonalGroups(in: window, capture: capture)
+        try await checkPersonalGroupEditor(in: window, capture: capture)
 
         guard let local = model.local else { throw Failure("缺少隔离的本地会话") }
         var scoped = DNSNetwork()
@@ -506,7 +825,7 @@ private extension MenuSessionTests {
         local.setTestApplying(false)
         try await waitFor("出口恢复后旧提示未消失") { dns.notice == nil }
         dns.setTestProtectionError(String(localized: "本地 DNS 监听失败。", table: "DNS"))
-        dns.notice = .measurement("example.org")
+        dns.notice = .outletUnavailable
         dns.clearMeasurementNotice()
         guard dns.notice == nil else { throw Failure("测速完成后仍保留测速错误") }
         dns.change { $0.capacity = 0 }
@@ -1114,6 +1433,7 @@ private extension MenuSessionTests {
             try await Task.sleep(for: .milliseconds(350))
             host.layoutSubtreeIfNeeded()
             guard host.bounds.width <= width + 1 else { throw Failure("代理链列表超出窗口") }
+            try checkScrollEdge(host, "代理链列表")
             try capture(host, "chains-\(Int(width))")
         }
         try WaylineMenu(session: session).verifyMemberMenu(chain: all[0])

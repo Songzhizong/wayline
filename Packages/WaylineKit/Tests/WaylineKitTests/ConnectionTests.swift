@@ -86,6 +86,38 @@ import WaylinePersistence
         #expect(store.recent.contains { filter.matches($0) })
     }
 
+    @Test func newConnectionsUseStartTimeAcrossActiveAndRecent() {
+        let store = ConnectionStore()
+        let since = start.addingTimeInterval(1)
+        func connection(_ date: Date, internalFlow: Bool = false) -> Connection {
+            Connection(session: start, started: date, process: .init(isCore: internalFlow),
+                       host: "example.org", ip: nil, port: 443, transport: "TCP",
+                       inbound: internalFlow ? "Inner" : "TUN", capture: "", domainSource: nil,
+                       origin: .configuration, rule: "MATCH", exit: .direct, revision: UUID(), profile: "test")
+        }
+        let old = connection(start), fresh = connection(since)
+        let later = connection(since.addingTimeInterval(1)), core = connection(since, internalFlow: true)
+        var filter = ConnectionFilter()
+        filter.startedSince = since
+        // A delayed sample may include a connection already open when the filter was enabled.
+        store.publish([old, fresh, later, core], at: since.addingTimeInterval(2))
+        #expect(filter.tabCount(store.active) == 2)
+        #expect(store.active.filter { filter.matches($0) }.map(\.id) == [fresh.id, later.id])
+        filter.query = "example.org"
+        filter.result = .proxy
+        #expect(!filter.matches(fresh) && filter.matches(fresh, ignoringResult: true))
+        #expect(!filter.matches(old, ignoringResult: true))
+        filter.result = .direct
+        store.publish([later, core], at: since.addingTimeInterval(3))
+        #expect(filter.tabCount(store.active) == 1 && filter.tabCount(store.recent) == 1)
+        #expect(store.recent.filter { filter.matches($0) }.map(\.id) == [fresh.id])
+        filter.hideInternal = false
+        #expect(filter.tabCount(store.active) == 2 && filter.matches(core))
+        filter.toggleNewOnly()
+        #expect(filter.startedSince == nil && filter.query == "example.org" && filter.result == .direct)
+        #expect(filter.tabCount(store.recent) == 2 && filter.matches(old))
+    }
+
     @Test func closeAndExpire() throws {
         let store = ConnectionStore(feed: MockConnections())
         let config = context()

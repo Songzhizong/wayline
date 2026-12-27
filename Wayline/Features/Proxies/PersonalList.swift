@@ -2,6 +2,36 @@ import SwiftUI
 import WaylineDomain
 import WaylineApplication
 
+struct PersonalListHeader: View {
+    @Environment(\.wayline) private var theme
+    let page: PersonalPage
+    let count: Int
+    let present: (PersonalAction) -> Void
+
+    private var summary: String {
+        switch page {
+        case .servers: String(localized: "\(count) 台服务器 · 跨配置使用", table: "Proxies")
+        case .chains: String(localized: "\(count) 条代理链 · 跨配置使用", table: "Proxies")
+        case .groups: String(localized: "\(count) 个策略组 · 跨配置使用", table: "Proxies")
+        }
+    }
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                HStack {
+                    page.icon(size: 20)
+                    Text(page.localizedTitle)
+                }.font(theme.fonts.contentTitle)
+                Text(summary).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+            }
+            Spacer()
+            Button(page.add, systemImage: "plus") { present(page.create) }
+                .buttonStyle(.waylinePrimary).controlSize(.large)
+        }
+    }
+}
+
 struct PersonalList: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
@@ -11,7 +41,7 @@ struct PersonalList: View {
     @ViewState private var compactServers = false
     @ViewState private var query = ""
     @ViewState private var transport: String?
-    @ViewState private var notice: String?
+    @Environment(\.waylineNotify) private var notify
     private var personal: PersonalModel { model.personal }
     private var paths: Bool { page == .chains }
 
@@ -29,20 +59,7 @@ struct PersonalList: View {
              pathNames(node).localizedCaseInsensitiveContains(query))
         }
         VStack(alignment: .leading, spacing: theme.metrics.large) {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        page.icon(size: 20)
-                        Text(page.localizedTitle)
-                    }.font(theme.fonts.itemTitle)
-                    Text(paths ? String(localized: "\(all.count) 条代理链 · 跨配置使用", table: "Proxies")
-                               : String(localized: "\(all.count) 台服务器 · 跨配置使用", table: "Proxies"))
-                        .foregroundStyle(theme.colors.muted)
-                }
-                Spacer()
-                Button(page.add, systemImage: "plus") { present(paths ? .chain(nil) : .edit(.nodes, nil)) }
-                    .buttonStyle(.waylinePrimary).controlSize(.large)
-            }
+            PersonalListHeader(page: page, count: all.count, present: present)
             HStack(spacing: 10) {
                 WaylineSearchField(title: paths ? String(localized: "搜索代理链或节点", table: "Proxies") : String(localized: "搜索服务器", table: "Proxies"), query: $query).frame(maxWidth: paths ? 300 : .infinity)
                 if paths {
@@ -67,9 +84,6 @@ struct PersonalList: View {
                     .buttonStyle(.waylineSecondary).controlSize(.large).fixedSize().disabled((rows.isEmpty || !batchTarget.valid) && !model.nodes.measuring)
                     .help(model.nodes.measuring ? String(localized: "取消当前批次", table: "Proxies") : paths ? String(localized: "通过代理链访问测速地址", table: "Proxies") : String(localized: "按各服务器的检测方式检查当前列表", table: "Proxies"))
             }
-            if let notice {
-                WaylineNotice(notice, kind: .error).dismissible { self.notice = nil }
-            }
             if paths && batchTarget.choice == .custom {
                 ChainTargetField(target: $batchTarget).disabled(model.nodes.measuring || model.nodes.diagnosing != nil)
             }
@@ -79,7 +93,7 @@ struct PersonalList: View {
                                   reset: all.isEmpty ? nil : .init { query = ""; transport = nil })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if paths {
-                WaylineScrollView {
+                WaylineScrollView(parentInset: theme.metrics.large) {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { node in
                             pathCard(node)
@@ -316,15 +330,14 @@ struct PersonalList: View {
     }
     private func measure(_ nodes: [ProxyNode]) {
         guard !model.nodes.measuring else { return }
-        notice = nil
         let nodes = nodes.filter { personal.catalog?.unresolved.contains($0.id) == false }
-        guard !nodes.isEmpty else { notice = String(localized: "引用失效，请先检查来源。", table: "Proxies"); return }
+        guard !nodes.isEmpty else { notify(String(localized: "引用失效，请先检查来源。", table: "Proxies"), .error); return }
         let address = overrideAddress
         Task {
             do {
                 _ = try await model.nodes.measure(nodes, concurrency: model.settings.settings.kernel.speedTest.concurrency,
                                                   chainOverride: address)
-            } catch is CancellationError {} catch { notice = String(localized: "无法完成测速，请检查代理配置后重试。", table: "Proxies") }
+            } catch is CancellationError {} catch { notify(String(localized: "无法完成测速，请检查代理配置后重试。", table: "Proxies"), .error) }
         }
     }
 }

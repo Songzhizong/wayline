@@ -241,7 +241,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
 @Test func runtimeSettingsDependOnRequestedCapture() throws {
     var settings = AppSettings()
     settings.captureMode = CaptureMode.system.rawValue
-    settings.kernel.sniffer.enabled = true
+    settings.kernel.sniffer.mode = .custom
     settings.tun.routeExcludeAddress = ["192.0.2.0/24"]
     settings.tun.stack = .mixed
     settings.tun.ipv6 = .disabled
@@ -301,6 +301,36 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
         "RULE-SET,\(set),\(proxy),no-resolve", "RULE-SET,\(set),REJECT,no-resolve", "MATCH,DIRECT"
     ])
     #expect(result.rules == [.configuration(doc.id, 0), .configurationProtection(doc.id, 0), .configuration(doc.id, 1)])
+}
+
+@Test func snifferModeControlsSharedCoreConfiguration() throws {
+    let input = try compilationInput(compilationDocument(routingProfile))
+    func compiled(_ mode: KernelSettings.Sniffer.Mode) throws -> Node {
+        var settings = AppSettings()
+        settings.kernel.sniffer.mode = mode
+        settings.kernel.sniffer.tls = false
+        settings.kernel.sniffer.overrideDestination = true
+        settings.kernel.sniffer.forceDomains = ["login.example.org"]
+        settings.kernel.sniffer.skipDomains = ["example.org"]
+        let shared = RuntimeConfiguration(configuration: input.configuration, documents: input.documents,
+                                          library: input.library, settings: settings, target: .localOnly, dynamicTUN: true)
+        let yaml = try MihomoCompiler.compile(shared).yaml
+        let tree = try YAML.parse(String(decoding: yaml, as: UTF8.self))
+        return try #require(tree["sniffer"])
+    }
+    let automatic = try compiled(.automatic)
+    #expect(automatic["sniff"]?["TLS"]?["ports"]?.array(of: String.self) == ["443", "8443"])
+    #expect(automatic["override-destination"]?.bool == false)
+    #expect(automatic["force-domain"] == nil && automatic["skip-domain"] == nil)
+    let off = try compiled(.off)
+    #expect(off["enable"]?.bool == false && off["sniff"] == nil)
+    #expect(off["force-domain"] == nil && off["skip-domain"] == nil)
+    let custom = try compiled(.custom)
+    #expect(custom["enable"]?.bool == true && custom["override-destination"]?.bool == true)
+    #expect(custom["sniff"]?["TLS"] == nil && custom["sniff"]?["HTTP"] != nil)
+    #expect(custom["force-domain"]?[0]?.string == "login.example.org")
+    #expect(custom["skip-domain"]?[0]?.string == "example.org")
+    #expect(custom["skip-src-address"] == nil)
 }
 
 @Test func dailyTUNDoesNotCompileAuthorityAndPreservesRuleOrder() throws {

@@ -58,6 +58,8 @@ extension DNSPage {
                 }
             }
         }
+        // Keep notices measured at zero width from setting the split view's minimum height.
+        .frame(minHeight: 0)
     }
 
     private func hostGroup(_ rows: [DNSHost], system: Bool, standalone: Bool,
@@ -230,8 +232,7 @@ private struct DNSHostSection<Content: View>: View {
         VStack(spacing: 0) {
             WaylineDisclosureHeader(expanded: expanded, toggle: { expanded.toggle() }) {
                 HStack(spacing: theme.metrics.small) {
-                    Image(systemName: system ? "lock" : "slider.horizontal.3")
-                        .foregroundStyle(system ? theme.colors.muted : theme.colors.accent)
+                    system ? WaylineSectionIcon.readOnly : WaylineSectionIcon.options
                     Text(system ? String(localized: "系统 Hosts") : String(localized: "Wayline 映射", table: "DNS"))
                         .font(theme.fonts.cardTitle)
                     Text(verbatim: String(count)).foregroundStyle(theme.colors.muted).monospacedDigit()

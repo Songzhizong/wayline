@@ -20,31 +20,27 @@ struct TUNSettingsView: View {
         }.onAppear { if editor.issue != nil { advanced = true } }
     }
 
-    private func heading(_ title: String, _ icon: String) -> some View {
-        WaylineCardHeader(title, symbol: icon)
-    }
-
     private func note(_ text: String) -> some View {
         Text(text).font(theme.fonts.compactBody).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private var routing: some View {
-        WaylineSettingsSection(String(localized: "路由与网卡", table: "Settings"), symbol: "arrow.triangle.branch") {
+        WaylineSettingsSection(String(localized: "路由与网卡", table: "Settings"), icon: SettingsIcon.routing) {
             WaylineSettingsRow(title: String(localized: "自动配置路由", table: "Settings"), detail: editor.draft.autoRoute
                 ? String(localized: "在高级设置中指定哪些网段进入 TUN。", table: "Settings")
                 : String(localized: "关闭后仍可编辑网段，包含、排除和严格路由设置仅在开启自动路由时使用。", table: "Settings")) {
                 Toggle(String(localized: "自动配置路由", table: "Settings"), isOn: $editor.draft.autoRoute).waylineSwitch()
             }.setting(.autoRoute)
             WaylineSettingsRow(title: String(localized: "自动检测出口网卡", table: "Settings")) { Toggle(String(localized: "自动检测出口网卡", table: "Settings"), isOn: $editor.draft.autoDetectInterface).waylineSwitch() }.setting(.detect)
-            note(String(localized: "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。", table: "Settings"))
+            note(String(localized: "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，域名嗅探遵循内核设置。", table: "Settings"))
             InlineCheck(.detection, page: .capture, link: .interface)
             InlineCheck(.routes, page: .capture, link: .tun)
         }
     }
 
     private var resolution: some View {
-        WaylineSettingsSection(String(localized: "DNS 与 IPv6", table: "Settings"), symbol: "network") {
+        WaylineSettingsSection(String(localized: "DNS 与 IPv6", table: "Settings"), icon: SettingsIcon.dns) {
             WaylineSettingsRow(title: String(localized: "DNS 劫持", table: "Settings"), width: .standard) {
                 WaylinePicker(title: String(localized: "DNS 劫持", table: "Settings"), selection: $editor.draft.dnsHijack,
                               choices: [(.automatic, String(localized: "跟随 DNS 设置", table: "Settings")), (.disabled, String(localized: "关闭")),
@@ -81,12 +77,12 @@ struct TUNSettingsView: View {
                     }.setting(.stack)
                     WaylineSettingsRow(title: String(localized: "MTU（字节）", table: "Settings")) {
                         WaylineTextField(title: "MTU", text: $editor.mtu, kind: .number, size: .compact,
-                                         invalid: feedback.presentation.failure(for: .capture)?.field == .mtu)
+                                         issue: feedback.presentation.failure(for: .capture).flatMap { $0.field == .mtu ? $0.message : nil })
                             .frame(width: theme.metrics.shortNumberWidth)
                     }.setting(.mtu)
                     WaylineSettingsRow(title: String(localized: "虚拟接口名称", table: "Settings"), width: .standard) {
                         WaylineTextField(title: String(localized: "虚拟接口名称", table: "Settings"), text: $editor.draft.device, prompt: String(localized: "自动分配", table: "Settings"),
-                                         size: .compact, invalid: feedback.presentation.failure(for: .capture)?.field == .device)
+                                         size: .compact, issue: feedback.presentation.failure(for: .capture).flatMap { $0.field == .device ? $0.message : nil })
                     }.setting(.device)
                     WaylineSettingsRow(title: String(localized: "严格路由", table: "Settings")) { Toggle(String(localized: "严格路由", table: "Settings"), isOn: $editor.draft.strictRoute).waylineSwitch() }
                         .disabled(!editor.draft.autoRoute).setting(.strict)
@@ -101,7 +97,7 @@ struct TUNSettingsView: View {
                     InlineCheck(.excludedBypass, page: .capture, link: .bypass)
                 }.padding(.horizontal, 6).padding(.bottom, 5)
             } label: {
-                heading(String(localized: "高级设置"), "slider.horizontal.3")
+                WaylineCardHeader(String(localized: "高级设置"), size: .compact, icon: SettingsIcon.advanced)
             }.disclosureGroupStyle(WaylineDisclosureStyle())
         }
     }

@@ -24,7 +24,7 @@ struct DNSDiagnostics: View {
     private var system: DNSHost? { model.systemHosts.first { $0.name == name } }
 
     var body: some View {
-        DialogLayout(size: .editor, surfaceTint: theme.colors.page.opacity(0.68)) {
+        DialogLayout(size: .editor) {
             DialogHeader(size: .editor, title: String(localized: "DNS 诊断", table: "DNS"),
                          subtitle: model.readOnly ? model.restriction : "", symbol: "waveform.path.ecg",
                          accessory: model.preview ? AnyView(Text("模拟 · 未接管网络", tableName: "Overview")

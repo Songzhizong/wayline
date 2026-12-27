@@ -156,9 +156,10 @@ struct SettingsTransferView: View {
                         }
                         if mode == .create {
                             let mismatch = !confirmation.isEmpty && confirmation != password
-                            WaylineFormField(title: String(localized: "再次输入密码", table: "Settings"), error: mismatch ? String(localized: "两次输入的密码不一致。", table: "Settings") : nil) {
+                            WaylineFormField(title: String(localized: "再次输入密码", table: "Settings")) {
                                 WaylineTextField(title: String(localized: "再次输入密码", table: "Settings"), text: $confirmation,
-                                                 kind: .secure(revealable: false), invalid: mismatch)
+                                                 kind: .secure(revealable: false),
+                                                 issue: mismatch ? String(localized: "两次输入的密码不一致。", table: "Settings") : nil)
                             }
                         }
                     }

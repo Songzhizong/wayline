@@ -23,7 +23,7 @@ struct SubscriptionWelcome: View {
                     .font(compact ? theme.fonts.compactWelcome : theme.fonts.welcome)
                     .accessibilityAddTraits(.isHeader)
                 Text(String(localized: "profiles.empty.instructions", defaultValue: "Paste a subscription URL or drag a YAML file here from Finder.", table: "Subscriptions"))
-                    .font(compact ? theme.fonts.body : theme.fonts.section.weight(.regular))
+                    .font(theme.fonts.body)
                     .foregroundStyle(theme.colors.muted)
                     .multilineTextAlignment(.center)
                     .padding(.top, 10)
@@ -61,10 +61,13 @@ struct SubscriptionWelcome: View {
         HStack(spacing: theme.metrics.medium) {
             Image(systemName: "link").font(theme.fonts.rowIcon).foregroundStyle(theme.colors.muted)
             TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $link)
-                .textFieldStyle(.plain).font(theme.fonts.section.weight(.regular))
+                .textFieldStyle(.plain).font(theme.fonts.body)
                 .focused($focused).onSubmit(add)
                 .onChange(of: link) { invalid = false }
                 .onKeyPress(.escape) { focused = false; return .handled }
+            if invalid {
+                WaylineValidationMark(message: String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接", table: "Subscriptions"), focused: focused)
+            }
             PasteSubscriptionLink(text: $link) { focused = true }
             Button(action: add) {
                 HStack(spacing: 10) {
@@ -78,19 +81,11 @@ struct SubscriptionWelcome: View {
             }.buttonStyle(.plain)
         }
         .padding(.leading, 19).padding(.trailing, 7).padding(.vertical, 7)
-        .background(theme.materials.control, in: RoundedRectangle(cornerRadius: theme.metrics.welcomeRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: theme.metrics.welcomeRadius)
-                .stroke(invalid ? theme.colors.error : (focused ? theme.colors.accent : theme.materials.divider), lineWidth: 1.2)
-                .allowsHitTesting(false)
-        }
+        .modifier(WaylineFieldSurface(focused: focused, invalid: invalid, style: .welcome))
         .overlay(alignment: .bottom) {
             if !invalid, subscriptionURL(link)?.scheme?.lowercased() == "http" {
                 Text("HTTP 会明文传输订阅链接和配置，建议使用 HTTPS。", tableName: "Subscriptions")
                     .foregroundStyle(theme.colors.warning).offset(y: 28)
-            } else if invalid {
-                Text("请输入有效的 HTTP 或 HTTPS 订阅链接", tableName: "Subscriptions")
-                    .foregroundStyle(theme.colors.error).offset(y: 28)
             }
         }
     }

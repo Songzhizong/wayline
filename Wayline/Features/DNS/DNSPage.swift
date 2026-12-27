@@ -42,6 +42,7 @@ struct DNSGraph: View {
 }
 
 struct DNSPage: View {
+    @Environment(\.waylineNotify) var notify
     @Environment(\.wayline) var theme
     let model: DNSModel
     let compact: Bool
@@ -146,7 +147,7 @@ struct DNSPage: View {
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
                 Button("高级设置", systemImage: "gearshape") { panel = .advanced("保护与解析") }.disabled(model.unreadable)
-                    .labelStyle(.iconOnly).buttonStyle(.waylineIcon).help(String(localized: "DNS 高级设置", table: "DNS"))
+                    .help(String(localized: "DNS 高级设置", table: "DNS"))
             }
         }
         .onAppear { model.refresh() }
@@ -166,7 +167,6 @@ struct DNSPage: View {
             measurement?.cancel()
             measurement = nil
             samples = [:]
-            if case .measurement = model.notice { model.notice = nil }
         }
         .onChange(of: model.notice == .outletUnavailable && model.local?.applying != true, initial: true) { _, recovered in
             if recovered { model.notice = nil }
@@ -251,8 +251,8 @@ struct DNSPage: View {
                 model.notice = .outletUnavailable
             } catch {
                 guard !Task.isCancelled, context == model.probeContext else { return }
-                model.notice = .measurement((error as? DNSIssue)?.localizedDescription ??
-                    String(localized: "无法完成 DNS 测速，请检查服务器和查询出口。", table: "DNS"))
+                notify((error as? DNSIssue)?.localizedDescription ??
+                    String(localized: "无法完成 DNS 测速，请检查服务器和查询出口。", table: "DNS"), .error)
             }
         }
     }

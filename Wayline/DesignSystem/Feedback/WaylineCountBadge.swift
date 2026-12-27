@@ -22,7 +22,7 @@ struct WaylineCountBadge: View {
     var body: some View {
         let metrics = theme.metrics.badge[size]
         Text(verbatim: prefix + String(count) + suffix)
-            .font((size == .regular ? theme.fonts.compactBody : theme.fonts.caption).weight(.medium))
+            .font(theme.fonts.caption.weight(.medium))
             .monospacedDigit().lineLimit(1).fixedSize()
             .foregroundStyle(theme.increasedContrast ? theme.colors.ink : tone.color(theme.colors))
             .padding(.horizontal, inline ? 0 : metrics.inset)

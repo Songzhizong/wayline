@@ -72,7 +72,18 @@ private struct MenuSessionTests {
         print("PASS standalone scopes, legacy settings, TUN activation, DNS snapshots and recovery")
     }
 
-    static func main() async {
+    static func main() {
+        // AppKit can stop the main run loop when a control animation ends.
+        // Only the completed test task may signal success.
+        Task { @MainActor in
+            await runChecks()
+            exit(EXIT_SUCCESS)
+        }
+        while RunLoop.main.run(mode: .default, before: .distantFuture) {}
+        exit(EXIT_FAILURE)
+    }
+
+    static func runChecks() async {
         do {
             if CommandLine.arguments.contains("--overview") {
                 _ = NSApplication.shared
@@ -126,6 +137,10 @@ private struct MenuSessionTests {
             }
             if CommandLine.arguments.contains("--server-checks") {
                 _ = NSApplication.shared
+                try fieldFocusRing()
+                try feedbackLayout()
+                try ruleSearchChecks()
+                try await noticeLayouts()
                 try await serverChecks()
                 try await chainChecks()
                 print("通过：个人服务器与代理链测速和列表")
@@ -192,6 +207,73 @@ private struct MenuSessionTests {
         }
     }
 
+    static func noticeLayouts() async throws {
+        func splitView(in view: NSView) -> NSSplitView? {
+            if let split = view as? NSSplitView { return split }
+            for child in view.subviews {
+                if let split = splitView(in: child) { return split }
+            }
+            return nil
+        }
+
+        func check(_ session: AppSession, page: Destination) async throws {
+            let host = NSHostingController(rootView: MainWindow(session: session, initialPage: page))
+            let window = NSWindow(contentViewController: host)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.styleMask.insert([.resizable, .fullSizeContentView])
+            window.toolbarStyle = .unified
+            window.titleVisibility = .hidden
+            window.setContentSize(NSSize(width: 900, height: 560))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(250))
+            host.view.layoutSubtreeIfNeeded()
+            guard let split = splitView(in: host.view), let frame = window.contentView?.superview else {
+                throw Failure("未挂载主窗口分栏")
+            }
+            let rect = split.convert(split.bounds, to: frame)
+            guard rect.height > 0, rect.minY >= -1, rect.maxY <= frame.bounds.height + 1 else {
+                throw Failure("\(page.rawValue)长提示使分栏超出窗口，分栏 \(rect)，窗口 \(frame.bounds)")
+            }
+        }
+
+        var environment = AppEnvironment.subscriptionPreview(3)
+        environment.repository = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        environment.previewLibrary = {
+            var rule = PersonalRule()
+            rule.name = "示例规则"
+            rule.addresses = ["login.example.org"]
+            rule.exit = .direct
+            return try PersonalLibrary().replacingRules([rule])
+        }
+        let session = AppSession(environment: environment)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        await session.subscriptions.importFiles(["a.yaml", "b.yaml"].map { folder.appending(path: $0) })
+        guard session.subscriptions.errorMessage != nil else { throw Failure("未出现批量导入失败提示") }
+        try await check(session, page: .subscriptions)
+        session.subscriptions.errorMessage = nil
+
+        let model = session.overview
+        _ = model.settings.update {
+            $0.systemProxy.automatic = false
+            $0.systemProxy.serviceIDs = ["missing"]
+            $0.general.proxyStartup = .automatic
+        }
+        _ = StartupPreferences(store: model.settings, service: environment.makeLoginItem(), power: model.power)
+        guard model.settings.startBlock?.automatic == true else { throw Failure("未出现自动启动受阻提示") }
+        try await check(session, page: .overview)
+        model.settings.dismissStartBlock()
+
+        // After a failed reload keep the previous rules and one recovery notice on each page.
+        try await waitFor("示例规则未载入") { model.personal.document != nil && !model.personal.busy }
+        model.personal.failure = String(localized: "无法读取个人代理和规则，请检查本地文件和访问权限。", table: "Proxies")
+        try await waitFor("未出现个人配置读取错误") { model.compositionIssue == .library }
+        for page in [Destination.overview, .proxies, .rules] {
+            try await check(session, page: page)
+        }
+        print("PASS main window notice layouts")
+    }
+
     static func checkCorePresentation(_ session: AppSession, rule: PersonalRule) async throws {
         let model = session.overview
         let name = model.core.descriptor.name
@@ -228,7 +310,86 @@ private struct MenuSessionTests {
         }
     }
 
+    static func fieldFocusRing() throws {
+        for scale: CGFloat in [1, 2] {
+            try checkFieldFocusRing(scale: scale, contrast: .standard, errorAlpha: 0.10, outlineWidth: 1)
+            try checkFieldFocusRing(scale: scale, contrast: .increased, errorAlpha: 0.16, outlineWidth: 2)
+        }
+    }
+
+    private static func checkFieldFocusRing(scale: CGFloat, contrast: ColorSchemeContrast,
+                                            errorAlpha: CGFloat, outlineWidth: Int) throws {
+        for (focused, invalid, disabled) in [(true, false, false), (true, true, false),
+                                             (false, false, false), (false, true, false),
+                                             (true, false, true), (true, true, true)] {
+            let state = "\(contrast) \(Int(scale))× focused=\(focused) invalid=\(invalid) disabled=\(disabled)"
+            let field = WaylineField(focused: focused, issue: invalid ? "Invalid" : nil) { Spacer() }
+                .frame(width: 120).disabled(disabled).padding(4)
+                .waylineTheme(.standard).environment(\.displayScale, scale)
+                // SwiftUI exposes colorSchemeContrast as read-only. Override only this renderer's environment.
+                .environment(\._colorSchemeContrast, contrast)
+            let renderer = ImageRenderer(content: field)
+            renderer.scale = scale
+            guard let image = renderer.cgImage, image.width == Int(128 * scale), image.height == Int(38 * scale)
+            else { throw Failure("焦点外环改变了输入框尺寸：\(state)") }
+            let rep = NSBitmapImageRep(cgImage: image)
+            let active = focused && !disabled
+            let pixels = Int(scale)
+            // From the outside in: 1 pt clear, 3 pt ring, then the outline and the field fill.
+            let limit = active ? 4 + outlineWidth + 1 : 4
+            for offset in 0..<(limit * pixels) {
+                let midX = image.width / 2, midY = image.height / 2
+                for (x, y) in [(offset, midY), (image.width - 1 - offset, midY),
+                               (midX, offset), (midX, image.height - 1 - offset)] {
+                    guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                        throw Failure("无法读取输入框外环：\(state)")
+                    }
+                    // The neutral field fill also has a slight blue tint in dark mode.
+                    let redMinusBlue = color.redComponent - color.blueComponent
+                    let hasTint = invalid ? redMinusBlue > 0.2 : redMinusBlue < -0.2
+                    if !active || offset < pixels {
+                        guard color.alphaComponent == 0 else { throw Failure("输入框外环超出范围：\(state)") }
+                    } else if offset < 4 * pixels {
+                        let expected = invalid ? errorAlpha : 0.16
+                        guard abs(color.alphaComponent - expected) < 0.01 else {
+                            throw Failure("焦点外环不透明度异常：\(state)，预期 \(expected)，实际 \(color.alphaComponent)")
+                        }
+                        guard hasTint else { throw Failure("焦点外环颜色不正确：\(state)") }
+                    } else if hasTint != (offset < (4 + outlineWidth) * pixels) {
+                        throw Failure("聚焦内描边应为 \(outlineWidth) pt：\(state)")
+                    }
+                }
+            }
+        }
+    }
+
+    static func feedbackLayout() throws {
+        // An overlay must not change the ideal height, even at narrow widths.
+        func size(_ issue: String?, focused: Bool, width: CGFloat) -> CGSize {
+            let form = VStack(spacing: 12) {
+                WaylineField(focused: focused, issue: issue) { Spacer() }
+                WaylineField(focused: !focused) { Spacer() }
+            }.padding(12).frame(width: width).waylineFeedbackLayer().waylineTheme(.standard)
+            return NSHostingController(rootView: form).sizeThatFits(in: .init(width: width, height: 500))
+        }
+        for width: CGFloat in [180, 320, 640] {
+            let normal = size(nil, focused: false, width: width)
+            for message in [String(localized: "端口范围为 1–65535", table: "Subscriptions"),
+                            "端口必须是有效的整数，请检查输入的端口范围。",
+                            "Enter a whole number between 1 and 65535, then try again."] {
+                for focused in [true, false] {
+                    guard size(message, focused: focused, width: width) == normal else {
+                        throw Failure("校验气泡改变了表单尺寸")
+                    }
+                }
+            }
+        }
+        print("PASS floating field feedback layouts")
+    }
+
     static func componentChecks() async throws {
+        try fieldFocusRing()
+        try feedbackLayout()
         let last = WaylinePageRange(count: 101, size: 50, index: 8)
         guard last.index == 2, last.range == 100..<101, last.summary == "101–101 / 101",
               WaylinePageRange(count: 0, size: 50, index: 0).range.isEmpty,
@@ -248,6 +409,22 @@ private struct MenuSessionTests {
         func measure(_ view: some View, width: CGFloat) -> CGSize {
             NSHostingController(rootView: view.waylineTheme(.standard))
                 .sizeThatFits(in: .init(width: width, height: 900))
+        }
+        let segments = WaylineSegments(title: "认证方式", values: ["密码", "私钥"], selection: .constant("密码")) { $0 }
+        let field = WaylineTextField(title: "密码", text: .constant(""), kind: .secure(revealable: true))
+        guard measure(field, width: 240).height == 30,
+              measure(Button("保存") {}.buttonStyle(.waylinePrimary).controlSize(.large), width: 100).height == 28,
+              measure(segments, width: 150).height == 26 else {
+            throw Failure("表单控件高度与基础组件规范不符")
+        }
+        let action = Button {} label: { Color.clear.frame(width: 40, height: 12) }
+            .buttonStyle(.waylineGhost)
+        for (size, expected) in [(ControlSize.regular, CGSize(width: 60, height: 28)),
+                                 (.small, CGSize(width: 56, height: 24))] {
+            guard measure(action.controlSize(size), width: 120) == expected,
+                  measure(action.controlSize(size).waylineLoading(true), width: 120) == expected else {
+                throw Failure("文字按钮留白或加载状态尺寸异常")
+            }
         }
         // Simulate fractional and integral title groups without depending on the installed font.
         for width: CGFloat in [265.5, 266] {
@@ -340,6 +517,24 @@ private struct MenuSessionTests {
             host.cacheDisplay(in: host.bounds, to: rep)
             try rep.representation(using: .png, properties: [:])?.write(
                 to: URL(fileURLWithPath: folder).appendingPathComponent("capture-\(Int(width)).png"))
+            session.kernelEditor.draft.processMode = .off
+            session.kernelEditor.draft.speedTest.timeout = width == 620 ? 8 : 5
+            for field in [SettingID.fingerprint, .process, .measure, .engine] {
+                let kernel = NSHostingView(rootView: KernelSettingsView(editor: session.kernelEditor, model: model)
+                    .environment(session.feedback).environment(\.settingLocation, SettingLocation(field: field, level: nil))
+                    .waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor)))
+                kernel.sizingOptions = []
+                window.contentView = kernel
+                window.setContentSize(.init(width: width, height: 900))
+                try await Task.sleep(for: .milliseconds(250))
+                window.selectNextKeyView(nil)
+                kernel.layoutSubtreeIfNeeded()
+                guard let image = kernel.bitmapImageRepForCachingDisplay(in: kernel.bounds) else { throw Failure("无法捕获内核设置") }
+                kernel.cacheDisplay(in: kernel.bounds, to: image)
+                try image.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("kernel-\(field)-\(Int(width)).png"))
+            }
+            window.contentView = host
         }
     }
 
@@ -482,8 +677,8 @@ private struct MenuSessionTests {
                 return NSHostingController(rootView: root).sizeThatFits(in: CGSize(width: 180, height: 60))
             }
             for variant in [WaylineBadgeSize.compact, .regular] {
-                let height: CGFloat = variant == .compact ? 20 : 24
-                let dot: CGFloat = variant == .compact ? 6 : 8
+                let height: CGFloat = variant == .compact ? 16 : 18
+                let dot: CGFloat = variant == .compact ? 5 : 6
                 guard size(WaylineStatusDot(.warning, size: variant)) == CGSize(width: dot, height: dot),
                       size(WaylineStatusBadge(.init("正常", .success), marker: .symbol, size: variant)).height == height,
                       size(WaylineStatusBadge(.init("更新中", .progress), size: variant)).height == height,
@@ -565,6 +760,13 @@ private struct MenuSessionTests {
                         contrast: contrast, reduceTransparency: reduced, reduceMotion: false)
                     guard style.usesBackdrop == (!contrast && !reduced),
                           style.usesBackdrop || style.card == colors.card else { throw Failure("卡片材质回退错误") }
+                    if style.usesBackdrop {
+                        guard (0.55...0.60).contains(style.dialog.resolve(in: EnvironmentValues()).opacity) else {
+                            throw Failure("弹窗遮罩超出半透明范围")
+                        }
+                    } else if style.dialog != colors.page || style.dialogField != colors.field || style.dialogGroup != colors.card {
+                        throw Failure("弹窗及表单未回退到实色")
+                    }
                 }
             }
         }
@@ -588,7 +790,7 @@ private struct MenuSessionTests {
                 Spacer()
                 WaylineTag("SS", inline: true)
                 WaylineStatusBadge(.init("可达", .success), style: .inline, marker: .dot, size: .compact)
-            }.frame(maxWidth: .infinity).frame(height: 76)
+            }.frame(maxWidth: .infinity).frame(height: 66)
                 .waylineCardSurface(.compact, selected: id == 2)
                 .onAppear { if id == 9999 { trace.reachedEnd = true } }
         }
@@ -598,7 +800,7 @@ private struct MenuSessionTests {
         let trace = CardTrace()
         let grid = ScrollViewReader { proxy in
             WaylineScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 218), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 218), spacing: 8)], spacing: 8) {
                     ForEach(0..<10000, id: \.self) { GridSample(id: $0, trace: trace) }
                 }
             }.task {
@@ -1042,6 +1244,40 @@ private struct MenuSessionTests {
         menu.performActionForItem(at: menu.index(of: tokyo))
         guard selection.filter.exit == name, rows.filter({ selection.filter.matches($0) }).count == 2
         else { throw Failure("出口筛选未保留带国旗的原始名称") }
+
+        func selectFilter(_ title: String) throws {
+            let menu = makeMenu()
+            guard menu.item(withTitle: "只看新增连接") == nil, let item = menu.item(withTitle: title)
+            else { throw Failure("连接筛选菜单状态错误") }
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        selection.filter.query = "example"
+        selection.filter.result = .proxy
+        selection.filter.hideInternal = false
+        selection.filter.toggleNewOnly()
+        guard let since = selection.filter.startedSince, selection.filter.exit == name,
+              makeMenu().item(withTitle: "出口")?.submenu?.numberOfItems == 1
+        else { throw Failure("新增连接筛选未保留选项或仍列出旧出口") }
+        try selectFilter("清除筛选")
+        let independent = selection.filter
+        guard !independent.hasMenuFilters, independent.query == "example", independent.result == .proxy,
+              !independent.hideInternal, independent.startedSince == since, independent.exit == nil,
+              makeMenu().item(withTitle: "清除筛选")?.isEnabled == false
+        else { throw Failure("独立控件触发了菜单筛选或被清空") }
+        selection.filter.target = "example.org"
+        guard selection.filter.hasMenuFilters else { throw Failure("右键目标筛选未提供清除入口") }
+        try selectFilter("仅看失败连接")
+        guard selection.filter.failedOnly, selection.filter.hasMenuFilters,
+              selection.filter.target == nil, selection.filter.withoutMenuFilters == independent else {
+            throw Failure("查看失败连接影响了独立控件")
+        }
+        selection.filter.toggleNewOnly()
+        guard selection.filter.startedSince == nil, selection.filter.failedOnly else {
+            throw Failure("关闭新增连接筛选影响了失败筛选")
+        }
+        selection.filter.startedSince = since
+        try selectFilter("清除筛选")
+        guard selection.filter == independent else { throw Failure("未单独清除失败筛选") }
     }
 
     static func trafficChecks() throws {
@@ -1100,6 +1336,39 @@ private struct MenuSessionTests {
         return (first, second)
     }
 
+    static func ruleSearchChecks() throws {
+        var rule = PersonalRule()
+        rule.name = "示例规则 A"
+        rule.exit = .direct
+        rule.processes = ["editor", "example-helper"]
+        rule.addresses = ["192.0.2.12", "example.org", "203.0.113.10", "*.example.org"]
+        rule.ports = "443"
+        let outlet = RuleOutlet(title: "示例出口", symbol: "network")
+        func search(_ query: String) -> RuleSearch? { RuleSearch(rule: rule, query: query, outlet: outlet) }
+
+        guard let hits = search("EXAMPLE"), hits.addresses == [1, 3], hits.applications == [1],
+              hits.subtitle?.contains("3") == true, search("*.")?.addresses == [3],
+              search("missing") == nil else { throw Failure("应用与目标地址的搜索结果不准确") }
+        let text = hits.highlighted("example.EXAMPLE.org")
+        guard String(text.characters) == "example.EXAMPLE.org",
+              text.runs.filter({ $0.backgroundColor != nil }).count == 2 else { throw Failure("高亮未保留原文或漏掉重复匹配") }
+        let address = RuleCondition.address(hits.addresses[1])
+        let app = RuleCondition.application(hits.applications[0])
+        guard try address.draft(in: rule).addresses == ["*.example.org"],
+              try address.replacing(in: rule, with: nil).addresses == Array(rule.addresses.dropLast()),
+              try app.draft(in: rule).processes == ["example-helper"],
+              try app.replacing(in: rule, with: nil).processes == ["editor"] else { throw Failure("筛选后操作了错误的条件") }
+        for query in ["", "规则", "出口", "443"] {
+            guard let result = search(query), result.subtitle == nil, result.applications.isEmpty, result.addresses.isEmpty
+            else { throw Failure("只命中规则信息时不应收起条件") }
+        }
+        rule = .blocklist(named: "示例名单")
+        guard search("名单") != nil, search("example") == nil else { throw Failure("空名单搜索异常") }
+        rule.addresses = ["192.0.2.12", "login.example.org"]
+        guard search("login")?.addresses == [1] else { throw Failure("拦截地址搜索异常") }
+        print("PASS personal rule search, highlighting and original condition indices")
+    }
+
     static func ruleMenuChecks() async throws {
         let row = NSMenuItem(title: "示例规则", action: nil, keyEquivalent: "")
         let command = MenuCommandView(row.title, style: .rule) {}
@@ -1149,6 +1418,7 @@ private struct MenuSessionTests {
         _ = NSApplication.shared
         try await networkRecovery()
         print("PASS network recovery, fresh TUN grant, manual stop and proxy conflict")
+        try ruleSearchChecks()
         try await ruleMenuChecks()
         try await overviewChecks()
         try trafficChecks()
@@ -1156,6 +1426,7 @@ private struct MenuSessionTests {
         try connectionExitMenuChecks()
         try await componentChecks()
         try await toggleLayouts()
+        try await noticeLayouts()
         try await serverChecks()
         try await chainChecks()
         try await feedbackStates()
@@ -1410,8 +1681,7 @@ private extension WaylineMenu {
         }
         menuNeedsUpdate(menu)
         let snapshot = model.proxies
-        let pinned = snapshot.favorites.map(\.id)
-        let expected = pinned + snapshot.groups.map(\.id).filter { !pinned.contains($0) }
+        let expected = snapshot.groups.map(\.id)
         let visible = menu.items.compactMap { row in
             row.submenu.flatMap { pendingGroups[ObjectIdentifier($0)]?.0.id }
         }
@@ -1485,6 +1755,9 @@ private extension WaylineMenu {
         model.select(next, in: group, using: snapshot)
         try await MenuSessionTests.waitFor("切换节点未更新配置") {
             model.proxies.selected(group)?.id == next.id
+        }
+        guard model.proxies.recentChoices(in: group.id).first?.id == next.id else {
+            throw MenuSessionTests.Failure("切换成员后最近使用记录未同步")
         }
         let reopened = NSMenu()
         populate(reopened, group: group, snapshot: model.proxies)

@@ -5,20 +5,21 @@ import WaylineApplication
 private typealias Category = SettingsCategory
 
 private extension SettingsCategory {
-    var icon: String {
+    @MainActor var icon: WaylineSymbolTile {
         switch self {
-        case .general: "gearshape"
-        case .appearance: "paintbrush"
-        case .proxy: "slider.horizontal.3"
-        case .capture: "globe"
-        case .core: "cpu"
-        case .advanced: "switch.2"
-        case .about: "info.circle"
+        case .general: .init(symbol: "gearshape", color: .gray, compact: true)
+        case .appearance: .init(symbol: "paintpalette.fill", color: .purple, compact: true)
+        case .proxy: .localProxy
+        case .capture: .init(symbol: "network", color: .blue, compact: true)
+        case .core: .init(symbol: "cpu", color: .orange, compact: true)
+        case .advanced: .init(symbol: "switch.2", color: .indigo, compact: true)
+        case .about: .init(symbol: "info.circle", color: .cyan, compact: true)
         }
     }
 }
 
 struct SettingsPage: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.scenePhase) private var phase
     @Environment(\.wayline) private var theme
     private var feedback: SettingsFeedback { session.feedback }
@@ -167,7 +168,6 @@ struct SettingsPage: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         detail.disabled((editor.store.loadError != nil || feedback.saving) && selected.draftPage != nil)
-                            .overlay(alignment: .bottom) { saveNotice }
                             .environment(\.settingLocation, location)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -216,9 +216,9 @@ struct SettingsPage: View {
             if let notice = feedback.notice, pages.contains(notice.page) { feedback.notice = nil }
         }
         .task(id: feedback.notice?.id) {
-            guard let id = feedback.notice?.id else { return }
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            if feedback.notice?.id == id { feedback.notice = nil }
+            guard let notice = feedback.notice else { return }
+            feedback.notice = nil
+            if !presentation.changed.contains(notice.page) { notify(notice.message) }
         }
         .task(id: location?.token) {
             guard location != nil else { return }
@@ -256,18 +256,6 @@ struct SettingsPage: View {
         }
     }
 
-    @ViewBuilder private var saveNotice: some View {
-        // When two or more other drafts remain, the action bar shows this message itself.
-        if let notice = feedback.notice, notice.page == selected.draftPage,
-           presentation.changed.count < 2, !presentation.changed.contains(notice.page) {
-            WaylineNotice(notice.message, kind: .success, inline: true)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 14)
-                .allowsHitTesting(false)
-        }
-    }
-
     private func categoryTitle(_ item: Category) -> String {
         let prefix = presentation.problems(item).first.map { $0.level == .error ? "⊗ " : "⚠ " } ?? ""
         return prefix + item.localizedTitle + (changed(item) ? String(localized: " · 未保存", table: "Settings") : "")
@@ -288,7 +276,7 @@ struct SettingsPage: View {
             }
             Text(selected.localizedTitle)
             if changed(selected) { WaylineStatusDot(.info, size: .compact) }
-        }.frame(width: 148)
+        }.frame(width: theme.metrics.standardControlWidth)
             .accessibilityLabel("分类")
             .accessibilityValue(selected.localizedTitle + " " + status(presentation.problems(selected), selected))
     }
@@ -302,16 +290,16 @@ struct SettingsPage: View {
         .listStyle(.sidebar)
         .focused($categoryListFocused)
         .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 36)
+        .environment(\.defaultMinListRowHeight, theme.metrics.list.regular)
     }
 
     @ViewBuilder private func section(_ title: String, _ items: [Category]) -> some View {
         Section(title) {
             ForEach(items) { item in
                 let rows = presentation.problems(item)
-                Label(item.localizedTitle, systemImage: item.icon)
-                    .font(theme.fonts.input)
-                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                Label { Text(item.localizedTitle) } icon: { item.icon }
+                    .font(theme.fonts.secondaryNavigation)
+                    .frame(maxWidth: .infinity, minHeight: theme.metrics.list.regular, alignment: .leading)
                     .overlay(alignment: .trailing) {
                         HStack(spacing: 5) {
                             if let level = rows.first?.level {

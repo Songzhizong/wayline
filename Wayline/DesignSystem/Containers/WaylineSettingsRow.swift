@@ -26,13 +26,13 @@ struct WaylineSettingsRow<Control: View>: View {
                        labelLimit: metrics.standardControlWidth) {
             HStack(spacing: metrics.small) {
                 if let symbol {
-                    Image(systemName: symbol).font(theme.fonts.rowIcon).foregroundStyle(theme.colors.accent)
+                    Image(systemName: symbol).font(theme.fonts.settingSymbol).foregroundStyle(theme.colors.accent)
                         .frame(width: 22).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: metrics.settingDetailGap) {
-                    Text(title).font(theme.fonts.input)
+                    Text(title).font(theme.fonts.compactBody)
                     if let detail {
-                        Text(detail).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                        Text(detail).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                     }
                 }.fixedSize(horizontal: false, vertical: true)
             }
@@ -40,7 +40,7 @@ struct WaylineSettingsRow<Control: View>: View {
                 .labelsHidden().font(theme.fonts.input)
         }
         .padding(.vertical, metrics.small)
-        .frame(minHeight: detail == nil ? metrics.rowHeight : metrics.detailedRowHeight)
+        .frame(minHeight: detail == nil ? metrics.list.comfortable : metrics.list.detailed)
     }
 }
 

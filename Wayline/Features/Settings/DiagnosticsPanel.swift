@@ -70,7 +70,7 @@ struct DiagnosticsPanel: View {
                         HStack(alignment: .top, spacing: 8) {
                             DiagnosticIcon(level: item.level).accessibilityLabel(item.level.title)
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(item.id.localizedTitle).font(theme.fonts.input)
+                                Text(item.id.localizedTitle).font(theme.fonts.secondaryNavigation)
                                 Text(item.detail).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let impact = impact(item) {

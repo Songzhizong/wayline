@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WaylineSearchPicker: View {
+    @Environment(\.wayline) private var theme
     let title, placeholder: String
     var choices: [String] = []
     @Binding var selection: String
@@ -74,7 +75,7 @@ struct WaylineSearchPicker: View {
                     }
                     let results = matches
                     if results.isEmpty { WaylineEmptyState(title: search.isEmpty ? String(localized: "暂无可选项") : String(localized: "没有匹配项"), size: .compact, reset: search.isEmpty ? nil : .init(searchOnly: true) { search = "" }) }
-                    ScrollView {
+                    WaylineScrollView(parentInset: theme.metrics.large) {
                         LazyVStack(alignment: .leading) {
                             ForEach(results.indices, id: \.self) { i in
                                 let group = results[i]
@@ -86,7 +87,7 @@ struct WaylineSearchPicker: View {
                             }
                         }
                     }.frame(maxHeight: 240)
-                }.padding().frame(width: 330)
+                }.padding(theme.metrics.large).frame(width: 330)
             }
         }
     }

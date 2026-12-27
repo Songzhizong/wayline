@@ -124,7 +124,7 @@ struct PersonalRuleEditor: View {
                             persist(rule)
                         }.buttonStyle(.waylinePrimary).keyboardShortcut("s").disabled(busy)
                     }
-                }.padding()
+                }.padding(theme.metrics.large)
             }
         }
     }
@@ -173,7 +173,7 @@ struct PersonalRuleEditor: View {
                 }
             }
             RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.168.1.0/24",
-                          text: $hosts, field: .hosts, focus: $focus, invalid: report.issue != nil)
+                          text: $hosts, field: .hosts, focus: $focus, issue: report.issue)
                 .frame(height: height).disabled(!includeHost)
             RuleFeedback(report: report)
             if includeHost, let selectedRange, let hint = selectedRange.hint,
@@ -183,16 +183,19 @@ struct PersonalRuleEditor: View {
         }
     }
 
-    private var ports: some View {
+    private var portIssue: String? {
         var check = PersonalRule()
         check.name = "端口"
         check.exit = .direct
         check.ports = draft.ports
-        let issue = includePort && !draft.ports.isEmpty ? check.issue : nil
-        return WaylineFormField(title: nil, error: issue) {
+        return includePort && !draft.ports.isEmpty ? check.issue : nil
+    }
+
+    private var ports: some View {
+        WaylineFormField(title: nil) {
             HStack(spacing: theme.metrics.medium) {
                 RuleFieldLabel(field: .ports, include: request.fromConnection ? $includePort : nil)
-                WaylineField(focused: focus == .ports, invalid: issue != nil) {
+                WaylineField(focused: focus == .ports, issue: portIssue) {
                     TextField(String(localized: "任意端口", table: "Rules"), text: $draft.ports)
                         .focused($focus, equals: .ports).accessibilityLabel("目标端口")
                         .help(String(localized: "用 / 分隔端口，用 - 表示范围，如 80/443/8000-8100", table: "Rules"))
@@ -215,7 +218,7 @@ struct PersonalRuleEditor: View {
     private var previewButton: some View {
         Button("匹配预览", systemImage: "eye") {
             matchPreview = preview() ?? String(localized: "请先检查匹配条件并选择出口。", table: "Rules")
-        }.buttonStyle(.link).foregroundStyle(theme.colors.accent)
+        }.buttonStyle(.waylineGhost).controlSize(.regular)
             .popover(isPresented: Binding(get: { matchPreview != nil }, set: { if !$0 { matchPreview = nil } })) {
                 WaylineHelpPopover(title: String(localized: "匹配预览"), width: 430) {
                     RulePreview(text: matchPreview ?? "")
@@ -258,7 +261,11 @@ struct PersonalRuleEditor: View {
             var input = entry
             do {
                 needsReview = try input.apply(to: &copy, using: model.ruleApplications)
-            } catch { focus = .apps; self.error = sourceMessage(error); return }
+            } catch {
+                focus = .apps
+                self.error = RuleInputReport(entry, rule: draft).issue == nil ? sourceMessage(error) : nil
+                return
+            }
             if !input.pending.isEmpty {
                 draft = copy
                 entry = input
@@ -267,15 +274,15 @@ struct PersonalRuleEditor: View {
                 return
             }
         }
-        if includeHost, let issue = RuleInputReport(hosts: hosts).issue {
+        if includeHost, RuleInputReport(hosts: hosts).issue != nil {
             focus = .hosts
-            error = issue
+            error = nil
             return
         }
         let rule = resolved(copy)
         if let issue = rule.issue {
-            if rule.exit != nil && !rule.ports.isEmpty { focus = .ports }
-            error = issue
+            if issue == portIssue { focus = .ports; error = nil }
+            else { error = issue }
             return
         }
         if model.outlet(rule.exit).invalid && rule.enabled {

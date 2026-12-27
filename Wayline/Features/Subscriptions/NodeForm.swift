@@ -62,6 +62,17 @@ struct NodeForm: View {
         }
     }
 
+    private func issue(_ key: String) -> String? {
+        guard settings.known else { return nil }
+        if key == "port", !settings.validPort(values) {
+            return String(localized: "端口范围为 1–65535", table: "Subscriptions")
+        }
+        if key == "server", let host = values[key], !host.isEmpty, !NodeSettings.validHost(host) {
+            return String(localized: "请填写服务器域名或 IP 地址，不含协议、路径或端口。", table: "Subscriptions")
+        }
+        return nil
+    }
+
     @ViewBuilder private func field(_ key: String, _ title: String, _ prompt: String = String(localized: "可选"),
                                     secret: Bool = false, multiline: Bool = false) -> some View {
         if readOnly {
@@ -69,7 +80,7 @@ struct NodeForm: View {
         } else {
             DialogField(title: title, text: binding(key), prompt: prompt, secret: secret, multiline: multiline,
                         numeric: ["port", "alterId", "hop-interval", "idle-session-check-interval",
-                                  "idle-session-timeout", "min-idle-session"].contains(key))
+                                  "idle-session-timeout", "min-idle-session"].contains(key), issue: issue(key))
         }
     }
 
@@ -84,34 +95,47 @@ struct NodeForm: View {
         }
     }
 
-    @ViewBuilder private func flag(_ key: String, _ title: String) -> some View {
+    @ViewBuilder private func flag(_ key: String, _ title: String, inline: Bool = false) -> some View {
         if readOnly {
             detail(key, title, NodeFlag(values[key]).localizedTitle)
         } else {
             Toggle(title, isOn: Binding(get: { values[key] == "true" }, set: { binding(key).wrappedValue = String($0) }))
-                .waylineSwitch(fillsWidth: true)
+                .waylineSwitch(.compact, fillsWidth: !inline)
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.large) {
+        VStack(alignment: .leading, spacing: theme.metrics.medium) {
             basic
-            if let serverPreferences { ServerPreferencesForm(preferences: serverPreferences) }
             if settings.known {
                 if type == "ssh" {
-                    SSHAuthentication(values: $values, options: $options, readOnly: readOnly)
+                    SSHAuthentication(values: $values, options: $options, readOnly: readOnly, personal: personal)
                 } else { authentication }
                 connection
                 if tls { security }
                 if !settings.networks.isEmpty { transport }
-                if type == "http" { headers("headers") }
-                if type == "ss" { shadowsocks }
-                if type == "hysteria2" { hysteria }
-                if type == "tuic" { tuic }
-                WaylineDisclosure(title: String(localized: "高级设置"), expanded: $advanced)
-                if advanced { extra }
             } else {
                 WaylineNotice(String(localized: "此协议没有专用表单，请在 YAML 中检查参数。", table: "Subscriptions"))
+            }
+            if settings.known || serverPreferences != nil {
+                DialogDivider()
+                WaylineDisclosureHeader(expanded: advanced, toggle: { advanced.toggle() }) {
+                    Text("更多设置", tableName: "Subscriptions").fixedSize()
+                    if let serverPreferences {
+                        let summary = ServerPreferencesForm.summary(serverPreferences.wrappedValue)
+                        Text(summary).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                            .frame(maxWidth: .infinity, alignment: .trailing).lineLimit(1).help(summary)
+                    }
+                }
+                if advanced {
+                    if let serverPreferences { ServerPreferencesForm(preferences: serverPreferences, embedded: true) }
+                    if type == "http" { headers("headers") }
+                    if tls { certificates }
+                    if type == "ss" { shadowsocks }
+                    if type == "hysteria2" { hysteria }
+                    if type == "tuic" { tuic }
+                    if settings.known { extra }
+                }
             }
         }
     }
@@ -119,7 +143,7 @@ struct NodeForm: View {
     private var hiddenName: Bool { document.hidesName(values["name"] ?? "") }
 
     private var basic: some View {
-        DialogSection(title: String(localized: "基本信息", table: "Subscriptions")) {
+        DialogSection(title: String(localized: "连接信息", table: "Subscriptions"), icon: .network) {
             if readOnly {
                 field("name", String(localized: "节点名称"), secret: hiddenName)
                 detail("type", String(localized: "代理协议"), names[type] ?? String(localized: "未知"))
@@ -127,13 +151,14 @@ struct NodeForm: View {
                 field("port", String(localized: "端口"), secret: UInt16(values["port"] ?? "") == nil)
             } else {
                 HStack(spacing: theme.metrics.medium) {
-                    DialogField(title: String(localized: "节点名称"), text: binding("name"), prompt: String(localized: "为节点命名", table: "Subscriptions"), secret: hiddenName, autofocus: true)
-                    DialogPicker(title: String(localized: "代理协议"), selection: Binding(get: { type }, set: { selectProtocol($0) }),
+                    DialogField(title: String(localized: "名称"), text: binding("name"), prompt: String(localized: "为节点命名", table: "Subscriptions"), secret: hiddenName, autofocus: true)
+                    DialogPicker(title: String(localized: "协议"), selection: Binding(get: { type }, set: { selectProtocol($0) }),
                                  choices: settings.known ? NodeSettings.protocols : [type] + NodeSettings.protocols, labels: settings.known ? names : names.merging([type: String(localized: "未知")]) { current, _ in current })
+                        .frame(width: theme.metrics.standardControlWidth)
                 }
                 HStack(spacing: theme.metrics.medium) {
                     field("server", String(localized: "服务器地址", table: "Subscriptions"), String(localized: "主机名或 IP 地址", table: "Subscriptions"), secret: !personal)
-                    field("port", String(localized: "端口"), settings.defaultPort(tls: tls)).frame(width: theme.metrics.sheetIcon * 3)
+                    field("port", String(localized: "端口"), settings.defaultPort(tls: tls)).frame(width: theme.metrics.standardControlWidth)
                 }
             }
         }
@@ -143,27 +168,41 @@ struct NodeForm: View {
         let optional = type == "http" || type == "socks5"
         let hasCredentials = ["username", "password", "token", "uuid", "cipher", "flow", "alterId"].contains { !(values[$0] ?? "").isEmpty }
         if !readOnly || hasCredentials {
-            DialogSection(title: String(localized: "身份验证")) {
-                if type == "tuic" && !readOnly {
-                    WaylineFormField(title: String(localized: "认证方式", table: "Subscriptions"), inline: true) {
-                        WaylineSegments(title: String(localized: "认证方式", table: "Subscriptions"), values: [false, true], selection: Binding(get: { token }, set: { useToken in
-                            tokenMode = useToken
-                            binding("tuic-auth").wrappedValue = useToken ? "token" : "uuid"
-                        })) { $0 ? "Token" : String(localized: "UUID 与密码", table: "Subscriptions") }
-                    }
-                }
+            DialogSection(title: String(localized: "登录凭据", table: "Subscriptions"), icon: .credentials,
+                          accessory: type == "tuic" && !readOnly ? AnyView(tuicMode) : nil) {
                 if type == "tuic" && token {
                     field("token", "Token", String(localized: "输入令牌", table: "Subscriptions"), secret: true)
+                } else if optional && !readOnly {
+                    HStack(spacing: theme.metrics.medium) {
+                        field("username", String(localized: "用户名（可选）", table: "Subscriptions"), secret: !personal)
+                        field("password", String(localized: "密码（可选）", table: "Subscriptions"), String(localized: "输入密码", table: "Subscriptions"), secret: true)
+                    }
                 } else {
                     if optional { field("username", String(localized: "用户名（可选）", table: "Subscriptions"), secret: true) }
                     if settings.usesUUID || type == "tuic" { field("uuid", "UUID", String(localized: "用户 ID", table: "Subscriptions"), secret: true) }
                     if !settings.usesUUID { field("password", optional ? String(localized: "密码（可选）", table: "Subscriptions") : String(localized: "密码"), String(localized: "输入密码", table: "Subscriptions"), secret: true) }
                 }
-                if type == "ss" || type == "vmess" { cipher }
-                if type == "vmess" { field("alterId", "Alter ID", "0") }
+                if type == "vmess" && !readOnly {
+                    HStack(alignment: .bottom, spacing: theme.metrics.medium) {
+                        cipher
+                        field("alterId", "Alter ID", "0").frame(width: theme.metrics.shortControlWidth)
+                    }
+                } else if type == "ss" || type == "vmess" {
+                    cipher
+                    if type == "vmess" { field("alterId", "Alter ID", "0") }
+                }
                 if type == "vless" { picker("flow", "Flow", ["", "xtls-rprx-vision"], labels: ["": String(localized: "无")]) }
             }
         }
+    }
+
+    private var tuicMode: some View {
+        WaylineSegments(title: String(localized: "认证方式", table: "Subscriptions"), values: [false, true],
+                        selection: Binding(get: { token }, set: { useToken in
+            tokenMode = useToken
+            binding("tuic-auth").wrappedValue = useToken ? "token" : "uuid"
+        })) { $0 ? "Token" : String(localized: "UUID 与密码", table: "Subscriptions") }
+        .frame(width: theme.metrics.wideControlWidth)
     }
 
     @ViewBuilder private var cipher: some View {
@@ -179,31 +218,44 @@ struct NodeForm: View {
         }
     }
 
+    private func connectionFlags(inline: Bool) -> some View {
+        HStack(spacing: theme.metrics.section) {
+            if settings.hasUDPOption { flag("udp", String(localized: "UDP 支持", table: "Subscriptions"), inline: inline) }
+            if settings.optionalTLS {
+                flag("tls", type == "http" ? String(localized: "启用 TLS（HTTPS 代理）", table: "Subscriptions") : String(localized: "启用 TLS", table: "Subscriptions"), inline: inline)
+            }
+        }
+    }
+
     @ViewBuilder private var connection: some View {
         if settings.hasUDPOption || settings.optionalTLS || !settings.networks.isEmpty {
-            DialogSection(title: String(localized: "连接设置", table: "Subscriptions")) {
+            let inline = !readOnly && !settings.networks.isEmpty
+            DialogSection(title: String(localized: "连接设置", table: "Subscriptions"), icon: .connection,
+                          accessory: inline ? AnyView(connectionFlags(inline: true)) : nil) {
                 if !settings.networks.isEmpty {
                     picker("network", String(localized: "传输方式", table: "Subscriptions"), [""] + settings.networks,
                            labels: ["": String(localized: "默认（TCP）", table: "Subscriptions"), "tcp": "TCP", "ws": "WebSocket", "grpc": "gRPC",
                                     "h2": "HTTP/2", "http": "HTTP", "xhttp": "XHTTP"])
                 }
-                if settings.hasUDPOption { flag("udp", String(localized: "UDP 支持", table: "Subscriptions")) }
-                if settings.optionalTLS { flag("tls", type == "http" ? String(localized: "启用 TLS（HTTPS 代理）", table: "Subscriptions") : String(localized: "启用 TLS", table: "Subscriptions")) }
+                if !inline { connectionFlags(inline: false) }
             }
         }
     }
 
     private var security: some View {
-        DialogSection(title: String(localized: "TLS 设置", table: "Subscriptions")) {
-            if type != "socks5" { field(settings.serverName, String(localized: "服务器名称（SNI）", table: "Subscriptions"), String(localized: "默认使用服务器地址", table: "Subscriptions")) }
-            if settings.clientFingerprint {
-                picker("client-fingerprint", String(localized: "TLS 客户端指纹", table: "Subscriptions"), [""] + NodeSettings.fingerprints)
+        let skip = String(localized: "跳过证书验证", table: "Subscriptions")
+        return DialogSection(title: String(localized: "TLS 设置", table: "Subscriptions"), icon: .tls,
+                             accessory: readOnly ? nil : AnyView(flag("skip-cert-verify", skip, inline: true))) {
+            if type != "socks5" {
+                HStack(spacing: theme.metrics.medium) {
+                    field(settings.serverName, String(localized: "服务器名称（SNI）", table: "Subscriptions"), String(localized: "默认使用服务器地址", table: "Subscriptions"))
+                    if settings.clientFingerprint {
+                        picker("client-fingerprint", String(localized: "TLS 客户端指纹", table: "Subscriptions"), [""] + NodeSettings.fingerprints)
+                    }
+                }
             }
-            if type != "socks5" && type != "http" { field("alpn", "ALPN", String(localized: "如 h2, http/1.1", table: "Subscriptions"), multiline: true) }
-            flag("skip-cert-verify", String(localized: "跳过证书验证", table: "Subscriptions"))
+            if readOnly { flag("skip-cert-verify", skip) }
             if values["skip-cert-verify"] == "true" { WaylineNotice(String(localized: "跳过验证会降低连接安全性。仅在明确了解风险时使用。", table: "Subscriptions")) }
-            field("fingerprint", String(localized: "服务端证书指纹", table: "Subscriptions"), String(localized: "SHA-256，可选", table: "Subscriptions"))
-            field("name-cert-verify", String(localized: "证书验证名称", table: "Subscriptions"))
             if settings.usesUUID {
                 WaylineDisclosure(title: String(localized: "REALITY 设置", table: "Subscriptions"), expanded: $reality)
                 if reality {
@@ -214,28 +266,36 @@ struct NodeForm: View {
         }
     }
 
+    private var certificates: some View {
+        DialogSection(title: String(localized: "TLS 高级设置", table: "Subscriptions"), icon: .tls) {
+            if type != "socks5" && type != "http" { field("alpn", "ALPN", String(localized: "如 h2, http/1.1", table: "Subscriptions"), multiline: true) }
+            field("fingerprint", String(localized: "服务端证书指纹", table: "Subscriptions"), String(localized: "SHA-256，可选", table: "Subscriptions"))
+            field("name-cert-verify", String(localized: "证书验证名称", table: "Subscriptions"))
+        }
+    }
+
     @ViewBuilder private var transport: some View {
         switch network {
         case "ws":
-            DialogSection(title: String(localized: "WebSocket 设置", table: "Subscriptions")) {
+            DialogSection(title: String(localized: "WebSocket 设置", table: "Subscriptions"), icon: .network) {
                 field("ws-opts.path", String(localized: "路径"), "/")
                 headers("ws-opts.headers", title: String(localized: "Host 与请求头", table: "Subscriptions"))
             }
         case "grpc":
-            DialogSection(title: String(localized: "gRPC 设置", table: "Subscriptions")) { field("grpc-opts.grpc-service-name", String(localized: "服务名称")) }
+            DialogSection(title: String(localized: "gRPC 设置", table: "Subscriptions"), icon: .network) { field("grpc-opts.grpc-service-name", String(localized: "服务名称")) }
         case "h2":
-            DialogSection(title: String(localized: "HTTP/2 设置", table: "Subscriptions")) {
+            DialogSection(title: String(localized: "HTTP/2 设置", table: "Subscriptions"), icon: .network) {
                 field("h2-opts.host", "Host", String(localized: "每行一个", table: "Subscriptions"), multiline: true)
                 field("h2-opts.path", String(localized: "路径"), "/")
             }
         case "http":
-            DialogSection(title: String(localized: "HTTP 设置", table: "Subscriptions")) {
+            DialogSection(title: String(localized: "HTTP 设置", table: "Subscriptions"), icon: .network) {
                 field("http-opts.method", String(localized: "请求方法", table: "Subscriptions"), "GET")
                 field("http-opts.path", String(localized: "路径"), String(localized: "每行一个", table: "Subscriptions"), multiline: true)
                 headers("http-opts.headers")
             }
         case "xhttp":
-            DialogSection(title: String(localized: "XHTTP 设置", table: "Subscriptions")) {
+            DialogSection(title: String(localized: "XHTTP 设置", table: "Subscriptions"), icon: .network) {
                 field("xhttp-opts.host", "Host")
                 field("xhttp-opts.path", String(localized: "路径"), "/")
                 picker("xhttp-opts.mode", String(localized: "模式"), ["", "auto", "packet-up", "stream-up", "stream-one"])
@@ -262,7 +322,7 @@ struct NodeForm: View {
     }
 
     private var shadowsocks: some View {
-        DialogSection(title: String(localized: "Shadowsocks 设置", table: "Subscriptions")) {
+        DialogSection(title: String(localized: "Shadowsocks 设置", table: "Subscriptions"), icon: .options) {
             flag("udp-over-tcp", "UDP over TCP")
             if values["udp-over-tcp"] == "true" { picker("udp-over-tcp-version", String(localized: "封装版本", table: "Subscriptions"), ["", "1", "2"]) }
             picker("plugin", String(localized: "插件", table: "Subscriptions"), [""] + NodeSettings.plugins,
@@ -287,13 +347,13 @@ struct NodeForm: View {
     }
 
     private var hysteria: some View {
-        DialogSection(title: String(localized: "Hysteria 2 设置", table: "Subscriptions")) {
+        DialogSection(title: String(localized: "Hysteria 2 设置", table: "Subscriptions"), icon: .options) {
             HStack { field("up", String(localized: "上传带宽", table: "Subscriptions"), String(localized: "如 20 Mbps", table: "Subscriptions")); field("down", String(localized: "下载带宽", table: "Subscriptions"), String(localized: "如 100 Mbps", table: "Subscriptions")) }
             picker("obfs", String(localized: "混淆方式", table: "Subscriptions"), [""] + NodeSettings.obfuscation, labels: ["": String(localized: "无")])
             if !(values["obfs"] ?? "").isEmpty { field("obfs-password", String(localized: "混淆密码", table: "Subscriptions"), secret: true) }
             field("ports", String(localized: "跳跃端口", table: "Subscriptions"), String(localized: "如 443,8000-9000", table: "Subscriptions"))
             if !(values["ports"] ?? "").isEmpty {
-                Text("启用端口跳跃后，使用此范围代替基本信息中的端口。", tableName: "Subscriptions")
+                Text("启用端口跳跃后，使用此范围代替连接信息中的端口。", tableName: "Subscriptions")
                     .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
             }
             field("hop-interval", String(localized: "端口跳跃间隔（秒）", table: "Subscriptions"), String(localized: "如 30", table: "Subscriptions"))
@@ -301,7 +361,7 @@ struct NodeForm: View {
     }
 
     private var tuic: some View {
-        DialogSection(title: String(localized: "TUIC 设置", table: "Subscriptions")) {
+        DialogSection(title: String(localized: "TUIC 设置", table: "Subscriptions"), icon: .options) {
             picker("congestion-controller", String(localized: "拥塞控制", table: "Subscriptions"), [""] + NodeSettings.congestion)
             picker("udp-relay-mode", String(localized: "UDP 转发模式", table: "Subscriptions"), [""] + NodeSettings.relay)
             flag("reduce-rtt", "Reduce RTT")
@@ -310,7 +370,7 @@ struct NodeForm: View {
     }
 
     private var extra: some View {
-        DialogSection {
+        DialogSection(title: String(localized: "高级设置"), icon: .advanced) {
             if settings.usesUUID { picker("packet-encoding", String(localized: "数据包编码", table: "Subscriptions"), ["", "packetaddr", "xudp"]) }
             if type == "anytls" {
                 field("idle-session-check-interval", String(localized: "空闲会话检查间隔（秒）", table: "Subscriptions"))
@@ -368,63 +428,106 @@ struct NodeForm: View {
     }
 }
 
+struct SSHKeyStorageNotice: View {
+    @Environment(\.wayline) private var theme
+
+    var body: some View {
+        Label(String(localized: "私钥保存在本机，建议加密备份", table: "Subscriptions"), systemImage: "lock")
+            .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            .help(String(localized: "私钥和口令随配置明文保存在本机。备份时建议启用加密。", table: "Subscriptions"))
+    }
+}
+
 private struct SSHAuthentication: View {
     @Environment(\.wayline) private var theme
     @Binding var values: [String: String]
     @Binding var options: NodeOptionDraft
     let readOnly: Bool
+    let personal: Bool
+    @FocusState private var hostFocused: Bool
+    @ViewState private var rejectedPrivateKey = false
     @ViewState private var keyMode: Bool?
     @ViewState private var importing = false
-    @ViewState private var keyError: String?
+    @Environment(\.waylineNotify) private var notify
 
     private var hasKey: Bool { !(values["private-key"] ?? "").isEmpty }
     private func field(_ name: String) -> Binding<String> {
         Binding(get: { values[name] ?? "" }, set: { values[name] = $0 })
     }
 
+    private var hostKeys: Binding<String> {
+        Binding(get: { values["host-key"] ?? "" }, set: { text in
+            rejectedPrivateKey = SSHKey.isInline(text)
+            if !rejectedPrivateKey { values["host-key"] = text }
+        })
+    }
+
+    private var method: some View {
+        WaylineSegments(title: String(localized: "认证方式", table: "Subscriptions"), values: [false, true],
+                        selection: Binding(get: { keyMode ?? hasKey }, set: { useKey in
+            keyMode = useKey
+            var fields = values
+            options.change("ssh-auth", to: useKey ? "key" : "password", fields: &fields)
+            values = fields
+        })) { $0 ? String(localized: "私钥", table: "Subscriptions") : String(localized: "密码") }
+        .frame(width: 160)
+    }
+
     var body: some View {
-        DialogSection(title: String(localized: "身份验证")) {
+        DialogSection(title: String(localized: "登录凭据", table: "Subscriptions"), icon: .credentials,
+                      accessory: readOnly ? nil : AnyView(method)) {
             if readOnly {
                 WaylineInfoRow(String(localized: "用户名")) { Text(verbatim: "••••••") }
                 WaylineInfoRow(String(localized: "认证方式", table: "Subscriptions")) {
                     Text(hasKey ? String(localized: "私钥", table: "Subscriptions") : String(localized: "密码"))
                 }
             } else {
-                DialogField(title: String(localized: "用户名"), text: field("username"), prompt: String(localized: "用户名"), secret: true)
-                WaylineFormField(title: String(localized: "认证方式", table: "Subscriptions"), inline: true) {
-                    WaylineSegments(title: String(localized: "认证方式", table: "Subscriptions"), values: [false, true],
-                                    selection: Binding(get: { keyMode ?? hasKey }, set: { useKey in
-                        keyMode = useKey
-                        keyError = nil
-                        var fields = values
-                        options.change("ssh-auth", to: useKey ? "key" : "password", fields: &fields)
-                        values = fields
-                    })) { $0 ? String(localized: "私钥", table: "Subscriptions") : String(localized: "密码") }
+                HStack(spacing: theme.metrics.medium) {
+                    DialogField(title: String(localized: "用户名"), text: field("username"), prompt: String(localized: "用户名"), secret: !personal)
+                    if keyMode ?? hasKey {
+                        DialogField(title: String(localized: "私钥口令", table: "Subscriptions"), text: field("private-key-passphrase"),
+                                    prompt: String(localized: "可选"), secret: true)
+                    } else {
+                        DialogField(title: String(localized: "密码"), text: field("password"),
+                                    prompt: String(localized: "输入密码", table: "Subscriptions"), secret: true)
+                    }
                 }
-                if keyMode ?? hasKey {
-                    privateKey
-                    DialogField(title: String(localized: "私钥口令", table: "Subscriptions"), text: field("private-key-passphrase"),
-                                prompt: String(localized: "可选"), secret: true)
-                } else {
-                    DialogField(title: String(localized: "密码"), text: field("password"),
-                                prompt: String(localized: "输入密码", table: "Subscriptions"), secret: true)
-                }
+                if keyMode ?? hasKey { privateKey }
             }
         }
-        DialogSection(title: String(localized: "服务器身份", table: "Subscriptions")) {
-            if !readOnly {
-                DialogField(title: String(localized: "主机公钥", table: "Subscriptions"), text: field("host-key"),
-                            prompt: "ssh-ed25519 AAAA…", multiline: true)
-                Text("从可信渠道获取 OpenSSH 主机公钥，每行一条。请核对下方指纹。", tableName: "Subscriptions")
-                    .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-            }
+        DialogSection(title: String(localized: "服务器身份", table: "Subscriptions"), icon: .identity,
+                      help: String(localized: "填写服务器的 OpenSSH 主机公钥，每行一条。请勿填入登录私钥或指纹。", table: "Subscriptions")) {
             let keys = (values["host-key"] ?? "").split(whereSeparator: \.isNewline)
-            ForEach(keys.indices, id: \.self) { i in
-                if let fingerprint = SSHKey.fingerprint(String(keys[i])) {
-                    Text(verbatim: fingerprint).font(theme.fonts.caption.monospaced()).textSelection(.enabled)
-                } else {
-                    WaylineNotice(String(localized: "请填写可信的 SSH 服务器公钥，包含密钥类型和公钥正文。", table: "Subscriptions"))
+            let fingerprints = keys.compactMap { SSHKey.fingerprint(String($0)) }
+            let issue = rejectedPrivateKey
+                ? String(localized: "填写服务器的 OpenSSH 主机公钥，每行一条。请勿填入登录私钥或指纹。", table: "Subscriptions")
+                : fingerprints.count < keys.count
+                    ? String(localized: "请填写可信的 SSH 服务器公钥，包含密钥类型和公钥正文。", table: "Subscriptions") : nil
+            if !readOnly {
+                VStack(alignment: .leading, spacing: theme.metrics.formLabelGap) {
+                    WaylineField(focused: hostFocused, trailingInset: theme.metrics.fieldActionGap, issue: issue) {
+                        TextField(String(localized: "粘贴服务器主机公钥", table: "Subscriptions"), text: hostKeys, axis: .vertical)
+                            .lineLimit(1...4).padding(.vertical, 5).focused($hostFocused)
+                            .accessibilityLabel(String(localized: "主机公钥", table: "Subscriptions"))
+                        HStack(spacing: theme.metrics.fieldActionGap) {
+                            Divider().frame(height: theme.metrics.large)
+                            Button(String(localized: "粘贴", table: "Subscriptions")) {
+                                if let key = NSPasteboard.general.string(forType: .string), !key.isEmpty {
+                                    hostKeys.wrappedValue = key
+                                }
+                                hostFocused = true
+                            }.buttonStyle(.waylineGhost).controlSize(.small)
+                                .accessibilityLabel(String(localized: "粘贴服务器主机公钥", table: "Subscriptions"))
+                        }
+                    }
+                    Text("请从可信渠道获取公钥，粘贴后核对指纹。", tableName: "Subscriptions")
+                        .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                 }
+            } else if let issue {
+                WaylineNotice(issue)
+            }
+            ForEach(fingerprints.indices, id: \.self) { i in
+                Text(verbatim: fingerprints[i]).font(theme.fonts.caption.monospaced()).textSelection(.enabled)
             }
             if readOnly && keys.isEmpty {
                 WaylineNotice(String(localized: "未配置 SSH 主机公钥。", table: "Subscriptions"))
@@ -434,18 +537,24 @@ private struct SSHAuthentication: View {
 
     private var privateKey: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
-            HStack {
-                Label(hasKey ? String(localized: "已载入私钥", table: "Subscriptions") : String(localized: "未载入私钥", table: "Subscriptions"),
-                      systemImage: hasKey ? "checkmark.circle" : "key")
+            HStack(spacing: theme.metrics.fieldActionGap) {
+                Label(hasKey ? String(localized: "已导入私钥", table: "Subscriptions") : String(localized: "未载入私钥", table: "Subscriptions"),
+                      systemImage: "doc").font(theme.fonts.input)
                 Spacer()
-                Button(String(localized: "粘贴私钥", table: "Subscriptions")) {
+                Divider().frame(height: theme.metrics.large)
+                Button(String(localized: "粘贴", table: "Subscriptions")) {
                     loadKey(NSPasteboard.general.string(forType: .string))
-                }
-                Button(String(localized: "从文件导入…", table: "Subscriptions")) { importing = true }
-            }.buttonStyle(.waylineGhost).controlSize(.small)
-            if let keyError { WaylineNotice(keyError) }
-            Text("私钥和口令随配置明文保存在本机。备份时建议启用加密。", tableName: "Subscriptions")
-                .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                }.accessibilityLabel(String(localized: "粘贴私钥", table: "Subscriptions"))
+                Divider().frame(height: theme.metrics.large)
+                Button(String(localized: "选择文件…", table: "Subscriptions")) { importing = true }
+            }
+            .buttonStyle(.waylineGhost).controlSize(.small)
+            .padding(.leading, theme.metrics.fieldInset)
+            .padding(.trailing, theme.metrics.fieldActionGap)
+            .frame(minHeight: theme.metrics.fieldHeight + 4)
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.fieldRadius)
+                .strokeBorder(theme.materials.dialogBorder).allowsHitTesting(false))
+            if !personal { SSHKeyStorageNotice() }
         }.fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             do {
                 let url = try result.get()
@@ -453,17 +562,16 @@ private struct SSHAuthentication: View {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 loadKey(try String(contentsOf: url, encoding: .utf8))
             } catch {
-                keyError = String(localized: "无法读取私钥文件，请选择 UTF-8 文本文件。", table: "Subscriptions")
+                notify(String(localized: "无法读取私钥文件，请选择 UTF-8 文本文件。", table: "Subscriptions"), .error)
             }
         }
     }
 
     private func loadKey(_ text: String?) {
         guard let text, SSHKey.isInline(text) else {
-            keyError = String(localized: "请导入或粘贴完整的 SSH 私钥正文，不能使用文件路径。", table: "Subscriptions")
+            notify(String(localized: "请导入或粘贴完整的 SSH 私钥正文，不能使用文件路径。", table: "Subscriptions"), .error)
             return
         }
         values["private-key"] = text
-        keyError = nil
     }
 }

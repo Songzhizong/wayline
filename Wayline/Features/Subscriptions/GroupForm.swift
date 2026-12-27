@@ -1,15 +1,32 @@
 import SwiftUI
 import WaylineDomain
 
+enum PersonalGroupTab: CaseIterable {
+    case members, settings, yaml
+
+    var title: String {
+        switch self {
+        case .members: String(localized: "成员选择", table: "Proxies")
+        case .settings: String(localized: "更多设置", table: "Subscriptions")
+        case .yaml: "YAML"
+        }
+    }
+}
+
 struct GroupForm: View {
+    struct Personal {
+        let tab: Binding<PersonalGroupTab>
+        let sources: Binding<[UUID]>
+        let nodes: Binding<[String:PersonalLibrary.GroupNode]>
+    }
+
     @Environment(\.wayline) private var theme
     let document: SourceDocument
     let index: Int?
     let readOnly: Bool
     @Binding var values: [String:String]
     @Binding var draft: GroupDraft
-    var personalSources: Binding<[UUID]>?
-    var availableSources: [Subscription] = []
+    var personal: Personal?
     var localOptions: Binding<MemberSettings>?
     @Environment(OverviewModel.self) private var model
     @ViewState private var advanced = false
@@ -95,71 +112,76 @@ struct GroupForm: View {
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.large) {
-            DialogSection(title: String(localized: "基本信息", table: "Subscriptions")) {
-                if readOnly {
-                    field("name", String(localized: "策略组名称", table: "Subscriptions"))
-                    detail(String(localized: "策略类型", table: "Subscriptions"), GroupSettings.labels[type] ?? (type == "relay" ? "relay" : String(localized: "未知")))
-                } else {
-                    HStack {
-                        field("name", String(localized: "策略组名称", table: "Subscriptions"), String(localized: "为策略组命名", table: "Subscriptions"))
-                        DialogPicker(title: String(localized: "策略类型", table: "Subscriptions"), selection: binding("type"), choices: GroupSettings.types,
-                                     labels: GroupSettings.labels)
-                    }
-                }
-                if GroupSettings.labels[type] == nil {
-                    WaylineNotice(type == "relay" ? String(localized: "链式策略组已移除，请使用节点的拨号代理。", table: "Subscriptions") : String(localized: "当前内核不支持此策略类型。", table: "Subscriptions"))
-                } else if type == "load-balance" {
-                    if readOnly {
-                        let algorithm = values["strategy"] ?? ""
-                        detail(String(localized: "分配算法", table: "Subscriptions"), GroupSettings.algorithms[algorithm] ?? algorithm)
-                    } else {
-                        DialogPicker(title: String(localized: "分配算法", table: "Subscriptions"), selection: binding("strategy"),
-                                     choices: [""] + GroupSettings.strategies, labels: GroupSettings.algorithms)
-                    }
+    private var hasSettings: Bool {
+        allNodes || ["strategy", "hash-key", "filter", "exclude-filter", "exclude-type", "url", "interval",
+                     "tolerance", "timeout", "max-failed-times", "expected-status", "empty-fallback"]
+            .contains { !(values[$0] ?? "").isEmpty }
+            || ["disable-udp", "hidden"].contains { values[$0] == "true" } || values["lazy"] == "false"
+    }
+
+    private func tabs(_ selection: Binding<PersonalGroupTab>) -> some View {
+        let configured = hasSettings
+        return WaylineSegments(title: String(localized: "编辑方式"), values: PersonalGroupTab.allCases,
+                               selection: selection, label: { tab in
+            tab == .settings && configured ? tab.title + " · " + String(localized: "已配置") : tab.title
+        }) { tab in
+            HStack(spacing: 6) {
+                if tab == .yaml { Image(systemName: "chevron.left.forwardslash.chevron.right") }
+                Text(tab.title)
+                if tab == .settings && configured {
+                    Circle().fill(theme.colors.accent).frame(width: 6, height: 6)
                 }
             }
-            membership
-            if !readOnly || ["filter", "exclude-filter", "exclude-type"].contains(where: { values[$0] != nil }) {
-                DialogSection(title: String(localized: "节点筛选", table: "Subscriptions")) {
-                    if !readOnly {
-                        Toggle(String(localized: "使用正则表达式", table: "Subscriptions"), isOn: $regex).waylineCheckbox(.compact)
-                            .onAppear { regex = ["filter","exclude-filter"].contains { !simple(values[$0] ?? "") } }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: personal == nil ? theme.metrics.large : theme.metrics.medium) {
+            if let personal {
+                let tab = personal.tab.wrappedValue
+                Group {
+                    identity.disabled(tab == .yaml)
+                    tabs(personal.tab)
+                    PersonalGroupMembers(model: model.personal, tab: tab, excluded: excluded,
+                                         sources: personal.sources.wrappedValue, values: $values,
+                                         draft: $draft, references: personal.nodes)
+                }
+                .padding(.horizontal, theme.metrics.section)
+                if tab == .settings {
+                    WaylineScrollView {
+                        VStack(alignment: .leading, spacing: theme.metrics.large) {
+                            dynamicSources(personal.sources)
+                            settings
+                        }
+                        .padding(.horizontal, theme.metrics.section)
                     }
-                    filterField("filter", String(localized: "包含匹配", table: "Subscriptions"))
-                    if !readOnly { hint(String(localized: "包含匹配仅用于自动引入的节点和代理集合中的节点。", table: "Subscriptions")) }
-                    filterField("exclude-filter", String(localized: "排除匹配", table: "Subscriptions"))
-                    if !readOnly { hint(String(localized: "排除匹配和排除协议也会影响手动指定的成员。", table: "Subscriptions")) }
-                    HStack(alignment: .bottom) {
-                        field("exclude-type", String(localized: "排除协议", table: "Subscriptions"), String(localized: "以 | 分隔，例如 Shadowsocks|VMess", table: "Subscriptions"))
-                        if !readOnly {
-                            checklist(String(localized: "选择协议", table: "Subscriptions"), key: "exclude-type",
-                                      items: ["Shadowsocks","VMess","VLESS","Trojan","Hysteria2","TUIC","AnyTLS","Http","Socks5"],
-                                      separator: "|")
+                }
+            } else {
+                DialogSection(title: String(localized: "基本信息", table: "Subscriptions")) {
+                    if readOnly {
+                        field("name", String(localized: "策略组名称", table: "Subscriptions"))
+                        detail(String(localized: "策略类型", table: "Subscriptions"), GroupSettings.labels[type] ?? (type == "relay" ? "relay" : String(localized: "未知")))
+                    } else {
+                        identity
+                    }
+                    if GroupSettings.labels[type] == nil {
+                        WaylineNotice(type == "relay" ? String(localized: "链式策略组已移除，请使用节点的拨号代理。", table: "Subscriptions") : String(localized: "当前内核不支持此策略类型。", table: "Subscriptions"))
+                    } else if type == "load-balance" {
+                        if readOnly {
+                            let algorithm = values["strategy"] ?? ""
+                            detail(String(localized: "分配算法", table: "Subscriptions"), GroupSettings.algorithms[algorithm] ?? algorithm)
+                        } else {
+                            algorithmPicker
                         }
                     }
                 }
-            }
-            if type != "select" || advanced { health }
-            WaylineDisclosure(title: String(localized: "高级设置"), expanded: $advanced)
-            if advanced {
-                DialogSection(title: String(localized: "出口与显示", table: "Subscriptions")) {
-                    flag("disable-udp", String(localized: "禁用 UDP", table: "Subscriptions"))
-                    flag("hidden", String(localized: "隐藏策略组", table: "Subscriptions"))
-                    if readOnly { field("empty-fallback", String(localized: "空组回退出口", table: "Subscriptions")) }
-                    else {
-                        let choices = candidates.filter { (nodes[$0] != nil || ["DIRECT", "REJECT", "REJECT-DROP"].contains($0)) && !excluded.contains($0) }
-                        WaylineSearchPicker(title: String(localized: "空组回退出口", table: "Subscriptions"), placeholder: String(localized: "默认拒绝（REJECT）", table: "Subscriptions"),
-                                    choices: choices, selection: binding("empty-fallback"),
-                                    maskSelection: document.hidesName(values["empty-fallback"] ?? "")) { name, _ in AnyView(memberLabel(name)) }
-                    }
-                }
+                membership
+                settings
             }
         }
         .onAppear {
             excluded = document.groupExclusions(index: index)
-            var names = personalSources == nil ? GroupSettings.builtins : ["DIRECT", "REJECT"]
+            var names = personal == nil ? GroupSettings.builtins : ["DIRECT", "REJECT"]
             var result = Dictionary(uniqueKeysWithValues: names.map { ($0, String(localized: "内置出口")) })
             var lookup = [String:SourceRow]()
             for kind in [ResourceKind.groups, .nodes] {
@@ -182,6 +204,84 @@ struct GroupForm: View {
 
     private func hint(_ message: String) -> some View {
         Text(message).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+    }
+
+    private var identity: some View {
+        HStack {
+            field("name", String(localized: "策略组名称", table: "Subscriptions"), String(localized: "为策略组命名", table: "Subscriptions"))
+            DialogPicker(title: String(localized: "策略类型", table: "Subscriptions"), selection: binding("type"), choices: GroupSettings.types,
+                         labels: GroupSettings.labels)
+        }
+    }
+
+    private var algorithmPicker: some View {
+        DialogPicker(title: String(localized: "分配算法", table: "Subscriptions"), selection: binding("strategy"),
+                     choices: [""] + GroupSettings.strategies, labels: GroupSettings.algorithms)
+    }
+
+    private func dynamicSources(_ personalSources: Binding<[UUID]>) -> some View {
+        DialogSection(title: String(localized: "成员来源", table: "Subscriptions")) {
+            if type == "load-balance" { algorithmPicker }
+            flag("include-all-proxies", String(localized: "动态引入节点", table: "Subscriptions"))
+            if allNodes {
+                hint(String(localized: "未选择配置时使用我的代理。选中配置后，仅动态引入所选配置的独立节点。", table: "Subscriptions"))
+                let availableSources = model.personal.sources?.items ?? []
+                ForEach(availableSources) { source in
+                    Toggle(model.personal.sources?.displayLabel(for: source) ?? source.name, isOn: Binding(get: { personalSources.wrappedValue.contains(source.id) }, set: { on in
+                        personalSources.wrappedValue.removeAll { $0 == source.id }
+                        if on { personalSources.wrappedValue.append(source.id) }
+                    })).waylineCheckbox()
+                }
+                if personalSources.wrappedValue.contains(where: { id in !availableSources.contains { $0.id == id } }) {
+                    Button(String(localized: "移除失效的配置引用", table: "Subscriptions")) {
+                        personalSources.wrappedValue.removeAll { id in !availableSources.contains { $0.id == id } }
+                    }.buttonStyle(.waylineGhost).controlSize(.small)
+                }
+            }
+            if type == "select", allNodes, !draft.selected.contains(values["default-selected"] ?? "") {
+                field("default-selected", String(localized: "默认成员", table: "Subscriptions"), String(localized: "未指定时使用首个成员", table: "Subscriptions"))
+            }
+        }
+    }
+
+    @ViewBuilder private var settings: some View {
+        if !readOnly || ["filter", "exclude-filter", "exclude-type"].contains(where: { values[$0] != nil }) {
+            DialogSection(title: String(localized: "节点筛选", table: "Subscriptions")) {
+                if !readOnly {
+                    Toggle(String(localized: "使用正则表达式", table: "Subscriptions"), isOn: $regex).waylineCheckbox(.compact)
+                        .onAppear {
+                            if ["filter", "exclude-filter"].contains(where: { !simple(values[$0] ?? "") }) { regex = true }
+                        }
+                }
+                filterField("filter", String(localized: "包含匹配", table: "Subscriptions"))
+                if !readOnly { hint(String(localized: "包含匹配仅用于自动引入的节点和代理集合中的节点。", table: "Subscriptions")) }
+                filterField("exclude-filter", String(localized: "排除匹配", table: "Subscriptions"))
+                if !readOnly { hint(String(localized: "排除匹配和排除协议也会影响手动指定的成员。", table: "Subscriptions")) }
+                HStack(alignment: .bottom) {
+                    field("exclude-type", String(localized: "排除协议", table: "Subscriptions"), String(localized: "以 | 分隔，例如 Shadowsocks|VMess", table: "Subscriptions"))
+                    if !readOnly {
+                        checklist(String(localized: "选择协议", table: "Subscriptions"), key: "exclude-type",
+                                  items: ["Shadowsocks","VMess","VLESS","Trojan","Hysteria2","TUIC","AnyTLS","Http","Socks5"],
+                                  separator: "|")
+                    }
+                }
+            }
+        }
+        if type != "select" || advanced { health }
+        WaylineDisclosure(title: String(localized: "高级设置"), expanded: $advanced)
+        if advanced {
+            DialogSection(title: String(localized: "出口与显示", table: "Subscriptions")) {
+                flag("disable-udp", String(localized: "禁用 UDP", table: "Subscriptions"))
+                flag("hidden", String(localized: "隐藏策略组", table: "Subscriptions"))
+                if readOnly { field("empty-fallback", String(localized: "空组回退出口", table: "Subscriptions")) }
+                else {
+                    let choices = candidates.filter { (nodes[$0] != nil || ["DIRECT", "REJECT", "REJECT-DROP"].contains($0)) && !excluded.contains($0) }
+                    WaylineSearchPicker(title: String(localized: "空组回退出口", table: "Subscriptions"), placeholder: String(localized: "默认拒绝（REJECT）", table: "Subscriptions"),
+                                choices: choices, selection: binding("empty-fallback"),
+                                maskSelection: document.hidesName(values["empty-fallback"] ?? "")) { name, _ in AnyView(memberLabel(name)) }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var health: some View {
@@ -208,7 +308,7 @@ struct GroupForm: View {
     private func memberLabel(_ name: String) -> MemberLabel {
         guard !document.hidesName(name) else { return MemberLabel("••••") }
         guard nodes[name] != nil else { return MemberLabel(name) }
-        if personalSources != nil, let catalog = model.personal.catalog,
+        if personal != nil, let catalog = model.personal.catalog,
            let node = catalog.byID.values.first(where: { $0.name == name }) {
             return MemberLabel(name, region: model.personal.memberRegion(node))
         }
@@ -245,10 +345,11 @@ struct GroupForm: View {
                                 Button("下移") { move(selected, IndexSet(integer: i), i + 2) }.disabled(i == selected.count - 1)
                             }
                         }
+                        .waylineScrollContent(parentInset: theme.metrics.medium)
                         .moveDisabled(readOnly)
                     }.onMove { offsets, destination in move(selected, offsets, destination) }
                 }
-                .waylineNativeList()
+                .waylineNativeList(parentInset: theme.metrics.medium)
                 .frame(height: CGFloat(min(6, selected.count)) * theme.metrics.list.compact + 4)
             }
             if !readOnly && !labels.isEmpty && !draft.selected.isSubset(of: known) {
@@ -271,29 +372,14 @@ struct GroupForm: View {
                 GroupSources(model: model, options: localOptions)
             }
             if localOptions?.wrappedValue.followDefaults != true && localOptions?.wrappedValue.custom == nil {
-            flag("include-all-proxies", personalSources == nil ? String(localized: "引入全部节点", table: "Subscriptions") : String(localized: "动态引入节点", table: "Subscriptions"))
-            if let personalSources {
-                if allNodes {
-                    hint(String(localized: "未选择配置时使用我的代理。选中配置后，仅动态引入所选配置的独立节点。", table: "Subscriptions"))
-                    ForEach(availableSources) { source in
-                        Toggle(source.name, isOn: Binding(get: { personalSources.wrappedValue.contains(source.id) }, set: { on in
-                            personalSources.wrappedValue.removeAll { $0 == source.id }
-                            if on { personalSources.wrappedValue.append(source.id) }
-                        })).waylineCheckbox()
-                    }
-                    if personalSources.wrappedValue.contains(where: { id in !availableSources.contains { $0.id == id } }) {
-                        Button(String(localized: "移除失效的配置引用", table: "Subscriptions")) {
-                            personalSources.wrappedValue.removeAll { id in !availableSources.contains { $0.id == id } }
-                        }.buttonStyle(.waylineGhost).controlSize(.small)
-                    }
-                }
-            } else { flag("include-all-providers", String(localized: "引入全部代理集合", table: "Subscriptions")) }
+            flag("include-all-proxies", String(localized: "引入全部节点", table: "Subscriptions"))
+            flag("include-all-providers", String(localized: "引入全部代理集合", table: "Subscriptions"))
             if allNodes && draft.selected.contains(where: { name in
                 guard let node = nodes[name] else { return false }
                 return GroupSettings.inclusion(of: node, in: values) == true
             }) { WaylineNotice(String(localized: "指定节点与自动引入的节点重复，请检查顺序与分配。", table: "Subscriptions")) }
             if allProviders { hint(String(localized: "自动使用全部代理集合，手动选择不生效。", table: "Subscriptions")) }
-            else if personalSources == nil {
+            else {
                 ProviderMembership(document: document, readOnly: readOnly, selection: binding("use"))
             }
             }
@@ -337,11 +423,11 @@ struct GroupForm: View {
     private var chooser: some View {
         VStack {
             WaylineSearchField(title: String(localized: "搜索节点、策略组或内置出口", table: "Subscriptions"), query: $query, label: String(localized: "查找成员", table: "Subscriptions"))
-            WaylineSegments(title: String(localized: "成员类型", table: "Subscriptions"), values: personalSources == nil ? ["全部", "节点", "策略组", "内置出口"] : ["全部", "节点", "内置出口"],
+            WaylineSegments(title: String(localized: "成员类型", table: "Subscriptions"), values: ["全部", "节点", "策略组", "内置出口"],
                             selection: $scope) { NSLocalizedString($0, comment: "") }
             if matches.isEmpty { hint(String(localized: "没有匹配的成员")) }
             else {
-                WaylineScrollView {
+                WaylineScrollView(parentInset: theme.metrics.medium) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(matches, id: \.self) { name in
                             HStack {
@@ -375,6 +461,7 @@ struct GroupForm: View {
 }
 
 private struct ProviderMembership: View {
+    @Environment(\.wayline) private var theme
     let document: SourceDocument
     let readOnly: Bool
     @Binding var selection: String
@@ -402,7 +489,7 @@ private struct ProviderMembership: View {
                                 WaylineSearchField(title: String(localized: "搜索集合名称", table: "Subscriptions"), query: $search, label: String(localized: "代理集合"), autofocus: true)
                                 let matches = available.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
                                 if matches.isEmpty { Text("没有可选的集合", tableName: "Subscriptions").foregroundStyle(.secondary) }
-                                WaylineScrollView {
+                                WaylineScrollView(parentInset: theme.metrics.large) {
                                     LazyVStack(alignment: .leading, spacing: 0) {
                                         ForEach(matches, id: \.self) { name in
                                             Toggle(name, isOn: Binding(get: { selected.contains(name) }, set: { on in
@@ -413,7 +500,7 @@ private struct ProviderMembership: View {
                                         }
                                     }
                                 }.frame(maxHeight: 240)
-                            }.padding().frame(width: 330)
+                            }.padding(theme.metrics.large).frame(width: 330)
                         }
                 }
             }

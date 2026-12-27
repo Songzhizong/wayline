@@ -38,6 +38,8 @@ struct SourceEditor: View {
     let store: SubscriptionStore
     var memberSources: Binding<[UUID]>?
     var initialSources: [UUID] = []
+    var groupNodes: Binding<[String: PersonalLibrary.GroupNode]>?
+    @Environment(\.membershipViewport) private var viewport
     var serverPreferences: Binding<ServerPreferences>?
     var initialPreferences = ServerPreferences()
     var personalSave: ((SourceChange) async throws -> Void)?
@@ -74,6 +76,8 @@ struct SourceEditor: View {
     @ViewState private var confirmedTesting = false
     @ViewState private var originalOptions = MemberSettings(type: "select")
     @ViewState private var groupDraft = GroupDraft()
+    @ViewState private var showingGroupSettings = false
+    @ViewState private var yamlGroupFields: [String:String]?
     @ViewState private var options = NodeOptionDraft()
     @ViewState private var confirmRename = false
 
@@ -104,6 +108,9 @@ struct SourceEditor: View {
 
     private var title: String {
         if personalSave != nil, case .record(let kind, let row, let copy) = request.action {
+            if kind == .groups, !copy {
+                return row == nil ? String(localized: "新建策略组", table: "Proxies") : String(localized: "编辑个人策略组", table: "Proxies")
+            }
             let resource = kind == .nodes ? String(localized: "代理服务器") : String(localized: "个人策略组")
             return copy ? String(localized: "复制\(resource)", table: "Subscriptions") : row == nil ? String(localized: "添加\(resource)", table: "Subscriptions") : String(localized: "编辑\(resource)", table: "Subscriptions")
         }
@@ -200,7 +207,17 @@ struct SourceEditor: View {
         }
     }
 
+    private var personalServer: Bool {
+        if case .record(.nodes, _, _) = request.action { return personalSave != nil }
+        return false
+    }
+
+    private var editorModes: some View {
+        DialogModes(code: Binding(get: { advanced }, set: { switchMode($0) }), readOnly: readOnly, compact: personalServer)
+    }
+
     private var subtitle: String {
+        if personalServer { return "" }
         if personalSave != nil { return String(localized: "我的代理 · 跨配置使用", table: "Subscriptions") }
         if readOnly { return String(localized: "原始资源 · 只读", table: "Subscriptions") }
         if !blockers.isEmpty { return String(localized: "请先处理下方引用。", table: "Subscriptions") }
@@ -214,6 +231,9 @@ struct SourceEditor: View {
     }
 
     private var primary: String {
+        if groupNodes != nil, case .record(_, let row, let copy) = request.action, row == nil || copy {
+            return String(localized: "创建")
+        }
         if personalSave != nil { return String(localized: "保存") }
         if readOnly { return String(localized: "完成") }
         if !blockers.isEmpty { return String(localized: "知道了") }
@@ -244,6 +264,17 @@ struct SourceEditor: View {
         }
         if advanced { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard case .record(let kind, _, _) = request.action else { return true }
+        if groupNodes != nil && groupDraft.members.isEmpty && !GroupSettings.dynamic(values) { return false }
+        if kind == .nodes, let type = values["type"] {
+            let settings = NodeSettings(type)
+            if settings.known && !settings.validPort(values) { return false }
+        }
+        if kind == .nodes, values["type"] == "ssh" {
+            for field in ["server", "port", "username", "host-key"] {
+                if (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+            }
+            if (values["password"] ?? "").isEmpty && (values["private-key"] ?? "").isEmpty { return false }
+        }
         if kind == .proxyProviders {
             if values["type"] == "inline", (values["payload"] ?? "").isEmpty { return false }
             if values["type"] == "http", (values["url"] ?? "").isEmpty { return false }
@@ -278,24 +309,64 @@ struct SourceEditor: View {
         .onAppear(perform: configure)
     }
 
+    private var groupTab: Binding<PersonalGroupTab> {
+        Binding(get: { advanced ? .yaml : showingGroupSettings ? .settings : .members }, set: { tab in
+            switchMode(tab == .yaml)
+            // A parse error leaves the user in YAML with their draft intact.
+            if !advanced { showingGroupSettings = tab == .settings }
+        })
+    }
+
+    // Keep the independently scrolling member panes outside the standard form scroll view.
+    private var groupWorkspace: some View {
+        let m = theme.metrics
+        let compact = viewport.height < 580
+        return VStack(alignment: .leading, spacing: compact ? m.small : m.large) {
+            DialogHeader(size: .editor, title: title, subtitle: compact ? "" : subtitle, symbol: symbol, tint: accent)
+                .padding(.horizontal, m.section)
+            if case .record(.groups, let row, let copy) = request.action, let memberSources, let groupNodes {
+                GroupForm(document: request.document, index: copy ? nil : row?.id, readOnly: false,
+                          values: advanced ? .constant(yamlGroupFields ?? values) : $values, draft: $groupDraft,
+                          personal: .init(tab: groupTab, sources: memberSources, nodes: groupNodes))
+            }
+            if advanced {
+                VStack(spacing: m.medium) { resourceContent }
+                    .padding(.horizontal, m.section)
+                    .task(id: text) {
+                        guard text != generated else { yamlGroupFields = nil; return }
+                        try? await Task.sleep(for: .milliseconds(160))
+                        guard !Task.isCancelled else { return }
+                        yamlGroupFields = try? draft(.groups, yaml: text).values
+                    }
+                    .onDisappear { yamlGroupFields = nil }
+            }
+            DialogFooter(error: error) {
+                HStack {
+                    if !advanced && values["name", default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("请输入策略组名称", tableName: "Proxies").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    } else if !advanced && groupDraft.members.isEmpty && !GroupSettings.dynamic(values) {
+                        Text("请至少添加一个成员", tableName: "Subscriptions")
+                            .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    }
+                    Spacer(minLength: 0)
+                    DialogActions(busy: saving, enabled: valid, shortcut: .save, cancel: cancel, primary: primary, submit: save)
+                }
+            }
+        }
+        .padding(.vertical, compact ? m.medium : m.section)
+        .frame(minWidth: 540, idealWidth: min(m.workspaceWidth, max(560, viewport.width - 48)), maxWidth: .infinity,
+               minHeight: 440, idealHeight: min(m.workspaceHeight, max(450, viewport.height - 24)), maxHeight: .infinity)
+        .dialogSurface()
+        .disabled(saving)
+        .onChange(of: values) { error = nil }
+        .onChange(of: groupDraft.selected) { error = nil }
+        .onChange(of: text) { error = nil }
+    }
+
     private var editor: some View {
-        FrostDialog(size: size, title: blockers.isEmpty ? title : String(localized: "无法") + title,
-                    subtitle: subtitle, symbol: symbol, tint: accent, source: small ? nil : (item?.name ?? String(localized: "我的代理")),
-                    error: error ?? ruleNotice, busy: saving, destructive: destructive && blockers.isEmpty,
-                    enabled: valid, shortcut: small || readOnly || !blockers.isEmpty ? .submit : .save, cancel: cancelAction,
-                    primary: primary, submit: {
-                        if !blockers.isEmpty || readOnly { dismiss() }
-                        else if !conflictUses.isEmpty {
-                            if case .record(let kind, let row?, _) = request.action {
-                                do {
-                                    let name = advanced ? try draft(kind, yaml: text).key(kind) : values[kind.isProvider ? "provider" : "name"]
-                                    if name == row.key(kind) { save(); return }
-                                } catch { self.error = sourceMessage(error); return }
-                            }
-                            confirmRename = true
-                        } else { save() }
-                    }) {
-            dialogContent
+        Group {
+            if groupNodes != nil { groupWorkspace }
+            else { standardEditor }
         }
         .sheet(isPresented: $confirmRename) {
             FrostDialog(size: .small, title: String(localized: "同步修改附加引用？", table: "Subscriptions"), subtitle: "", symbol: "link",
@@ -313,6 +384,31 @@ struct SourceEditor: View {
                         primary: String(localized: "放弃修改", table: "Subscriptions"), submit: { confirmedDiscard = true; discard = false }) {
                 Text("关闭后，本次编辑的内容将不会保存。", tableName: "Subscriptions")
             }
+        }
+    }
+
+    private var standardEditor: some View {
+        FrostDialog(size: size, title: blockers.isEmpty ? title : String(localized: "无法") + title,
+                    subtitle: subtitle, symbol: personalServer ? "server.rack" : symbol, tint: accent,
+                    source: small || personalServer ? nil : (item?.name ?? String(localized: "我的代理")),
+                    headerAccessory: personalServer ? AnyView(editorModes.frame(width: 150)) : nil,
+                    leadingAction: personalServer && !advanced && values["type"] == "ssh" && !(values["private-key"] ?? "").isEmpty
+                        ? AnyView(SSHKeyStorageNotice()) : nil,
+                    error: error ?? ruleNotice, busy: saving, destructive: destructive && blockers.isEmpty,
+                    enabled: valid, shortcut: small || readOnly || !blockers.isEmpty ? .submit : .save, cancel: cancelAction,
+                    primary: primary, submit: {
+                        if !blockers.isEmpty || readOnly { dismiss() }
+                        else if !conflictUses.isEmpty {
+                            if case .record(let kind, let row?, _) = request.action {
+                                do {
+                                    let name = advanced ? try draft(kind, yaml: text).key(kind) : values[kind.isProvider ? "provider" : "name"]
+                                    if name == row.key(kind) { save(); return }
+                                } catch { self.error = sourceMessage(error); return }
+                            }
+                            confirmRename = true
+                        } else { save() }
+                    }) {
+            dialogContent
         }
     }
 
@@ -502,11 +598,13 @@ struct SourceEditor: View {
     }
 
     @ViewBuilder private var resourceContent: some View {
-        if case .record(let kind, _, _) = request.action, kind != .rules {
-            DialogModes(code: Binding(get: { advanced }, set: { switchMode($0) }), readOnly: readOnly)
+        if case .record(let kind, _, _) = request.action, kind != .rules, !personalServer, groupNodes == nil {
+            editorModes
         }
         if advanced {
-            if case .raw = request.action {
+            if groupNodes != nil {
+                YAMLTextView(text: $text, editable: true).frame(maxHeight: .infinity)
+            } else if case .raw = request.action {
                 YAMLTextView(text: $text, editable: true)
                     .frame(minHeight: 160, maxHeight: .infinity)
             } else {
@@ -530,11 +628,7 @@ struct SourceEditor: View {
             } else if kind == .groups {
                 if let issue = row?.groupIssue, readOnly { WaylineNotice(issue) }
                 GroupForm(document: request.document, index: copying || isCopy ? nil : row?.id, readOnly: readOnly,
-                          values: $values, draft: $groupDraft, personalSources: memberSources, availableSources: memberSources == nil ? [] : store.items.map { item in
-                              var labeled = item
-                              labeled.name = store.displayLabel(for: item)
-                              return labeled
-                          }, localOptions: request.document.local ? $localOptions : nil)
+                          values: $values, draft: $groupDraft, localOptions: request.document.local ? $localOptions : nil)
                     .id(readOnly)
             } else if kind == .proxyProviders {
                 ProxyProviderForm(document: request.document, row: copying || isCopy ? nil : row,

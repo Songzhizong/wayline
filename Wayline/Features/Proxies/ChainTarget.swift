@@ -63,10 +63,8 @@ struct ChainTargetField: View {
     var body: some View {
         WaylineFormField(title: String(localized: "自定义测速地址")) {
             WaylineTextField(title: String(localized: "自定义测速地址"), text: $target.custom,
-                             prompt: "https://example.com/health", invalid: !target.valid)
-            if !target.valid {
-                WaylineNotice(String(localized: "请填写 HTTP 或 HTTPS 地址，不含账号、密码或片段。", table: "Proxies"))
-            }
+                             prompt: "https://example.com/health",
+                             issue: target.valid ? nil : String(localized: "请填写 HTTP 或 HTTPS 地址，不含账号、密码或片段。", table: "Proxies"))
         }
     }
 }

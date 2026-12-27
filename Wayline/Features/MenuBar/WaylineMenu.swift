@@ -407,9 +407,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
 
     private func groupMenus() {
         let snapshot = model.proxies
-        let shortcuts = snapshot.favorites
-        let pinned = Set(shortcuts.map(\.id))
-        let groups = shortcuts + snapshot.groups.filter { !pinned.contains($0.id) }
+        let groups = snapshot.groups
         guard !groups.isEmpty else { return }
         menu.divide()
         let height = item.button?.window?.screen?.visibleFrame.height ?? 800

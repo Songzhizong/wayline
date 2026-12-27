@@ -17,7 +17,7 @@ struct WaylineHelpPopover<Content: View>: View {
             }
             ViewThatFits(in: .vertical) {
                 details.fixedSize(horizontal: false, vertical: true)
-                WaylineScrollView { details }
+                WaylineScrollView(parentInset: theme.metrics.large) { details }
             }.frame(maxHeight: 380)
         }
         .padding(theme.metrics.large).frame(width: width)

@@ -146,9 +146,9 @@ public struct DiagnosticInput: Equatable, Sendable {
             check(.ranges, [.tun], String(localized: "TUN 参数无效，暂时无法检查网段关系。", table: "Settings"), .info)
         }
         let fixed = !kernel.interfaceName.isEmpty
-        if tun.autoDetectInterface && fixed {
-            check(.detection, [.routing, .interface], String(localized: "TUN 自动检测与内核固定出口网卡 \(kernel.interfaceName) 同时启用，请确认出口选择。", table: "Settings"), .info)
-        } else if !tun.autoDetectInterface && !fixed {
+        if fixed {
+            check(.detection, [.routing, .interface], String(localized: "已固定出口网卡 \(kernel.interfaceName)。启动 TUN 前，请将出口网卡改为「自动选择」。", table: "Settings"), .info)
+        } else if !tun.autoDetectInterface {
             check(.detection, [.routing, .interface], String(localized: "TUN 自动检测已关闭，内核也未指定固定出口网卡。", table: "Settings"), .info)
         }
         if fixed {

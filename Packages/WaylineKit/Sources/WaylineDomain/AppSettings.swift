@@ -117,7 +117,18 @@ public struct SessionState: Codable, Equatable, Sendable {
     public var mockMode = "规则"
     // Missing entry follows the primary outlet. Persist opaque IDs only.
     public var globalExits: [String: String]?
+    // Preserve legacy favorites when reading and rewriting older sessions.
     public var mockGroupFavorites: [String: [String]]?
+    public struct RecentChoice: Codable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public let selectedAt: Date
+
+        public init(id: String, selectedAt: Date) {
+            self.id = id
+            self.selectedAt = selectedAt
+        }
+    }
+    public var recentChoices: [String: [String: [RecentChoice]]]?
     public var proxyListLayout: Bool?
     public var detectExitIP, hideExitIP: Bool?
     public var mockSelections: [String: [String: String]] = [:]

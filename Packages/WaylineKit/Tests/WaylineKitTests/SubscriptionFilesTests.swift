@@ -1178,13 +1178,11 @@ dns: {enable: true}
     let group = ProxyGroup(id: "personal:test", name: "Office", members: [.direct, .reject], currentID: nil)
     let selection = ProxySelection(profile: "", groups: [group], state: state)
     selection.choose(ProxyMember.reject.id, in: group.id, state: &state)
-    selection.saveFavorites([group.id], state: &state)
     state.mockProfile = UUID().uuidString
     selection.choose(ProxyMember.direct.id, in: group.id, state: &state)
-    selection.saveFavorites([], state: &state)
     let updated = ProxySelection(profile: state.mockProfile, groups: [group], state: state)
     #expect(updated.selected(group) == .reject)
-    #expect(updated.favorites.map(\.id) == [group.id])
+    #expect(updated.recentChoices(in: group.id).map(\.id) == [ProxyMember.reject.id])
 }
 
 @Test func removedMemberDoesNotReenterFromDynamicNodes() throws {

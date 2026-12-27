@@ -53,13 +53,13 @@ extension DNSPage {
         }
         let summary = HStack(spacing: m.medium) {
             Image(systemName: status.tone == .success ? "checkmark.shield" : "shield")
-                .font(f.pageTitle).foregroundStyle(color)
-                .frame(width: 54, height: 50)
+                .font(f.featureSymbol).foregroundStyle(color)
+                .frame(width: m.detailIcon, height: m.detailIcon)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: m.groupRadius))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: m.titleGap) {
                 Text(title).font(f.cardTitle).accessibilityAddTraits(.isHeader)
-                Text(details).foregroundStyle(c.muted).lineLimit(2).help(details)
+                Text(details).font(f.compactBody).foregroundStyle(c.muted).lineLimit(2).help(details)
             }
         }
         return ViewThatFits(in: .horizontal) {
@@ -132,7 +132,7 @@ extension DNSPage {
     private func statistic(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(f.compactBody.weight(.medium)).foregroundStyle(c.muted)
-            Text(value).font(f.sheetTitle).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            Text(value).font(f.metric).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -208,7 +208,7 @@ extension DNSPage {
                         Spacer(minLength: 0)
                         Text("\(settings.rules.filter(\.enabled).count) 条已启用", tableName: "DNS")
                         Image(systemName: "chevron.right").font(f.caption).foregroundStyle(c.muted)
-                    }.frame(minHeight: 40, maxHeight: .infinity).contentShape(Rectangle())
+                    }.frame(minHeight: m.list.regular, maxHeight: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.waylineRow)
             }
         }
@@ -228,7 +228,7 @@ extension DNSPage {
             policyLabel(name, icon)
             Text(value).lineLimit(1).truncationMode(.middle).help(value)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-        }.frame(minHeight: 40, maxHeight: .infinity)
+        }.frame(minHeight: m.list.regular, maxHeight: .infinity)
             .overlay(alignment: .bottom) { theme.listDivider.padding(.leading, 22 + m.medium) }
     }
 
@@ -241,8 +241,8 @@ extension DNSPage {
                 }.buttonStyle(.waylineGhost).disabled(model.readOnly || testing || !settings.servers.contains(where: \.enabled))
                 Divider().frame(height: 16)
                 Button { panel = .server(DNSServer()) } label: {
-                    Image(systemName: "plus").font(f.fieldIcon).frame(width: 24)
-                }.buttonStyle(.waylineGhost).accessibilityLabel("添加服务器").help("添加服务器").disabled(model.readOnly)
+                    Image(systemName: "plus")
+                }.buttonStyle(.waylineIcon).accessibilityLabel("添加服务器").help("添加服务器").disabled(model.readOnly)
             }
             VStack(spacing: 0) {
                 ForEach(servers) { server in
@@ -253,7 +253,7 @@ extension DNSPage {
                                 .frame(maxWidth: .infinity, alignment: .leading).help(server.name)
                             Text(server.transport).foregroundStyle(c.muted).frame(width: 46, alignment: .leading)
                             latency(server).frame(width: 82, alignment: .trailing)
-                        }.frame(minHeight: 46, maxHeight: .infinity).contentShape(Rectangle())
+                        }.frame(minHeight: m.list.comfortable, maxHeight: .infinity).contentShape(Rectangle())
                     }.buttonStyle(.waylineRow)
                         .overlay(alignment: .bottom) {
                             if server.id != servers.last?.id { theme.listDivider.padding(.leading, 26 + m.medium) }

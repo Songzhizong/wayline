@@ -54,11 +54,11 @@ extension DNSPage {
     }
 
     private var ruleWelcome: some View {
-        WaylineScrollView {
+        WaylineScrollView(parentInset: m.large) {
             VStack(spacing: m.section) {
                 DNSRuleArtwork()
                 VStack(spacing: m.medium) {
-                    Text("为指定域名选择 DNS", tableName: "DNS").font(f.pageTitle)
+                    Text("为指定域名选择 DNS", tableName: "DNS").font(f.contentTitle)
                     Text("例如，让 example.org 及其子域名使用指定的 DNS 服务器。", tableName: "DNS")
                         .font(f.input).foregroundStyle(c.muted)
                 }
@@ -248,7 +248,7 @@ extension DNSPage {
 
     private func matchPreview(_ result: DNSRulePreview?) -> some View {
         VStack(alignment: .leading, spacing: m.medium) {
-            WaylineCardHeader(String(localized: "匹配预览"), symbol: "point.3.connected.trianglepath.dotted") {
+            WaylineCardHeader(String(localized: "匹配预览"), icon: WaylineSectionIcon.groups) {
                 Text("仅本地匹配，不发送 DNS 查询", tableName: "DNS").font(f.compactBody).foregroundStyle(c.muted)
             }
             let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: m.small))

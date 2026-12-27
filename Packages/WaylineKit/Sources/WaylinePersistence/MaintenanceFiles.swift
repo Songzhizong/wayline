@@ -210,6 +210,7 @@ public struct MaintenanceFiles: Sendable {
                 state.lastProxyState = store.state.lastProxyState
                 state.dnsProtectionScope = store.state.dnsProtectionScope
                 state.cleanExit = store.state.cleanExit
+                state.recentChoices = store.state.recentChoices
                 try replace(root.appending(path: "state.json"), with: JSONEncoder().encode(state))
                 try store.reloadState()
             }

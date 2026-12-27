@@ -4,7 +4,9 @@ import WaylineDomain
 import UniformTypeIdentifiers
 
 struct LogsView: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: AppSession
     let compact: Bool
     @ViewState var filter = LogFilter()
@@ -22,7 +24,6 @@ struct LogsView: View {
     @ViewState var height: CGFloat = 220
     @ViewState var dragStart: CGFloat?
     @ViewState var showRange = false
-    @ViewState var error: String?
     @ViewState var archived = false
     @ViewState private var earlier: LogCursor?
     @ViewState private var pages = [LogCursor]()
@@ -49,10 +50,6 @@ struct LogsView: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 controls
-                if let error {
-                    WaylineNotice(error, kind: .error).dismissible { self.error = nil }
-                        .padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.small)
-                }
                 if let failure = archiveFailure, !rows.isEmpty {
                     WaylineNotice(failure + String(localized: " 仍显示上次读取的记录。", table: "Logs"), kind: .warning) { retryButton }
                         .padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.small)
@@ -83,9 +80,11 @@ struct LogsView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if archived {
                     Button(String(localized: "刷新磁盘历史", table: "Logs"), systemImage: "arrow.clockwise", action: reloadArchive)
-                        .buttonStyle(.waylineIcon).controlSize(.regular).waylineLoading(loading).help(String(localized: "刷新磁盘历史", table: "Logs"))
+                        .symbolEffect(.rotate, options: .repeating, isActive: loading && !reduceMotion)
+                        .disabled(loading)
+                        .accessibilityValue("处理中", isEnabled: loading)
+                        .help(String(localized: "刷新磁盘历史", table: "Logs"))
                     Button(String(localized: "管理磁盘日志", table: "Logs"), systemImage: "externaldrive") { session.navigation.show(.logs) }
-                        .buttonStyle(.waylineIcon).controlSize(.regular)
                         .help(String(localized: "在高级设置中清除磁盘日志", table: "Logs"))
                 } else {
                     Button(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新"), systemImage: paused ? "play" : "pause") {
@@ -94,10 +93,9 @@ struct LogsView: View {
                             frozenTime = .now
                         } else { snapshot = [] }
                         paused.toggle()
-                    }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新，后台继续接收", table: "Logs")).buttonStyle(.waylineIcon).controlSize(.regular)
+                    }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新，后台继续接收", table: "Logs"))
                 }
                 Button(String(localized: "导出脱敏日志", table: "Logs"), systemImage: "square.and.arrow.up", action: export)
-                    .buttonStyle(.waylineIcon).controlSize(.regular)
                     .disabled(rows.isEmpty || loading).help(archived ? String(localized: "导出当前页筛选后的脱敏日志", table: "Logs") : String(localized: "导出筛选后的脱敏日志", table: "Logs"))
                 Menu("更多操作", systemImage: "ellipsis.circle") {
                     Toggle(String(localized: "自动换行", table: "Logs"), isOn: $wrap)
@@ -118,11 +116,10 @@ struct LogsView: View {
                     Button(String(localized: "日志偏好…", table: "Logs")) { session.navigation.show(.appLevel) }
                     if let url = session.maintenance?.root.appending(path: "Logs") {
                         Button(String(localized: "打开日志目录", table: "Logs")) {
-                            if !NSWorkspace.shared.open(url) { error = String(localized: "无法打开日志目录。", table: "Logs") }
+                            if !NSWorkspace.shared.open(url) { notify(String(localized: "无法打开日志目录。", table: "Logs"), .error) }
                         }.disabled(!FileManager.default.fileExists(atPath: url.path))
                     }
-                }.menuStyle(.button)
-                    .buttonStyle(.waylineIcon).controlSize(.regular).menuIndicator(.hidden).help("更多操作")
+                }.menuIndicator(.hidden).help("更多操作")
             }
         }
         .onChange(of: session.panel.activity.suspended) { _, suspended in
@@ -540,7 +537,7 @@ struct LogsView: View {
                 Button(pending > 0 ? String(localized: "\(pending) 条新日志", table: "Logs") : String(localized: "跟随最新", table: "Logs"), systemImage: "arrow.down") { follow() }
                     .buttonStyle(.waylineGhost).controlSize(.small).disabled(following)
             }
-        }.padding(.horizontal, 18).frame(height: 36).overlay(alignment: .top) { Divider() }
+        }.padding(.horizontal, theme.metrics.large).frame(height: theme.metrics.list.regular).overlay(alignment: .top) { Divider() }
     }
 
     enum CopyMode: Sendable { case message, full, safe }
@@ -552,7 +549,7 @@ struct LogsView: View {
                     mode == .message ? $0.summary : $0.line(redacted: mode == .safe)
                 }.joined(separator: "\n")
             }.value
-            WaylineClipboard.write(text)
+            notify.copy(text)
         }
     }
 
@@ -571,9 +568,10 @@ struct LogsView: View {
                         try text.write(to: url, atomically: true, encoding: .utf8)
                     }.value
                     session.log(.logExported)
+                    notify(String(localized: "文件已导出。", table: "Settings"))
                 } catch {
                     session.log(.logExportFailed)
-                    self.error = String(localized: "无法写入日志，请检查权限并选择应用数据目录以外的位置。", table: "Logs")
+                    notify(String(localized: "无法写入日志，请检查权限并选择应用数据目录以外的位置。", table: "Logs"), .error)
                 }
             }
         }

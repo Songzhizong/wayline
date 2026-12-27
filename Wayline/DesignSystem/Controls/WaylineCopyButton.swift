@@ -9,38 +9,23 @@ import SwiftUI
 }
 
 struct WaylineCopyButton: View {
+    @Environment(\.waylineNotify) private var notify
     let title: String
     var symbol = "doc.on.doc"
     let value: @MainActor () async -> String?
     @ViewState private var request: UUID?
-    @ViewState private var success: Bool?
 
     var body: some View {
-        let result = success.map { $0 ? String(localized: "已复制") : String(localized: "复制失败") }
-        Button {
-            request = UUID()
-        } label: {
-            Label {
-                ZStack {
-                    Text(title).hidden()
-                    Text("复制失败").hidden()
-                    Text(result ?? title)
-                }.lineLimit(1)
-            } icon: {
-                Image(systemName: success.map { $0 ? "checkmark" : "exclamationmark.triangle" } ?? symbol)
-            }
+        Button { request = UUID() } label: {
+            Label { Text(verbatim: title).lineLimit(1) } icon: { Image(systemName: symbol) }
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(result ?? "")
-        .help(result ?? title)
-        .onDisappear { request = nil; success = nil }
+        .help(title)
+        .onDisappear { request = nil }
         .task(id: request) {
             guard request != nil else { return }
             let text = await value()
             guard !Task.isCancelled else { return }
-            success = text.map { WaylineClipboard.write($0) } ?? false
-            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-            if !Task.isCancelled { success = nil }
+            notify.copy(text)
         }
     }
 }

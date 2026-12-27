@@ -44,6 +44,7 @@ public struct SettingsArchive: Codable, Sendable {
         self.state?.lastProxyState = nil
         self.state?.dnsProtectionScope = nil
         self.state?.cleanExit = nil
+        self.state?.recentChoices = nil
         self.login = login
     }
 
@@ -173,6 +174,7 @@ public struct SettingsArchive: Codable, Sendable {
         value.state?.lastProxyState = nil
         value.state?.dnsProtectionScope = nil
         value.state?.cleanExit = nil
+        value.state?.recentChoices = nil
         if let library = value.personal {
             guard library.version == 1 else { throw SourceIssue.stale }
             try library.validateRuleReferences()

@@ -116,6 +116,9 @@ private extension MenuSessionTests {
         model.select(.reject, in: group, using: model.proxies)
         try await waitFor("停止状态下未应用节点切换") { model.generation != previous && model.effective != nil }
         guard nodes.delays[sample.id] == 42 else { throw Failure("停止状态下选组清除了测速结果") }
+        guard model.proxies.recentChoices(in: group.id).map(\.id) == [ProxyMember.reject.id] else {
+            throw Failure("未记录停机时的手动选择")
+        }
         // Start an independent resolver with no network upstream. Hold the
         // verified core before LocalProxy has received any display labels.
         let resolver = DNSProcess()
@@ -148,6 +151,9 @@ private extension MenuSessionTests {
             model.local?.status?.revision != initialRevision && model.local?.applying == false
         }
         guard nodes.delays[sample.id] == 42 else { throw Failure("运行中选组清除了测速结果") }
+        guard model.proxies.recentChoices(in: group.id).map(\.id) == [ProxyMember.direct.id, ProxyMember.reject.id] else {
+            throw Failure("未记录核验通过的手动切换")
+        }
         guard let local = model.local else { throw Failure("缺少本地代理") }
         for boundary in [BurstRuntime.Boundary.beforeInstall, .afterInstall] {
             probe.boundary = boundary
@@ -194,6 +200,9 @@ private extension MenuSessionTests {
         try await waitFor("个人规则目录未就绪") { model.personal.catalog?.revision == model.personal.value.revision && !model.personal.busy }
         guard OverviewModel.testCompositionCount == computed + 1, probe.submissions == submitted + 1,
               probe.installs == installed else { throw Failure("刷新中重复组合或提交了过期配置") }
+        guard [one, two].allSatisfy({ model.proxies.recentChoices(in: $0.id).isEmpty }) else {
+            throw Failure("核验前写入了切换记录")
+        }
         probe.resume()
         try await waitFor("最终配置未生效") {
             model.local?.status?.profile == b && model.local?.applying == false &&
@@ -204,6 +213,9 @@ private extension MenuSessionTests {
               let plan = probe.lastPlan, plan.personal.map(\.id) == [rule.id],
               [one, two].allSatisfy({ plan.selections["group:" + $0.id] == ProxyMember.reject.id }),
               let revision = model.local?.status?.revision else { throw Failure("最终组合次数、配置或两个选组不正确") }
+        guard [one, two].allSatisfy({ model.proxies.recentChoices(in: $0.id).map(\.id) == [ProxyMember.reject.id] }) else {
+            throw Failure("连续切换应只记录最终核验的成员")
+        }
         let result = try await engine.checkService(ServiceTarget("loopback", "http://127.0.0.1:\(web)/"), revision: revision)
         guard result.code == 204, result.exit == "直连" else { throw Failure("个人直连规则未覆盖拒绝兜底") }
         print("PASS burst: 1000 selections plus profile/rule edits; 2 compositions, 2 preparations, 1 verified install")
@@ -224,6 +236,7 @@ private extension MenuSessionTests {
             model.local?.applying == false
         }
 
+        let history = model.settings.state.recentChoices
         probe.boundary = .afterInstall
         model.select(.reject, in: two, using: model.proxies)
         try await waitFor("未开始停止竞态检查") { probe.release != nil }
@@ -236,6 +249,7 @@ private extension MenuSessionTests {
         try await waitFor("停止后的静态预览未就绪") { model.effective != nil && model.current?.key == a }
         guard model.power.phase == .stopped, await engine.status == nil,
               probe.installs == writes else { throw Failure("刷新在停止后重启了内核") }
+        guard model.settings.state.recentChoices == history else { throw Failure("中断的切换写入了历史") }
         print("PASS priority: credential revocation and stop completed with the refresh still suspended")
     }
 }

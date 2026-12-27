@@ -122,6 +122,7 @@ import WaylineDomain
     check(.timeout, .kernel)
     drafts.kernel.draft.geo.asn = "invalid"
     check(.asn, .kernel)
+    drafts.kernel.draft.sniffer.mode = .custom
     drafts.kernel.force = "a b"
     check(.force, .kernel)
 }

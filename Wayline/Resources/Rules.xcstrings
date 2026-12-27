@@ -1,6 +1,210 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "1 个地址匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 address hit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个地址匹配"
+          }
+        }
+      }
+    },
+    "%lld 个地址匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld address hits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个地址匹配"
+          }
+        }
+      }
+    },
+    "1 个应用匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 app hit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个应用匹配"
+          }
+        }
+      }
+    },
+    "%lld 个应用匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld app hits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个应用匹配"
+          }
+        }
+      }
+    },
+    "%lld 项匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项匹配"
+          }
+        }
+      }
+    },
+    "拒绝连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block connections"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝连接"
+          }
+        }
+      }
+    },
+    "暂无拦截地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No blocked addresses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无拦截地址"
+          }
+        }
+      }
+    },
+    "添加域名、IP 地址或网段进行拦截" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a domain, IP address, or subnet to block it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加域名、IP 地址或网段进行拦截"
+          }
+        }
+      }
+    },
+    "添加地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加地址"
+          }
+        }
+      }
+    },
+    "匹配 %lld / %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matched %lld / %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配 %lld / %lld"
+          }
+        }
+      }
+    },
+    "仅看匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matches Only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅看匹配"
+          }
+        }
+      }
+    },
+    "显示全部" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部"
+          }
+        }
+      }
+    },
     " · 代理服务器" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -324,19 +528,19 @@
         }
       }
     },
-    "从上到下匹配已启用的规则，命中第一条后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。" : {
+    "启用的拦截名单优先匹配。普通规则从 1 开始，按顺序匹配，命中后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Match the enabled rules from top to bottom, and stop after hitting the first one. Drag the left handle to adjust the order and keep the original serial number when searching or filtering."
+            "value" : "When enabled, the blocklist is checked first. Other rules start at 1 and are checked in order until one matches. Drag the handle on the left to reorder them. Searching and filtering preserve the original numbers."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从上到下匹配已启用的规则，命中第一条后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。"
+            "value" : "启用的拦截名单优先匹配。普通规则从 1 开始，按顺序匹配，命中后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。"
           }
         }
       }
@@ -456,6 +660,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "任意端口"
+          }
+        }
+      }
+    },
+    "最高优先级" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highest priority"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高优先级"
+          }
+        }
+      }
+    },
+    "内置规则，优先匹配" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in rule, checked first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置规则，优先匹配"
           }
         }
       }
@@ -745,23 +983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可执行文件"
-          }
-        }
-      }
-    },
-    "名单为空，不会拦截任何连接。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An empty list blocks nothing."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名单为空，不会拦截任何连接。"
           }
         }
       }
@@ -2046,7 +2267,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit the rules…"
+            "value" : "Edit Rule…"
           }
         },
         "zh-Hans" : {
@@ -2941,19 +3162,19 @@
         }
       }
     },
-    "选中规则查看详情，双击编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。" : {
+    "单击规则查看详情，右键选择「编辑规则…」进行编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select the rule to view the details, and double-click to edit. Press ⌥↑ or ⌥↓ to adjust the priority, and right-click to move to the top or bottom. When searching or filtering, please clear the criteria before sorting."
+            "value" : "Click a rule to view its details. Right-click and choose Edit Rule… to make changes. Press ⌥↑ or ⌥↓ to adjust priority, or right-click to move a rule to the top or bottom. Clear the search and filters before reordering."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选中规则查看详情，双击编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。"
+            "value" : "单击规则查看详情，右键选择「编辑规则…」进行编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。"
           }
         }
       }

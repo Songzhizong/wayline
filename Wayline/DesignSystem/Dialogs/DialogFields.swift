@@ -8,6 +8,7 @@ struct DialogField: View {
     var multiline = false
     var autofocus = false
     var numeric = false
+    var issue: String?
 
     private var kind: WaylineTextField.Kind {
         if secret { return .secure(revealable: true) }
@@ -17,7 +18,7 @@ struct DialogField: View {
 
     var body: some View {
         WaylineFormField(title: title) {
-            WaylineTextField(title: title, text: $text, prompt: prompt, kind: kind, autofocus: autofocus)
+            WaylineTextField(title: title, text: $text, prompt: prompt, kind: kind, issue: issue, autofocus: autofocus)
         }
     }
 }
@@ -41,8 +42,10 @@ struct DialogModes: View {
     @Binding var code: Bool
     var readOnly = false
     var rule = false
+    var compact = false
 
     private func title(_ yaml: Bool) -> String {
+        if compact { return yaml ? "YAML" : String(localized: "表单") }
         if rule { return yaml ? String(localized: "规则文本") : String(localized: "表单") }
         return yaml ? (readOnly ? "YAML" : String(localized: "YAML 编辑")) : String(localized: "常用设置")
     }

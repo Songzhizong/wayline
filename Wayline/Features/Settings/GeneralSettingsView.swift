@@ -50,8 +50,8 @@ struct GeneralSettingsView: View {
     var body: some View {
         WaylineScrollView {
             VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
-                Text("通用").font(theme.fonts.pageTitle).padding(.bottom, 5)
-                WaylineSettingsSection(String(localized: "启动行为", table: "Settings"), symbol: "power") {
+                Text("通用").font(theme.fonts.contentTitle)
+                WaylineSettingsSection(String(localized: "启动行为", table: "Settings"), icon: SettingsIcon.startup) {
                     row(String(localized: "登录时自动启动", table: "Settings"), String(localized: "登录 macOS 后自动打开 Wayline。", table: "Settings"), Binding(
                         get: { startup.loginStatus.registered },
                         set: { startup.setLogin($0) }
@@ -71,7 +71,7 @@ struct GeneralSettingsView: View {
                     languageRow
                 }
                 dockCard
-                WaylineSettingsSection(String(localized: "代理运行", table: "Settings"), symbol: "network") {
+                WaylineSettingsSection(String(localized: "代理运行", table: "Settings"), icon: SettingsIcon.network) {
                     let policy = startup.store.settings.general.proxyStartup
                     WaylineSettingsRow(title: String(localized: "启动时的代理状态", table: "Settings"), detail: policy.explanation, width: .wide) {
                         WaylinePicker(title: String(localized: "启动时的代理状态", table: "Settings"), selection: binding(\.proxyStartup),
@@ -88,7 +88,7 @@ struct GeneralSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .disabled(startup.store.loadError != nil)
-            .padding(20)
+            .padding(theme.metrics.large)
         }
         .task(id: phase == .active) {
             if phase == .active {
@@ -110,7 +110,7 @@ struct GeneralSettingsView: View {
     }
 
     private var dockCard: some View {
-        WaylineSettingsSection(String(localized: "窗口与 Dock", table: "Settings"), symbol: "macwindow") {
+        WaylineSettingsSection(String(localized: "窗口与 Dock", table: "Settings"), icon: SettingsIcon.window) {
             WaylineSettingsRow(title: String(localized: "Dock 图标", table: "Settings"), detail: dock.mode.explanation, width: .wide) {
                 WaylinePicker(title: String(localized: "Dock 图标", table: "Settings"), selection: Binding(get: { dock.mode }, set: { dock.choose($0) }),
                                   choices: DockPreferences.Mode.allCases.map { ($0, $0.title) }, style: .compact)

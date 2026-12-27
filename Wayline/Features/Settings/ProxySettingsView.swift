@@ -34,14 +34,14 @@ struct ProxySettingsView: View {
                 WaylineScrollView {
                     VStack(spacing: theme.metrics.cardGap) {
                         HStack {
-                            Text("本地代理").font(theme.fonts.pageTitle)
+                            Text("本地代理").font(theme.fonts.contentTitle)
                             Spacer()
                             SettingsDefaultsButton(
                                 field: .proxyDefaults, isDefault: editor.isDefault, detail: defaultsDetail,
                                 overwrite: editor.changed ? String(localized: "本页尚未保存的修改将被覆盖。", table: "Settings") : nil
                             ) { editor.load(ProxySettings()) }
-                        }.padding(.bottom, 5)
-                        WaylineSettingsSection("本地端口", symbol: "network", actions: {
+                        }
+                        WaylineSettingsSection("本地端口", icon: SettingsIcon.ports, actions: {
                             Button(String(localized: "检测端口", table: "Settings"), systemImage: "arrow.clockwise") { refresh += 1 }
                                 .buttonStyle(.waylineSecondary).controlSize(.regular)
                                 .disabled(editor.listeners?.enabled.isEmpty != false)
@@ -65,7 +65,7 @@ struct ProxySettingsView: View {
                         }
                         addresses
                         access.id("lanAccess")
-                    }.padding(20)
+                    }.padding(theme.metrics.large)
                 }
                 .onChange(of: editor.allowLan) { _, enabled in
                     revealAfterLoad = enabled && networks.selected == nil
@@ -126,7 +126,7 @@ struct ProxySettingsView: View {
             WaylineSettingsRow(title: title, detail: subtitle) {
                 if binding.wrappedValue.enabled, editor.listeners != nil { availability(status) }
                 WaylineNumberField(title: title, text: binding.text, bounds: 1...65535, prompt: String(localized: "端口"),
-                                   invalid: (try? binding.wrappedValue.value()) == nil || status == .occupied || status == .denied)
+                                   issue: status == .occupied || status == .denied ? status?.title : nil)
                     .onSubmit { feedback.saveCurrent(.proxy) }
                     .disabled(!binding.wrappedValue.enabled && (1...65535).contains(saved))
                 Toggle(title, isOn: Binding(get: { binding.wrappedValue.enabled }, set: { enabled in
@@ -155,7 +155,7 @@ struct ProxySettingsView: View {
 
     private var addresses: some View {
         let proxy = try? editor.candidate()
-        return WaylineSettingsSection(String(localized: "本机代理地址", table: "Settings"), symbol: "link", actions: {
+        return WaylineSettingsSection(String(localized: "本机代理地址", table: "Settings"), icon: SettingsIcon.address, actions: {
             WaylineCopyButton(title: String(localized: "复制终端代理命令")) { proxy?.terminalCommand }
                 .disabled(proxy?.terminalCommand == nil).buttonStyle(.waylineSecondary).controlSize(.regular)
                 .help(String(localized: "根据当前配置生成终端代理命令。请核对实际生效端口。", table: "Settings"))
@@ -184,7 +184,7 @@ struct ProxySettingsView: View {
     }
 
     private var access: some View {
-        WaylineSettingsSection("局域网访问", symbol: "wifi") {
+        WaylineSettingsSection("局域网访问", icon: SettingsIcon.localNetwork) {
             Text("本地代理仅支持回环监听，启动前请关闭局域网连接。", tableName: "Settings").foregroundStyle(.secondary).font(theme.fonts.compactBody)
                 .padding(.top, theme.metrics.small)
             WaylineSettingsRow(title: String(localized: "允许局域网连接", table: "Settings"), detail: String(localized: "为同一网络中的其他设备配置代理访问权限", table: "Settings")) {

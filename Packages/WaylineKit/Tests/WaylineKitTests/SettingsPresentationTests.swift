@@ -32,6 +32,7 @@ import WaylineDomain
     let original = display.snapshot(.saved)
     let capture = display.snapshot(.page(.capture))
     let combined = display.snapshot(.combined)
+    drafts.kernel.draft.sniffer.mode = .custom
     drafts.kernel.force = "bad host"
     drafts.kernel.draft.keepAliveIdle = 0
     #expect(display.snapshot(.saved) === original)

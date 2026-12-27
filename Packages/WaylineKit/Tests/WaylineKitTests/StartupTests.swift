@@ -359,19 +359,27 @@ import WaylineDomain
     defer { try? FileManager.default.removeItem(at: root) }
     let files = SettingsFiles(directory: root)
     let store = SettingsStore(repository: files)
-    store.updateState { $0.cleanExit = false; $0.lastProxyState = .localOnly }
+    let local = SessionState.RecentChoice(id: "local", selectedAt: .now)
+    store.updateState {
+        $0.cleanExit = false
+        $0.lastProxyState = .localOnly
+        $0.recentChoices = ["personal": ["personal:group": [local]]]
+    }
     var foreign = SessionState()
     foreign.cleanExit = true
     foreign.lastProxyState = .running
+    foreign.recentChoices = ["personal": ["personal:group": [.init(id: "remote", selectedAt: .now)]]]
     foreign.mockMode = "直连"
     let archive = SettingsArchive(settings: AppSettings(), state: foreign)
     #expect(archive.state?.lastProxyState == nil && archive.state?.cleanExit == nil)
     let password = UUID().uuidString
     let decoded = try SettingsArchive.decrypt(archive.encrypted(password: password), password: password)
+    #expect(decoded.state?.recentChoices == nil)
     let maintenance = MaintenanceFiles(root: root)
     _ = try maintenance.restore(decoded, store: store)
     let state = try files.loadState()
     #expect(state.mockMode == "直连" && state.lastProxyState == .localOnly && state.cleanExit == false)
+    #expect(state.recentChoices?["personal"]?["personal:group"] == [local])
 }
 
 @Test @MainActor func unsafeSessionHistoryCannotResumeCapture() throws {

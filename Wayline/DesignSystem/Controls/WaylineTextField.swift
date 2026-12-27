@@ -15,7 +15,7 @@ struct WaylineTextField: View {
     var prompt: String?
     var kind: Kind = .text
     var size: WaylineFieldSize = .standard
-    var invalid = false
+    var issue: String?
     var autofocus = false
 
     private var activeEditor: Editor {
@@ -24,10 +24,10 @@ struct WaylineTextField: View {
     }
 
     var body: some View {
-        WaylineField(focused: focused != nil, size: size, invalid: invalid) {
+        WaylineField(focused: focused != nil, size: size, issue: issue) {
             editor
                 .accessibilityLabel(title)
-                .accessibilityHint("输入有误", isEnabled: invalid)
+                .accessibilityHint(Text(verbatim: issue ?? ""))
             if case .secure(revealable: true) = kind {
                 let action = (revealed ? String(localized: "隐藏") : String(localized: "显示")) + title
                 Button(action, systemImage: revealed ? "eye.slash" : "eye") {

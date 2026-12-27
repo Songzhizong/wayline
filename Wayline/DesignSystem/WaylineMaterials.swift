@@ -16,7 +16,6 @@ extension WaylineTheme {
         let chartFill: Color
         let routeFill: Double
         let dialog: Color
-        let usesDialogBackdrop: Bool
         let dialogGroup, dialogField, dialogBorder: Color
         let animation: Animation?
 
@@ -30,9 +29,9 @@ extension WaylineTheme {
             divider = tone.opacity(contrast ? 0.48 : dark ? 0.19 : 0.16)
             // Frost cards stay visibly separate from the cool window veil while
             // retaining enough translucency for the backdrop to remain present.
-            card = usesBackdrop ? (dark ? Color.white.opacity(0.085) : Color.white.opacity(0.46)) : colors.card
+            card = usesBackdrop ? (dark ? Color.white.opacity(0.085) : Color.white.opacity(0.58)) : colors.card
             cardBorder = contrast ? colors.line : usesBackdrop
-                ? (dark ? Color.white.opacity(0.16) : Color.white.opacity(0.72))
+                ? (dark ? Color.white.opacity(0.16) : Color.white.opacity(0.55))
                 : colors.line.opacity(0.5)
             shadow = frost ? .clear : .black.opacity(0.075)
             control = tone.opacity(dark ? 0.09 : 0.06)
@@ -40,12 +39,10 @@ extension WaylineTheme {
             accentWash = colors.accent.opacity(dark ? 0.04 : 0.085)
             chartFill = colors.accent.opacity(0.22)
             routeFill = dark ? 0.17 : 0.09
-            let solid = !frost || reduceTransparency || contrast
-            usesDialogBackdrop = !solid
-            dialog = solid ? colors.page : Color(white: dark ? 0.23 : 0.97).opacity(0.42)
-            dialogGroup = solid ? colors.card : tone.opacity(dark ? 0.08 : 0.065)
-            dialogField = solid ? colors.field : colors.field.opacity(dark ? 0.82 : 0.90)
-            dialogBorder = contrast ? colors.line : tone.opacity(dark ? 0.24 : 0.20)
+            dialog = usesBackdrop ? colors.group.opacity(0.58) : colors.page
+            dialogGroup = usesBackdrop ? tone.opacity(dark ? 0.055 : 0.032) : colors.card
+            dialogField = usesBackdrop ? colors.field.opacity(dark ? 0.82 : 0.90) : colors.field
+            dialogBorder = contrast ? colors.line : tone.opacity(dark ? 0.25 : 0.18)
             animation = reduceMotion ? nil : .easeInOut(duration: 0.16)
         }
     }
@@ -58,7 +55,7 @@ struct WaylineWindowBackground: View {
     var body: some View {
         let surface = theme.materials
         ZStack {
-            if dialog ? surface.usesDialogBackdrop : surface.usesBackdrop {
+            if surface.usesBackdrop {
                 WindowBlur()
             }
             if dialog { surface.dialog } else { surface.window }

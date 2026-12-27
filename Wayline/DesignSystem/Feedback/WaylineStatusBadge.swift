@@ -7,9 +7,9 @@ extension WaylineTheme {
         struct Size: Sendable {
             let height, inset, symbol, gap, dot, latencyHeight, latencyInset: CGFloat
         }
-        let regular = Size(height: 24, inset: 8, symbol: 13, gap: 4, dot: 8, latencyHeight: 23, latencyInset: 7)
-        let compact = Size(height: 20, inset: 6, symbol: 11, gap: 3, dot: 6, latencyHeight: 20, latencyInset: 5)
-        let fill = 0.12
+        let regular = Size(height: 18, inset: 7, symbol: 12, gap: 4, dot: 6, latencyHeight: 18, latencyInset: 6)
+        let compact = Size(height: 16, inset: 5, symbol: 11, gap: 3, dot: 5, latencyHeight: 16, latencyInset: 5)
+        let fill = 0.085
         // Numeric latency labels use a tighter rectangle, including in native menus.
         let menuHeight: CGFloat = 15, menuInset: CGFloat = 4, menuRadius: CGFloat = 2, menuFont: CGFloat = 9.5
         subscript(_ size: WaylineBadgeSize) -> Size { size == .regular ? regular : compact }
@@ -75,7 +75,7 @@ struct WaylineStatusBadge: View {
         let metrics = theme.metrics.badge[size]
         let color = status.tone.color(theme.colors)
         let title = Text(verbatim: status.title).monospacedDigit()
-            .font((size == .regular ? theme.fonts.compactBody : theme.fonts.caption).weight(.medium))
+            .font(theme.fonts.caption)
             .foregroundStyle(theme.increasedContrast ? theme.colors.ink : color)
             .lineLimit(1)
         if style == .text {

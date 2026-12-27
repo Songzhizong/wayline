@@ -29,7 +29,7 @@ extension DNSModel {
     var favoriteOutlets: Set<String> {
         if preview { return ["sample-0", "sample-1"] }
         guard let overview else { return [] }
-        return overview.nodes.favorites.union(overview.proxies.favorites.map { "group:" + $0.id })
+        return overview.nodes.favorites
     }
 
     func measure(_ ids: Set<String>, server: DNSServer, config: DNSSettings,

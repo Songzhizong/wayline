@@ -30,7 +30,7 @@ struct SystemProxySettingsView: View {
 
     private var protocols: some View {
         let ports = editor.store.settings.proxy
-        return WaylineSettingsSection("代理协议", symbol: "network", spacing: theme.metrics.small, actions: {
+        return WaylineSettingsSection("代理协议", icon: SettingsIcon.network, spacing: theme.metrics.small, actions: {
             Button("管理本地代理", action: openPorts).buttonStyle(.waylineSecondary).controlSize(.regular)
         }) {
             let web = editor.draft.http || editor.draft.https
@@ -75,7 +75,7 @@ struct SystemProxySettingsView: View {
     }
 
     private var services: some View {
-        WaylineSettingsSection("网络服务", symbol: "wifi", spacing: theme.metrics.small, actions: {
+        WaylineSettingsSection("网络服务", icon: SettingsIcon.localNetwork, spacing: theme.metrics.small, actions: {
             WaylineSegments(title: String(localized: "网络服务"), values: [true, false], selection: $editor.draft.automatic) {
                 $0 ? String(localized: "自动选择") : String(localized: "手动选择")
             }.frame(width: theme.metrics.standardControlWidth).setting(.services)
@@ -114,7 +114,7 @@ struct SystemProxySettingsView: View {
     }
 
     private var changes: some View {
-        WaylineSettingsSection(String(localized: "网络变化", table: "Settings"), symbol: "arrow.triangle.2.circlepath") {
+        WaylineSettingsSection(String(localized: "网络变化", table: "Settings"), icon: SettingsIcon.networkChange) {
             WaylineSettingsRow(title: String(localized: "系统代理被其他应用修改时", table: "Settings"), width: .standard) {
                 WaylinePicker(title: String(localized: "冲突处理", table: "Settings"), selection: $editor.draft.conflictPolicy,
                               choices: [(.notify, String(localized: "提醒我", table: "Settings")), (.relinquish, String(localized: "停止接管", table: "Settings"))], style: .compact)

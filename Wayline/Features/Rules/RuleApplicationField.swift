@@ -36,7 +36,7 @@ struct RuleApplicationField: View {
                 }.disabled(!enabled)
             }.controlSize(.small)
             RuleTextField(title: String(localized: "应用程序"), hint: "Cursor; Google Chrome*; Editor.app", text: $entry.text,
-                          focus: focus, invalid: report.issue != nil)
+                          focus: focus, issue: report.issue)
                 .frame(height: height).disabled(!enabled)
             HStack {
                 RuleFeedback(report: report)
@@ -44,9 +44,9 @@ struct RuleApplicationField: View {
                 if !report.details.isEmpty {
                     Button { showRecognition = true } label: {
                         HStack(spacing: 4) { Text("查看识别结果", tableName: "Rules"); Image(systemName: "chevron.down") }
-                    }.buttonStyle(.link).foregroundStyle(theme.colors.accent).fixedSize()
+                    }.buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
                         .popover(isPresented: $showRecognition) {
-                            RuleRecognitionList(items: report.details).padding()
+                            RuleRecognitionList(items: report.details).padding(theme.metrics.large)
                         }
                 }
             }

@@ -1,4 +1,5 @@
 import SwiftUI
+import WaylineDomain
 
 struct ExitFlag: View {
     @Environment(\.wayline) private var theme
@@ -11,12 +12,9 @@ struct ExitFlag: View {
 
     var body: some View {
         Group {
-            if let flag = Self.image(for: country) {
+            if let flag = ServerRegion.country(country).regionImage {
                 Image(nsImage: flag).renderingMode(.original).resizable()
                     .interpolation(.high).scaledToFill()
-            } else {
-                Image(systemName: "globe").resizable().scaledToFit()
-                    .foregroundStyle(theme.colors.muted)
             }
         }
         .frame(width: size, height: size)

@@ -54,12 +54,12 @@ struct WaylineButtonStyle: ButtonStyle {
         let c = theme.colors
         let metrics = theme.metrics.button(size, fonts: theme.fonts)
         let prominent = kind == .primary || kind == .danger
-        let filled = prominent || kind == .secondary
         let shape = RoundedRectangle(cornerRadius: metrics.radius)
         let destructive = configuration.role == .destructive || kind == .danger
         let highlight = destructive ? c.error : c.accent
         let pressed = configuration.isPressed
         let active = enabled && (hovered || pressed)
+        let feedback: Animation? = reduceMotion ? nil : .easeOut(duration: 0.12)
         let foreground = prominent ? Color.white : kind == .ghost ? c.accent : c.ink
         return Group {
             if kind == .icon {
@@ -71,8 +71,8 @@ struct WaylineButtonStyle: ButtonStyle {
                 configuration.label.labelStyle(ButtonLabel(metrics: metrics))
                     .font(metrics.font).lineLimit(1)
                     .foregroundStyle(destructive && !prominent ? c.error : foreground)
-                    .padding(.horizontal, filled ? metrics.inset : 0)
-                    .frame(minWidth: filled ? metrics.height : nil, minHeight: metrics.height)
+                    .padding(.horizontal, kind == .ghost ? metrics.ghostInset : metrics.inset)
+                    .frame(minWidth: kind == .ghost ? nil : metrics.height, minHeight: metrics.height)
             }
         }
         .opacity(busy ? 0 : 1)
@@ -80,16 +80,21 @@ struct WaylineButtonStyle: ButtonStyle {
             if prominent {
                 shape.fill(kind == .danger ? c.error : c.action)
             } else if kind == .secondary {
-                shape.fill(theme.materials.control).strokeBorder(theme.materials.controlBorder)
+                shape.fill(theme.materials.dialogField).strokeBorder(theme.materials.dialogBorder)
+            } else if kind == .ghost {
+                let opacity = !active ? 0.0 : pressed ? 0.14 : 0.08
+                shape.fill(highlight.opacity(opacity))
+                    .animation(feedback, value: pressed)
             }
         }
         .overlay {
-            shape.fill((pressed ? Color.black : highlight)
-                .opacity(!active ? 0 : pressed ? 0.14 : 0.09))
-                .allowsHitTesting(false)
+            if kind != .ghost {
+                shape.fill((pressed ? Color.black : highlight)
+                    .opacity(!active ? 0 : pressed ? 0.14 : 0.09))
+                    .allowsHitTesting(false)
+            }
             if focused && enabled {
-                shape.stroke(c.accent).allowsHitTesting(false)
-                shape.inset(by: -1.5).stroke(c.accent.opacity(0.32), lineWidth: 3).allowsHitTesting(false)
+                shape.inset(by: -1.5).stroke(c.accent, lineWidth: theme.increasedContrast ? 2 : 1).allowsHitTesting(false)
             }
             if busy {
                 ProgressView().controlSize(.small).tint(foreground)
@@ -100,6 +105,6 @@ struct WaylineButtonStyle: ButtonStyle {
         .compositingGroup()
         .opacity(enabled || busy ? 1 : theme.increasedContrast ? 0.65 : prominent ? 0.34 : 0.48)
         .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .animation(feedback, value: hovered)
     }
 }

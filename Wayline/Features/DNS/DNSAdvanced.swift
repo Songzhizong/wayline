@@ -69,7 +69,8 @@ extension DNSEditor {
     @ViewBuilder private var vpn: some View {
         DialogSection {
             HStack {
-                Label(String(localized: "内网域名保护", table: "DNS"),systemImage:"checkmark.shield").font(theme.fonts.section)
+                Label { Text("内网域名保护", tableName: "DNS") } icon: { WaylineSectionIcon.protection }
+                    .font(theme.fonts.section)
                 Spacer()
                 Button("重新检测", systemImage: "arrow.clockwise") { model.refresh() }
                     .buttonStyle(.waylineGhost).disabled(model.switchedOn || model.busy || model.preview)
@@ -95,7 +96,8 @@ extension DNSEditor {
         if model.operationFailed { WaylineNotice(model.operationFailureMessage, kind: .error) }
         DialogSection {
             HStack {
-                Label(String(localized: "DNS 缓存", table: "DNS"), systemImage: "internaldrive").font(theme.fonts.section)
+                Label { Text("DNS 缓存", tableName: "DNS") } icon: { WaylineSectionIcon.storage }
+                    .font(theme.fonts.section)
                 Spacer()
                 Button(String(localized: "清空缓存", table: "DNS"),systemImage:"trash") { model.clear() }.buttonStyle(.waylineGhost).disabled(!model.canManageStatistics)
             }
@@ -125,7 +127,8 @@ extension DNSEditor {
         }
         DialogSection {
             HStack {
-                Label("查询记录", systemImage: "clock").font(theme.fonts.section)
+                Label { Text("查询记录") } icon: { WaylineSectionIcon.clock }
+                    .font(theme.fonts.section)
                 Spacer()
                 Button(String(localized: "清空记录", table: "DNS"),systemImage:"trash") { model.erase() }.buttonStyle(.waylineGhost).disabled(!model.canManageStatistics || model.currentRecords.isEmpty)
             }

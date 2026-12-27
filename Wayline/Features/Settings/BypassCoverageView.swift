@@ -66,10 +66,11 @@ private struct CoverageSheet: View {
                     Spacer()
                     Text(row.fullyCovered ? String(localized: "完全覆盖", table: "Settings") : String(localized: "部分重叠", table: "Settings")).fixedSize()
                 }
+                .waylineScrollContent(parentInset: theme.metrics.section)
                 .foregroundStyle(selected == row.id && listFocused
                                  ? Color(nsColor: .alternateSelectedControlTextColor) : theme.colors.ink)
             }
-            .waylineNativeList().frame(height: min(listHeight, max(64, CGFloat(coverage.matches.count) * 30 + 16)))
+            .waylineNativeList(parentInset: theme.metrics.section).frame(height: min(listHeight, max(64, CGFloat(coverage.matches.count) * 30 + 16)))
             .focused($listFocused)
             .accessibilityLabel(String(localized: "绕过地址及覆盖情况", table: "Settings"))
             .onAppear { selected = coverage.matches.first?.id }
@@ -82,8 +83,9 @@ private struct CoverageSheet: View {
                         .buttonStyle(.waylineGhost).controlSize(.small)
                         .accessibilityLabel(String(localized: "定位排除网段 ", table: "Settings") + address)
                 }
+                .waylineScrollContent(parentInset: theme.metrics.section)
             }
-            .waylineNativeList().frame(height: min(listHeight, max(54, CGFloat(addresses.count) * 30 + 16)))
+            .waylineNativeList(parentInset: theme.metrics.section).frame(height: min(listHeight, max(54, CGFloat(addresses.count) * 30 + 16)))
             .accessibilityLabel(String(localized: "对应的 TUN 排除网段", table: "Settings"))
         }
     }

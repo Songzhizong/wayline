@@ -936,7 +936,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TCP connection to keep alive"
+            "value" : "TCP Keepalive"
           }
         },
         "zh-Hans" : {
@@ -1028,23 +1028,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TUN 模式 · 高级设置"
-          }
-        }
-      }
-    },
-    "TUN 自动检测与内核固定出口网卡 %@ 同时启用，请确认出口选择。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN automatic detection and kernel fixed outbound network interface %@ are enabled at the same time. Please confirm the outbound selection."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TUN 自动检测与内核固定出口网卡 %@ 同时启用，请确认出口选择。"
           }
         }
       }
@@ -1948,23 +1931,6 @@
         }
       }
     },
-    "使用当前填写的地址和超时时间，无需先保存。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Test with the current URL and timeout without saving."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用当前填写的地址和超时时间，无需先保存。"
-          }
-        }
-      }
-    },
     "使用系统代理" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2370,23 +2336,6 @@
         }
       }
     },
-    "全局客户端指纹" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Global client fingerprint"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全局客户端指纹"
-          }
-        }
-      }
-    },
     "全局设置、DNS 和 Hosts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2604,23 +2553,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭认证并保存"
-          }
-        }
-      }
-    },
-    "关闭进程查找后，依赖进程名称或路径的应用规则可能无法匹配。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After closing the process lookup, the application rules that depend on the process name or path may not match."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭进程查找后，依赖进程名称或路径的应用规则可能无法匹配。"
           }
         }
       }
@@ -2971,7 +2903,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refresh the network interface"
+            "value" : "Refresh Interfaces"
           }
         },
         "zh-Hans" : {
@@ -3566,7 +3498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speed test after start-up"
+            "value" : "Test after startup"
           }
         },
         "zh-Hans" : {
@@ -3696,36 +3628,104 @@
         }
       }
     },
-    "启用域名嗅探" : {
+    "不从流量中识别域名。域名规则仍可使用代理请求或 DNS 提供的域名。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable domain name sniffing"
+            "value" : "No traffic sniffing. Domain rules can still use names from proxy requests or DNS."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用域名嗅探"
+            "value" : "不从流量中识别域名。域名规则仍可使用代理请求或 DNS 提供的域名。"
           }
         }
       }
     },
-    "启用域名嗅探后可设置%@。" : {
+    "自定义" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After enabling domain name sniffing, you can set %@."
+            "value" : "Custom"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用域名嗅探后可设置%@。"
+            "value" : "自定义"
+          }
+        }
+      }
+    },
+    "关闭" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        }
+      }
+    },
+    "自动" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        }
+      }
+    },
+    "嗅探模式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sniffing mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嗅探模式"
+          }
+        }
+      }
+    },
+    "将嗅探模式设为「自定义」后可设置%@。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set sniffing mode to Custom to configure %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将嗅探模式设为「自定义」后可设置%@。"
           }
         }
       }
@@ -3753,7 +3753,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable connection protection"
+            "value" : "Enable TCP keepalive"
           }
         },
         "zh-Hans" : {
@@ -3917,19 +3917,19 @@
         }
       }
     },
-    "域名嗅探用于识别分流目标。" : {
+    "自动识别常用网页端口的域名，用于分流。跳过本机回环连接，不改写目标地址。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Domain name sniffing is used to identify routing targets."
+            "value" : "Identifies domains on common web ports for routing. Skips loopback connections and keeps the original destination."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "域名嗅探用于识别分流目标。"
+            "value" : "自动识别常用网页端口的域名，用于分流。跳过本机回环连接，不改写目标地址。"
           }
         }
       }
@@ -4161,7 +4161,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entire process"
+            "value" : "Always"
           }
         },
         "zh-Hans" : {
@@ -4483,7 +4483,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Timed speed measurement"
+            "value" : "Test periodically"
           }
         },
         "zh-Hans" : {
@@ -5664,23 +5664,6 @@
         }
       }
     },
-    "当前仅保存连接参数，尚未应用到实际代理连接。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "currently, only the connection parameters are saved and have not been applied to the actual proxy connection."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前仅保存连接参数，尚未应用到实际代理连接。"
-          }
-        }
-      }
-    },
     "当前仅支持本地代理。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6632,23 +6615,6 @@
         }
       }
     },
-    "指定出口网卡前，请确认它在当前网络下可用。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Before specifying the outbound network interface, please confirm that it is available under the current network."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指定出口网卡前，请确认它在当前网络下可用。"
-          }
-        }
-      }
-    },
     "指定进入 TUN 的范围。进入后先匹配个人规则。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6706,7 +6672,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detection interval"
+            "value" : "Probe interval"
           }
         },
         "zh-Hans" : {
@@ -9380,19 +9346,19 @@
         }
       }
     },
-    "每行一个域名，支持 *.example.org 和 +.example.org。关闭嗅探仍会保留列表。" : {
+    "每行一个域名，支持 *.example.org 和 +.example.org。切换模式会保留自定义设置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One domain name per line, supporting *.example.org and +.example.org. Turning off the sniffing will still keep the list."
+            "value" : "Enter one domain per line. Both *.example.org and +.example.org are supported. Switching modes keeps your custom settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每行一个域名，支持 *.example.org 和 +.example.org。关闭嗅探仍会保留列表。"
+            "value" : "每行一个域名，支持 *.example.org 和 +.example.org。切换模式会保留自定义设置。"
           }
         }
       }
@@ -10149,7 +10115,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Free time"
+            "value" : "Idle time"
           }
         },
         "zh-Hans" : {
@@ -10690,7 +10656,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Re-measure the speed after the network changes"
+            "value" : "Retest when the network changes"
           }
         },
         "zh-Hans" : {
@@ -10792,30 +10758,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatic speed measurement"
+            "value" : "Automatic latency tests"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动测速"
-          }
-        }
-      }
-    },
-    "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic tests run only while the core is running and leave group health checks unchanged."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。"
           }
         }
       }
@@ -12098,7 +12047,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Process search mode"
+            "value" : "Process lookup mode"
           }
         },
         "zh-Hans" : {
@@ -12472,7 +12421,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restart the local proxy"
+            "value" : "Restart Local Proxy"
           }
         },
         "zh-Hans" : {
@@ -12828,7 +12777,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "By default, the process of always trying to identify the new connection. When selecting automatic, the process is only found when the routing rule needs it."
+            "value" : "By default, Wayline looks up the process for each new connection. Automatic mode only does so when routing rules require it."
           }
         },
         "zh-Hans" : {
@@ -12992,19 +12941,223 @@
         }
       }
     },
-    "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。" : {
+    "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，域名嗅探遵循内核设置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Basic TUN captures IPv4 and IPv6 by default. Disabling IPv6 in the core leaves IPv6 traffic outside TUN. More specific VPN routes may take precedence. It temporarily registers system DNS and leaves saved network service settings intact. Port 53 queries entering TUN use session DNS. Domain sniffing is enabled on common web ports."
+            "value" : "Basic TUN captures IPv4 and IPv6 by default. Disabling IPv6 in the core leaves IPv6 traffic outside TUN. More specific VPN routes may take precedence. It temporarily registers system DNS and leaves saved network service settings intact. Port 53 queries entering TUN use session DNS. Domain sniffing follows the core settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，常用网页端口启用域名嗅探。"
+            "value" : "基础 TUN 默认接管 IPv4 和 IPv6。关闭内核 IPv6 后，IPv6 流量不经过 TUN。其他 VPN 的更具体路由可能优先。运行时临时登记系统 DNS，不改写网络服务中保存的 DNS 设置。进入 TUN 的 53 端口查询使用会话 DNS，域名嗅探遵循内核设置。"
+          }
+        }
+      }
+    },
+    "已固定出口网卡 %@。启动 TUN 前，请将出口网卡改为「自动选择」。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The outbound interface is set to %@. Switch to automatic selection before starting TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已固定出口网卡 %@。启动 TUN 前，请将出口网卡改为「自动选择」。"
+          }
+        }
+      }
+    },
+    "TUN 仅支持自动选择出口网卡。更改网卡前请先停止 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN requires automatic interface selection. Stop TUN before changing the interface."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TUN 仅支持自动选择出口网卡。更改网卡前请先停止 TUN。"
+          }
+        }
+      }
+    },
+    "默认客户端指纹" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default client fingerprint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认客户端指纹"
+          }
+        }
+      }
+    },
+    "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to supported TLS nodes. A fingerprint set on the node takes precedence."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。"
+          }
+        }
+      }
+    },
+    "个人规则「%@」需要进程查找。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The personal rule “%@” requires process lookup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人规则「%@」需要进程查找。"
+          }
+        }
+      }
+    },
+    "当前配置的分流规则需要进程查找。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routing rules in the current profile require process lookup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前配置的分流规则需要进程查找。"
+          }
+        }
+      }
+    },
+    "若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If active rules or rule sets require process lookup, turning it off prevents startup or applying changes. A running proxy may keep using the previous configuration."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。"
+          }
+        }
+      }
+    },
+    "停止本地代理会同时关闭系统代理和 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping the local proxy also turns off the system proxy and TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止本地代理会同时关闭系统代理和 TUN。"
+          }
+        }
+      }
+    },
+    "停止本地代理会同时关闭系统代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping the local proxy also turns off the system proxy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止本地代理会同时关闭系统代理。"
+          }
+        }
+      }
+    },
+    "停止本地代理会同时关闭 TUN。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping the local proxy also turns off TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止本地代理会同时关闭 TUN。"
+          }
+        }
+      }
+    },
+    "可直接试测当前地址和超时，无需保存。个人代理和代理链优先使用各自的测速设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test the address and timeout without saving. Personal proxies and chains use their own test settings when specified."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可直接试测当前地址和超时，无需保存。个人代理和代理链优先使用各自的测速设置。"
+          }
+        }
+      }
+    },
+    "本地代理运行时按所选范围自动测速。策略组健康检查独立运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic tests use the selected scope while the local proxy is running. Group health checks run independently."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地代理运行时按所选范围自动测速。策略组健康检查独立运行。"
           }
         }
       }

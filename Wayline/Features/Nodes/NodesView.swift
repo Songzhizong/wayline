@@ -11,16 +11,16 @@ struct NodesView: View {
     let group: ProxyGroup
     let browse: (String) -> Void
     var personalCommands: AnyView?
+    var backToGroups: (() -> Void)?
+    @FocusState private var searchFocused: Bool
     @ViewState private var filter = MemberFilter()
     @ViewState private var status: NodesViewModel.MeasurementStatus?
     @ViewState private var detail: ProxyMember?
     @ViewState private var locateSelection = false
     @ViewState private var filteredRows: FilteredRows?
-    @ViewState private var message: String?
+    @Environment(\.waylineNotify) private var notify
 
     private var list: Bool { model.settings.state.proxyListLayout == true }
-    private var favorite: Bool { snapshot.favorites.contains { $0.id == group.id } }
-
     private var speed: KernelSettings.SpeedTest { model.settings.settings.kernel.speedTest }
 
     private struct FilterRequest: Equatable, Sendable {
@@ -79,10 +79,6 @@ struct NodesView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(choice, hidden: hidden, loading: loading).padding([.top, .horizontal], theme.metrics.large)
                 tools(members, count: count, loading: loading).padding(theme.metrics.large)
-                if let message {
-                    WaylineNotice(message, kind: .error).dismissible { self.message = nil }
-                        .padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.small)
-                }
                 MemberMeasurements(nodes: model.nodes, members: result?.scope ?? group.displayMembers, speed: speed,
                                    measure: measure, controls: .init(status: $status, order: $filter.order))
                     .padding(.horizontal, theme.metrics.large)
@@ -100,7 +96,6 @@ struct NodesView: View {
             .onChange(of: group.id) {
                 filter = MemberFilter()
                 status = nil
-                message = nil
                 detail = nil
                 locateSelection = false
                 if let first = group.displayMembers.first { proxy.scrollTo(first.id, anchor: .top) }
@@ -110,6 +105,10 @@ struct NodesView: View {
                 if let choice { proxy.scrollTo(choice.id, anchor: .center) }
                 locateSelection = false
             }
+        }
+        .background {
+            Button(String(localized: "搜索成员", table: "Nodes")) { searchFocused = true }
+                .keyboardShortcut("f").hidden().accessibilityHidden(true)
         }
         .task(id: request) {
             guard let request else { filteredRows = nil; return }
@@ -139,7 +138,7 @@ struct NodesView: View {
             }
             WaylineScrollView {
                 LazyVGrid(columns: [list ? GridItem(.flexible()) :
-                    GridItem(.adaptive(minimum: 218), spacing: 10)], spacing: list ? 0 : 10) {
+                    GridItem(.adaptive(minimum: 218), spacing: theme.metrics.small)], spacing: list ? 0 : theme.metrics.small) {
                     ForEach(members) { member in
                         MemberCell(identity: MemberIdentity(member, personal: model.personal),
                                    added: group.addedIDs.contains(member.id), showSource: group.duplicateNames.contains(member.name),
@@ -177,10 +176,16 @@ struct NodesView: View {
 
     private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool) -> some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: group.name).font(theme.fonts.sheetTitle).help(group.name)
+            if let backToGroups {
+                let title = String(localized: "返回策略组列表", table: "Proxies")
+                Button(title, systemImage: "chevron.left", action: backToGroups)
+                    .labelStyle(.iconOnly).buttonStyle(.waylineIcon)
+                    .keyboardShortcut("[", modifiers: .command).help(title)
+            }
+            VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                Text(verbatim: group.name).font(theme.fonts.contentTitle).help(group.name)
                 let info = Text("\(group.mode.localizedTitle) · \(group.members.count) 个成员", tableName: "Nodes")
-                    .font(theme.fonts.body).foregroundStyle(theme.colors.muted)
+                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 if let choice {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 14) {
@@ -196,18 +201,15 @@ struct NodesView: View {
                 } else { info }
             }.lineLimit(1)
             Spacer()
-            Button {
-                model.toggleFavorite(group.id, using: snapshot)
-            } label: {
-                Image(systemName: favorite ? "star.fill" : "star")
-                    .foregroundStyle(favorite ? theme.colors.warning : theme.colors.muted)
-            }.buttonStyle(.waylineIcon).controlSize(.large)
-            .accessibilityLabel(favorite ? String(localized: "取消收藏") : String(localized: "收藏策略组", table: "Nodes"))
-                .help(favorite ? String(localized: "取消收藏") : String(localized: "收藏策略组", table: "Nodes"))
+            if group.mode == .select {
+                RecentMembersButton(model: model, group: group, snapshot: snapshot)
+                    .id(group.id)
+            }
             Menu {
-                personalCommands
-                FavoriteCommands(model: model, data: snapshot, group: group)
-                Divider()
+                if let personalCommands {
+                    personalCommands
+                    Divider()
+                }
                 Button("清除筛选") { clearFilters(); filter.order = .original }
             } label: {
                 Image(systemName: "ellipsis")
@@ -233,7 +235,7 @@ struct NodesView: View {
                     .foregroundStyle(theme.colors.accent).fixedSize()
             }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain).font(theme.fonts.body)
+        .buttonStyle(.plain).font(theme.fonts.compactBody)
         .help(hidden ? String(localized: "清除筛选并定位当前选择", table: "Nodes") : String(localized: "定位当前选择", table: "Nodes"))
         .accessibilityHint(hidden ? String(localized: "清除筛选并定位当前选择", table: "Nodes") : String(localized: "定位当前选择", table: "Nodes"))
     }
@@ -247,7 +249,8 @@ struct NodesView: View {
 
     private func tools(_ members: [ProxyMember], count: Int, loading: Bool) -> some View {
         WaylineFilterBar {
-            WaylineSearchField(title: String(localized: "搜索成员", table: "Nodes"), query: $filter.query).waylineFilterSearch()
+            WaylineSearchField(title: String(localized: "搜索成员", table: "Nodes"), query: $filter.query, focus: $searchFocused)
+                .waylineFilterSearch()
             actions(members, count: count, loading: loading)
         }
     }
@@ -285,11 +288,10 @@ struct NodesView: View {
 
     private func measure(_ nodes: [ProxyNode]) {
         guard !model.nodes.measuring else { return }
-        message = nil
         Task {
             do {
                 _ = try await model.nodes.measure(nodes, concurrency: speed.concurrency)
-            } catch is CancellationError {} catch { message = String(localized: "测速未完成，请检查运行状态和节点是否已加载。") }
+            } catch is CancellationError {} catch { notify(String(localized: "测速未完成，请检查运行状态和节点是否已加载。"), .error) }
         }
     }
 }

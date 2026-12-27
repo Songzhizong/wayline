@@ -76,10 +76,11 @@ private struct FilterLayout: Layout {
 }
 
 struct WaylineClearFilters: View {
+    var help: LocalizedStringKey = "清除搜索和筛选"
     let reset: () -> Void
 
     var body: some View {
         Button("清除筛选", systemImage: "xmark.circle", action: reset)
-            .buttonStyle(.waylineIcon).controlSize(.regular).help("清除搜索和筛选")
+            .buttonStyle(.waylineIcon).controlSize(.regular).help(help)
     }
 }

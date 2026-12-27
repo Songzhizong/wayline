@@ -15,11 +15,15 @@ struct SubscriptionUsageRing: View {
     @Environment(\.wayline) private var theme
     let usage: Subscription.Usage
     let diameter: CGFloat
+    var showsUsedLabel = true
 
     var body: some View {
         let ratio = usage.used / usage.total
         let large = diameter >= 70
-        let stroke: CGFloat = large ? 8 : 4
+        let stroke: CGFloat = large ? 8 : showsUsedLabel ? 4 : 6
+        let font = showsUsedLabel
+            ? (large ? theme.fonts.cardTitle : theme.fonts.caption.bold())
+            : (large ? theme.fonts.contentTitle : theme.fonts.cardTitle)
         let tint = ratio >= 1 ? theme.colors.error : ratio >= 0.9 ? theme.colors.warning : theme.colors.accent
         let percent = ratio.formatted(.percent.precision(.fractionLength(0)))
         ZStack {
@@ -30,8 +34,8 @@ struct SubscriptionUsageRing: View {
                     .rotationEffect(.degrees(-90))
             }
             VStack(spacing: 2) {
-                Text(percent).font(diameter >= 100 ? theme.fonts.itemTitle : large ? theme.fonts.cardTitle : theme.fonts.caption.bold())
-                if large { Text("已用", tableName: "Subscriptions").font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
+                Text(percent).font(font)
+                if large && showsUsedLabel { Text("已用", tableName: "Subscriptions").font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
             }.lineLimit(1).minimumScaleFactor(0.6).padding(stroke)
         }
         .frame(width: diameter, height: diameter).padding(stroke / 2 + 1)
@@ -67,22 +71,10 @@ extension Subscription {
 }
 
 struct ActiveProfileBadge: View {
-    @Environment(\.wayline) private var theme
-
     var body: some View {
-        let metrics = theme.metrics.badge.regular
-        HStack(spacing: metrics.gap) {
-            Image(systemName: "checkmark").accessibilityHidden(true)
-            Text("使用中")
-        }
-        .font(theme.fonts.compactBody.weight(.semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, theme.metrics.medium)
-        .frame(minHeight: metrics.height)
-        .background(theme.colors.action, in: Capsule())
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isSelected)
+        WaylineStatusBadge(.init(String(localized: "使用中"), .info), marker: .icon("checkmark"))
+            .fixedSize()
+            .accessibilityAddTraits(.isSelected)
     }
 }
 

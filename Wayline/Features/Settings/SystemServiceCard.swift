@@ -128,7 +128,7 @@ struct SystemServiceCard: View {
                         HStack { Spacer(); controls(state) }
                     }
                 }
-                if let warning = capture?.warning, state.tone != .progress,
+                if let warning = capture?.warning, capture?.replacement == nil, state.tone != .progress,
                    warning != state.summary, capture?.lastFailure != .publication, capture?.lastFailure != .recovery {
                     WaylineNotice(warning, kind: state.tone == .error ? .error : .warning)
                 }
@@ -180,7 +180,7 @@ struct SystemServiceCard: View {
 
     private func info(_ state: ServiceCardStatus) -> some View {
         HStack(spacing: theme.metrics.cardGap) {
-            Image(systemName: "gearshape.2.fill").font(theme.fonts.itemTitle)
+            Image(systemName: "gearshape.2.fill").font(theme.fonts.featureSymbol)
                 .foregroundStyle(theme.colors.accent)
                 .frame(width: 46, height: 46)
                 .background(theme.materials.accentWash, in: RoundedRectangle(cornerRadius: theme.metrics.groupRadius))

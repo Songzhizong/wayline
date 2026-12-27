@@ -10,56 +10,45 @@ extension ServerRegion {
         }
     }
 
-    // NSImage(named:) is shared with the large SwiftUI icons. Resize only a copy.
-    @MainActor var menuImage: NSImage? {
-        if case .country(let code) = self, let flag = ExitFlag.image(for: code)?.copy() as? NSImage {
-            flag.size = NSSize(width: 15, height: 15)
-            flag.accessibilityDescription = regionLabel
-            return flag
+    @MainActor private static let localImage = artwork("RegionLocal", fallback: "network")
+    @MainActor private static let unknownImage = artwork("RegionUnknown", fallback: "globe")
+
+    @MainActor private static func artwork(_ name: String, fallback: String) -> NSImage? {
+        Bundle.main.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+            ?? NSImage(systemSymbolName: fallback, accessibilityDescription: nil)
+    }
+
+    @MainActor var regionImage: NSImage? {
+        switch self {
+        case .country(let code): ExitFlag.image(for: code) ?? Self.unknownImage
+        case .local: Self.localImage
+        case .unknown: Self.unknownImage
         }
-        return NSImage(systemSymbolName: self == .local ? "network" : "globe", accessibilityDescription: regionLabel)
+    }
+
+    // Resize only the menu copy. SwiftUI shares the original artwork across sizes.
+    @MainActor var menuImage: NSImage? {
+        guard let image = regionImage?.copy() as? NSImage else { return nil }
+        image.size = NSSize(width: 15, height: 15)
+        image.accessibilityDescription = regionLabel
+        return image
     }
 }
 
 struct ServerRegionIcon: View {
-    @Environment(\.wayline) private var theme
     let region: ServerRegion
     let size: CGFloat
 
     var body: some View {
         Group {
-            if case .country(let code) = region, ExitFlag.image(for: code) != nil {
+            if case .country(let code) = region {
                 ExitFlag(country: code, size: size)
-            } else {
-                Circle().fill(region == .local ? theme.colors.accent : theme.colors.muted.opacity(0.78))
-                    .overlay {
-                        if region == .local {
-                            LocalNetworkGlyph().stroke(.white, style: StrokeStyle(lineWidth: max(1, size / 24),
-                                lineCap: .round, lineJoin: .round)).padding(size * 0.21)
-                        } else {
-                            Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(.white).padding(size * 0.16)
-                        }
-                    }
+            } else if let image = region.regionImage {
+                Image(nsImage: image).renderingMode(.original).resizable()
+                    .interpolation(.high).scaledToFit()
             }
         }
         .frame(width: size, height: size)
         .accessibilityElement(children: .ignore).accessibilityLabel(region.regionLabel).help(region.regionLabel)
-    }
-}
-
-private struct LocalNetworkGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        for (x, y) in [(7, 0), (0, 14), (14, 14)] {
-            path.addRoundedRect(in: CGRect(x: x, y: y, width: 6, height: 6),
-                                cornerSize: CGSize(width: 1, height: 1))
-        }
-        path.move(to: CGPoint(x: 10, y: 6))
-        path.addLine(to: CGPoint(x: 10, y: 10))
-        path.move(to: CGPoint(x: 3, y: 14))
-        path.addLine(to: CGPoint(x: 3, y: 10))
-        path.addLine(to: CGPoint(x: 17, y: 10))
-        path.addLine(to: CGPoint(x: 17, y: 14))
-        return path.applying(CGAffineTransform(scaleX: rect.width / 20, y: rect.height / 20))
     }
 }

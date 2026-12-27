@@ -10,22 +10,30 @@ struct WaylineTheme: Sendable {
     }
 
     struct Typography: Sendable {
-        var pageTitle = Font.system(size: 28, weight: .bold)
-        var dialogTitle = Font.system(size: 22, weight: .semibold)
-        var dialogSymbol = Font.system(size: 24, weight: .semibold)
+        var largeMetric = Font.system(size: 28, weight: .bold)
+        var metric = Font.system(size: 22, weight: .bold)
+        var settingSymbol = Font.system(size: 16, weight: .medium)
+        var featureSymbol = Font.system(size: 22, weight: .medium)
+        var dialogTitle = Font.system(size: 18, weight: .semibold)
+        var dialogSymbol = Font.system(size: 21, weight: .medium)
         var sheetTitle = Font.system(size: 24, weight: .bold)
         var itemTitle = Font.system(size: 22, weight: .bold)
-        var cardTitle = Font.system(size: 18, weight: .semibold)
-        var section = Font.system(size: 16, weight: .semibold)
-        var label = Font.system(size: 15, weight: .semibold)
-        var inputSize: CGFloat = 15
+        var contentTitle = Font.system(size: 18, weight: .semibold)
+        var mediumCardTitle = Font.system(size: 15, weight: .semibold)
+        var cardTitle = Font.system(size: 16, weight: .semibold)
+        var section = Font.system(size: 14, weight: .semibold)
+        var secondaryNavigation = Font.system(size: 13, weight: .medium)
+        var navigation = Font.system(size: 14, weight: .medium)
+        var navigationSymbol = Font.system(size: 13, weight: .medium)
+        var label = Font.system(size: 14, weight: .medium)
+        var inputSize: CGFloat = 13
         var input: Font { .system(size: inputSize) }
-        var button = Font.system(size: 15, weight: .medium)
+        var button = Font.system(size: 13, weight: .medium)
         var body = Font.system(size: 14)
         var compactBody = Font.system(size: 13)
-        var formLabel = Font.system(size: 15, weight: .medium)
+        var formLabel = Font.system(size: 13)
         var settingStatus = Font.system(size: 13, weight: .medium)
-        var fieldIcon = Font.system(size: 17)
+        var fieldIcon = Font.system(size: 14)
         var rowIcon = Font.system(size: 20)
         var caption = Font.system(size: 12)
         var welcome = Font.system(size: 37, weight: .bold)
@@ -33,7 +41,7 @@ struct WaylineTheme: Sendable {
     }
 
     struct ButtonMetrics {
-        let height, inset, gap, radius, symbol: CGFloat
+        let height, inset, ghostInset, gap, radius, symbol: CGFloat
         let font: Font
     }
 
@@ -42,9 +50,11 @@ struct WaylineTheme: Sendable {
         var badge = BadgeMetrics()
         var feedback = FeedbackMetrics()
         var small: CGFloat = 8, medium: CGFloat = 12, large: CGFloat = 16, section: CGFloat = 24
-        var cardGap: CGFloat = 14, cardInset: CGFloat = 19, cardVertical: CGFloat = 14
+        var cardGap: CGFloat = 12, cardInset: CGFloat = 16, cardVertical: CGFloat = 12
+        var cardContentGap: CGFloat = 10, titleGap: CGFloat = 4
+        var detailIcon: CGFloat = 40
         var smallSheet: CGFloat = 400, sheetWidth: CGFloat = 510, largeSheet: CGFloat = 640, editorSheet: CGFloat = 800
-        var dialogIcon: CGFloat = 44, sheetIcon: CGFloat = 48, sheetLimit: CGFloat = 740
+        var dialogIcon: CGFloat = 28, sheetIcon: CGFloat = 36, sheetLimit: CGFloat = 740
         var dialogErrorLimit: CGFloat = 88
         var workspaceWidth: CGFloat = 860, workspaceHeight: CGFloat = 660
 
@@ -54,27 +64,30 @@ struct WaylineTheme: Sendable {
         }
 
         var fragmentHeight: CGFloat = 300
-        var cardRadius: CGFloat = 16, groupRadius: CGFloat = 12, fieldRadius: CGFloat = 10
-        var buttonRadius: CGFloat = 9, iconRadius: CGFloat = 6
-        var fieldHeight: CGFloat = 36, rowHeight: CGFloat = 50
-        var detailedRowHeight: CGFloat = 64, settingDetailGap: CGFloat = 4
+        var cardRadius: CGFloat = 12, groupRadius: CGFloat = 9, fieldRadius: CGFloat = 6
+        var buttonRadius: CGFloat = 6, iconRadius: CGFloat = 5
+        var navigationIcon: CGFloat = 20, compactIcon: CGFloat = 18, sectionIcon: CGFloat = 22
+        var fieldRingWidth: CGFloat = 3
+        var fieldHeight: CGFloat = 30, segmentHeight: CGFloat = 26, rowHeight: CGFloat = 50
+        var settingDetailGap: CGFloat = 4
         var shortControlWidth: CGFloat = 140, standardControlWidth: CGFloat = 190, wideControlWidth: CGFloat = 240
-        var formLabelGap: CGFloat = 6, formRowGap: CGFloat = 14
-        var fieldInset: CGFloat = 14, compactFieldInset: CGFloat = 12, shortNumberWidth: CGFloat = 88
+        var formLabelGap: CGFloat = 5, formRowGap: CGFloat = 10
+        var fieldInset: CGFloat = 10, compactFieldInset: CGFloat = 8, fieldActionGap: CGFloat = 4
+        var shortNumberWidth: CGFloat = 88
         var welcomeRadius: CGFloat = 21
-        var primaryHeight: CGFloat = 36, secondaryHeight: CGFloat = 34
+        var secondaryHeight: CGFloat = 28
 
         func button(_ size: ControlSize, fonts: Typography) -> ButtonMetrics {
             switch size {
             case .large, .extraLarge:
-                ButtonMetrics(height: primaryHeight, inset: large, gap: 6, radius: buttonRadius,
-                              symbol: 16, font: fonts.button)
+                ButtonMetrics(height: secondaryHeight, inset: large, ghostInset: 10, gap: 6, radius: buttonRadius,
+                              symbol: 14, font: fonts.button)
             case .regular:
-                ButtonMetrics(height: secondaryHeight, inset: medium, gap: 6, radius: buttonRadius,
-                              symbol: 15, font: fonts.body.weight(.medium))
+                ButtonMetrics(height: secondaryHeight, inset: medium, ghostInset: 10, gap: 6, radius: buttonRadius,
+                              symbol: 14, font: fonts.button)
             default:
-                ButtonMetrics(height: 28, inset: 10, gap: 4, radius: 7,
-                              symbol: 14, font: fonts.compactBody.weight(.medium))
+                ButtonMetrics(height: 24, inset: 9, ghostInset: 8, gap: 4, radius: 5,
+                              symbol: 13, font: fonts.caption.weight(.medium))
             }
         }
     }

@@ -22,9 +22,9 @@ struct KernelSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 14) {
+            VStack(spacing: theme.metrics.medium) {
                 HStack {
-                    Text("内核设置").font(theme.fonts.pageTitle)
+                    Text("内核设置").font(theme.fonts.contentTitle)
                     Spacer()
                     SettingsDefaultsButton(
                         field: .kernelDefaults, isDefault: editor.isDefault,
@@ -36,7 +36,7 @@ struct KernelSettingsView: View {
                     }
                 }
                 WaylineSegments(title: String(localized: "内核分类", table: "Settings"), values: KernelSection.allCases, selection: $section) { $0.localizedTitle }
-            }.padding(.horizontal, 20).padding(.top, 20)
+            }.padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.large)
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
                     switch section {
@@ -46,7 +46,7 @@ struct KernelSettingsView: View {
                     case .geography: geography
                     case .management: management
                     }
-                }.padding(20)
+                }.padding(theme.metrics.large)
             }.id(section)
             if feedback.presentation.changed.contains(.core) || feedback.presentation.changed.count > 1 { actions }
         }
@@ -58,6 +58,7 @@ struct KernelSettingsView: View {
         .onChange(of: editor.draft.speedTest.automatic) { _, enabled in
             if !enabled && focusedStep == .testInterval { focusedStep = nil }
         }
+        .onChange(of: editor.draft.speedTest) { result = "" }
         .onChange(of: editor.store.settings.kernel) { focusedStep = nil }
         .onChange(of: location, initial: true) { _, destination in
             guard let destination, let match = KernelSection(rawValue: destination.item.group) else { return }
@@ -152,7 +153,7 @@ struct KernelSettingsView: View {
 
     private var connection: some View {
         Group {
-            WaylineSettingsSection(String(localized: "连接行为", table: "Settings"), symbol: "network") {
+            WaylineSettingsSection(String(localized: "连接行为", table: "Settings"), icon: SettingsIcon.network) {
                 toggle(String(localized: "启用 IPv6", table: "Settings"), $editor.draft.ipv6).setting(.connection)
                 InlineCheck(.ipv6, page: .core, link: .ipv6)
                 toggle(String(localized: "TCP 并发连接", table: "Settings"), $editor.draft.tcpConcurrent).setting(.tcp)
@@ -160,52 +161,79 @@ struct KernelSettingsView: View {
                 Divider()
                 picker(String(localized: "出口网卡"), $editor.draft.interfaceName, interfaces).setting(.interface)
                 HStack {
-                    note(String(localized: "指定出口网卡前，请确认它在当前网络下可用。", table: "Settings"))
+                    note(String(localized: "TUN 仅支持自动选择出口网卡。更改网卡前请先停止 TUN。", table: "Settings"))
                     Spacer()
                     Button(String(localized: "刷新网卡", table: "Settings"), systemImage: "arrow.clockwise") { editor.refresh() }
                         .buttonStyle(.waylineSecondary).controlSize(.regular)
-                }
+                }.padding(.vertical, theme.metrics.small)
                 InlineCheck(.interface, page: .core)
                 InlineCheck(.detection, page: .core, link: .routing)
-                picker(String(localized: "全局客户端指纹", table: "Settings"), $editor.draft.fingerprint, KernelSettings.Fingerprint.allCases.map {
+                picker(String(localized: "默认客户端指纹", table: "Settings"), $editor.draft.fingerprint, KernelSettings.Fingerprint.allCases.map {
                     ($0, $0 == .automatic ? String(localized: "内核默认") : $0.rawValue)
                 }).setting(.fingerprint)
+                note(String(localized: "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。", table: "Settings"))
+                    .padding(.top, theme.metrics.small)
             }
-            WaylineSettingsSection(String(localized: "TCP 连接保活", table: "Settings"), symbol: "waveform.path.ecg") {
+            WaylineSettingsSection(String(localized: "TCP 连接保活", table: "Settings"), icon: SettingsIcon.keepAlive) {
                 toggle(String(localized: "启用连接保活", table: "Settings"), $editor.draft.keepAlive).setting(.keepAlive)
                 timing(.idle, String(localized: "秒"))
                 timing(.interval, String(localized: "秒"))
             }
-            note(String(localized: "当前仅保存连接参数，尚未应用到实际代理连接。", table: "Settings"))
         }
+    }
+
+    private var processConflict: String? {
+        guard editor.draft.processMode == .off else { return nil }
+        var issues = [String]()
+        if let rule = model.rulePlan.personal.first(where: { !$0.applications.isEmpty }) {
+            issues.append(String(localized: "个人规则「\(rule.name)」需要进程查找。", table: "Settings"))
+        }
+        if model.effective?.rules?.requiresProcess == true {
+            issues.append(String(localized: "当前配置的分流规则需要进程查找。", table: "Settings"))
+        }
+        return issues.isEmpty ? nil : issues.joined(separator: "\n")
     }
 
     private var identification: some View {
         Group {
-            WaylineSettingsSection(String(localized: "进程识别", table: "Settings"), symbol: "app.connected.to.app.below.fill") {
+            WaylineSettingsSection(String(localized: "进程识别", table: "Settings"), icon: SettingsIcon.process) {
                 picker(String(localized: "进程查找模式", table: "Settings"), $editor.draft.processMode,
-                       [(.strict, String(localized: "自动（按需）", table: "Settings")), (.always, String(localized: "始终", table: "Settings")), (.off, String(localized: "关闭"))]).setting(.process)
-                note(String(localized: "默认始终尝试识别新连接的进程。选择自动时，仅在分流规则需要时查找进程。", table: "Settings"))
+                       [(.strict, String(localized: "自动（按需）", table: "Settings")), (.always, String(localized: "始终", table: "Settings")), (.off, String(localized: "关闭", table: "Settings"))]).setting(.process)
+                    .padding(.bottom, theme.metrics.small)
                 if editor.draft.processMode == .off {
-                    Text("关闭进程查找后，依赖进程名称或路径的应用规则可能无法匹配。", tableName: "Settings")
+                    if let processConflict {
+                        Text(processConflict).foregroundStyle(theme.colors.error).fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, theme.metrics.small)
+                    }
+                    Text("若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。", tableName: "Settings")
                         .foregroundStyle(theme.colors.warning).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    note(String(localized: "默认始终尝试识别新连接的进程。选择自动时，仅在分流规则需要时查找进程。", table: "Settings"))
                 }
             }
-            WaylineSettingsSection(String(localized: "域名嗅探", table: "Settings"), symbol: "magnifyingglass") {
-                toggle(String(localized: "启用域名嗅探", table: "Settings"), $editor.draft.sniffer.enabled).setting(.sniffer)
-                note(String(localized: "域名嗅探用于识别分流目标。", table: "Settings"))
-                if editor.draft.sniffer.enabled {
+            WaylineSettingsSection(String(localized: "域名嗅探", table: "Settings"), icon: SettingsIcon.sniffing) {
+                picker(String(localized: "嗅探模式", table: "Settings"), $editor.draft.sniffer.mode, [
+                    (.automatic, String(localized: "自动", table: "Settings")),
+                    (.off, String(localized: "关闭", table: "Settings")),
+                    (.custom, String(localized: "自定义", table: "Settings"))
+                ]).setting(.sniffer)
+                switch editor.draft.sniffer.mode {
+                case .automatic:
+                    note(String(localized: "自动识别常用网页端口的域名，用于分流。跳过本机回环连接，不改写目标地址。", table: "Settings"))
+                case .off:
+                    note(String(localized: "不从流量中识别域名。域名规则仍可使用代理请求或 DNS 提供的域名。", table: "Settings"))
+                case .custom:
                     HStack(spacing: 20) {
                         Toggle("HTTP", isOn: $editor.draft.sniffer.http).waylineCheckbox()
                         Toggle("TLS", isOn: $editor.draft.sniffer.tls).waylineCheckbox()
                         Toggle("QUIC", isOn: $editor.draft.sniffer.quic).waylineCheckbox()
                     }.padding(.top, theme.metrics.small).setting(.protocols)
                     toggle(String(localized: "使用嗅探结果覆盖目标地址", table: "Settings"), $editor.draft.sniffer.overrideDestination).setting(.override)
+                    Divider()
+                    note(String(localized: "每行一个域名，支持 *.example.org 和 +.example.org。切换模式会保留自定义设置。", table: "Settings")).padding(.top, theme.metrics.small)
+                    domainList(String(localized: "强制嗅探"), $editor.force).setting(.force)
+                    domainList(String(localized: "跳过嗅探"), $editor.skip).setting(.skip)
                 }
-                Divider()
-                note(String(localized: "每行一个域名，支持 *.example.org 和 +.example.org。关闭嗅探仍会保留列表。", table: "Settings")).padding(.top, theme.metrics.small)
-                domainList(String(localized: "强制嗅探"), $editor.force).setting(.force)
-                domainList(String(localized: "跳过嗅探"), $editor.skip).setting(.skip)
             }
         }
     }
@@ -218,11 +246,11 @@ struct KernelSettingsView: View {
 
     private var testing: some View {
         Group {
-            WaylineSettingsSection(String(localized: "延迟测试", table: "Settings"), symbol: "speedometer") {
+            WaylineSettingsSection(String(localized: "延迟测试", table: "Settings"), icon: SettingsIcon.latency) {
                 WaylineFormField(title: String(localized: "测速地址"), help: String(localized: "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。", table: "Settings")) {
                     WaylineTextField(title: String(localized: "测速地址"), text: $editor.draft.speedTest.url,
                                      prompt: KernelSettings.SpeedTest.defaultURL,
-                                     invalid: feedback.presentation.failure(for: .core)?.field == .url)
+                                     issue: feedback.presentation.failure(for: .core).flatMap { $0.field == .url ? $0.message : nil })
                 }.padding(.top, theme.metrics.medium).setting(.url)
                 step(.timeout, String(localized: "超时时间"), $editor.draft.speedTest.timeout, 1...60, String(localized: "秒")).setting(.timeout)
                 step(.concurrency, String(localized: "并发测速数量"), $editor.draft.speedTest.concurrency, KernelSettings.SpeedTest.concurrencyRange, String(localized: "个", table: "Settings")).setting(.concurrency)
@@ -232,17 +260,17 @@ struct KernelSettingsView: View {
                     Button("测速") { Task { await measure() } }
                         .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(measuring)
                     .disabled(feedback.presentation.rows(for: .core).contains { $0.id == .kernel && $0.level == .error })
-                    note(result.isEmpty ? String(localized: "使用当前填写的地址和超时时间，无需先保存。", table: "Settings") : result)
-                }.setting(.measure)
+                    note(result.isEmpty ? String(localized: "可直接试测当前地址和超时，无需保存。个人代理和代理链优先使用各自的测速设置。", table: "Settings") : result)
+                }.setting(.measure).padding(.top, theme.metrics.small)
             }
-            WaylineSettingsSection(String(localized: "自动测速", table: "Settings"), symbol: "clock") {
+            WaylineSettingsSection(String(localized: "自动测速", table: "Settings"), icon: SettingsIcon.schedule) {
                 toggle(String(localized: "定时测速", table: "Settings"), $editor.draft.speedTest.automatic).setting(.automatic)
                 timing(.testInterval, String(localized: "分钟"))
                 toggle(String(localized: "启动后测速", table: "Settings"), $editor.draft.speedTest.onLaunch).setting(.launch)
                 toggle(String(localized: "网络变化后重新测速", table: "Settings"), $editor.draft.speedTest.onNetworkChange).setting(.network)
-                note(String(localized: "自动测速仅在内核运行时执行，不改变策略组的健康检查设置。", table: "Settings"))
+                note(String(localized: "本地代理运行时按所选范围自动测速。策略组健康检查独立运行。", table: "Settings"))
             }
-            WaylineSettingsSection(String(localized: "延迟颜色阈值", table: "Settings"), symbol: "paintpalette") {
+            WaylineSettingsSection(String(localized: "延迟颜色阈值", table: "Settings"), icon: SettingsIcon.appearance) {
                 step(.fast, String(localized: "低延迟上限"), $editor.draft.speedTest.fastMilliseconds, 1...9999, "ms").setting(.fast)
                 step(.slow, String(localized: "高延迟下限"), $editor.draft.speedTest.slowMilliseconds, 2...10000, "ms").setting(.slow)
                 note(String(localized: "保存后应用于菜单栏、代理和我的代理。低延迟为绿色，中间区间为橙色，高延迟、超时和失败为红色。", table: "Settings"))
@@ -274,7 +302,7 @@ struct KernelSettingsView: View {
         let legacy = [saved.geoIP, saved.geoSite, saved.mmdb, saved.asn].contains { !$0.isEmpty }
         let address = location.map { [.geoIP, .geoSite, .mmdb, .asn].contains($0.field) } ?? false
         return Group {
-            WaylineSettingsSection(String(localized: "GeoIP 国家数据库", table: "Settings"), symbol: "globe.asia.australia.fill", actions: {
+            WaylineSettingsSection(String(localized: "GeoIP 国家数据库", table: "Settings"), icon: SettingsIcon.geoIP, actions: {
                 let state: WaylineStatus = if geo == nil { .init(String(localized: "隔离环境", table: "Settings"), .neutral) }
                     else if geo?.loaded != true { .init(String(localized: "正在读取…", table: "Settings"), .progress) }
                     else if geo?.status != nil { .init(String(localized: "已就绪"), .success) }
@@ -313,7 +341,7 @@ struct KernelSettingsView: View {
                 }.padding(.top, theme.metrics.medium)
             }.task { await geo?.refresh() }
             if legacy || address {
-                WaylineSettingsSection(String(localized: "旧版自定义地址", table: "Settings"), symbol: "link") {
+                WaylineSettingsSection(String(localized: "旧版自定义地址", table: "Settings"), icon: SettingsIcon.address) {
                     database("GeoIP", .geoIP, $editor.draft.geo.geoIP).setting(.geoIP)
                     database("GeoSite", .geoSite, $editor.draft.geo.geoSite).setting(.geoSite)
                     database("MMDB", .mmdb, $editor.draft.geo.mmdb).setting(.mmdb)
@@ -341,7 +369,7 @@ struct KernelSettingsView: View {
     private func database(_ title: String, _ field: SettingID, _ value: Binding<String>) -> some View {
         WaylineSettingsRow(title: title, width: .flexible) {
             WaylineTextField(title: title + String(localized: " 下载地址", table: "Settings"), text: value, prompt: String(localized: "使用默认来源", table: "Settings"), size: .compact,
-                             invalid: feedback.presentation.failure(for: .core)?.field == field)
+                             issue: feedback.presentation.failure(for: .core).flatMap { $0.field == field ? $0.message : nil })
         }
     }
 
@@ -353,8 +381,11 @@ struct KernelSettingsView: View {
 
     private var management: some View {
         Group {
-            WaylineSettingsSection("本地代理", symbol: "cpu") {
+            WaylineSettingsSection("本地代理", icon: SettingsIcon.core) {
                 WaylineSettingsRow(title: String(localized: "运行状态")) { WaylineStatusBadge(model.runtimeStatus, style: .inline, marker: .dot).help(model.statusTitle) }
+                if let message = model.local?.message {
+                    Text(message).foregroundStyle(theme.colors.warning).fixedSize(horizontal: false, vertical: true)
+                }
                 WaylineSettingsRow(title: String(localized: "\(model.core.descriptor.name) 版本", table: "Settings")) { Text(model.local == nil ? String(localized: "模拟") : model.core.descriptor.version) }
                 #if arch(arm64)
                 WaylineSettingsRow(title: String(localized: "应用架构", table: "Settings")) { Text("arm64") }
@@ -375,10 +406,18 @@ struct KernelSettingsView: View {
                     Button(String(localized: "重启本地代理", table: "Settings")) { model.settings.restartPower() }.disabled(!model.running)
                 }.buttonStyle(.waylineSecondary).controlSize(.regular)
                     .padding(.vertical, theme.metrics.small)
-                note(String(localized: "与概览和菜单栏共享运行状态。", table: "Settings"))
+                if model.systemProxyEnabled && model.tunEnabled {
+                    note(String(localized: "停止本地代理会同时关闭系统代理和 TUN。", table: "Settings"))
+                } else if model.systemProxyEnabled {
+                    note(String(localized: "停止本地代理会同时关闭系统代理。", table: "Settings"))
+                } else if model.tunEnabled {
+                    note(String(localized: "停止本地代理会同时关闭 TUN。", table: "Settings"))
+                } else {
+                    note(String(localized: "与概览和菜单栏共享运行状态。", table: "Settings"))
+                }
             }.setting(.engine)
-            WaylineSettingsSection(String(localized: "参数检查", table: "Settings"), symbol: "checkmark.shield", spacing: theme.metrics.medium) {
-                Button(String(localized: "检查当前草稿", table: "Settings")) { checkMessage = editor.issue; check = true }.setting(.check)
+            WaylineSettingsSection(String(localized: "参数检查", table: "Settings"), icon: SettingsIcon.validation, spacing: theme.metrics.medium) {
+                Button(String(localized: "检查当前草稿", table: "Settings")) { checkMessage = editor.issue ?? processConflict; check = true }.setting(.check)
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
                 Button(String(localized: "查看已保存设置（脱敏）", table: "Settings")) { preview = true }.setting(.preview)
                     .buttonStyle(.waylineSecondary).controlSize(.regular)

@@ -5,7 +5,6 @@ struct WaylineFormField<Content: View>: View {
     let title: String?
     var inline = false
     var help: String?
-    var error: String?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -19,9 +18,9 @@ struct WaylineFormField<Content: View>: View {
                 label
                 content()
             }
-            if let message = error ?? help {
+            if let message = help {
                 Text(message).font(theme.fonts.compactBody)
-                    .foregroundStyle(error == nil ? theme.colors.muted : theme.colors.error)
+                    .foregroundStyle(theme.colors.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

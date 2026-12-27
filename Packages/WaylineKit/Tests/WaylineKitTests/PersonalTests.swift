@@ -40,11 +40,10 @@ private func server(_ name: String, index: Int? = nil) -> PersonalLibrary.Change
     var state = SessionState()
     let a = ProxySelection(profile: state.mockProfile, groups: [group], state: state)
     a.choose(group.members[1].id, in: group.id, state: &state)
-    a.saveFavorites([group.id], state: &state)
     state.mockProfile = "Other"
     let b = ProxySelection(profile: state.mockProfile, groups: [group], state: state)
     #expect(b.selected(group)?.name == "Updated")
-    #expect(b.favorites.first?.id == group.id)
+    #expect(b.recentChoices(in: group.id).map(\.id) == [group.members[1].id])
     lib = try PersonalEditor.applying(.remove(lib.groups[0].id), to: lib)
     lib = try PersonalEditor.applying(.remove(chain.id), to: lib)
     lib = try PersonalEditor.applying(.remove(ids[0]), to: lib)

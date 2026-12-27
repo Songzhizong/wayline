@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="lid" x1="0" y1=".2" x2=".95" y2=".7">
+      <stop stop-color="#f1f8ff"/><stop offset=".35" stop-color="#d8e6f3"/>
+      <stop offset=".85" stop-color="#b1c4d7"/><stop offset="1" stop-color="#889db4"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".5"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".76" stop-color="#132d47" stop-opacity=".1"/><stop offset="1" stop-color="#102940" stop-opacity=".62"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#152f4e" stop-opacity=".22"/><stop offset="1" stop-color="#152f4e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="case" x2="1" y2="0">
+      <stop stop-color="#526b84"/><stop offset=".04" stop-color="#9cb2c7"/>
+      <stop offset=".12" stop-color="#c2d3e3"/><stop offset=".83" stop-color="#8ca6bd"/>
+      <stop offset=".92" stop-color="#9eb5ca"/><stop offset="1" stop-color="#425d79"/>
+    </linearGradient>
+    <g id="unit">
+      <rect x="2" y="15" width="60" height="19" rx="6" fill="url(#case)"/>
+      <rect x="2" y="15" width="60" height="19" rx="6" fill="url(#edge)"/>
+      <path d="M3 14L10 7Q12 5 17 5H47Q52 5 54 7L61 14Q64 19 56 19H8Q0 19 3 14Z"
+            fill="url(#lid)" stroke="#869fb8" stroke-width=".65"/>
+      <path d="M3 17Q4 19 8 19H56Q60 19 61 17" fill="none" stroke="#fff" stroke-opacity=".8"/>
+      <rect x="9" y="23" width="28" height="5" rx="2.5" fill="#344e69"/>
+      <path d="M11 27H35" stroke="#63829c" stroke-linecap="round"/>
+      <circle cx="51" cy="25.5" r="4" fill="#395a72"/>
+      <circle cx="51" cy="25.5" r="2.75" fill="#12d9ee"/>
+      <circle cx="50.5" cy="25" r="1.4" fill="#b6ffff"/>
+    </g>
+  </defs>
+  <ellipse cx="32" cy="55" rx="31" ry="6" fill="url(#shadow)"/>
+  <use href="#unit" y="21"/>
+  <rect x="6" y="31" width="52" height="8.5" rx="3" fill="#20354e" opacity=".65"/>
+  <use href="#unit" y="4"/>
+</svg>

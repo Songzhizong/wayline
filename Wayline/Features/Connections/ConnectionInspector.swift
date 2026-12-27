@@ -15,11 +15,11 @@ struct ConnectionInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             WaylineScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: theme.metrics.medium) {
                     HStack(spacing: 12) {
-                        ConnectionIcon(process: item.process, size: 48)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.app).font(theme.fonts.itemTitle).lineLimit(2)
+                        ConnectionIcon(process: item.process, size: theme.metrics.detailIcon)
+                        VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                            Text(row.app).font(theme.fonts.contentTitle).lineLimit(2)
                             HStack(spacing: 6) {
                                 WaylineStatusBadge(item.statusBadge, style: .inline, marker: .dot)
                                 Text("· " + row.duration).monospacedDigit()
@@ -36,10 +36,10 @@ struct ConnectionInspector: View {
                         Text("建立后规则或配置已变化，以下为建立时的路径。", tableName: "Connections")
                             .font(theme.fonts.caption).foregroundStyle(theme.colors.warning)
                     }
-                    Text("分流路径", tableName: "Connections").font(theme.fonts.cardTitle)
+                    Text("分流路径", tableName: "Connections").font(theme.fonts.section)
                     path
                     Divider()
-                    Text("连接信息", tableName: "Connections").font(theme.fonts.cardTitle)
+                    Text("连接信息", tableName: "Connections").font(theme.fonts.section)
                     VStack(spacing: 7) {
                         if item.isInternal {
                             field(String(localized: "连接类型", table: "Connections"), String(localized: "内核内部连接", table: "Connections"))
@@ -79,7 +79,7 @@ struct ConnectionInspector: View {
                             field(String(localized: "公网出口", table: "Connections"), item.publicIP)
                         }
                     }.disclosureGroupStyle(WaylineDisclosureStyle())
-                }.padding(18)
+                }.padding(theme.metrics.large)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { ruleButtons; Spacer(minLength: 0); disconnectButton }.fixedSize()
@@ -87,8 +87,8 @@ struct ConnectionInspector: View {
                     HStack(spacing: 8) { ruleButtons }
                     disconnectButton
                 }
-            }.controlSize(.regular).padding(14)
-        }.font(theme.fonts.body).background(theme.materials.control.opacity(0.45))
+            }.controlSize(.regular).padding(theme.metrics.medium)
+        }.font(theme.fonts.compactBody).background(theme.materials.control.opacity(0.45))
     }
 
     @ViewBuilder private var ruleButtons: some View {

@@ -131,7 +131,7 @@ private extension DiagnosticInput {
     drafts.kernel.draft.interfaceName = "en0"
     #expect(drafts.diagnosticInput(.combined).level(.detection) == .info)
     drafts.capture.tun.draft.autoDetectInterface = false
-    #expect(drafts.diagnosticInput(.combined).level(.detection) == nil)
+    #expect(drafts.diagnosticInput(.combined).level(.detection) == .info)
     drafts.kernel.draft.interfaceName = ""
     #expect(drafts.diagnosticInput(.combined).level(.detection) == .info)
 }

@@ -21,7 +21,7 @@ struct MemberMeasurements: View {
                     WaylineLoadingState(String(localized: "正在测速", table: "Nodes"), style: .inline)
                     Text("测速中  \(nodes.total - nodes.pending.count) / \(nodes.total)", tableName: "Nodes").monospacedDigit()
                     Spacer()
-                    Button("取消测速") { nodes.cancelBatch() }.foregroundStyle(theme.colors.accent)
+                    Button("取消测速") { nodes.cancelBatch() }
                 }.frame(height: 24)
             } else {
                 let summary = nodes.summary(for: members.lazy.compactMap(\.node), speed: speed, retryScope: controls?.status)
@@ -50,7 +50,7 @@ struct MemberMeasurements: View {
                 }
             }
         }
-        .buttonStyle(.link).font(theme.fonts.compactBody)
+        .buttonStyle(.waylineGhost).controlSize(.small).font(theme.fonts.compactBody)
         .foregroundStyle(theme.colors.muted)
         .padding(.bottom, theme.metrics.medium)
     }
@@ -61,8 +61,7 @@ struct MemberMeasurements: View {
         } label: {
             Label(controls.order == .latency ? String(localized: "默认排序") :
                 String(localized: "按延迟排序", table: "Nodes"), systemImage: "arrow.up.arrow.down")
-        }.buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
-            .padding(.leading, theme.metrics.small)
+        }.fixedSize()
     }
 
     @ViewBuilder private func lastTest(_ summary: NodesViewModel.MeasurementSummary) -> some View {
@@ -74,7 +73,7 @@ struct MemberMeasurements: View {
         }
         if !summary.retry.isEmpty {
             Button("重测失败节点") { measure(summary.retry) }
-                .foregroundStyle(theme.colors.accent).fixedSize()
+                .fixedSize()
         }
     }
 

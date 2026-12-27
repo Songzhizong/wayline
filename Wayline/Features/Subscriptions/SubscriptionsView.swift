@@ -193,21 +193,12 @@ struct SubscriptionsView: View {
             let width = viewport.size.width - 2 * metrics.large
             let columns = max(1, min(items.count, width >= 950 ? 3 : width >= 650 ? 2 : 1))
             let cardWidth = (width - CGFloat(columns - 1) * metrics.cardGap) / CGFloat(columns)
-            let standalone = items.count == 1 || items.count % columns == 1 ? items.last : nil
-            let gridItems = items.dropLast(standalone == nil ? 0 : 1)
             WaylineScrollView {
-                VStack(spacing: metrics.large) {
-                    VStack(spacing: metrics.cardGap) {
-                        if !gridItems.isEmpty {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: metrics.cardGap), count: columns),
-                                      spacing: metrics.cardGap) {
-                                ForEach(gridItems) { item in
-                                    card(item, width: cardWidth, fullWidth: false)
-                                }
-                            }
-                        }
-                        if let standalone {
-                            card(standalone, width: width, fullWidth: true)
+                VStack(spacing: metrics.cardGap) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: metrics.cardGap), count: columns),
+                              spacing: metrics.cardGap) {
+                        ForEach(items) { item in
+                            card(item, width: cardWidth, fullWidth: items.count == 1)
                         }
                     }
                     SubscriptionHistory(store: store)

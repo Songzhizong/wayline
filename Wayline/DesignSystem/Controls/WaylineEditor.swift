@@ -5,18 +5,18 @@ struct WaylineEditor<Editor: View>: View {
     @Environment(\.wayline) private var theme
     let title: String
     let focused: Bool
-    var invalid = false
+    var issue: String?
     var monospaced = false
     var placeholder = ""
     @ViewBuilder let editor: () -> Editor
 
     var body: some View {
-        WaylineField(focused: focused, invalid: invalid) {
+        WaylineField(focused: focused, trailingInset: issue == nil ? 0 : nil, issue: issue) {
             editor()
                 .font(monospaced ? theme.fonts.body.monospaced() : theme.fonts.input)
                 .autocorrectionDisabled()
                 .scrollContentBackground(.hidden)
-                .padding(.horizontal, -5)
+                .padding(.leading, -5)
                 .overlay(alignment: .topLeading) {
                     if !placeholder.isEmpty {
                         Text(placeholder).foregroundStyle(theme.colors.muted)
@@ -25,6 +25,7 @@ struct WaylineEditor<Editor: View>: View {
                 }
                 .padding(.vertical, theme.metrics.small)
                 .accessibilityLabel(title)
+                .accessibilityHint(Text(verbatim: issue ?? ""))
         }
     }
 }

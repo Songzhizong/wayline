@@ -48,6 +48,7 @@ struct DNSComparisonSummary {
 }
 
 struct DNSComparison: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
     let rows: [DNSRecord]
     let summary: DNSComparisonSummary
@@ -86,7 +87,7 @@ struct DNSComparison: View {
                     .contextMenu {
                         if !row.address.isEmpty {
                             Button(String(localized: "复制返回地址", table: "DNS"), systemImage: "doc.on.doc") {
-                                WaylineClipboard.write(row.address)
+                                notify.copy(row.address)
                             }
                         }
                     }

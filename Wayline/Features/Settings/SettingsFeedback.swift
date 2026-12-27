@@ -204,9 +204,6 @@ struct DraftActions: View {
     @ViewBuilder private func status(_ failure: SettingsDrafts.Failure?, count: Int) -> some View {
         if feedback.saving {
             WaylineStatusBadge(.init(String(localized: "正在保存…", table: "Settings"), .progress), style: .inline)
-        } else if let notice = feedback.notice, notice.page == page, !feedback.presentation.changed.contains(page) {
-            WaylineStatusBadge(.init(notice.message, .success), style: .inline, marker: .symbol)
-                .help(notice.message)
         } else if let failure {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 WaylineNotice(failure.message, kind: .error, inline: true)

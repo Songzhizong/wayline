@@ -208,3 +208,22 @@ let sshHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITF
         }
     }
 }
+
+@Test func nodePortFeedbackMatchesSaveValidation() throws {
+    for protocolName in NodeSettings.protocols {
+        let settings = NodeSettings(protocolName)
+        for (text, valid) in [("", false), ("0", false), ("1", true), ("65535", true),
+                              (" 22 ", true), ("70000", false), ("22.5", false)] {
+            #expect(settings.validPort(["port": text]) == valid)
+        }
+        #expect(settings.validPort(["ports": "1000-2000"]) == (protocolName == "hysteria2"))
+        #expect(!settings.validPort(["port": "70000", "ports": "1000-2000"]))
+    }
+    let settings = NodeSettings("socks5")
+    var fields = settings.defaults
+    fields["server"] = "login.example.org"
+    fields["port"] = "70000"
+    #expect(throws: SourceIssue.self) { try settings.validate(fields) }
+    fields["port"] = "65535"
+    try settings.validate(fields)
+}

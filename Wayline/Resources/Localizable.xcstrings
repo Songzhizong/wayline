@@ -2446,23 +2446,6 @@
         }
       }
     },
-    "取消收藏" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel the collection"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消收藏"
-          }
-        }
-      }
-    },
     "取消检测" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2571,7 +2554,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selectable"
+            "value" : "Optional"
           }
         },
         "zh-Hans" : {
@@ -3959,23 +3942,6 @@
         }
       }
     },
-    "常用策略组" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorite Groups"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "常用策略组"
-          }
-        }
-      }
-    },
     "常用设置" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4618,23 +4584,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提示"
-          }
-        }
-      }
-    },
-    "搜索中" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Searching"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索中"
           }
         }
       }
@@ -7562,23 +7511,7 @@
         }
       }
     },
-    "结束搜索" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "End the search"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "结束搜索"
-          }
-        }
-      }
-    },
+
     "绕过列表" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8612,23 +8545,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "较新"
-          }
-        }
-      }
-    },
-    "输入有误" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The input is wrong"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入有误"
           }
         }
       }

@@ -58,7 +58,7 @@ extension LogsView {
                 .accessibilityAdjustableAction { direction in
                     height = min(maximum, max(148, limit + (direction == .increment ? 24 : -24)))
                 }
-            HStack(spacing: 16) {
+            HStack(spacing: theme.metrics.medium) {
                 Label(event.message, systemImage: event.level.symbol)
                     .font(theme.fonts.cardTitle).foregroundStyle(theme.colors.ink, event.level.tint(theme))
                     .lineLimit(1)
@@ -72,11 +72,11 @@ extension LogsView {
                 Divider().frame(height: 15)
                 Button(String(localized: "关闭详情", table: "Logs"), systemImage: "xmark") { selection = []; focusRequest += 1 }
                     .buttonStyle(.waylineIcon).controlSize(.small).help(String(localized: "关闭详情", table: "Logs"))
-            }.padding(.horizontal, 20).padding(.bottom, 9)
+            }.padding(.horizontal, theme.metrics.large).padding(.bottom, 9)
             Divider()
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 20) {
+                    HStack(alignment: .top, spacing: theme.metrics.large) {
                         VStack(spacing: 5) {
                             field(String(localized: "时间"), event.date.formatted(date: .numeric, time: .omitted) + " " + Self.clock.string(from: event.date))
                             if let detail {
@@ -118,8 +118,8 @@ extension LogsView {
                             ForEach(row.all) { item in Text(Self.clock.string(from: item.date)).monospacedDigit() }
                         }.disclosureGroupStyle(WaylineDisclosureStyle())
                     }
-                    HStack(spacing: 18) { links(event) }.buttonStyle(.waylineGhost).controlSize(.small)
-                }.padding(.horizontal, 20).padding(.vertical, 10)
+                    HStack(spacing: theme.metrics.medium) { links(event) }.buttonStyle(.waylineGhost).controlSize(.small)
+                }.padding(.horizontal, theme.metrics.large).padding(.vertical, 10)
             }.id(row.id)
         }.frame(height: limit).background(theme.materials.card).overlay(alignment: .top) { Divider() }
     }

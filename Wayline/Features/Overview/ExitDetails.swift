@@ -19,7 +19,7 @@ struct ExitDetails: View {
             }
             if let address = inspection.address {
                 HStack {
-                    Text(hidden ? "•••.•••.•••.•••" : address.ip).font(theme.fonts.sheetTitle)
+                    Text(hidden ? "•••.•••.•••.•••" : address.ip).font(theme.fonts.metric)
                         .lineLimit(1).minimumScaleFactor(0.55).textSelection(.enabled)
                     if let quality = inspection.quality { ExitBadges(quality: quality, full: true) }
                 }
@@ -41,7 +41,7 @@ struct ExitDetails: View {
                 WaylineTableHeader(density: .compact) {
                     row(String(localized: "来源"), String(localized: "网络类型", table: "Overview"), ["VPN", String(localized: "exitInspection.flag.proxy", defaultValue: "Proxy", table: "Overview"), "Tor", String(localized: "滥用")], source: nil)
                 }
-                WaylineScrollView {
+                WaylineScrollView(parentInset: theme.metrics.large) {
                     VStack(alignment: .leading, spacing: 7) {
                         ForEach(quality.reports) { report in
                             sourceRow(report)
@@ -62,7 +62,7 @@ struct ExitDetails: View {
                 else { Text(inspection.failed ? String(localized: "检测失败，请稍后重试", table: "Overview") : String(localized: "等待网络就绪", table: "Overview")) }
                 Spacer()
             }
-            Divider()
+            DialogDivider()
             HStack {
                 if inspection.failed, let date = inspection.detected {
                     Text("IP 刷新失败，上次检测于 \(date.formatted(date: .abbreviated, time: .standard))", tableName: "Overview")
@@ -78,7 +78,7 @@ struct ExitDetails: View {
                     .buttonStyle(.waylineGhost).controlSize(.small).waylineLoading(inspection.loading)
             }
         }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.ink).buttonStyle(.plain)
-            .padding(theme.metrics.section)
+            .padding(theme.metrics.large)
             .frame(width: 594, height: min(500, theme.metrics.dialogLimit(available)))
             .dialogSurface()
     }

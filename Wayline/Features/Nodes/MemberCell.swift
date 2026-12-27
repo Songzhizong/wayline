@@ -69,8 +69,8 @@ struct MemberCell<Actions: View>: View {
 
     private var card: some View {
         HStack(spacing: 8) {
-            identity.icon(26).foregroundStyle(theme.colors.accent)
-            VStack(alignment: .leading, spacing: 5) {
+            identity.icon(22).foregroundStyle(theme.colors.accent)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Text(verbatim: identity.title).font(theme.fonts.label).truncationMode(.middle)
                     Spacer(minLength: hovered ? 24 : 0)
@@ -88,7 +88,7 @@ struct MemberCell<Actions: View>: View {
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).frame(height: 23)
             }
         }
-        .lineLimit(1).padding(.horizontal, theme.metrics.medium).frame(height: 76).contentShape(Rectangle())
+        .lineLimit(1).padding(.horizontal, 10).frame(height: 66).contentShape(Rectangle())
     }
 
     var body: some View {

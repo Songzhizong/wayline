@@ -77,8 +77,9 @@ extension View {
         waylineCardSurface(.list)
     }
 
-    func waylineNativeList(_ density: WaylineListDensity = .compact) -> some View {
+    func waylineNativeList(_ density: WaylineListDensity = .compact, parentInset: CGFloat = 0) -> some View {
         modifier(NativeListStyle(density: density))
+            .padding(.horizontal, -parentInset)
     }
 }
 

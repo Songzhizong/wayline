@@ -18,12 +18,12 @@ enum MemberCategory: String, CaseIterable {
         }
     }
 
-    var icon: String {
+    @MainActor var icon: WaylineSectionIcon {
         switch self {
-        case .all, .configurations: "square.stack.3d.up"
-        case .personal: "person"
-        case .groups: "person.2"
-        case .builtins: "arrow.up.forward.square"
+        case .all, .configurations: .init("square.stack.3d.up", .blue)
+        case .personal: .init("person", .indigo)
+        case .groups: .init("person.2", .purple)
+        case .builtins: .init("arrow.up.forward.square", .gray)
         }
     }
 }
@@ -60,14 +60,14 @@ private struct MemberPane<Filters: View, Rows: View>: View {
 private struct MemberHeading: View {
     @Environment(\.wayline) private var theme
     let title: String
-    var symbol: String?
+    var icon: WaylineSectionIcon?
     var detail: String?
     let collapsed: Bool
     let toggle: () -> Void
 
     var body: some View {
         WaylineDisclosureHeader(expanded: !collapsed, grouped: true, toggle: toggle) {
-            if let symbol { Image(systemName: symbol).font(theme.fonts.fieldIcon) }
+            icon
             Text(verbatim: title).lineLimit(1).truncationMode(.middle)
             if let detail { Text(detail).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted) }
         }.help(title)
@@ -155,7 +155,7 @@ struct AvailableMembers: View {
                     .padding(.vertical, theme.metrics.section)
             }
             ForEach(matches, id: \.0.id) { section, members in
-                MemberHeading(title: section.label, symbol: MemberCategory(section.id).icon,
+                MemberHeading(title: section.label, icon: MemberCategory(section.id).icon,
                               collapsed: collapsed.contains(section.id)) {
                     if !collapsed.insert(section.id).inserted { collapsed.remove(section.id) }
                 }.padding(.top, section.id == matches.first?.0.id ? 0 : theme.metrics.small)
@@ -251,7 +251,7 @@ struct SelectedMembers: View {
                         MemberLine(name: display(name), icon: icon, muted: removed, separator: name != names.last) {
                             if removed {
                                 Button("恢复") { membership.setExcluded(false, names: [name], in: &options) }
-                                    .buttonStyle(.plain).foregroundStyle(theme.colors.accent)
+                                    .buttonStyle(.waylineGhost).controlSize(.small)
                                     .accessibilityLabel(String(localized: "恢复") + display(name))
                             } else {
                                 minus(String(localized: "排除", table: "Subscriptions") + display(name)) { membership.setExcluded(true, names: [name], in: &options) }

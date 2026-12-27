@@ -129,7 +129,7 @@ struct ChainEditor: View {
                     .frame(width: editingRelay ? 228 : 300)
             }
             HStack(spacing: 0) {
-                ScrollView {
+                WaylineScrollView {
                     VStack(alignment: .leading, spacing: 3) {
                         sourceButton(.all, String(localized: "全部节点"), "square.3.layers.3d", choices.count)
                         sourceButton(.personal, String(localized: "我的代理服务器", table: "Proxies"), "network", mine.count)
@@ -197,6 +197,7 @@ struct ChainEditor: View {
                 List {
                     ForEach(Array(relays.enumerated()), id: \.element) { i, hop in
                         selectedRow(i, hop, index[hop])
+                            .waylineScrollContent()
                             .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2))
                             .listRowSeparator(.hidden)
                             .moveDisabled(!ordered)
@@ -350,6 +351,7 @@ struct ChainEditor: View {
         let excluded = Set((editingRelay ? [exit].compactMap { $0 } : selected).map(model.value.resolvedHop))
         let picked = Set(selected)
         let resolved = Set(selected.map(model.value.resolvedHop))
+        let inset: CGFloat = 5
         return VStack(spacing: 0) {
             WaylineTableHeader { columns(nil, disabled: false) }
             if rows.isEmpty && loading {
@@ -360,7 +362,7 @@ struct ChainEditor: View {
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollViewReader { reader in
-                    WaylineScrollView {
+                    WaylineScrollView(parentInset: inset) {
                         LazyVStack(spacing: 0) {
                             ForEach(rows) { row in
                                 let id = model.value.resolvedHop(row.id)
@@ -395,7 +397,7 @@ struct ChainEditor: View {
                     .id(scope)
                 }
             }
-        }.padding(.horizontal, 5)
+        }.padding(.horizontal, inset)
     }
 
     private func columns(_ choice: Choice?, disabled: Bool, checked: Bool = false) -> some View {

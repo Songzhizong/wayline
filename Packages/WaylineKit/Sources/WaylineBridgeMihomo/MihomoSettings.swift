@@ -48,7 +48,11 @@ enum MihomoSettings {
             }
             fields["interface-name"] = YAML.string(kernel.interfaceName)
         }
-        if input.dynamicTUN && !kernel.sniffer.enabled {
+        switch kernel.sniffer.mode {
+        case .off:
+            fields["sniffer"] = YAML.map(["enable": boolean(false)])
+        case .automatic:
+            guard input.dynamicTUN else { return fields }
             // Local-subnet resolvers and cached answers can bypass the TUN.
             // Supply rule evidence on common web ports without rewriting IPs.
             fields["sniffer"] = YAML.map([
@@ -59,7 +63,7 @@ enum MihomoSettings {
                                    "TLS": YAML.map(["ports": strings(["443", "8443"])]),
                                    "QUIC": YAML.map(["ports": strings(["443"])])])
             ])
-        } else if kernel.sniffer.enabled {
+        case .custom:
             let options = try kernel.validated(force: kernel.sniffer.forceDomains.joined(separator: "\n"),
                                                skip: kernel.sniffer.skipDomains.joined(separator: "\n"),
                                                preserving: kernel).sniffer

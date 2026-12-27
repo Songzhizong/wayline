@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="ocean" cx=".27" cy=".19" r=".83">
+      <stop stop-color="#73edff"/><stop offset=".36" stop-color="#16abed"/>
+      <stop offset=".7" stop-color="#0573c7"/><stop offset="1" stop-color="#034988"/>
+    </radialGradient>
+    <linearGradient id="land" gradientUnits="userSpaceOnUse" x1="22" y1="3" x2="38" y2="61">
+      <stop stop-color="#dbf982"/><stop offset=".5" stop-color="#93dc42"/>
+      <stop offset="1" stop-color="#40a953"/>
+    </linearGradient>
+    <radialGradient id="shade" cx=".40" cy=".34" r=".67">
+      <stop offset=".32" stop-color="#013563" stop-opacity="0"/>
+      <stop offset=".84" stop-color="#052964" stop-opacity=".38"/>
+      <stop offset=".94" stop-color="#044785" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#9cefff" stop-opacity=".3"/>
+    </radialGradient>
+    <radialGradient id="shine" cx=".25" cy=".17" r=".38">
+      <stop stop-color="#fff" stop-opacity=".51"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="31.5" fill="url(#ocean)"/>
+  <g fill="url(#land)" stroke="#326a69" stroke-width=".6" stroke-opacity=".28" stroke-linejoin="round">
+    <path d="M4 18Q10 6 24 2L21 6 27 5 30 8 26 10 29 14 34 10 38 14 36 17 39 18 33 19
+             28 23 27 28 24 25Q17 24 19 29L22 30 23 33 29 36 27 38 20 34 16 32 11 24 10 19 8 16Z"/>
+    <path d="M29 35Q32 32 38 35L42 39 49 41 47 46 43 48 41 52 36 54 33 59 35 62
+             Q29 61 30 54L31 47 26 43 25 39Z"/>
+    <path d="M32 2Q39 1 47 5L43 7 40 11 37 9 38 6Z M54 10Q60 16 62 25L57 20 58 17Z M26 30L32 31 34 33 29 32Z"/>
+  </g>
+  <circle cx="32" cy="32" r="31.5" fill="url(#shade)"/>
+  <circle cx="32" cy="32" r="31.5" fill="url(#shine)"/>
+</svg>

@@ -68,7 +68,7 @@ struct OverviewProfile: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            Image(systemName: "square.3.layers.3d").font(theme.fonts.pageTitle).foregroundStyle(theme.colors.accent)
+            Image(systemName: "square.3.layers.3d").font(theme.fonts.featureSymbol).foregroundStyle(theme.colors.accent)
             Text(store.errorMessage ?? String(localized: "暂无配置", table: "Overview"))
                 .lineLimit(2).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
             HStack {
@@ -96,7 +96,7 @@ struct OverviewProfile: View {
                     open()
                 }.buttonStyle(.waylineGhost)
             }
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.large) {
                 LazyVStack(spacing: 4) {
                     ForEach(store.items) { item in
                         row(item, expanded: true, inList: true).frame(height: 76)
@@ -117,7 +117,7 @@ struct OverviewProfile: View {
     private func row(_ item: Subscription, expanded: Bool, inList: Bool = false) -> some View {
         let name = store.displayLabel(for: item)
         let active = item.id.uuidString == model.profile
-        let size: CGFloat = expanded ? 54 : 40
+        let size: CGFloat = inList ? 54 : (expanded ? 44 : 34)
         return HStack(spacing: 8) {
             Button {
                 if inList {
@@ -158,7 +158,7 @@ struct OverviewProfile: View {
         }
         .padding(.horizontal, 8)
         .frame(maxHeight: .infinity)
-        .background(active ? theme.colors.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(active ? theme.colors.accent.opacity(0.075) : .clear, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func summary(_ item: Subscription, inPopover: Bool = false) -> some View {
@@ -179,10 +179,10 @@ struct OverviewProfile: View {
             }
             HStack(spacing: theme.metrics.large) {
                 if let usage = quota(item), let remaining = usage.remaining {
-                    SubscriptionUsageRing(usage: usage, diameter: 94)
+                    SubscriptionUsageRing(usage: usage, diameter: inPopover ? 94 : 76)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("剩余流量", tableName: "Subscriptions").foregroundStyle(theme.colors.muted)
-                        Text(verbatim: "\(number(remaining)) GiB").font(theme.fonts.pageTitle)
+                        Text(verbatim: "\(number(remaining)) GiB").font(theme.fonts.largeMetric)
                         Text(usage.amountDescription).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                     }.minimumScaleFactor(0.72)
                 } else {
@@ -221,8 +221,7 @@ struct OverviewProfile: View {
                 detail = nil
                 model.profile = item.id.uuidString
             }
-            .buttonStyle(.waylineGhost).controlSize(.small).padding(.horizontal, 10)
-            .background(theme.colors.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+            .buttonStyle(.waylineGhost).controlSize(.small)
             .fixedSize().disabled(!enabled)
             .accessibilityLabel(String(localized: "切换当前配置 · \(store.displayLabel(for: item))"))
         }

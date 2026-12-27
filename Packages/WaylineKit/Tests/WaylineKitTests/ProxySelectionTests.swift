@@ -7,7 +7,7 @@ import WaylineMock
 
 private func snapshot(_ state: SessionState) -> ProxySelection {
     ProxySelection(profile: state.mockProfile, groups: MockEngine.dashboard.groups[state.mockProfile] ?? [],
-                   state: state, initialFavorites: ["media", Policy.developer.rawValue])
+                   state: state)
 }
 
 @Test func proxyChoicesAreScopedAndValidated() throws {
@@ -33,22 +33,23 @@ private func snapshot(_ state: SessionState) -> ProxySelection {
     #expect(snapshot(state).selected(group)?.id == "group:auto")
 }
 
-@Test func proxyFavoritesAndLayoutRoundTrip() throws {
-    var state = SessionState()
-    snapshot(state).saveFavorites(["game", "missing", "media", "game"], state: &state)
+@Test func recentMembersRoundTripAndLegacyFavorites() throws {
+    let old = Data(#"{"schemaVersion":1,"mockProfile":"日常方案","mockMode":"规则","mockSelections":{},"mockGroupFavorites":{"日常方案":["game"]}}"#.utf8)
+    var state = try JSONDecoder().decode(SessionState.self, from: old)
+    let primary = Policy.primary.rawValue
+    #expect(state.proxyListLayout == nil)
+    #expect(snapshot(state).recentChoices(in: primary).isEmpty)
+    let selection = snapshot(state)
+    let group = try #require(selection.groups.first { $0.id == primary })
+    for member in group.members { selection.choose(member.id, in: primary, state: &state) }
+    selection.choose("jp2", in: primary, state: &state)
     state.proxyListLayout = true
     let decoded = try JSONDecoder().decode(SessionState.self, from: JSONEncoder().encode(state))
-    #expect(snapshot(decoded).favorites.map(\.id) == ["game", "media"])
-    #expect(decoded.proxyListLayout == true)
-    snapshot(state).saveFavorites([], state: &state)
-    #expect(snapshot(state).favorites.isEmpty)
-    state.mockProfile = "工作方案"
-    #expect(snapshot(state).favorites.count == 2)
-    #expect(state.mockSelections.isEmpty)
-    let old = Data(#"{"schemaVersion":1,"mockProfile":"日常方案","mockMode":"规则","mockSelections":{}}"#.utf8)
-    let legacy = try JSONDecoder().decode(SessionState.self, from: old)
-    #expect(legacy.proxyListLayout == nil)
-    #expect(snapshot(legacy).favorites.count == 2)
+    #expect(decoded == state)
+    #expect(decoded.mockGroupFavorites == ["日常方案": ["game"]])
+    let recent = snapshot(decoded).recentChoices(in: primary)
+    #expect(recent.map(\.id) == ["jp2", "builtin:DIRECT", "fr", "de", "uk", "us2", "us", "sg", "jp1", "hk2"])
+    #expect(SettingsArchive(settings: AppSettings(), state: state).state?.recentChoices == nil)
 }
 
 @Test func proxyMemberFilteringPreservesScopeAndOrder() throws {
@@ -88,31 +89,28 @@ private func snapshot(_ state: SessionState) -> ProxySelection {
     #expect(group.selection(preferred: nil)?.node?.source == "B")
 }
 
-@Test func favoriteMovesKeepChoices() throws {
+@Test func recentMembersAreScopedAndClearedWithoutChangingSelections() throws {
     var state = SessionState()
     let primary = Policy.primary.rawValue
     let initial = snapshot(state)
     initial.choose("jp2", in: primary, state: &state)
-    initial.saveFavorites(["game", primary, "media"], state: &state)
-    let down = try #require(snapshot(state).moving("game", to: "media"))
-    #expect(down == [primary, "media", "game"])
-    initial.saveFavorites(down, state: &state)
-    let up = try #require(snapshot(state).moving("game", to: primary))
-    #expect(up == ["game", primary, "media"])
-    initial.saveFavorites(up, state: &state)
-    let updated = snapshot(state)
-    #expect(updated.favorites.map(\.id) == up)
-    #expect(updated.moving("game", to: "game") == nil)
-    #expect(updated.moving("unknown", to: "game") == nil)
-    #expect(updated.moving("game", to: "auto") == nil)
-    #expect(updated.resolved(primary)?.id == "jp2")
-    updated.saveFavorites([], state: &state)
-    #expect(snapshot(state).favorites.isEmpty)
-    state.mockProfile = "工作方案"
+    initial.choose("us", in: "media", state: &state)
     let before = state
-    updated.saveFavorites(up, state: &state)
-    updated.choose("us", in: primary, state: &state)
+    initial.choose("jp1", in: "auto", state: &state)
+    initial.choose("missing", in: primary, state: &state)
     #expect(state == before)
+    state.mockProfile = "工作方案"
+    #expect(snapshot(state).recentChoices(in: primary).isEmpty)
+    snapshot(state).choose("hk", in: primary, state: &state)
+    initial.clearHistory(in: primary, state: &state)
+    #expect(snapshot(state).recentChoices(in: primary).map(\.id) == ["hk"])
+    state.mockProfile = initial.profile
+    #expect(snapshot(state).recentChoices(in: primary).map(\.id) == ["jp2"])
+    initial.clearHistory(in: primary, state: &state)
+    let cleared = snapshot(state)
+    #expect(cleared.recentChoices(in: primary).isEmpty)
+    #expect(cleared.recentChoices(in: "media").map(\.id) == ["us"])
+    #expect(cleared.resolved(primary)?.id == "jp2")
 }
 
 @Test func sharedFilterNeverChangesSelection() throws {

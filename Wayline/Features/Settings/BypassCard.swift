@@ -14,7 +14,7 @@ struct BypassCard: View {
     }
 
     var body: some View {
-        WaylineSettingsSection("代理绕过列表", symbol: "arrow.triangle.branch", actions: {
+        WaylineSettingsSection("代理绕过列表", icon: SettingsIcon.routing, actions: {
             Button { expanded = true } label: {
                 Label(String(localized: "放大编辑", table: "Settings"), systemImage: "arrow.up.left.and.arrow.down.right")
             }.buttonStyle(.waylineSecondary).controlSize(.small)

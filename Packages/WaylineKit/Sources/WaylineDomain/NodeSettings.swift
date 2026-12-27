@@ -59,7 +59,15 @@ public struct NodeSettings: Sendable {
         builtInTLS || (optionalTLS && fields["tls"] == "true")
     }
 
-    static func validHost(_ host: String) -> Bool {
+    public func validPort(_ fields: [String: String]) -> Bool {
+        let port = (fields["port"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if port.isEmpty, type == "hysteria2" {
+            return !(fields["ports"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return Int(port).map((1...65535).contains) == true
+    }
+
+    public static func validHost(_ host: String) -> Bool {
         var ipv6 = in6_addr()
         if host.contains(":") { return inet_pton(AF_INET6, host, &ipv6) == 1 }
         if host.allSatisfy({ $0.isNumber || $0 == "." }) {
@@ -100,10 +108,8 @@ public struct NodeSettings: Sendable {
         guard !host.isEmpty, host == fields["server"], Self.validHost(host) else {
             throw SourceIssue.invalid(String(localized: "请填写服务器域名或 IP 地址，不含协议、路径或端口。", table: "Subscriptions"))
         }
-        if type != "hysteria2" || text("ports").isEmpty || !text("port").isEmpty {
-            guard let port = Int(text("port")), (1...65535).contains(port) else {
-                throw SourceIssue.invalid(String(localized: "端口必须是 1 至 65535 的整数。", table: "Subscriptions"))
-            }
+        guard validPort(fields) else {
+            throw SourceIssue.invalid(String(localized: "端口必须是 1 至 65535 的整数。", table: "Subscriptions"))
         }
         if type == "ssh" {
             guard !text("username").isEmpty else {

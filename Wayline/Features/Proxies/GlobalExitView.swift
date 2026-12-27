@@ -45,6 +45,7 @@ struct GlobalExitMenu: View {
 }
 
 struct GlobalExitDialog: View {
+    @Environment(\.wayline) private var theme
     let model: OverviewModel
     let request: OverviewModel.ExitRequest
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +63,7 @@ struct GlobalExitDialog: View {
             WaylinePicker(title: String(localized: "节点来源", table: "Proxies"), selection: $source,
                           choices: [("", String(localized: "全部配置"))] + route.sources.map { ($0.key, $0.label) }, showsTitle: true)
             WaylineSearchField(title: String(localized: "搜索策略组、节点或个人代理", table: "Proxies"), query: $search)
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.section) {
                 LazyVStack(alignment: .leading, spacing: 5) {
                     section(String(localized: "当前配置策略组", table: "Proxies"), route.groups)
                     section(String(localized: "我的代理"), route.personal)

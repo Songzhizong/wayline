@@ -126,6 +126,7 @@ struct MembershipEditor: View {
 
 
 struct AdditionalMembers: View {
+    @Environment(\.wayline) private var theme
     let model: OverviewModel
     let type: String
     @Binding var options: MemberSettings
@@ -170,7 +171,7 @@ struct AdditionalMembers: View {
                 }.waylineListRow(.compact, interactive: false)
             }
             WaylineSearchField(title: String(localized: "搜索配置或个人代理", table: "Subscriptions"), query: $query)
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.medium) {
                 LazyVStack(alignment: .leading) {
                     ForEach(matches) { member in
                         Button { options.additions.append(member.id) } label: {

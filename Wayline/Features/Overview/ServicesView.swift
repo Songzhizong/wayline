@@ -33,10 +33,11 @@ struct ServicesView: View {
                         if count < results.count { WaylineStatusBadge(.init(String(localized: "\(results.count - count) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
                     }
                 }.font(theme.fonts.caption).frame(height: 23)
-                ScrollView(.vertical) {
+                WaylineScrollView(parentInset: theme.metrics.cardInset) {
                     LazyVStack(spacing: 0) {
                         ForEach(model.targets) { target in
                             ServiceTile(model: model, target: target)
+                                .waylineListRow(.compact, separator: target.id != model.targets.last?.id, radius: theme.metrics.iconRadius)
                                 .contextMenu { actions(target) }
                                 .onDrag {
                                     dragged = target.id
@@ -53,7 +54,6 @@ struct ServicesView: View {
                     }
                 }
                 .scrollIndicators(.never)
-                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .sheet(item: $editing) { item in ServiceEditor(model: model, draft: item) }
@@ -160,9 +160,9 @@ private struct ServiceTile: View {
             .frame(height: 32)
             .contentShape(Rectangle())
         }.buttonStyle(.waylineRow)
-            .waylineListRow(.compact, radius: theme.metrics.iconRadius)
             .help(help)
         .popover(isPresented: $detail) {
+            let inset: CGFloat = 20
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     ServiceIcon(item: target)
@@ -190,12 +190,12 @@ private struct ServiceTile: View {
                     } else {
                         ServiceFailureDetails(result: result)
                     }
-                    if !result.samples.isEmpty { ServiceTimings(samples: result.samples) }
+                    if !result.samples.isEmpty { ServiceTimings(samples: result.samples, parentInset: inset) }
                     if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
                     WaylineInfoRow(String(localized: "实际出口", table: "Overview")) { result.exitLabel(fallback: String(localized: "未知")) }
                     WaylineInfoRow(String(localized: "检测时间", table: "Overview")) { Text(result.date, style: .time) }
                 }
-            }.padding(20).frame(width: 350)
+            }.padding(inset).frame(width: 350)
         }
     }
 }
@@ -216,11 +216,12 @@ struct ServiceFailureDetails: View {
 private struct ServiceTimings: View {
     @Environment(\.wayline) private var theme
     let samples: [ServiceSample]
+    let parentInset: CGFloat
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             rows.fixedSize(horizontal: false, vertical: true)
-            ScrollView { rows.padding(.trailing, 8) }
+            WaylineScrollView(parentInset: parentInset) { rows }
                 .defaultScrollAnchor(samples.last?.failedPhase == nil ? .top : .bottom, for: .initialOffset)
         }
         .frame(maxHeight: 172)

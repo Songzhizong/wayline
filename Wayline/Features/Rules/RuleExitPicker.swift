@@ -11,6 +11,7 @@ struct RuleOutlet {
     var region: ServerRegion?
 
     var visibleRegion: ServerRegion? { invalid || checking ? nil : region }
+    var displayTitle: String { visibleRegion == nil ? title : MemberIdentity.displayName(title) }
 }
 
 extension OverviewModel {
@@ -57,6 +58,7 @@ extension OverviewModel {
 }
 
 private struct RuleExitChoices: View {
+    @Environment(\.wayline) private var theme
     @Environment(\.dismiss) private var dismiss
     let model: OverviewModel
     let selection: PersonalRule.Exit?
@@ -102,7 +104,7 @@ private struct RuleExitChoices: View {
             WaylineSearchField(title: String(localized: "搜索出口", table: "Rules"), query: $search)
             if loading { WaylineLoadingState(String(localized: "正在读取出口…", table: "Rules"), style: .local, delayed: true) }
             if let notice { WaylineNotice(notice, kind: .error, inline: true) }
-            WaylineScrollView {
+            WaylineScrollView(parentInset: theme.metrics.large) {
                 LazyVStack(alignment: .leading, spacing: 5) {
                     if let source {
                         let matches = nodes.filter { matchesSearch($0) }
@@ -120,7 +122,7 @@ private struct RuleExitChoices: View {
                     }
                 }
             }.frame(height: 245)
-        }.padding().frame(width: 340)
+        }.padding(theme.metrics.large).frame(width: 340)
         .onExitCommand { dismiss() }
         .onChange(of: source) { _, _ in search = "" }
         .task(id: request) {
@@ -177,6 +179,7 @@ struct RuleOutletCard: View {
     let model: OverviewModel
     let rule: PersonalRule
     var compact = false
+    var search: RuleSearch?
     let choose: (PersonalRule.Exit) -> Void
 
     private var presentation: (region: ServerRegion?, detail: String) {
@@ -210,17 +213,17 @@ struct RuleOutletCard: View {
         let color = invalid ? theme.colors.warning : theme.colors.accent
         HStack(spacing: theme.metrics.medium) {
             if let region = display.region {
-                ServerRegionIcon(region: region, size: compact ? 34 : 40)
+                ServerRegionIcon(region: region, size: compact ? 26 : 30)
             } else {
                 Image(systemName: outlet.checking ? "clock" : invalid ? "exclamationmark.triangle.fill" : outlet.symbol)
-                    .font(theme.fonts.pageTitle).foregroundStyle(rule.exit == .reject ? theme.colors.error : color)
-                    .frame(width: 40)
+                    .font(theme.fonts.featureSymbol).foregroundStyle(rule.exit == .reject ? theme.colors.error : color)
+                    .frame(width: 30)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: outlet.visibleRegion == nil ? outlet.title : MemberIdentity.displayName(outlet.title))
-                    .font(theme.fonts.section).help(outlet.title)
+            VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                (search?.text(outlet.displayTitle) ?? Text(verbatim: outlet.displayTitle))
+                    .font(theme.fonts.label).help(outlet.title)
                 if !display.detail.isEmpty {
-                    Text(verbatim: display.detail).font(theme.fonts.body).foregroundStyle(theme.colors.muted)
+                    (search?.text(display.detail) ?? Text(verbatim: display.detail)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                         .help(display.detail)
                 }
             }.lineLimit(2).truncationMode(.middle)
@@ -239,7 +242,7 @@ struct RuleOutletCard: View {
         }
         .padding(.horizontal, compact ? theme.metrics.medium : theme.metrics.cardInset)
         .padding(.vertical, compact ? theme.metrics.small : theme.metrics.medium)
-        .frame(minHeight: compact ? 60 : 76)
+        .frame(minHeight: compact ? theme.metrics.rowHeight : 64)
         .waylineCardSurface(.compact, tint: compact || invalid ? color : nil)
         .contentShape(Rectangle())
         .onTapGesture { if !rule.supportsQuickBlock { open = true } }

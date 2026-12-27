@@ -33,6 +33,7 @@ private struct DialogSurface: ViewModifier {
             .foregroundStyle(theme.colors.ink)
             .tint(theme.colors.accent)
             .background { WaylineWindowBackground(dialog: true) }
+            .waylineFeedbackLayer()
             .presentationSizing(.fitted)
     }
 }
@@ -50,7 +51,6 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
     @ViewState private var footerHeight: CGFloat = 49
 
     let size: DialogSize
-    var surfaceTint: Color? = nil
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footer: () -> Footer
@@ -71,13 +71,12 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: !fullHeight)
                     .padding(.horizontal, m.section)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, m.fieldRingWidth)
                     .frame(idealHeight: fullHeight ? bodyHeight : nil)
                     .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { measured = $0 }
             }
             .frame(idealHeight: fullHeight ? bodyHeight : min(measured, bodyHeight))
             footer()
-                .padding(.horizontal, m.section)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { footerHeight = $0 }
         }
@@ -85,7 +84,6 @@ struct DialogLayout<Header: View, Content: View, Footer: View>: View {
         .frame(width: size.width(m))
         .frame(maxHeight: limit)
         .background(DialogSizer(height: fullHeight ? limit : min(limit, chrome + measured)))
-        .background { surfaceTint }
         .dialogSurface()
     }
 }

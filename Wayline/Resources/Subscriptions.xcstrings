@@ -1,6 +1,176 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "订阅已是最新" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription is up to date"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅已是最新"
+          }
+        }
+      }
+    },
+    "订阅更新成功" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅更新成功"
+          }
+        }
+      }
+    },
+    "端口范围为 1–65535" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port must be 1–65535"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口范围为 1–65535"
+          }
+        }
+      }
+    },
+    "TLS 高级设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advanced TLS Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 高级设置"
+          }
+        }
+      }
+    },
+    "连接信息" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接信息"
+          }
+        }
+      }
+    },
+    "登录凭据" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login Credentials"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录凭据"
+          }
+        }
+      }
+    },
+    "粘贴" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴"
+          }
+        }
+      }
+    },
+    "粘贴服务器主机公钥" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the server’s host public key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴服务器主机公钥"
+          }
+        }
+      }
+    },
+    "填写服务器的 OpenSSH 主机公钥，每行一条。请勿填入登录私钥或指纹。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter one OpenSSH host public key per line. Keep your login private key and fingerprints out of this field."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写服务器的 OpenSSH 主机公钥，每行一条。请勿填入登录私钥或指纹。"
+          }
+        }
+      }
+    },
+    "私钥保存在本机，建议加密备份" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private key stored locally. Encrypt your backups."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私钥保存在本机，建议加密备份"
+          }
+        }
+      }
+    },
     "请填写 SSH 用户名。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -137,19 +307,19 @@
         }
       }
     },
-    "从可信渠道获取 OpenSSH 主机公钥，每行一条。请核对下方指纹。" : {
+    "请从可信渠道获取公钥，粘贴后核对指纹。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter trusted OpenSSH host public keys, one per line. Verify the fingerprints below."
+            "value" : "Obtain the host key from a trusted source and verify its fingerprint after pasting."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从可信渠道获取 OpenSSH 主机公钥，每行一条。请核对下方指纹。"
+            "value" : "请从可信渠道获取公钥，粘贴后核对指纹。"
           }
         }
       }
@@ -171,19 +341,19 @@
         }
       }
     },
-    "已载入私钥" : {
+    "已导入私钥" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Private key loaded"
+            "value" : "Private key imported"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已载入私钥"
+            "value" : "已导入私钥"
           }
         }
       }
@@ -222,19 +392,19 @@
         }
       }
     },
-    "从文件导入…" : {
+    "选择文件…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import from File…"
+            "value" : "Choose File…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从文件导入…"
+            "value" : "选择文件…"
           }
         }
       }
@@ -2590,7 +2760,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⌘F Find ⌥⌘F Replace ⌘Z Cancel"
+            "value" : "⌘F Find   ⌥⌘F Replace   ⌘Z Undo"
           }
         },
         "zh-Hans" : {
@@ -3201,7 +3371,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only tested when in use"
+            "value" : "Check only when in use"
           }
         },
         "zh-Hans" : {
@@ -3555,7 +3725,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Separated by |, such as Shadowsocks|VMess"
+            "value" : "Separate with |, e.g. Shadowsocks|VMess"
           }
         },
         "zh-Hans" : {
@@ -3756,7 +3926,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the default address of the collection or kernel"
+            "value" : "Use the provider or core default"
           }
         },
         "zh-Hans" : {
@@ -3824,7 +3994,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Health check-up"
+            "value" : "Health checks"
           }
         },
         "zh-Hans" : {
@@ -4463,7 +4633,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "outbound and display"
+            "value" : "Routing and display"
           }
         },
         "zh-Hans" : {
@@ -4531,7 +4701,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Allocation algorithm"
+            "value" : "Load balancing strategy"
           }
         },
         "zh-Hans" : {
@@ -4700,7 +4870,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dynamic introduction of nodes"
+            "value" : "Add nodes automatically"
           }
         },
         "zh-Hans" : {
@@ -4768,7 +4938,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Including matching"
+            "value" : "Include matches"
           }
         },
         "zh-Hans" : {
@@ -4785,7 +4955,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contains matching nodes that are only used for automatic introduction and nodes in the proxy collection."
+            "value" : "Only applies to automatically added nodes and nodes from proxy providers."
           }
         },
         "zh-Hans" : {
@@ -5727,19 +5897,19 @@
         }
       }
     },
-    "启用端口跳跃后，使用此范围代替基本信息中的端口。" : {
+    "启用端口跳跃后，使用此范围代替连接信息中的端口。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After enabling the port jump, use this range to replace the port in the basic information."
+            "value" : "Port hopping uses this range in place of the port in Connection Details."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用端口跳跃后，使用此范围代替基本信息中的端口。"
+            "value" : "启用端口跳跃后，使用此范围代替连接信息中的端口。"
           }
         }
       }
@@ -7542,7 +7712,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Source of members"
+            "value" : "Member sources"
           }
         },
         "zh-Hans" : {
@@ -7610,7 +7780,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "My proxy · Cross-configuration use"
+            "value" : "My Proxies · Available across profiles"
           }
         },
         "zh-Hans" : {
@@ -7984,7 +8154,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exclude matching"
+            "value" : "Exclude matches"
           }
         },
         "zh-Hans" : {
@@ -8001,7 +8171,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exclusion matching and exclusion protocol will also affect the manually specified members."
+            "value" : "Name and protocol exclusions also apply to manually selected members."
           }
         },
         "zh-Hans" : {
@@ -8035,7 +8205,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exclusion agreement"
+            "value" : "Excluded protocols"
           }
         },
         "zh-Hans" : {
@@ -9223,7 +9393,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The maximum number of failures"
+            "value" : "Maximum failures"
           }
         },
         "zh-Hans" : {
@@ -9523,7 +9693,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use my proxy when the configuration is not selected. After selecting the configuration, only the independent nodes of the selected configuration are dynamically introduced."
+            "value" : "Select profiles to include their standalone nodes. Leave all unchecked to use My Proxies."
           }
         },
         "zh-Hans" : {
@@ -11129,7 +11299,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Empty group return exit port"
+            "value" : "Fallback for empty groups"
           }
         },
         "zh-Hans" : {
@@ -11597,7 +11767,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "proxy group name"
+            "value" : "Group Name"
           }
         },
         "zh-Hans" : {
@@ -12375,7 +12545,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Node screening"
+            "value" : "Node filters"
           }
         },
         "zh-Hans" : {
@@ -14165,7 +14335,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Timeout time (milliseconds)"
+            "value" : "Timeout (ms)"
           }
         },
         "zh-Hans" : {
@@ -14570,7 +14740,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select the agreement"
+            "value" : "Select protocols"
           }
         },
         "zh-Hans" : {
@@ -15012,7 +15182,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hide the proxy group"
+            "value" : "Hide group"
           }
         },
         "zh-Hans" : {

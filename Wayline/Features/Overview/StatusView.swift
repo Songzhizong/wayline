@@ -31,6 +31,7 @@ struct StatusView: View {
                 options
             }.font(theme.fonts.caption)
             HStack(spacing: 6) {
+                let diameter: CGFloat = compact ? 44 : 52
                 if enabled {
                     if let address = inspection.address {
                         identity(address)
@@ -50,8 +51,8 @@ struct StatusView: View {
                 }
                 Spacer(minLength: 0)
                 Button { model.togglePower() } label: {
-                    Image(systemName: "power").font(.system(size: compact ? 22 : 26, weight: .semibold))
-                        .foregroundStyle(.white).frame(width: compact ? 48 : 62, height: compact ? 48 : 62)
+                    Image(systemName: "power").font(.system(size: compact ? 19 : 22, weight: .medium))
+                        .foregroundStyle(.white).frame(width: diameter, height: diameter)
                         .background(model.running ? theme.colors.action : Color.gray, in: Circle())
                         .contentShape(Circle())
                 }.accessibilityLabel(model.powerAction).help(model.powerAction)
@@ -94,16 +95,16 @@ struct StatusView: View {
     }
 
     private func identity(_ address: ExitAddress) -> some View {
-        HStack(alignment: .top, spacing: compact ? 6 : 12) {
+        HStack(alignment: .top, spacing: compact ? 6 : 10) {
             if let country = address.country {
-                ExitFlag(country: country, size: compact ? 30 : 44)
+                ExitFlag(country: country, size: compact ? 28 : 36)
                     .padding(.top, 4)
             }
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 HStack(spacing: 7) {
                     Button { details = true } label: {
                         Text(hidden ? "•••.•••.•••.•••" : address.ip)
-                            .font(compact ? theme.fonts.section : theme.fonts.itemTitle)
+                            .font(compact ? theme.fonts.cardTitle : theme.fonts.metric)
                             .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.74)
                     }.help(hidden ? String(localized: "出口 IP 详情", table: "Overview") : address.ip)
                     if !hidden {
@@ -111,7 +112,9 @@ struct StatusView: View {
                             .labelStyle(.iconOnly).foregroundStyle(theme.colors.muted)
                     }
                 }
-                HStack(spacing: 5) {
+                let regionLayout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: theme.metrics.titleGap))
+                                           : AnyLayout(HStackLayout(spacing: 5))
+                regionLayout {
                     Text(address.region ?? String(localized: "未知")).lineLimit(1).font(theme.fonts.compactBody)
                     if let quality = inspection.quality {
                         Button { details = true } label: { ExitBadges(quality: quality, full: false) }
