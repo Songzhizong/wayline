@@ -441,3 +441,53 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     #expect(rules.contains { $0.contains("NETWORK,UDP") && $0.contains("REJECT") })
     #expect(rules.last == "MATCH,DIRECT")
 }
+
+@Test func personalGroupPicksIndividualNodesAcrossSources() throws {
+    let a = try compilationDocument("proxies: [{name: Same, type: http, server: first.invalid, port: 8080}]")
+    let b = try compilationDocument("proxies: [{name: Same, type: http, server: second.invalid, port: 8080}]")
+    let first = PersonalLibrary.GroupNode(source: a.id, original: "Same")
+    let second = PersonalLibrary.GroupNode(source: b.id, original: "Same")
+    let yaml = "{name: Sample, type: select, proxies: ['\(second.key)', DIRECT, '\(first.key)'], default-selected: '\(first.key)'}"
+    var library = try PersonalEditor.applying(.resource(.fragment(.groups, nil, yaml), nodes: [first, second]), to: PersonalLibrary())
+    library = try JSONDecoder().decode(PersonalLibrary.self, from: JSONEncoder().encode(library))
+    #expect(library.outlets.isEmpty)
+    #expect(try PersonalEditor.document(library)[.nodes].isEmpty)
+    let pin = "group:" + PersonalLibrary.key(library.groups[0].id)
+    func verify(_ value: PersonalLibrary) throws {
+        let input = try compilationInput(others: [a,b], library: value, mode: .global, pin: pin)
+        let result = try root(input)
+        let group = try #require(result["proxy-groups"]?.sequence?.first)
+        let names = try #require(group["proxies"]?.array(of: String.self))
+        let nodes = try #require(result["proxies"]?.sequence)
+        #expect(names.count == 3)
+        #expect(names[1] == "DIRECT")
+        #expect(nodes.first { $0["name"]?.string == names.first }?["server"]?.string == "second.invalid")
+        #expect(nodes.first { $0["name"]?.string == names.last }?["server"]?.string == "first.invalid")
+        #expect(group["default-selected"]?.string == names.last)
+        #expect(throws: (any Error).self) {
+            try compilationInput(others: [b], library: value, mode: .global, pin: pin)
+        }
+    }
+    try verify(library)
+    let copy = yaml.replacingOccurrences(of: "name: Sample", with: "name: Copy")
+    var extended = try PersonalEditor.applying(.resource(.fragment(.groups, nil, copy), nodes: [first, second]), to: library)
+    extended = try PersonalEditor.applying(.remove(extended.groups[0].id), to: extended)
+    let server = "{name: Example, type: http, server: example.org, port: 8080}"
+    extended = try PersonalEditor.applying(.resource(.fragment(.nodes, nil, server)), to: extended)
+    let renamed = server.replacingOccurrences(of: "Example", with: "Renamed")
+    extended = try PersonalEditor.applying(.resource(.fragment(.nodes, 0, renamed)), to: extended)
+    let document = try PersonalEditor.document(extended)
+    #expect(document[.nodes].map(\.title) == ["Renamed"])
+    #expect(document[.groups].map(\.title) == ["Copy"])
+    #expect(Set(extended.groupNodes) == [first, second])
+    #expect(throws: (any Error).self) {
+        try PersonalEditor.applying(.resource(.fragment(.groups, nil, copy)), to: library)
+    }
+    let dynamic = yaml.replacingOccurrences(of: "name: Sample", with: "name: Edited, include-all-proxies: true")
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, dynamic),
+        sources: [a.id,b.id], nodes: [first, second]), to: library)
+    try verify(library)
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, "{name: Edited, type: select, proxies: [DIRECT]}")), to: library)
+    #expect(library.groupNodes.isEmpty)
+    #expect(try PersonalEditor.document(library)[.groups].first?.values["proxies"] == "DIRECT")
+}

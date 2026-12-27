@@ -2,11 +2,27 @@ import Foundation
 
 /// IDs survive edits, configuration changes and reordering. Only owned definitions contain YAML.
 public struct PersonalLibrary: Codable, Sendable {
+    /// Only the source identity and original name are stored. The qualified name
+    /// keeps ordering and default-selected unambiguous in the group's YAML.
+    public struct GroupNode: Codable, Hashable, Sendable {
+        public let source: UUID
+        public let original: String
+        public var key: String { source.uuidString + ":" + original }
+
+        public init(source: UUID, original: String) {
+            self.source = source
+            self.original = original
+        }
+    }
+
+    public var groupNodes: [GroupNode] { groups.flatMap { $0.memberNodes ?? [] } }
+
     public struct Entry: Codable, Identifiable, Sendable {
         public let id: UUID
         public var yaml: String
         public var preferences: ServerPreferences?
         public var memberSources: [UUID]?
+        public var memberNodes: [GroupNode]?
         public init(id: UUID = UUID(), yaml: String) { self.id = id; self.yaml = yaml }
     }
 
@@ -166,7 +182,7 @@ public struct PersonalLibrary: Codable, Sendable {
     public static func key(_ id: UUID) -> String { "personal:" + id.uuidString }
 
     public enum Change: Sendable {
-        case resource(SourceChange, sources: [UUID] = [], preferences: ServerPreferences? = nil)
+        case resource(SourceChange, sources: [UUID] = [], preferences: ServerPreferences? = nil, nodes: [GroupNode] = [])
         case link(Link)
         case rebind(Link)
         case chain(Chain)

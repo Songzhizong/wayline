@@ -51,7 +51,7 @@ public final class ProxyGroup: Identifiable, Sendable {
     public enum Mode: String, Sendable {
         case select = "手动选择", automatic = "自动选择", fallback = "故障转移", balance = "负载均衡"
 
-        package var adapterType: String {
+        public var adapterType: String {
             switch self {
             case .select: "Selector"
             case .automatic: "URLTest"

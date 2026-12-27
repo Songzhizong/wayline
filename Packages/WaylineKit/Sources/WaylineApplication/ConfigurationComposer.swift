@@ -387,6 +387,7 @@ public enum ConfigurationComposer {
         }
         for group in library.groups where selected["group:" + PersonalLibrary.key(group.id)] != nil {
             inputs.formUnion(group.memberSources ?? [])
+            inputs.formUnion((group.memberNodes ?? []).map(\.source))
         }
         var versions = [UUID: EffectiveConfiguration.SourceVersion]()
         for owner in inputs {

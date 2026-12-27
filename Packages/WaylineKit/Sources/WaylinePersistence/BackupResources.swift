@@ -47,6 +47,7 @@ extension SettingsArchive {
             guard nodes[id]?.contains(Data(name.utf8)) == true else { throw SourceIssue.stale }
         }
         for link in personal.links { try check(link.source, link.original) }
+        for node in personal.groupNodes { try check(node.source, node.original) }
         for hop in personal.chains.flatMap(\.hops) {
             if case .node(let id, let name) = hop { try check(id, name) }
         }

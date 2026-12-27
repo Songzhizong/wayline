@@ -32,9 +32,9 @@ public struct PersonalCatalog: Sendable {
     }
 
     public let byID: [UUID: ProxyNode]
-    // Map dynamic group members back to their owner, without persisting display names.
+    // Map fixed and dynamic subscription members back to their owner, without persisting display names.
     public let dynamicOwners: [String: UUID]
-    let invalidGroups: Set<String>
+    public let invalidGroups: Set<String>
     let unverifiedGroups: Set<String>
 
     public init(_ value: PersonalLibrary, document: SourceDocument, sources: [UUID:String] = [:],
@@ -103,13 +103,25 @@ public struct PersonalCatalog: Sendable {
             let scope = entry.memberSources ?? []
             let groupKey = PersonalLibrary.key(entry.id)
             if scope.contains(where: { external[$0] == nil }) { invalidGroups.insert(groupKey) }
-            func included(_ node: SourceRow, _ values: [String: String]) -> Bool {
-                guard let result = GroupSettings.inclusion(of: node, in: values) else {
+            let dynamic = GroupSettings.includes("include-all-proxies", fields)
+            let dynamicFilter = GroupSettings.nodeFilter(fields)
+            func included(_ node: SourceRow) -> Bool {
+                guard dynamic else { return false }
+                guard let result = dynamicFilter(node.title, node.type) else {
                     unverified.insert(groupKey)
                     return false
                 }
                 return result
             }
+            let fixed = Dictionary((entry.memberNodes ?? []).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            func externalMember(_ id: UUID, _ item: SourceRow) -> ProxyMember {
+                let hash = Data(SHA256.hash(data: Data((id.uuidString + item.title).utf8))).base64EncodedString()
+                let key = "personal:external:" + hash
+                owners[key] = id
+                return .node(ProxyNode(id: key, name: item.title, region: "",
+                                       source: sources[id] ?? "配置", transport: item.type.uppercased()))
+            }
+            var selectedID: String?
             var seen = Set<Data>()
             var used = [UUID:Set<String>]()
             var explicit = fields
@@ -123,6 +135,9 @@ public struct PersonalCatalog: Sendable {
                 if name == "DIRECT" || name == "REJECT" {
                     member = name == "DIRECT" ? .direct : .reject
                     type = name
+                } else if let ref = fixed[exact: name], let item = indexed[ref.source]?[exact: ref.original] {
+                    member = externalMember(ref.source, item)
+                    type = item.type
                 } else if let (child, adapter) = nested[exact: name], let adapter {
                     member = .group(id: child, name: name)
                     type = adapter
@@ -133,28 +148,30 @@ public struct PersonalCatalog: Sendable {
                     invalidGroups.insert(groupKey)
                     return nil
                 }
-                guard let accepted = explicitFilter.accepts(name, type: type, group: true) else {
+                guard let accepted = explicitFilter.accepts(fixed[name]?.original ?? name, type: type, group: true) else {
                     unverified.insert(groupKey)
                     return nil
                 }
                 guard accepted else { return nil }
+                if let ref = fixed[name] {
+                    used[ref.source, default: []].insert(ref.original)
+                    if fields["default-selected"] == name { selectedID = member.id }
+                }
                 if let link = aliases[name] { used[link.source, default: []].insert(link.original) }
                 return member
             }
             if scope.isEmpty {
-                for item in document[.nodes] where included(resolved[item.title] ?? item, fields) {
+                for item in document[.nodes] where included(resolved[item.title] ?? item) {
+                    if let link = aliases[item.title], used[link.source]?.contains(link.original) == true { continue }
                     if let node = nodes[item.title], seen.insert(Data(item.title.utf8)).inserted { members.append(.node(node)) }
                 }
             } else {
                 var unique = Set<String>()
                 for id in scope {
-                    for item in external[id] ?? [] where included(item, fields) {
+                    for item in external[id] ?? [] where included(item) {
                         guard used[id]?.contains(item.title) != true else { continue }
-                        let hash = Data(SHA256.hash(data: Data((id.uuidString + item.title).utf8))).base64EncodedString()
-                        guard unique.insert(hash).inserted else { continue }
-                        owners["personal:external:" + hash] = id
-                        members.append(.node(ProxyNode(id: "personal:external:" + hash, name: item.title, region: "",
-                            source: sources[id] ?? "配置", transport: item.type.uppercased())))
+                        let member = externalMember(id, item)
+                        if unique.insert(member.id).inserted { members.append(member) }
                     }
                 }
             }
@@ -163,7 +180,7 @@ public struct PersonalCatalog: Sendable {
             let choice = fields["default-selected", default: ""].isEmpty ? members.first :
                 (matches.count == 1 ? matches.first : nil)
             return ProxyGroup(id: PersonalLibrary.key(entry.id), name: row.title, mode: mode, members: members,
-                              currentID: mode == .select ? choice?.id : nil)
+                              currentID: mode == .select ? (selectedID ?? choice?.id) : nil)
         }
         dynamicOwners = owners
         self.invalidGroups = invalidGroups

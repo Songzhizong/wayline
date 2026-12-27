@@ -139,6 +139,12 @@ public enum GroupSettings {
         return result + remaining
     }
 
+    /// Compile filters once when previewing a whole set of candidates.
+    public static func nodeFilter(_ fields: [String:String]) -> (String, String) -> Bool? {
+        let filter = Filter(fields)
+        return { filter.accepts($0, type: $1, group: true) }
+    }
+
     public static func inclusion(of node: SourceRow, in fields: [String:String]) -> Bool? {
         guard includes("include-all-proxies", fields) else { return false }
         return Filter(fields).accepts(node.key(.nodes), type: node.type, group: true)

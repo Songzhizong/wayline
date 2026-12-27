@@ -13,8 +13,9 @@ public enum PersonalEditor {
         try SourceYAML.encoded(["name": Node(name, .implicit, .doubleQuoted), "type": "reference"])
     }
 
-    private static func adapter(_ value: PersonalLibrary) throws -> SourceOverrides {
-        let names = value.links.map(\.name) + value.chains.map(\.name)
+    private static func adapter(_ value: PersonalLibrary, adding nodes: [PersonalLibrary.GroupNode] = []) throws -> SourceOverrides {
+        let symbols = Set((value.groupNodes + nodes).map(\.key))
+        let names = value.links.map(\.name) + value.chains.map(\.name) + symbols.sorted()
         return try SourceOverrides(editableNodes: value.servers.map(\.yaml) + names.map(symbol), groups: value.groups.map(\.yaml))
     }
 
@@ -24,7 +25,21 @@ public enum PersonalEditor {
         let ids = value.outlets + value.groups.map(\.id)
         guard Set(ids).count == ids.count else { throw SourceIssue.stale }
         let empty = try SourceYAML.document("{}", id: value.revision, version: value.revision)
-        let doc = try adapter(value).merge(empty)
+        var doc = try adapter(value).merge(empty)
+        // These validation symbols belong only to the groups that selected them.
+        // Do not expose them as servers or as implicit include-all candidates.
+        let symbols = Set(value.groupNodes.map(\.key))
+        guard doc[.nodes].count == value.outlets.count + symbols.count else { throw SourceIssue.stale }
+        doc.resources[.nodes]?.removeLast(symbols.count)
+        for (group, row) in zip(value.groups, doc[.groups]) {
+            let refs = group.memberNodes ?? []
+            let keys = Set(refs.map(\.key))
+            let names = Set(GroupSettings.list(row.values["proxies"]))
+            guard keys.count == refs.count, names.intersection(symbols) == keys,
+                  !symbols.contains(row.values["empty-fallback"] ?? ""),
+                  refs.allSatisfy({ GroupSettings.validName($0.original) && !SourcePrivacy.sensitive($0.original) })
+            else { throw SourceIssue.stale }
+        }
         let rows = doc[.nodes] + doc[.groups]
         guard !doc.mergeBlocked, rows.count == ids.count,
               Set(rows.map(\.title)).count == ids.count,
@@ -53,15 +68,16 @@ public enum PersonalEditor {
 
     public static func applying(_ change: PersonalLibrary.Change, to old: PersonalLibrary) throws -> PersonalLibrary {
         var value = old
+        var symbols = Set(old.groupNodes.map(\.key))
         var edits = try adapter(old)
-        let doc = try document(old)
+        var doc = try document(old)
         func checkDelete(_ index: Int, _ kind: ResourceKind) throws {
             if let usage = doc.usages(of: kind, indices: [index], deleting: true).first {
                 throw SourceIssue.invalid(String(localized: "仍被引用，请先处理\(usage)。", table: "Proxies"))
             }
         }
         switch change {
-        case .resource(let action, let sources, let preferences):
+        case .resource(let action, let sources, let preferences, let nodes):
             guard case .fragment(let kind, let index, let yaml) = action,
                   kind == .nodes || kind == .groups else { throw SourceIssue.stale }
             let draft = try SourceYAML.draft(kind, yaml: yaml, fields: [:])
@@ -79,9 +95,19 @@ public enum PersonalEditor {
                 let builtin = Set(GroupSettings.builtins).subtracting(["DIRECT", "REJECT"])
                 guard !GroupSettings.includes("include-all-providers", fields), GroupSettings.list(fields["use"]).isEmpty,
                       builtin.isDisjoint(with: GroupSettings.list(fields["proxies"])) else {
-                    throw SourceIssue.invalid(String(localized: "个人策略组支持服务器、代理链、其他个人策略组、直连和拒绝。", table: "Proxies"))
+                    throw SourceIssue.invalid(String(localized: "个人策略组支持配置节点、服务器、代理链、其他个人策略组、直连和拒绝。", table: "Proxies"))
                 }
                 let position = index ?? value.groups.count - 1
+                let members = Set(GroupSettings.list(fields["proxies"]))
+                let provided = nodes + (value.groups[position].memberNodes ?? [])
+                let byName = Dictionary(provided.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+                let refs = byName.values.filter { members.contains($0.key) }.sorted { $0.key < $1.key }
+                if !refs.isEmpty {
+                    symbols.formUnion(refs.map(\.key))
+                    edits = try adapter(old, adding: refs)
+                    doc = try edits.merge(SourceYAML.document("{}", id: old.revision, version: old.revision))
+                }
+                value.groups[position].memberNodes = refs.isEmpty ? nil : refs
                 value.groups[position].memberSources = GroupSettings.includes("include-all-proxies", fields) ? sources : nil
             }
             try edits.apply(action, to: doc)
@@ -124,11 +150,12 @@ public enum PersonalEditor {
             value.links.removeAll { $0.id == id }
             value.chains.removeAll { $0.id == id }
             value.groups.removeAll { $0.id == id }
+            symbols = Set(value.groupNodes.map(\.key))
             edits = try adapter(value)
         }
         value.revision = UUID()
         let next = try edits.merge(SourceYAML.document("{}", id: value.revision, version: value.revision))
-        guard !next.mergeBlocked, next[.nodes].count == value.outlets.count, next[.groups].count == value.groups.count else {
+        guard !next.mergeBlocked, next[.nodes].count == value.outlets.count + symbols.count, next[.groups].count == value.groups.count else {
             throw SourceIssue.invalid(String(localized: "名称冲突或引用失效，请检查后重试。", table: "Proxies"))
         }
         // The form adapter appends after virtual aliases and chains. Only owned

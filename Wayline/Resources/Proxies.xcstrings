@@ -239,19 +239,19 @@
         }
       }
     },
-    "个人代理引用失效，请检查配置来源、服务器引用和代理链。" : {
+    "个人代理引用失效，请检查配置来源、服务器、代理链和策略组。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The personal proxy reference is invalid. Please check the configuration source, server reference and proxy chain."
+            "value" : "A personal proxy reference is invalid. Check the sources, servers, chains and groups."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人代理引用失效，请检查配置来源、服务器引用和代理链。"
+            "value" : "个人代理引用失效，请检查配置来源、服务器、代理链和策略组。"
           }
         }
       }

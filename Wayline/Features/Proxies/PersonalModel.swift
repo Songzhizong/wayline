@@ -130,7 +130,8 @@ final class PersonalModel {
                     return false
                 }
             }) { return String(localized: "代理链仍在引用此节点，请先编辑代理链。", table: "Proxies") }
-            if value.links.contains(where: { $0.source == id && names.contains($0.original) }) ||
+            if value.groupNodes.contains(where: { $0.source == id && names.contains($0.original) }) ||
+                value.links.contains(where: { $0.source == id && names.contains($0.original) }) ||
                 value.rules.contains(where: {
                     if case .node(let source, let name) = $0.exit { return source == id && names.contains(name) }
                     return false
@@ -149,7 +150,7 @@ final class PersonalModel {
             for case .node(let source, _) in value.chains.flatMap(\.hops) where source == id {
                 return String(localized: "代理链仍在引用此配置，请先编辑或删除相关代理链。", table: "Proxies")
             }
-            if value.links.contains(where: { $0.source == id }) ||
+            if value.groupNodes.contains(where: { $0.source == id }) || value.links.contains(where: { $0.source == id }) ||
                value.groups.contains(where: { $0.memberSources?.contains(id) == true }) {
                 return String(localized: "我的代理仍在引用此配置，请先移除关联节点或更改个人策略组的动态来源。", table: "Proxies")
             }
@@ -215,6 +216,7 @@ final class PersonalModel {
             updateCountries()
         }
         var dependencies = Set(library.links.map(\.source) + library.groups.flatMap { $0.memberSources ?? [] })
+        dependencies.formUnion(library.groupNodes.map(\.source))
         for case .node(let source, _) in library.chains.flatMap(\.hops) { dependencies.insert(source) }
         let items = withObservationTracking {
             _ = sources.revisions
@@ -256,9 +258,8 @@ final class PersonalModel {
                 PersonalCatalog(library, document: document, sources: names, external: external)
             }.value
             guard let self, !Task.isCancelled, observer == token else { return }
-            let proxySources = Set(library.groups.flatMap { $0.memberSources ?? [] })
-            if !result.missing.isEmpty || !proxySources.isSubset(of: external.keys) {
-                warning = String(localized: "个人代理引用失效，请检查配置来源、服务器引用和代理链。", table: "Proxies")
+            if !result.invalidGroups.isEmpty || !result.missing.isEmpty {
+                warning = String(localized: "个人代理引用失效，请检查配置来源、服务器、代理链和策略组。", table: "Proxies")
             }
             invalidateDelays?()
             resolved.removeAll()
@@ -311,6 +312,7 @@ final class PersonalModel {
         guard !busy, revision == value.revision, document != nil, failure == nil else { throw SourceIssue.stale }
         busy = true
         defer { busy = false }
+        var required = [UUID: Set<Data>]()
         switch change {
         case .remove(let id):
             if let reason = sources?.resourceBlocker?(PersonalLibrary.key(id)) { throw SourceIssue.invalid(reason) }
@@ -321,22 +323,24 @@ final class PersonalModel {
                 throw SourceIssue.invalid(String(localized: "来源已变化，请重新选择有效节点。", table: "Proxies"))
             }
         case .chain(let chain):
-            var required = [UUID: Set<String>]()
             for case .node(let source, let name) in chain.hops.map(value.resolvedHop) {
-                required[source, default: []].insert(name)
+                required[source, default: []].insert(Data(name.utf8))
             }
+        case .resource(_, _, _, let nodes):
+            for node in nodes { required[node.source, default: []].insert(Data(node.original.utf8)) }
+        }
+        if !required.isEmpty {
             let revisions = sources?.revisions
             for (id, names) in required {
                 guard let sources, !sources.loadFailed, !sources.busy.contains(id),
                       let item = sources.items.first(where: { $0.id == id }),
                       let catalog = try? await sources.catalog(for: item), !catalog.blocked,
-                      names.isSubset(of: catalog.nodes.map(\.name)) else {
+                      names.isSubset(of: catalog.nodes.map { Data($0.name.utf8) }) else {
                     throw SourceIssue.invalid(String(localized: "来源已变化，请重新选择有效节点。", table: "Proxies"))
                 }
             }
             guard revisions == sources?.revisions, sources?.busy.isDisjoint(with: required.keys) != false
             else { throw SourceIssue.stale }
-        default: break
         }
         let files = files, old = value, expected = digest
         let result = try await Task.detached {

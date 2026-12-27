@@ -212,6 +212,11 @@ private func server(_ name: String, index: Int? = nil) -> PersonalLibrary.Change
     let catalog = try PersonalCatalog(lib, document: PersonalEditor.document(lib),
         sources:[source:"引用失效"], external:[source:[item]])
     #expect(catalog.groups.first?.members.map(\.name) == ["Alias"])
+    let ref = PersonalLibrary.GroupNode(source: source, original: "A")
+    let direct = "{name: Test, type: select, proxies: ['\(ref.key)'], include-all-proxies: true}"
+    let updated = try PersonalEditor.applying(.resource(.fragment(.groups, 0, direct), nodes: [ref]), to: lib)
+    let preview = try PersonalCatalog(updated, document: PersonalEditor.document(updated), external: [source:[item]])
+    #expect(preview.groups.first?.members.map(\.name) == ["A"])
     #expect(catalog.missing.isEmpty)
     #expect(throws: (any Error).self) { try PersonalEditor.applying(.rebind(.init(source: source, original:"B", name:"Alias")), to: lib) }
 }
