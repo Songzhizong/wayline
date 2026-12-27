@@ -55,7 +55,7 @@
   - [服务器地区图标](design/proxy-server-regions.jpg)仅采用 B 方案的局域网服务器和未知地区地球，减弱阴影。
   - 代理链包括[列表](design/proxy-chains.jpg)、[编辑与中转排序](design/proxy-chain.jpg)、[中转图标叠放](design/proxy-chain-relays.jpg)、[本机图标](design/proxy-chain-local.jpg)（仅采用 C2 白猫）和[测速目标图标](design/proxy-chain-target.jpg)（仅采用 A 品牌图标和 C 彩色速度表）。
 - 分流规则包括[分流规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。
-  - [服务库](design/rules-service-library.jpg)采用双栏弹窗。左侧用品牌图标区分服务，勾选与浏览分开。右侧按匹配类型分组展示地址，并列出引用该服务的规则。
+  - [服务库](design/rules-service-library.jpg)采用双栏弹窗。左侧用品牌图标区分服务，勾选与浏览分开。[右栏详情](design/rules-service-detail.jpg)用「目标地址 / 引用规则」分段切换，默认按匹配类型分组展示地址。
   - [关联多个服务的规则编辑器](design/rules-service-editor.jpg)在「目标地址」中显示服务标签、自定义地址和可折叠的排除项。交互见[服务库需求与设计](requirements/service-library.md#编辑关联服务的规则)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。

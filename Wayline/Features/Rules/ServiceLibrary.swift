@@ -61,6 +61,7 @@ struct ServiceLibrary: View {
     @ViewState private var finished: UUID?
     @FocusState private var searching: Bool
     @FocusState private var listFocused: Bool
+    private let columnInset: CGFloat = 14
 
     private var library: PersonalLibrary { model.personal.value }
     private var services: RoutingServices { library.services }
@@ -99,17 +100,23 @@ struct ServiceLibrary: View {
         return String(localized: "下一步", table: "Rules")
     }
 
+    private var help: some View {
+        WaylineHelpPopover(title: String(localized: "服务库", table: "Rules")) {
+            Text("单击浏览，勾选或双击添加。搜索只查本机地址，不查询 DNS。", tableName: "Rules")
+        }
+    }
+
     var body: some View {
         let items = visible
         let current = inspect ?? items.first { $0.id == browsing }?.id ?? items.first?.id
         FrostDialog(size: inspect == nil ? .editor : .large,
                     title: String(localized: "服务库", table: "Rules"), subtitle: "", symbol: "square.stack.3d.up",
-                    tint: theme.colors.mint, helpContent: inspect == nil ? AnyView(Text("单击浏览，勾选或双击添加。搜索只查本机地址，不查询 DNS。", tableName: "Rules")) : nil,
+                    tint: theme.colors.mint, helpContent: inspect == nil ? AnyView(help) : nil,
                     leadingAction: inspect == nil ? AnyView(selection) : nil,
                     error: error, busy: saving, enabled: canConfirm,
                     cancelTitle: inspect == nil ? String(localized: "取消") : nil, cancel: { dismiss() },
                     primary: primary, submit: confirm) {
-            HStack(spacing: 14) {
+            HStack(spacing: columnInset) {
                 if inspect == nil {
                     browser(items, current: current).frame(width: 310)
                     Divider()
@@ -186,7 +193,7 @@ struct ServiceLibrary: View {
                 Spacer()
             } else {
                 ScrollViewReader { proxy in
-                    WaylineScrollView {
+                    WaylineScrollView(parentInset: columnInset) {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(RoutingService.Category.allCases, id: \.self) { section in
                                 let members = items.filter { $0.category == section }
@@ -195,7 +202,7 @@ struct ServiceLibrary: View {
                                     ForEach(members) { item in row(item, current == item.id).id(item.id) }
                                 }
                             }
-                        }.padding(.trailing, 5)
+                        }
                     }
                     .focusable().focused($listFocused).focusEffectDisabled()
                     .onKeyPress(keys: [.upArrow, .downArrow, .space]) { key in
@@ -226,8 +233,8 @@ struct ServiceLibrary: View {
                 Text(already ? String(localized: "已添加", table: "Rules") : String(localized: "\(count) 个地址", table: "Rules"))
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary)
             }.contentShape(Rectangle())
-                .onTapGesture(count: 2) { toggle(item.id) }
                 .onTapGesture { browsing = item.id; listFocused = true }
+                .simultaneousGesture(TapGesture(count: 2).onEnded { toggle(item.id) })
                 .accessibilityElement(children: .combine).accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityAction { browsing = item.id }
         }.padding(.horizontal, 7).frame(height: 35)

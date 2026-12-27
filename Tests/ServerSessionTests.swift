@@ -360,7 +360,7 @@ private extension MenuSessionTests {
         return first
     }
 
-    static func scrollLayouts(_ session: AppSession) async throws {
+    static func scrollLayouts(_ session: AppSession, capture: (NSView, String) throws -> Void) async throws {
         let m = WaylineTheme.standard.metrics
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 420),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -422,7 +422,84 @@ private extension MenuSessionTests {
             ForEach(lines, id: \.self) { Text(verbatim: $0) }
         }
         try checkScrollEdge(try await show(dialog, width: m.sheetWidth, height: 720), "弹窗正文及长错误", count: 2)
-        print("PASS scroll edges: native list, settings search, help, rule review and dialog body/footer")
+        window.appearance = NSAppearance(named: .darkAqua)
+        let library = try await show(ServiceLibrary(model: session.overview), width: m.editorSheet, height: 680)
+        let outer = try checkScrollEdge(library, "服务库弹窗")
+        guard let body = outer.documentView else { throw Failure("服务库正文缺失") }
+        // The left column ends at the divider, 14 pt beyond the 310 pt search row.
+        let inset = m.editorSheet - m.section - 310 - 14
+        let list = try checkScrollEdge(body, "服务库左栏", inset: inset)
+        let addresses = try checkScrollEdge(body, "服务库目标地址", inset: m.section)
+        guard addresses.contentSize.height > 365 else { throw Failure("空引用仍挤占服务地址列表") }
+        try capture(library, "service-library")
+        let width = list.contentSize.width
+        list.contentView.scroll(to: NSPoint(x: 0, y: 120))
+        try await Task.sleep(for: .milliseconds(100))
+        guard list.contentView.bounds.minY > 0, list.contentSize.width == width else {
+            throw Failure("服务库左栏未滚动或滚动时正文宽度变化")
+        }
+        try checkScrollEdge(body, "服务库滚动后", inset: inset)
+        try await checkServiceDetail(session.overview.personal.value.services, in: window, capture: capture)
+        print("PASS scroll edges: native list, settings search, help, rule review, dialog body/footer and service library")
+    }
+
+    static func checkServiceDetail(_ services: RoutingServices, in window: NSWindow,
+                                   capture: (NSView, String) throws -> Void) async throws {
+        let members = (1...22).map { index in
+            var rule = PersonalRule()
+            rule.name = "示例规则 \(index)"
+            rule.serviceIDs = ["openai"]
+            return rule
+        }
+        var group = PersonalRule()
+        group.name = "示例规则组"
+        group.enabled = false
+        group.members = members
+        var revealed: UUID?
+        let detail = ServiceDetail(services: services, id: "openai", rules: [group], term: "") { revealed = $0 }
+        let host = NSHostingView(rootView: detail.background { WaylineWindowBackground(dialog: true) }.waylineTheme(.standard))
+        host.sizingOptions = []
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.contentMinSize = .zero
+        window.setContentSize(.init(width: 413, height: 510))
+        try await Task.sleep(for: .milliseconds(180))
+        let addresses = try checkScrollEdge(host, "多条引用时的目标地址")
+        let height = addresses.contentSize.height
+        guard (365...415).contains(height) else { throw Failure("多条引用时地址视口高度异常 \(height)") }
+        func click(x: CGFloat, y: CGFloat) async throws {
+            let point = host.convert(NSPoint(x: x, y: y), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+            }
+            try await Task.sleep(for: .milliseconds(180))
+        }
+        let top = addresses.convert(addresses.bounds, to: host).minY
+        let tabs = top - WaylineTheme.standard.metrics.small - WaylineTheme.standard.metrics.secondaryHeight / 2
+        try await click(x: 180, y: tabs)
+        let rules = try checkScrollEdge(host, "引用规则")
+        guard abs(rules.contentSize.height - height) <= 1 else { throw Failure("引用规则未使用完整视口") }
+        try capture(host, "service-references")
+        try await click(x: 80, y: top + 15)
+        guard revealed == members.first?.id else { throw Failure("未按 ID 定位停用组中的规则") }
+        window.setContentSize(.init(width: 413, height: 320))
+        try await Task.sleep(for: .milliseconds(150))
+        guard abs(host.bounds.height - 320) < 1 else { throw Failure("服务详情窗口未缩小 \(host.bounds)") }
+        rules.contentView.scroll(to: NSPoint(x: 0, y: rules.contentView.documentRect.maxY - rules.contentSize.height))
+        try await Task.sleep(for: .milliseconds(180))
+        try capture(host, "service-last-reference")
+        try await click(x: 80, y: host.bounds.maxY - 15)
+        guard revealed == members.last?.id else { throw Failure("缩小窗口后无法定位末条引用") }
+        try await click(x: 60, y: tabs)
+        let restored = try checkScrollEdge(host, "切回目标地址")
+        try capture(host, "service-addresses-compact")
+        revealed = nil
+        try await click(x: 80, y: top + 15)
+        guard revealed == nil, restored.contentSize.height > 170 else { throw Failure("未切回地址列表") }
+        try capture(host, "service-collapsed")
+        print("PASS service detail: \(Int(height)) pt, tabs, disabled group, last reference and resize")
     }
 
     static func checkPersonalGroupEditor(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
@@ -450,7 +527,7 @@ private extension MenuSessionTests {
         let session = AppSession(environment: environment)
         let model = session.overview
         try await waitFor("未载入示例订阅") { model.personal.document != nil && session.subscriptions.items.count == 2 }
-        try await scrollLayouts(session)
+        try await scrollLayouts(session, capture: capture)
         for tab in [SourceTab.overview, .nodes] {
             let detail = SubscriptionDetail(item: sources[0], store: session.subscriptions, initial: tab, back: {})
             let host = NSHostingView(rootView: detail.environment(model)

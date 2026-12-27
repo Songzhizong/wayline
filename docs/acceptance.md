@@ -149,7 +149,7 @@ open -n .build/Wayline.app --args -MockSubscriptionCount 0 -OpenProxies -Preview
 
 按[服务库场景表](requirements/service-library.md#验收)检查交互和数据边界。[首包验收记录](research/service-library-validation.md)区分了正式运行、隔离客户端与尚未覆盖的场景。
 
-1. 用 `open -n .build/Wayline.app --args -MockSubscriptionCount 0 -OpenRules -PreviewServiceLibrary` 检查四个默认折叠的预置组、13 条成员及未指定出口时的行为。用 `-OpenConnections` 替换 `-OpenRules` 验证从连接追加。另用普通空库模拟预览验证手动添加。双栏弹窗、规则编辑器和详情均检查双语、深浅外观、键盘和窄窗口。服务库弹窗宽 800 点，列表和地址独立滚动，右侧引用区同时显示至多三项。
+1. 用 `open -n .build/Wayline.app --args -MockSubscriptionCount 0 -OpenRules -PreviewServiceLibrary` 检查四个默认折叠的预置组、13 条成员及未指定出口时的行为。用 `-OpenConnections` 替换 `-OpenRules` 验证从连接追加。另用普通空库模拟预览验证手动添加。双栏弹窗、规则编辑器和详情均检查双语、深浅外观、键盘和窄窗口。服务库弹窗宽 800 点，左右独立滚动。按[右栏局部稿](requirements/service-library.md#右栏查看服务)检查分段计数、地址组标题置顶、搜索与复制、空引用和引用跳转。运行 `./Scripts/test-menu-session.sh --server-checks` 检查视口、分段切换和缩小窗口后的末行定位。
 2. 运行 `./Scripts/test.sh --filter serviceLibrary`，核对离线目录、匹配、备份、下架、签名和回退。完成本机构建后用 `./Scripts/test-menu-session.sh --local-runtime` 验证候选预检与本地启动。脚本使用临时密钥和隔离应用副本，需支持 Ed25519 的 OpenSSL，无需服务库正式私钥。
 3. 生成器使用安装了 PyYAML 的 Python 环境，可复用[规则校验](development.md#规则校验)环境。运行 `python3 -B -m unittest discover -s Scripts -p test_service_library.py`。核对线上数据时，把同一修订的 `manifest.json` 和对应 JSON 放入临时目录，执行 `python3 Scripts/service_library.py --verify <临时目录>`。成功后在该目录写入 `current.json`。用 `python3 Scripts/service_library.py --previous <临时目录>/current.json --output <空目录>` 对比上游。离线复验另传 `--inputs <目录>`，目录中准备 GitHub 发布信息 `latest`、原始分类文件 `dlc` 和官方前缀文件 `cidr`。仅检查时无需私钥。
 4. 复核 [Actions](https://github.com/Songzhizong/wayline/actions/workflows/service-library.yml) 的事件类型、来源提交和 `service-review` 报告。手动检查保持 `publish` 未选中。定时检查若没有有效变化，签名和推送均应跳过。有变化时，核对数据包先于清单写入，按[发布操作](requirements/service-library.md#发布操作)检查暂缓项及覆盖关系。

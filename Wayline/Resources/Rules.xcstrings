@@ -698,19 +698,36 @@
         }
       }
     },
-    "引用此服务的规则" : {
+    "目标地址" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rules Using This Service"
+            "value" : "Addresses"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "引用此服务的规则"
+            "value" : "目标地址"
+          }
+        }
+      }
+    },
+    "引用规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Referring Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用规则"
           }
         }
       }

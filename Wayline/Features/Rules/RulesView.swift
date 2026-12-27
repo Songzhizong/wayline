@@ -112,6 +112,7 @@ struct RulesView: View {
                     libraryRequest = LibraryRequest()
                 }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked).padding(.trailing, 6)
             }
+            .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
                 Button(String(localized: "新建规则组", table: "Rules"), systemImage: "folder.badge.plus") {
                     var group = PersonalRule()
