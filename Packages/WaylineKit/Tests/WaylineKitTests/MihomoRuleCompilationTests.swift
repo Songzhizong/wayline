@@ -17,10 +17,16 @@ rules:
 @Test func clearingBlocklistRestoresUnmodifiedMihomoRulesInEveryMode() throws {
     let doc = try compilationDocument(routingProfile)
     let id = ConfigurationCatalog.identity(doc, doc[.nodes][0], .nodes)
-    let original = PersonalLibrary()
+    var allow = PersonalRule()
+    allow.name = "示例规则"
+    allow.addresses = ["login.example.org"]
+    allow.exit = .direct
+    let original = try PersonalLibrary().replacingRules([allow])
     var list = try #require(original.editableRules.first)
     list.addresses = ["login.example.org"]
-    let blocked = try original.replacingRules([list])
+    let blocked = try original.replacingRules([allow, list])
+    list.enabled = false
+    let disabled = try blocked.replacingRules([allow, list])
     let cleared = try blocked.replacingRules(original.editableRules)
     for mode in RoutingMode.allCases {
         func rows(_ library: PersonalLibrary) throws -> [String] {
@@ -30,8 +36,39 @@ rules:
             return try #require(root["rules"]?.array(of: String.self))
         }
         let baseline = try rows(original)
+        #expect(baseline.first == "DOMAIN,login.example.org,DIRECT")
+        #expect(try rows(disabled) == baseline)
         #expect(try rows(blocked) == ["DOMAIN,login.example.org,REJECT"] + baseline)
         #expect(try rows(cleared) == baseline)
+    }
+}
+
+@Test func processLookupConflictsFollowReachableRules() throws {
+    var settings = AppSettings()
+    settings.kernel.processMode = .off
+    let unused = try compilationDocument("rules: ['MATCH,DIRECT', 'PROCESS-NAME,Example,REJECT']")
+    #expect(try ConfigurationRules(unused).requiresProcess == false)
+    _ = try MihomoCompiler.compile(compilationInput(unused, settings: settings))
+
+    let nested = try compilationDocument("""
+    rules: ['SUB-RULE,(NETWORK,TCP),Apps', 'MATCH,DIRECT']
+    sub-rules:
+      Apps: ['PROCESS-NAME,Example,REJECT']
+    """)
+    #expect(try ConfigurationRules(nested).requiresProcess)
+    let provider = try compilationDocument("""
+    rule-providers:
+      Apps: {type: inline, behavior: classical, payload: ['PROCESS-NAME,Example']}
+    rules: ['RULE-SET,Apps,REJECT', 'MATCH,DIRECT']
+    """)
+    for doc in [nested, provider] {
+        _ = try MihomoCompiler.compile(compilationInput(doc))
+        do {
+            _ = try MihomoCompiler.compile(compilationInput(doc, settings: settings))
+            Issue.record("未拒绝依赖进程查找的规则")
+        } catch let issue as CompilationDiagnostic {
+            #expect(issue.code == "process_disabled")
+        }
     }
 }
 

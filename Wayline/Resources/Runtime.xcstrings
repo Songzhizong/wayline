@@ -4977,6 +4977,23 @@
           }
         }
       }
+    },
+    "规则集需要启用进程识别。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rule set requires process lookup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则集需要启用进程识别。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

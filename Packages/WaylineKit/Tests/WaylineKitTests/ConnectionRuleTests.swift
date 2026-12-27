@@ -66,7 +66,7 @@ import WaylinePersistence
         #expect(result.exit == .direct && result.id == rule.id)
     }
 
-    @Test func appendToPresetPreservesPriorityAndDetectsNarrowing() throws {
+    @Test func appendToPresetPinsItAndDetectsNarrowing() throws {
         var original = PersonalRule()
         original.name = "示例规则"
         original.exit = .direct
@@ -84,7 +84,7 @@ import WaylinePersistence
         var moved = first.rule
         moved.enabled = false
         let second = try ConnectionRuleChange(rules: [original, moved], target: moved, addition: .address(.exact("192.0.2.12")))
-        #expect(second.rows == [original, second.rule] && !second.rule.enabled)
+        #expect(second.rows == [second.rule, original] && !second.rule.enabled)
         let duplicate = try ConnectionRuleChange(rules: second.rows, target: second.rule, addition: add)
         #expect(duplicate.duplicate && duplicate.rows == second.rows)
         let address = try ConnectionRuleChange(rules: [original], target: original, addition: add)
@@ -126,7 +126,7 @@ import WaylinePersistence
         #expect(throws: SourceIssue.self) { try cleared.replacingRules([ordinary]) }
     }
 
-    @Test func clearedPresetRetainsPriorityAndSwitchAcrossReload() throws {
+    @Test func clearedPresetStaysFirstAndDisabledAcrossReload() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let files = PersonalFiles(directory: folder)
@@ -140,9 +140,47 @@ import WaylinePersistence
         list.addresses.removeAll()
         _ = try files.saveRules(stored.replacingRules([ordinary, list]), expected: digest)
         let reopened = try files.load().0
-        #expect(reopened.editableRules == [ordinary, list])
+        #expect(reopened.editableRules == [list, ordinary])
         let change = try ConnectionRuleChange(rules: reopened.editableRules, target: list, addition: .address(.exact("example.org")))
-        #expect(!change.rule.enabled && !change.narrows && change.rows.last == change.rule)
+        #expect(!change.rule.enabled && !change.narrows && change.rows.first == change.rule)
+    }
+
+    @Test func legacyPriorityIsNormalizedOnLoadWithoutRewritingFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = PersonalFiles(directory: folder)
+        var list = PersonalRule.blocklist(named: "示例名单")
+        list.addresses = ["login.example.org"]
+        var allow = list.copy()
+        allow.exit = .direct
+        var other = list.copy()
+        other.addresses = ["192.0.2.12"]
+        let old = [allow, list, other]
+        let expected = [list, allow, other]
+        let library = try PersonalLibrary().replacingRules(old)
+        #expect(library.rules == expected)
+        let encoder = JSONEncoder()
+        func legacy(_ data: Data, key: String) throws -> Data {
+            var object = try #require(JSONSerialization.jsonObject(with: data) as? [String:Any])
+            object[key] = try JSONSerialization.jsonObject(with: encoder.encode(old))
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        let backup = try legacy(encoder.encode(library), key: "personalRules")
+        #expect(try JSONDecoder().decode(PersonalLibrary.self, from: backup).rules == expected)
+        let set = try legacy(encoder.encode(library.ruleSet), key: "rules")
+        #expect(try JSONDecoder().decode(PersonalRuleSet.self, from: set).rules == expected)
+        _ = try files.saveRules(library, expected: nil)
+        let url = folder.appending(path: "personal-rules.json")
+        let data = try legacy(Data(contentsOf: url), key: "rules")
+        try data.write(to: url)
+        let loaded = try files.load().0
+        #expect(loaded.editableRules == expected && loaded.ruleSet.revision == library.ruleSet.revision)
+        #expect(try Data(contentsOf: url) == data)
+        #expect(RuleCoverage.warnings(old)[allow.id]?.earlier == list.id)
+        for mode in RoutingMode.allCases {
+            #expect(RulePlan(old, paused: false, mode: mode).personal == expected)
+            #expect(RulePlan(old, paused: true, mode: mode).personal.isEmpty)
+        }
     }
 
     @Test func customizedLegacyBlocklistRetainsOriginalConditions() throws {

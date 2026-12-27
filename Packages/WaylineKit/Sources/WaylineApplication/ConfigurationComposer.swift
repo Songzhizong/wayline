@@ -34,6 +34,7 @@ public struct ConfigurationRules: Sendable {
     public let fallback: String?
     public let fallbackIndex: Int?
     public let truncated: Bool
+    public let requiresProcess: Bool
     let required: Set<String>
 
     public func matches(_ catalog: ConfigurationCatalog) -> Bool {
@@ -59,11 +60,13 @@ public struct ConfigurationRules: Sendable {
         var pending = [String]()
         var required = Set<String>()
         var truncated = false
+        var requiresProcess = false
         func bind(_ list: some RandomAccessCollection<ParsedRule>, main: Bool) throws -> ([Binding], String?) {
             var result = [Binding]()
             for (i, rule) in list.enumerated() {
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
                 guard rule.issue == nil, rule.type != "FINAL" || (main && !doc.ruleOrigin(doc[.rules][i]).custom) else { throw SourceIssue.invalid(String(localized: "请检查配置规则。", table: "Subscriptions")) }
+                if rule.requiresProcess { requiresProcess = true }
                 let target: String
                 if rule.type == "SUB-RULE" {
                     pending.append(rule.target)
@@ -97,6 +100,7 @@ public struct ConfigurationRules: Sendable {
         subrules = nested
         self.required = required
         self.truncated = truncated
+        self.requiresProcess = requiresProcess
     }
 }
 
@@ -352,7 +356,11 @@ public enum ConfigurationComposer {
                 try collect(target)
                 prefix.append(.init(id: rule.id, target: target))
             } catch {
-                throw Issue.personal((library.editableRules.firstIndex { $0.id == rule.id } ?? 0) + 1)
+                // The pinned preset occupies index zero and has no ordinary rule number.
+                guard let number = library.editableRules.firstIndex(where: { $0.id == rule.id }), number > 0 else {
+                    throw Issue.library
+                }
+                throw Issue.personal(number)
             }
         }
         for id in required.sorted() { try Task.checkCancellation(); try collect(id) }

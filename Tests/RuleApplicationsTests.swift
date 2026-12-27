@@ -189,6 +189,15 @@ private struct RuleApplicationsTests {
         } catch SourceIssue.invalid { }
         var list = PersonalRule.blocklist(named: "示例规则")
         list.addresses = ["example.org"]
+        let pinned = [list] + rows
+        for move in [RuleMove.first, .previous, .next, .last, .target(second.id)] {
+            precondition(move.apply(to: pinned, id: list.id) == nil)
+        }
+        precondition(RuleMove.previous.apply(to: pinned, id: first.id) == nil)
+        precondition(RuleMove.target(list.id).apply(to: pinned, id: third.id) == nil)
+        precondition(RuleMove.first.apply(to: pinned, id: second.id) == [list] + moved)
+        precondition(RuleMove.target(first.id).apply(to: pinned, id: third.id) == [list, third, first, second])
+        precondition(RuleMove.last.apply(to: pinned, id: first.id) == [list, second, third, first])
         let cleared = try RuleCondition.address(0).replacing(in: list, with: nil)
         precondition(cleared.isEmptyBlocklist && cleared.issue == nil && !cleared.participatesInRouting)
         let refilled = try RuleCondition.address(nil).replacing(in: cleared, with: list)

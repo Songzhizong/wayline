@@ -120,6 +120,6 @@ public struct ConnectionRuleChange: Sendable {
         }
         rule = updated
         duplicate = updated == target
-        rows = next
+        rows = PersonalRuleSet.prioritizingBlocklist(next)
     }
 }

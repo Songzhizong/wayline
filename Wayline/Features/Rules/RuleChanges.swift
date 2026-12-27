@@ -7,9 +7,11 @@ enum RuleMove {
 
     func apply(to rows: [PersonalRule], id: UUID) -> [PersonalRule]? {
         guard let from = rows.firstIndex(where: { $0.id == id }) else { return nil }
+        let first = rows.first?.supportsQuickBlock == true ? 1 : 0
+        guard from >= first else { return nil }
         let to: Int
         switch self {
-        case .first: to = 0
+        case .first: to = first
         case .previous: to = from - 1
         case .next: to = from + 1
         case .last: to = rows.count - 1
@@ -17,7 +19,7 @@ enum RuleMove {
             guard let index = rows.firstIndex(where: { $0.id == target }) else { return nil }
             to = index
         }
-        guard rows.indices.contains(to), from != to else { return nil }
+        guard to >= first, rows.indices.contains(to), from != to else { return nil }
         var result = rows
         result.insert(result.remove(at: from), at: to)
         return result

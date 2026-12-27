@@ -48,8 +48,10 @@ extension MihomoProxies {
             if behavior == "classical" {
                 let rule = ParsedRule(text, scope: .compiledClassical)
                 needsCountry = needsCountry || rule.requiresGeodata
-                guard rule.issue == nil, !rule.requiresOtherDatabase, !rule.requiresRematch,
-                      !(rule.requiresProcess && input.settings.kernel.processMode == .off) else { throw invalid }
+                guard rule.issue == nil, !rule.requiresOtherDatabase, !rule.requiresRematch else { throw invalid }
+                if rule.requiresProcess && input.settings.kernel.processMode == .off {
+                    throw CompilationDiagnostic("process_disabled", String(localized: "规则集需要启用进程识别。", table: "Runtime"), resource: id, index: index)
+                }
             }
             return text
         }

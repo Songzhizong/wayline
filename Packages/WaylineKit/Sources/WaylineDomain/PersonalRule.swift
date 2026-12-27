@@ -277,7 +277,7 @@ public enum RuleCoverage {
         }
     }
     public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
-        let scopes = rules.filter(\.participatesInRouting).map(Scope.init)
+        let scopes = PersonalRuleSet.prioritizingBlocklist(rules).filter(\.participatesInRouting).map(Scope.init)
         var result = [UUID:Warning]()
         // Different single exact domains cannot overlap. Keep the other scopes
         // in a separate ordered list and merge by position to retain precedence.
