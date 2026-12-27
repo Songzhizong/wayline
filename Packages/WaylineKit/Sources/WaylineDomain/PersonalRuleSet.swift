@@ -50,8 +50,9 @@ public struct PersonalRuleSet: Codable, Sendable {
 
     /// Coverage depends on enabled conditions and their order, never names or exits.
     public func hasSameCoverage(as other: Self) -> Bool {
-        rules.lazy.filter(\.participatesInRouting).elementsEqual(other.rules.lazy.filter(\.participatesInRouting)) { a, b in
+        rules.resolvedRules.lazy.filter(\.participatesInRouting).elementsEqual(other.rules.resolvedRules.lazy.filter(\.participatesInRouting)) { a, b in
             a.id == b.id && a.addresses == b.addresses && a.processes == b.processes &&
+            a.serviceIDs == b.serviceIDs && a.excludedAddresses == b.excludedAddresses && a.serviceAddresses == b.serviceAddresses &&
             a.bundlePaths == b.bundlePaths && a.processPatterns == b.processPatterns &&
             a.ports == b.ports && a.transport == b.transport
         }

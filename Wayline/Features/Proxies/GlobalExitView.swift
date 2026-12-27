@@ -57,7 +57,7 @@ struct GlobalExitDialog: View {
     private var route: GlobalRoute { request.route }
 
     var body: some View {
-        FrostDialog(size: .small, title: String(localized: "选择全局出口", table: "Proxies"), subtitle: model.label(request.profile) + (model.personal.paused ? String(localized: " · 个人规则已暂停", table: "Proxies") : String(localized: " · 个人规则仍然优先", table: "Proxies")),
+        FrostDialog(size: .small, title: String(localized: "选择全局出口", table: "Proxies"), subtitle: model.label(request.profile) + (model.personal.paused ? String(localized: " · 分流规则已暂停", table: "Proxies") : String(localized: " · 分流规则仍然优先", table: "Proxies")),
                     symbol: "network", error: error, enabled: choice != nil,
                     cancel: { dismiss() }, primary: String(localized: "使用"), submit: apply) {
             WaylinePicker(title: String(localized: "节点来源", table: "Proxies"), selection: $source,

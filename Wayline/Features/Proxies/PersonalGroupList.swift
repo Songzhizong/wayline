@@ -17,7 +17,7 @@ struct PersonalGroupList: View {
             if groups.isEmpty {
                 WaylineEmptyState(title: String(localized: "暂无策略组", table: "Proxies"),
                                   symbol: "square.3.layers.3d",
-                                  detail: String(localized: "将服务器和代理链加入策略组，即可在个人规则中选择该组作为出口。", table: "Proxies"))
+                                  detail: String(localized: "将服务器和代理链加入策略组，即可在分流规则中选择该组作为出口。", table: "Proxies"))
             } else {
                 WaylineScrollView(parentInset: theme.metrics.large) {
                     LazyVStack(spacing: 0) {

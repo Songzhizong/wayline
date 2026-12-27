@@ -5,6 +5,7 @@ import WaylineDomain
 
 extension PersonalRule {
     private static func address(_ item: String) -> String {
+        if item.hasPrefix("+.") { return "DOMAIN-SUFFIX," + item.dropFirst(2) }
         if item.contains("/") { return "IP-CIDR," + item }
         if IPv4Address(item) != nil { return "IP-CIDR," + item + "/32" }
         if IPv6Address(item) != nil { return "IP-CIDR," + item + "/128" }
@@ -25,10 +26,30 @@ extension PersonalRule {
         if !applications.isEmpty {
             parts.append(combine("OR", applications.map { $0.predicate() }))
         }
-        if !addresses.isEmpty { parts.append(combine("OR", addresses.map(Self.address))) }
+        var destinations = [String]()
+        if hasServices {
+            guard let serviceAddresses, !serviceAddresses.isEmpty else { throw SourceIssue.stale }
+            func serviceAddress(_ value: String) -> String {
+                let term = Self.address(value)
+                return term.hasPrefix("IP-CIDR,") ? term + ",no-resolve" : term
+            }
+            var condition = combine("OR", serviceAddresses.map(serviceAddress))
+            if let excludedAddresses, !excludedAddresses.isEmpty {
+                let excluded = combine("OR", excludedAddresses.map(serviceAddress))
+                condition = combine("AND", [condition, "NOT,((\(excluded)))"])
+            }
+            destinations.append(condition)
+        }
+        destinations += addresses.map(Self.address)
+        if !destinations.isEmpty { parts.append(combine("OR", destinations)) }
         if !ports.isEmpty { parts.append("DST-PORT," + ports) }
         if transport != .any { parts.append("NETWORK," + transport.rawValue) }
-        let parsed = ParsedRule(combine("AND", parts) + "," + target)
+        let body = combine("AND", parts)
+        // A top-level IP rule takes the target before options. Nested predicates have no target.
+        let raw = body.hasPrefix("IP-CIDR,") && body.hasSuffix(",no-resolve")
+            ? String(body.dropLast(",no-resolve".count)) + "," + target + ",no-resolve"
+            : body + "," + target
+        let parsed = ParsedRule(raw)
         if let issue = parsed.issue { throw SourceIssue.invalid(issue) }
         return parsed.raw
     }
@@ -94,7 +115,7 @@ extension RulePlan {
             case .direct: target = "DIRECT"
             case .reject: target = "REJECT"
             default:
-                guard let name = try resolve(exit), !RuleChoices.builtins.contains(name) else { throw SourceIssue.invalid(String(localized: "个人规则出口失效，无法应用。", table: "Rules")) }
+                guard let name = try resolve(exit), !RuleChoices.builtins.contains(name) else { throw SourceIssue.invalid(String(localized: "分流规则出口失效，无法应用。", table: "Rules")) }
                 target = name
             }
             return (rule.id, try rule.expression(target: target))

@@ -680,36 +680,36 @@
         }
       }
     },
-    "个人规则" : {
+    "分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal Rules"
+            "value" : "Routing Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则"
+            "value" : "分流规则"
           }
         }
       }
     },
-    "个人规则 · 开发网站" : {
+    "分流规则 · 开发网站" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules · Develop a website"
+            "value" : "Routing rules · Develop a website"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则 · 开发网站"
+            "value" : "分流规则 · 开发网站"
           }
         }
       }
@@ -2786,19 +2786,19 @@
         }
       }
     },
-    "启用个人规则" : {
+    "启用分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable Personal Rules"
+            "value" : "Enable Routing Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用个人规则"
+            "value" : "启用分流规则"
           }
         }
       }
@@ -3279,19 +3279,19 @@
         }
       }
     },
-    "定位个人规则" : {
+    "定位分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show in Personal Rules"
+            "value" : "Show in Routing Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "定位个人规则"
+            "value" : "定位分流规则"
           }
         }
       }
@@ -5914,19 +5914,19 @@
         }
       }
     },
-    "查看个人规则" : {
+    "查看分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "View Personal Rules"
+            "value" : "View Routing Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看个人规则"
+            "value" : "查看分流规则"
           }
         }
       }

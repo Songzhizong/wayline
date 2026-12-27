@@ -14,8 +14,8 @@ final class RuleMenu {
         self.model = model
         self.panel = panel
         let personal = model.personal
-        menu = parent.branch(String(localized: "个人规则"), value: model.ruleStatus)
-        master = menu.command(String(localized: "启用个人规则")) {
+        menu = parent.branch(String(localized: "分流规则"), value: model.ruleStatus)
+        master = menu.command(String(localized: "启用分流规则")) {
             personal.toggleRules()
             if personal.confirmPause { panel.presentFromMenu(.rules) }
         }
@@ -27,7 +27,7 @@ final class RuleMenu {
             rows.append((rule.id, item))
         }
         if !rows.isEmpty { menu.divide() }
-        menu.command(String(localized: "管理个人规则…", table: "MenuBar"), enabled: panel.canNavigateFromMenu) {
+        menu.command(String(localized: "管理分流规则…", table: "MenuBar"), enabled: panel.canNavigateFromMenu) {
             panel.presentFromMenu(.rules)
         }
         observe()
@@ -79,7 +79,7 @@ final class RuleMenu {
             catch {
                 menu.cancelTracking()
                 let alert = NSAlert()
-                alert.messageText = String(localized: "个人规则保存失败", table: "Logs")
+                alert.messageText = String(localized: "分流规则保存失败", table: "Logs")
                 alert.informativeText = sourceMessage(error)
                 alert.runModal()
             }

@@ -9,6 +9,7 @@ struct RuleSheet: Identifiable {
     var fromConnection = false
     var ranges: [RuleAddressRange] = []
     var editingPorts = false
+    var parent: PersonalRule?
 }
 
 struct PersonalRuleEditor: View {
@@ -66,6 +67,7 @@ struct PersonalRuleEditor: View {
     @FocusState private var focus: RuleEditorField?
     @ViewState private var matchPreview: String?
     @ViewState private var review: PersonalRule?
+    @ViewState private var broadened: PersonalRule?
 
     var body: some View {
         let limit = theme.metrics.dialogLimit(available)
@@ -85,7 +87,7 @@ struct PersonalRuleEditor: View {
                     HStack {
                         Text("匹配条件").font(theme.fonts.cardTitle)
                         Spacer()
-                        Text("组内满足任一项，组间同时满足", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                        Text("同栏匹配任一项，各栏同时满足", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                     }
                     RuleApplicationField(lookup: model.ruleApplications, rule: $draft, entry: $entry,
                                          error: $error, height: height, focus: $focus,
@@ -112,6 +114,12 @@ struct PersonalRuleEditor: View {
             .onChange(of: hosts) { error = nil }
             .onChange(of: draft) { error = nil }
             .onChange(of: [includeApp, includeHost, includePort]) { error = nil }
+            .alert(String(localized: "移除最后一个服务后将不再限制目标地址。", table: "Rules"),
+                   isPresented: Binding(get: { broadened != nil }, set: { if !$0 { broadened = nil } }),
+                   presenting: broadened) { rule in
+                Button("取消", role: .cancel) {}
+                Button("保存") { persist(rule) }
+            }
             .popover(item: $review) { rule in
                 VStack(alignment: .leading, spacing: 12) {
                     Text("请核对新识别的应用和通配范围", tableName: "Rules").font(theme.fonts.section)
@@ -121,7 +129,7 @@ struct PersonalRuleEditor: View {
                         Button(String(localized: "返回编辑", table: "Rules")) { review = nil }.buttonStyle(.waylineSecondary)
                         Button(String(localized: "确认并保存", table: "Rules")) {
                             review = nil
-                            persist(rule)
+                            confirmDestination(rule)
                         }.buttonStyle(.waylinePrimary).keyboardShortcut("s").disabled(busy)
                     }
                 }.padding(theme.metrics.large)
@@ -138,9 +146,9 @@ struct PersonalRuleEditor: View {
     }
 
     private var editorTitle: String {
-        if request.fromConnection { return String(localized: "创建个人规则", table: "Connections") }
-        return personal.value.editableRules.contains { $0.id == draft.id }
-            ? String(localized: "编辑个人规则", table: "Rules") : String(localized: "添加个人规则", table: "Rules")
+        if request.fromConnection { return String(localized: "创建分流规则", table: "Connections") }
+        return personal.value.editableRules.rule(id: draft.id) != nil
+            ? String(localized: "编辑分流规则", table: "Rules") : String(localized: "添加分流规则", table: "Rules")
     }
 
     private func selectRange(_ choice: RuleAddressRange) {
@@ -172,10 +180,29 @@ struct PersonalRuleEditor: View {
                     } label: { Text("选择域名范围", tableName: "Connections") }
                 }
             }
+            if let ids = draft.serviceIDs {
+                ForEach(ids, id: \.self) { id in
+                    HStack {
+                        Text(verbatim: id)
+                        if !personal.value.services.contains(id) {
+                            Text("缺少服务数据", tableName: "Rules").foregroundStyle(theme.colors.warning)
+                        }
+                        Spacer()
+                        Button(String(localized: "移除服务", table: "Rules")) {
+                            draft.removeService(id)
+                            draft = personal.value.services.resolving(draft)
+                        }.buttonStyle(.waylineSecondary)
+                    }
+                }
+                if let excluded = draft.excludedAddresses {
+                    Text("排除地址 · \(excluded.joined(separator: "、"))", tableName: "Rules")
+                }
+            }
             RuleTextField(title: String(localized: "目标地址"), hint: "example.org; *.example.org; 192.168.1.0/24",
                           text: $hosts, field: .hosts, focus: $focus, issue: report.issue)
                 .frame(height: height).disabled(!includeHost)
-            RuleFeedback(report: report)
+            if draft.hasServices && hosts.isEmpty { Text("自定义地址", tableName: "Rules").font(theme.fonts.compactBody) }
+            else { RuleFeedback(report: report) }
             if includeHost, let selectedRange, let hint = selectedRange.hint,
                PersonalRule.values(hosts).starts(with: selectedRange.addresses) {
                 Text(hint).font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
@@ -211,7 +238,7 @@ struct PersonalRuleEditor: View {
     private var exitField: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
             Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
-            RuleOutletCard(model: model, rule: draft, compact: true) { draft.exit = $0 }
+            RuleOutletCard(model: model, rule: draft, compact: true, owner: request.parent) { draft.exit = $0 }
         }
     }
 
@@ -235,7 +262,7 @@ struct PersonalRuleEditor: View {
             Text("用 Editor.app 或 id:com.example.Editor 查找应用。名称含分号时用双引号包住整项。", tableName: "Rules")
             Text("* 匹配任意个字符，? 匹配一个字符。路径通配区分大小写，不跨 /。开头加 = 可精确匹配原文。", tableName: "Rules")
             Text("目标地址  ⌘2", tableName: "Rules").font(theme.fonts.label)
-            Text("用分号或换行分隔域名、IP 或网段。*.example.org 匹配子域名，根域名 example.org 需要单独添加。", tableName: "Rules")
+            Text("用分号或换行分隔域名、IP 或网段。*.example.org 仅匹配子域名，+.example.org 同时匹配根域名和子域名。", tableName: "Rules")
             Text("目标端口  ⌘3", tableName: "Rules").font(theme.fonts.label)
             Text("用 / 分隔端口，用 - 表示范围，如 80/443/8000-8100。协议可单独设置。回车换行，⌘S 保存。", tableName: "Rules")
         }
@@ -291,15 +318,18 @@ struct PersonalRuleEditor: View {
         }
         error = nil
         if needsReview { review = rule }
+        else { confirmDestination(rule) }
+    }
+
+    private func confirmDestination(_ rule: PersonalRule) {
+        if request.rule.hasServices && !rule.hasServices && rule.addresses.isEmpty { broadened = rule }
         else { persist(rule) }
     }
 
     private func persist(_ rule: PersonalRule) {
         var rows = personal.value.editableRules
-        if let index = rows.firstIndex(where: { $0.id == rule.id }) { rows[index] = rule }
-        else if let after = request.after, let index = rows.firstIndex(where: { $0.id == after }) {
-            rows.insert(rule, at: index + 1)
-        } else { rows.append(rule) }
+        do { try rows.storeRule(rule, in: request.parent?.id, after: request.after) }
+        catch { self.error = sourceMessage(error); return }
         saving = true
         Task {
             defer { saving = false }

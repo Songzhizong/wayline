@@ -255,6 +255,7 @@ struct RuleInputReport {
         summary = Self.counts(items.map { address in
             if address.contains("/") { return String(localized: "网段", table: "Rules") }
             if ServerRegion.isIP(address) { return "IP" }
+            if address.hasPrefix("+.") { return String(localized: "域名后缀", table: "Rules") }
             return address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules")
         })
     }

@@ -41,8 +41,8 @@ extension AppSession {
             case .global, .group: event = .invalidExit; link = .proxies
             case .personal(let position):
                 event = .invalidRule
-                let rules = overview.personal.value.rules
-                link = rules.indices.contains(position - 1) ? .rule(rules[position - 1].id) : nil
+                let rules = overview.personal.value.editableRules
+                link = rules.indices.contains(position) ? .rule(rules[position].id) : nil
             case .configuration, .missing, .library: event = .compositionFailed
             case nil: event = nil
             }
@@ -116,7 +116,7 @@ extension AppSession {
         }
         add("已切换至配置「日常使用」", .configuration, .app)
         add("有效配置检查完成", .configuration, .app)
-        add("已加载个人规则 12 条", .route, .core)
+        add("已加载分流规则 12 条", .route, .core)
         add("HTTP 代理监听已启动", .proxy, .core)
         add("SOCKS5 代理监听已启动", .proxy, .core)
         add("正在创建虚拟网络接口", .capture, .helper)
@@ -128,7 +128,7 @@ extension AppSession {
         add("[DNS] 重试成功，耗时 86 ms", .dns, .core)
         add("代理服务器连接超时", .proxy, .core, .error, detail:
             .init(app: "Safari", target: "example.com:443", entry: "TUN", transport: "TCP",
-                  rule: "个人规则 · 开发网站", exit: "香港 01", raw: "dial tcp 192.0.2.1:443: i/o timeout"))
+                  rule: "分流规则 · 开发网站", exit: "香港 01", raw: "dial tcp 192.0.2.1:443: i/o timeout"))
         add("[TCP] example.net:443 → 东京 02", .connection, .core)
         add("[TCP] api.example.org:443 → DIRECT", .connection, .core)
         logs.recordMihomo("[TCP] dial example.org:443 via DIRECT: i/o timeout", level: .warning, preferences: p)
@@ -137,7 +137,7 @@ extension AppSession {
 
 extension LogJournal {
     func recordMockConnection(_ row: Connection, preferences: AdvancedSettings) {
-        // Proxy and personal rule names may come from a real configuration, even for synthetic traffic.
+        // Proxy and routing rule names may come from a real configuration, even for synthetic traffic.
         let detail = MockLogDetail(app: row.process.label, target: row.target, entry: row.inbound,
                                    transport: row.transport, rule: row.origin.localizedTitle, exit: row.exit.result.localizedTitle)
         let failed = row.failure != nil

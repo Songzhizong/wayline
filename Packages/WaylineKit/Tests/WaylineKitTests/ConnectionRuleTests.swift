@@ -145,11 +145,12 @@ import WaylinePersistence
         #expect(!change.rule.enabled && !change.narrows && change.rows.first == change.rule)
     }
 
-    @Test func legacyPriorityIsNormalizedOnLoadWithoutRewritingFiles() throws {
+    @Test func legacyPriorityIsNormalizedOnceDuringMigration() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let files = PersonalFiles(directory: folder)
-        var list = PersonalRule.blocklist(named: "示例名单")
+        let dataFolder = folder.appending(path: "Data")
+        let files = PersonalFiles(directory: dataFolder)
+        var list = PersonalRule.defaultBlocklist
         list.addresses = ["login.example.org"]
         var allow = list.copy()
         allow.exit = .direct
@@ -170,12 +171,19 @@ import WaylinePersistence
         let set = try legacy(encoder.encode(library.ruleSet), key: "rules")
         #expect(try JSONDecoder().decode(PersonalRuleSet.self, from: set).rules == expected)
         _ = try files.saveRules(library, expected: nil)
-        let url = folder.appending(path: "personal-rules.json")
-        let data = try legacy(Data(contentsOf: url), key: "rules")
+        let url = dataFolder.appending(path: "personal-rules.json")
+        var v1 = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        v1["version"] = 1
+        v1["blocklist"] = nil
+        v1["items"] = nil
+        let data = try legacy(JSONSerialization.data(withJSONObject: v1), key: "rules")
         try data.write(to: url)
         let loaded = try files.load().0
         #expect(loaded.editableRules == expected && loaded.ruleSet.revision == library.ruleSet.revision)
-        #expect(try Data(contentsOf: url) == data)
+        let updated = try Data(contentsOf: url)
+        #expect(updated != data)
+        #expect(try files.load().0.editableRules == expected)
+        #expect(try Data(contentsOf: url) == updated)
         #expect(RuleCoverage.warnings(old)[allow.id]?.earlier == list.id)
         for mode in RoutingMode.allCases {
             #expect(RulePlan(old, paused: false, mode: mode).personal == expected)

@@ -119,9 +119,13 @@ public struct PersonalLibrary: Codable, Sendable {
         return [.defaultBlocklist] + rules
     }
 
-    // Backups and pre-split libraries share the original flat representation.
+    public private(set) var services = RoutingServices()
+    package var archiveStoreID: UUID?
+    public package(set) var isInitialRuleSet = false
+
+    // Only portable v4 archives embed the same document as the v3 disk store.
     private enum Keys: String, CodingKey {
-        case version, revision, servers, links, chains, groups, personalRules, ruleRevision
+        case version, revision, servers, links, chains, groups, personalRules, ruleRevision, routingRules
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +136,13 @@ public struct PersonalLibrary: Codable, Sendable {
         links = try fields.decode([Link].self, forKey: .links)
         chains = try fields.decode([Chain].self, forKey: .chains)
         groups = try fields.decode([Entry].self, forKey: .groups)
+        if fields.contains(.routingRules) {
+            guard !fields.contains(.personalRules), !fields.contains(.ruleRevision) else { throw SourceIssue.stale }
+            let document = try fields.decode(RoutingRuleDocument.self, forKey: .routingRules)
+            ruleSet = document.set
+            archiveStoreID = document.storeID
+            return
+        }
         ruleSet = try PersonalRuleSet(revision: fields.decodeIfPresent(UUID.self, forKey: .ruleRevision) ?? revision,
                                       rules: fields.decodeIfPresent([PersonalRule].self, forKey: .personalRules) ?? [])
     }
@@ -144,6 +155,10 @@ public struct PersonalLibrary: Codable, Sendable {
         try fields.encode(links, forKey: .links)
         try fields.encode(chains, forKey: .chains)
         try fields.encode(groups, forKey: .groups)
+        if let archiveStoreID {
+            try fields.encode(RoutingRuleDocument(ruleSet, id: archiveStoreID), forKey: .routingRules)
+            return
+        }
         if ruleSet.revision != revision { try fields.encode(ruleSet.revision, forKey: .ruleRevision) }
         try fields.encode(rules, forKey: .personalRules)
     }
@@ -156,8 +171,19 @@ public struct PersonalLibrary: Codable, Sendable {
         return next
     }
 
+    package func binding(_ catalog: RoutingServices) -> Self {
+        var next = self
+        next.services = catalog
+        if !ruleSet.rules.isEmpty {
+            next.ruleSet = PersonalRuleSet(revision: ruleSet.revision, rules: catalog.binding(rules))
+        }
+        return next
+    }
+
     public func replacingRules(_ rows: [PersonalRule]) throws -> Self {
-        try attaching(ruleSet.replacing(rows))
+        var next = try attaching(ruleSet.replacing(services.binding(rows)))
+        next.isInitialRuleSet = false
+        return next
     }
 
     // Check local identity before constructing dictionaries or SwiftUI ForEach rows.
@@ -166,7 +192,12 @@ public struct PersonalLibrary: Codable, Sendable {
         let ids = Set(outlets + groups.map(\.id))
         var seen = Set<UUID>()
         for row in rules {
-            guard seen.insert(row.id).inserted, let exit = row.exit else { throw SourceIssue.stale }
+            guard seen.insert(row.id).inserted, let exit = row.exit, row.issue == nil else { throw SourceIssue.stale }
+            if row.isGroup {
+                for member in row.members {
+                    guard seen.insert(member.id).inserted else { throw SourceIssue.stale }
+                }
+            }
             if case .personal(let id) = exit, !ids.contains(id) { throw SourceIssue.stale }
         }
     }

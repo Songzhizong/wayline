@@ -7,7 +7,7 @@ struct ConnectionRuleMenu: View {
     let perform: (ConnectionRuleAction) -> Void
 
     var body: some View {
-        Button(String(localized: "创建个人规则…", table: "Connections"), systemImage: "plus") { perform(.create) }
+        Button(String(localized: "创建分流规则…", table: "Connections"), systemImage: "plus") { perform(.create) }
         Button(String(localized: "加入已有规则…", table: "Connections"), systemImage: "folder.badge.plus") { perform(.join) }
     }
 }
@@ -26,12 +26,14 @@ struct ConnectionRuleRequest: Identifiable {
     let application: PersonalRule.Application?
     let revision: UUID
     let rules: [PersonalRule]
+    let candidates: [PersonalRule]
 
     init(_ action: ConnectionRuleAction, item: Connection, library: PersonalLibrary) {
         self.action = action
         self.item = item
         revision = library.ruleSet.revision
         rules = library.editableRules
+        candidates = rules.flatMap { $0.isGroup ? $0.members : [$0] }
         let hosts = item.host.map { Self.domains.choices(for: $0) } ?? []
         ranges = hosts.isEmpty ? Self.domains.choices(for: item.ip ?? "") : hosts
         let process = item.process
@@ -60,6 +62,9 @@ struct ConnectionRuleRequest: Identifiable {
     }
 
     func warning(for rule: PersonalRule) -> String? {
+        if rules.parent(of: rule.id)?.enabled == false {
+            return String(localized: "规则组已停用", table: "Rules")
+        }
         guard rule.enabled else { return String(localized: "此规则已停用，保存后仍保持停用。", table: "Connections") }
         func matches(_ candidate: PersonalRule) -> Bool {
             RuleCoverage.matches(candidate, process: item.process, hosts: [ranges.first?.addresses.first, item.ip].compactMap { $0 },
@@ -68,6 +73,7 @@ struct ConnectionRuleRequest: Identifiable {
         guard matches(rule) else {
             return String(localized: "按当前连接信息，其他条件可能不匹配。", table: "Connections")
         }
+        let rules = self.rules.resolvedRules
         let index = rules.firstIndex(where: { $0.id == rule.id }) ?? rules.endIndex
         if let earlier = rules[..<index].first(where: matches) {
             return String(localized: "此连接可能优先匹配「\(earlier.name)」。", table: "Connections")

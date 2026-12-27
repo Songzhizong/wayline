@@ -55,6 +55,7 @@ struct CompilationRevision: Sendable {
     let providers: [String: Data]
     let library: UUID
     let rules: UUID
+    let services: UUID?
     let mode: RoutingMode
     let target: CompilationTarget
     // Includes effective listener, authentication and kernel settings. Never log this digest.
@@ -116,7 +117,8 @@ enum MihomoCompiler {
         try Task.checkCancellation()
         let plan = input.configuration
         let stale = CompilationDiagnostic("stale", String(localized: "配置来源或个人库已变更，请重新组合。", table: "Runtime"))
-        guard input.library.revision == plan.libraryRevision, input.library.ruleSet.revision == plan.ruleRevision else { throw stale }
+        guard input.library.revision == plan.libraryRevision, input.library.ruleSet.revision == plan.ruleRevision,
+              input.library.services.revision == plan.serviceRevision else { throw stale }
         if let id = plan.unresolvedGroups.sorted().first {
             throw CompilationDiagnostic("unresolved_filter", String(localized: "无法完整计算策略组筛选结果。", table: "Runtime"), resource: id)
         }
@@ -154,7 +156,7 @@ enum MihomoCompiler {
         guard text.utf8.count <= YAML.byteLimit else { throw YAML.invalid }
         try Task.checkCancellation()
         let yaml = Data(text.utf8)
-        let revision = CompilationRevision(sources: plan.versions, providers: providerDigests, library: plan.libraryRevision, rules: plan.ruleRevision,
+        let revision = CompilationRevision(sources: plan.versions, providers: providerDigests, library: plan.libraryRevision, rules: plan.ruleRevision, services: plan.serviceRevision,
                                            mode: plan.mode, target: input.target,
                                            contentDigest: Data(SHA256.hash(data: yaml + (country?.digest ?? Data()))))
         var warnings = [CompilationDiagnostic]()

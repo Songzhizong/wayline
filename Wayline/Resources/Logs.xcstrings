@@ -392,36 +392,36 @@
         }
       }
     },
-    "个人规则保存失败" : {
+    "分流规则保存失败" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to save personal rules"
+            "value" : "Failed to save routing rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则保存失败"
+            "value" : "分流规则保存失败"
           }
         }
       }
     },
-    "个人规则的条件或出口失效" : {
+    "分流规则的条件或出口失效" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The conditions of personal rules or outbound invalidation"
+            "value" : "The conditions of routing rules or outbound invalidation"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则的条件或出口失效"
+            "value" : "分流规则的条件或出口失效"
           }
         }
       }
@@ -1140,19 +1140,19 @@
         }
       }
     },
-    "已保存个人规则" : {
+    "已保存分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been saved"
+            "value" : "Routing rules have been saved"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存个人规则"
+            "value" : "已保存分流规则"
           }
         }
       }
@@ -1378,19 +1378,19 @@
         }
       }
     },
-    "已停用个人规则" : {
+    "已停用分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been disabled"
+            "value" : "Routing rules have been disabled"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已停用个人规则"
+            "value" : "已停用分流规则"
           }
         }
       }
@@ -1446,53 +1446,53 @@
         }
       }
     },
-    "已删除个人规则" : {
+    "已删除分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deleted personal rules"
+            "value" : "Deleted routing rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已删除个人规则"
+            "value" : "已删除分流规则"
           }
         }
       }
     },
-    "已加载个人规则 12 条" : {
+    "已加载分流规则 12 条" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "12 personal rules have been loaded"
+            "value" : "12 routing rules have been loaded"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已加载个人规则 12 条"
+            "value" : "已加载分流规则 12 条"
           }
         }
       }
     },
-    "已启用个人规则" : {
+    "已启用分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been enabled"
+            "value" : "Routing rules have been enabled"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已启用个人规则"
+            "value" : "已启用分流规则"
           }
         }
       }
@@ -1684,19 +1684,19 @@
         }
       }
     },
-    "已恢复个人规则" : {
+    "已恢复分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been restored"
+            "value" : "Routing rules have been restored"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢复个人规则"
+            "value" : "已恢复分流规则"
           }
         }
       }
@@ -1803,19 +1803,19 @@
         }
       }
     },
-    "已新增个人规则" : {
+    "已新增分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New personal rules have been added"
+            "value" : "New routing rules have been added"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已新增个人规则"
+            "value" : "已新增分流规则"
           }
         }
       }
@@ -1854,19 +1854,19 @@
         }
       }
     },
-    "已暂停个人规则" : {
+    "已暂停分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been suspended"
+            "value" : "Routing rules have been suspended"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已暂停个人规则"
+            "value" : "已暂停分流规则"
           }
         }
       }
@@ -1905,36 +1905,36 @@
         }
       }
     },
-    "已更改个人规则出口" : {
+    "已更改分流规则出口" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The exit of personal rules has been changed"
+            "value" : "The exit of routing rules has been changed"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已更改个人规则出口"
+            "value" : "已更改分流规则出口"
           }
         }
       }
     },
-    "已更改个人规则匹配条件" : {
+    "已更改分流规则匹配条件" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The matching conditions of personal rules have been changed"
+            "value" : "The matching conditions of routing rules have been changed"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已更改个人规则匹配条件"
+            "value" : "已更改分流规则匹配条件"
           }
         }
       }
@@ -2228,36 +2228,36 @@
         }
       }
     },
-    "已编辑个人规则" : {
+    "已编辑分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules have been edited"
+            "value" : "Routing rules have been edited"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已编辑个人规则"
+            "value" : "已编辑分流规则"
           }
         }
       }
     },
-    "已调整个人规则顺序" : {
+    "已调整分流规则顺序" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The order of personal rules has been adjusted"
+            "value" : "The order of routing rules has been adjusted"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已调整个人规则顺序"
+            "value" : "已调整分流规则顺序"
           }
         }
       }

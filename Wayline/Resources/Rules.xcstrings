@@ -1,6 +1,159 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "分流规则文件损坏或版本不兼容，已保留原件。请检查文件或使用兼容版本。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The routing rules file is damaged or incompatible. The original file is unchanged. Check the file or use a compatible version."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分流规则文件损坏或版本不兼容，已保留原件。请检查文件或使用兼容版本。"
+          }
+        }
+      }
+    },
+    "移除最后一个服务后将不再限制目标地址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removing the last service will allow this rule to match any destination address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除最后一个服务后将不再限制目标地址。"
+          }
+        }
+      }
+    },
+    "移除服务" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove service"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除服务"
+          }
+        }
+      }
+    },
+    "域名后缀" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domain suffix"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "域名后缀"
+          }
+        }
+      }
+    },
+    "排除地址 · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluded addresses · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除地址 · %@"
+          }
+        }
+      }
+    },
+    "缺少服务数据" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing service data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少服务数据"
+          }
+        }
+      }
+    },
+    "缺少服务数据 · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing service data · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少服务数据 · %@"
+          }
+        }
+      }
+    },
+    "自定义地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom addresses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义地址"
+          }
+        }
+      }
+    },
+    "未指定出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No outbound assigned"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未指定出口"
+          }
+        }
+      }
+    },
     "1 个地址匹配" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -460,36 +613,36 @@
         }
       }
     },
-    "个人规则出口失效，无法应用。" : {
+    "分流规则出口失效，无法应用。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The outbound of personal rules is invalid and cannot be applied."
+            "value" : "The outbound of routing rules is invalid and cannot be applied."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则出口失效，无法应用。"
+            "value" : "分流规则出口失效，无法应用。"
           }
         }
       }
     },
-    "个人规则帮助" : {
+    "分流规则帮助" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "About Personal Rules"
+            "value" : "About Routing Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则帮助"
+            "value" : "分流规则帮助"
           }
         }
       }
@@ -528,19 +681,19 @@
         }
       }
     },
-    "启用的拦截名单优先匹配。普通规则从 1 开始，按顺序匹配，命中后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。" : {
+    "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When enabled, the blocklist is checked first. Other rules start at 1 and are checked in order until one matches. Drag the handle on the left to reorder them. Searching and filtering preserve the original numbers."
+            "value" : "The blocklist takes priority. Standalone rules and rule groups are checked in order until one matches. Members share the group exit and can be switched on or off individually."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用的拦截名单优先匹配。普通规则从 1 开始，按顺序匹配，命中后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。"
+            "value" : "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。"
           }
         }
       }
@@ -851,19 +1004,19 @@
         }
       }
     },
-    "删除个人规则？" : {
+    "删除分流规则？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete personal rules?"
+            "value" : "Delete routing rules?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除个人规则？"
+            "value" : "删除分流规则？"
           }
         }
       }
@@ -1343,19 +1496,19 @@
         }
       }
     },
-    "无法读取个人规则" : {
+    "无法读取分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to read personal rules"
+            "value" : "Unable to read routing rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法读取个人规则"
+            "value" : "无法读取分流规则"
           }
         }
       }
@@ -1383,7 +1536,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "More rules and operations"
+            "value" : "More Rule Actions"
           }
         },
         "zh-Hans" : {
@@ -1400,7 +1553,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Change outlet"
+            "value" : "Change Exit"
           }
         },
         "zh-Hans" : {
@@ -1462,36 +1615,36 @@
         }
       }
     },
-    "未匹配的流量按「其他流量」设置分流。暂停个人规则时，这项设置适用于全部已接管的流量。" : {
+    "未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unmatched traffic is set to be diverted according to \"other traffic\". When suspending personal rules, this setting applies to all traffic that has been taken over."
+            "value" : "Unmatched traffic is set to be diverted according to \"other traffic\". When suspending routing rules, this setting applies to all traffic that has been taken over."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未匹配的流量按「其他流量」设置分流。暂停个人规则时，这项设置适用于全部已接管的流量。"
+            "value" : "未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。"
           }
         }
       }
     },
-    "未命中个人规则时使用" : {
+    "未命中分流规则时使用" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Used when no personal rule matches"
+            "value" : "Used when no routing rule matches"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未命中个人规则时使用"
+            "value" : "未命中分流规则时使用"
           }
         }
       }
@@ -1581,19 +1734,19 @@
         }
       }
     },
-    "正在读取个人规则…" : {
+    "正在读取分流规则…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reading personal rules…"
+            "value" : "Reading routing rules…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在读取个人规则…"
+            "value" : "正在读取分流规则…"
           }
         }
       }
@@ -1751,19 +1904,19 @@
         }
       }
     },
-    "添加个人规则" : {
+    "添加分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Personal Rule"
+            "value" : "Add Routing Rule"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加个人规则"
+            "value" : "添加分流规则"
           }
         }
       }
@@ -1921,19 +2074,19 @@
         }
       }
     },
-    "用分号或换行分隔域名、IP 或网段。*.example.org 匹配子域名，根域名 example.org 需要单独添加。" : {
+    "用分号或换行分隔域名、IP 或网段。*.example.org 仅匹配子域名，+.example.org 同时匹配根域名和子域名。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Separate the domain name, IP or network segment with semicolons or line news. *.Example.org matches the subdomain name, and the root domain name example.org needs to be added separately."
+            "value" : "Separate domains, IPs or networks with semicolons or line breaks. *.example.org matches subdomains only. +.example.org includes the root domain too."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用分号或换行分隔域名、IP 或网段。*.example.org 匹配子域名，根域名 example.org 需要单独添加。"
+            "value" : "用分号或换行分隔域名、IP 或网段。*.example.org 仅匹配子域名，+.example.org 同时匹配根域名和子域名。"
           }
         }
       }
@@ -2142,19 +2295,19 @@
         }
       }
     },
-    "组内满足任一项，组间同时满足" : {
+    "同栏匹配任一项，各栏同时满足" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Match any item in each group and all groups together"
+            "value" : "Match any item per field and all fields together"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "组内满足任一项，组间同时满足"
+            "value" : "同栏匹配任一项，各栏同时满足"
           }
         }
       }
@@ -2193,19 +2346,19 @@
         }
       }
     },
-    "编辑个人规则" : {
+    "编辑分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Personal Rule"
+            "value" : "Edit Routing Rule"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑个人规则"
+            "value" : "编辑分流规则"
           }
         }
       }
@@ -2550,19 +2703,19 @@
         }
       }
     },
-    "请填写完整域名、*.example.org、IP 或 CIDR，不含协议和路径。" : {
+    "请填写完整域名、*.example.org、+.example.org、IP 或 CIDR，不含协议和路径。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please fill in the full domain name, *.example.org, IP or CIDR, excluding protocols and paths."
+            "value" : "Enter a domain, *.example.org, +.example.org, IP address or CIDR without a protocol or path."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请填写完整域名、*.example.org、IP 或 CIDR，不含协议和路径。"
+            "value" : "请填写完整域名、*.example.org、+.example.org、IP 或 CIDR，不含协议和路径。"
           }
         }
       }
@@ -3362,6 +3515,465 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附加参数重复或不适用，请检查逗号和参数。"
+          }
+        }
+      }
+    },
+    "新建规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Rule Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建规则组"
+          }
+        }
+      }
+    },
+    "组出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group Exit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组出口"
+          }
+        }
+      }
+    },
+    "编辑规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Rule Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑规则组"
+          }
+        }
+      }
+    },
+    "组内规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group Members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组内规则"
+          }
+        }
+      }
+    },
+    "规则组名称" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule group name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则组名称"
+          }
+        }
+      }
+    },
+    "组内所有规则共用此出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All rules in this group share this exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组内所有规则共用此出口。"
+          }
+        }
+      }
+    },
+    "规则组只能包含普通规则，成员共用组出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A group can contain only standalone rules that share its exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则组只能包含普通规则，成员共用组出口。"
+          }
+        }
+      }
+    },
+    "添加到组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Rule to Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到组"
+          }
+        }
+      }
+    },
+    "暂无组内规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Rules in This Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无组内规则"
+          }
+        }
+      }
+    },
+    "添加新规则，或右键点击已有规则将其移入此组。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a rule or right-click an existing rule to move it into this group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加新规则，或右键点击已有规则将其移入此组。"
+          }
+        }
+      }
+    },
+    "跟随规则组「%@」" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the exit of “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随规则组「%@」"
+          }
+        }
+      }
+    },
+    "查看规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看规则组"
+          }
+        }
+      }
+    },
+    "组优先级 %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group priority %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组优先级 %lld"
+          }
+        }
+      }
+    },
+    "规则组已停用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group disabled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则组已停用"
+          }
+        }
+      }
+    },
+    "解散规则组？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungroup Rules?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解散规则组？"
+          }
+        }
+      }
+    },
+    "解散规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungroup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解散规则组"
+          }
+        }
+      }
+    },
+    "解散规则组…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungroup…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解散规则组…"
+          }
+        }
+      }
+    },
+    "删除规则组…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Rule Group…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除规则组…"
+          }
+        }
+      }
+    },
+    "删除规则组及全部成员？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Group and All Its Rules?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除规则组及全部成员？"
+          }
+        }
+      }
+    },
+    "「%@」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules in “%@” will keep their order and exit. If the group is off, all its rules will remain off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。"
+          }
+        }
+      }
+    },
+    "将删除「%@」及其中的 %lld 条规则。要保留成员，请选择解散规则组。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deletes “%@” and its rules (%lld). To keep the rules, choose Ungroup instead."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将删除「%@」及其中的 %lld 条规则。要保留成员，请选择解散规则组。"
+          }
+        }
+      }
+    },
+    "移入规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移入规则组"
+          }
+        }
+      }
+    },
+    "移出规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Out of Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出规则组"
+          }
+        }
+      }
+    },
+    "收起规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起规则组"
+          }
+        }
+      }
+    },
+    "展开规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开规则组"
+          }
+        }
+      }
+    },
+    "· %lld 条规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· %lld rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· %lld 条规则"
+          }
+        }
+      }
+    },
+    "· 1 条规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 1 rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· 1 条规则"
           }
         }
       }

@@ -6,7 +6,7 @@ public struct Connection: Identifiable, Sendable {
         case proxy = "代理", direct = "直连", reject = "拒绝", unknown = "未知"
     }
     public enum Origin: String, CaseIterable, Sendable {
-        case personal = "个人规则", preference = "TUN 直连偏好", configuration = "配置规则"
+        case personal = "分流规则", preference = "TUN 直连偏好", configuration = "配置规则"
         case fallback = "默认兜底", mode = "代理模式", kernel = "内核内部", unknown = "未知"
     }
     public struct Exit: Equatable, Sendable {

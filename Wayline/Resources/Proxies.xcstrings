@@ -545,36 +545,36 @@
         }
       }
     },
-    " · 个人规则仍然优先" : {
+    " · 分流规则仍然优先" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · Personal rules still have priority"
+            "value" : " · Routing rules still have priority"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · 个人规则仍然优先"
+            "value" : " · 分流规则仍然优先"
           }
         }
       }
     },
-    " · 个人规则已暂停" : {
+    " · 分流规则已暂停" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · Personal rules have been suspended"
+            "value" : " · Routing rules have been suspended"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · 个人规则已暂停"
+            "value" : " · 分流规则已暂停"
           }
         }
       }
@@ -698,36 +698,36 @@
         }
       }
     },
-    "个人规则仍在使用此出口，请先更换规则出口或删除相关规则。" : {
+    "分流规则仍在使用此出口，请先更换规则出口或删除相关规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules are still using this outbound. Please change the rule outbound or delete the relevant rules first."
+            "value" : "Routing rules are still using this outbound. Please change the rule outbound or delete the relevant rules first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则仍在使用此出口，请先更换规则出口或删除相关规则。"
+            "value" : "分流规则仍在使用此出口，请先更换规则出口或删除相关规则。"
           }
         }
       }
     },
-    "个人规则仍在引用此配置，请先更换出口或删除相关规则。" : {
+    "分流规则仍在引用此配置，请先更换出口或删除相关规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules are still referring to this configuration. Please change the exit or delete the relevant rules first."
+            "value" : "Routing rules are still referring to this configuration. Please change the exit or delete the relevant rules first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则仍在引用此配置，请先更换出口或删除相关规则。"
+            "value" : "分流规则仍在引用此配置，请先更换出口或删除相关规则。"
           }
         }
       }
@@ -2851,19 +2851,19 @@
         }
       }
     },
-    "将服务器和代理链加入策略组，即可在个人规则中选择该组作为出口。" : {
+    "将服务器和代理链加入策略组，即可在分流规则中选择该组作为出口。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Group servers and proxy chains together, then choose the group as the exit for your personal rules."
+            "value" : "Group servers and proxy chains together, then choose the group as the exit for your routing rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将服务器和代理链加入策略组，即可在个人规则中选择该组作为出口。"
+            "value" : "将服务器和代理链加入策略组，即可在分流规则中选择该组作为出口。"
           }
         }
       }

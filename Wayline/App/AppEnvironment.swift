@@ -152,6 +152,13 @@ struct AppEnvironment: Sendable {
                 exception.ports = "443"
                 exception.transport = .tcp
                 exception.exit = .personal(library.chains[0].id)
+                if CommandLine.arguments.contains("-PreviewRuleGroups") {
+                    var group = PersonalRule()
+                    group.name = "示例规则组"
+                    group.exit = .direct
+                    group.members = [web, exception]
+                    return try library.replacingRules([local, group] + library.rules)
+                }
                 return try library.replacingRules([web, local, exception] + library.rules)
             }
         }

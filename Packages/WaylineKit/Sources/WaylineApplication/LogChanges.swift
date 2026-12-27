@@ -4,6 +4,9 @@ import WaylineDomain
 extension ApplicationEvent {
     /// Derive events only after the library has been validated and committed.
     public static func ruleChanges(from old: [PersonalRule], to next: [PersonalRule]) -> [(ApplicationEvent, UUID?)] {
+        // Include member IDs without projecting group toggles or exits onto every child.
+        let old = old.flatMap { [$0] + ($0.groupedRules ?? []) }
+        let next = next.flatMap { [$0] + ($0.groupedRules ?? []) }
         let previous = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
         let kept = Set(next.map(\.id))
         var changes = [(ApplicationEvent, UUID?)]()
@@ -18,7 +21,9 @@ extension ApplicationEvent {
                 before.ports != row.ports || before.transport != row.transport {
                 changes.append((.ruleConditions, row.id))
             }
-            if changes.count == start || before.name != row.name { changes.append((.ruleChanged, row.id)) }
+            if (changes.count == start && !row.isGroup) || before.name != row.name {
+                changes.append((.ruleChanged, row.id))
+            }
         }
         if old.map(\.id).filter(kept.contains) != next.map(\.id).filter({ previous[$0] != nil }) {
             changes.append((.rulesReordered, nil))

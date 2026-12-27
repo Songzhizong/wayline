@@ -35,7 +35,7 @@ public struct MaintenanceFiles: Sendable {
         guard (settings?.proxy.credentialID != nil) == (login != nil) else { throw CredentialFailure.missing }
         var archive = try snapshot(settings ?? AppSettings(), state: state, login: login,
                                    includeSources: includeSources, portable: true)
-        archive.format = 3
+        archive.format = 4
         archive.created = Date()
         archive.includesSettings = settings != nil
         if settings != nil { archive.dns = try DNSFiles(root: root).read() }
@@ -62,8 +62,17 @@ public struct MaintenanceFiles: Sendable {
             // Capture the manifest and its files in one revision.
             // Provider files belong to this revision too.
             try sources.withWriter {
-                let (library, digest) = try personal.load()
-                if portable || digest != nil { archive.personal = library }
+                if portable {
+                    let library = try personal.withWriter { try personal.archiveLocked() }
+                    archive.personal = library
+                    archive.referencedServices = library.services.snapshot(for: library.referencedServiceIDs)
+                } else {
+                    let (library, digest) = try personal.load()
+                    // Legacy encrypted exports cannot carry v3-only conditions.
+                    guard !library.rules.contains(where: { $0.isGroup || $0.hasServices || $0.exit == .unassigned ||
+                        $0.addresses.contains { $0.hasPrefix("+.") } }) else { throw SourceIssue.stale }
+                    if digest != nil { archive.personal = library }
+                }
                 for item in try sources.load() {
                     archive.sources.append(try capture(item, portable: portable))
                 }
@@ -99,10 +108,11 @@ public struct MaintenanceFiles: Sendable {
     }
 
     @MainActor private func restoreLocked(_ archive: SettingsArchive, store: SettingsStore, mode: RestoreMode) throws -> Int {
-        let replacing = mode == .replace && archive.hasResources && archive.format == 3
+        // Early encrypted backups can replace the personal library, but only add missing sources.
+        let replaceSources = mode == .replace && archive.hasResources && archive.portable
         let existing = archive.hasResources ? try sources.load() : []
         let ids = Set(existing.map(\.id))
-        let missing = replacing ? archive.sources : archive.sources.filter { !ids.contains($0.item.id) }
+        let missing = replaceSources ? archive.sources : archive.sources.filter { !ids.contains($0.item.id) }
         var previousPersonal: PersonalFiles.Snapshot?
         var moved = [(URL, URL)]()
         var inserted = [UUID]()
@@ -127,7 +137,7 @@ public struct MaintenanceFiles: Sendable {
             previous.append((url, copy))
         }
         do {
-            if replacing && !existing.isEmpty {
+            if replaceSources && !existing.isEmpty {
                 guard secrets is SourceFiles else { throw SourceIssue.stale }
                 try PrivateFiles.directory(rollback)
                 createdRollback = true
@@ -158,7 +168,7 @@ public struct MaintenanceFiles: Sendable {
                     try PrivateFiles.write(bytes, to: folder.appending(path: source.item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml"))
                 }
             }
-            if replacing || !missing.isEmpty {
+            if replaceSources || !missing.isEmpty {
                 let url = data.appending(path: "subscriptions.json")
                 let copy = try preserve(url)
                 var additions = missing.map(\.item)
@@ -166,17 +176,19 @@ public struct MaintenanceFiles: Sendable {
                 if archive.format == nil {
                     for index in additions.indices { additions[index].automatic = false }
                 }
-                try sources.save(replacing ? additions : existing + additions)
+                try sources.save(replaceSources ? additions : existing + additions)
                 previous.append((url, copy))
             }
             if var library = archive.personal {
                 let (current, digest) = try personal.loadLocked()
                 let before = try personal.snapshotLocked()
-                if !replacing && archive.format == 3 && (digest != nil || !existing.isEmpty) {
+                if mode == .merge && (digest != nil || !current.isInitialRuleSet) {
+                    library = try current.addingMissing(library)
+                }
+                if mode == .merge && archive.portable && (digest != nil || !existing.isEmpty) {
                     // Matching source IDs can point at different revisions on the two Macs.
                     // Validate against the resources that will actually remain after merging.
                     do {
-                        if digest != nil { library = try current.addingMissing(library) }
                         var merged = archive
                         merged.personal = library
                         merged.sources = try existing.map { try capture($0, portable: true) } + missing
@@ -184,20 +196,36 @@ public struct MaintenanceFiles: Sendable {
                         _ = try PersonalEditor.document(library)
                     } catch { throw RestoreFailure.incompatibleResources }
                 }
+                library.isInitialRuleSet = false
                 try library.validateRuleReferences()
                 _ = try PersonalEditor.document(library)
                 // Keep both originals on disk until the settings commit succeeds.
                 // Even if the undo write runs out of space, recovery retains the pair.
                 _ = try preserve(data.appending(path: "personal.json"))
                 _ = try preserve(data.appending(path: "personal-rules.json"))
-                _ = try personal.saveLocked(library, expected: digest, newStore: replacing)
+                if let services = archive.referencedServices {
+                    let preferBackup = mode == .replace || current.isInitialRuleSet
+                    let ids = library.referencedServiceIDs
+                    let local = current.services.entries
+                    let combined = local.merging(services.entries.filter { ids.contains($0.key) }) {
+                        preferBackup ? $1 : $0
+                    }
+                    if combined != local {
+                        let catalog = try RoutingServices(entries: combined)
+                        if !local.isEmpty {
+                            try replace(personal.previousServiceFile, with: JSONEncoder().encode(current.services))
+                        }
+                        try replace(personal.serviceFile, with: JSONEncoder().encode(catalog))
+                    }
+                }
+                _ = try personal.saveLocked(library, expected: digest, newStore: mode == .replace)
                 previousPersonal = before
             }
             if let dns = archive.dns {
                 try replace(root.appending(path: "DNS/settings.json"), with: JSONEncoder().encode(dns))
             }
             if var bytes = archive.favorites {
-                if mode == .merge, archive.format == 3, let current = try optional(favorites) {
+                if mode == .merge, archive.portable, let current = try optional(favorites) {
                     try SettingsArchive.validateFavorites(current)
                     let merged = try [current, bytes].flatMap {
                         try JSONDecoder().decode(SettingsArchive.Favorites.self, from: $0).favorites
@@ -215,7 +243,7 @@ public struct MaintenanceFiles: Sendable {
                 try store.reloadState()
             }
             if archive.hasSettings && !store.replaceSettings(archive.settings, login: archive.login,
-                                                            clearLogin: mode == .replace && archive.format == 3) {
+                                                            clearLogin: mode == .replace && archive.portable) {
                 throw CocoaError(.fileWriteUnknown)
             }
             return inserted.count

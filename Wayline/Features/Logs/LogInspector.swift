@@ -140,8 +140,8 @@ extension LogsView {
                 }
             }
         case .rule(let id):
-            if session.overview.personal.value.rules.contains(where: { $0.id == id }) {
-                Button("定位个人规则") {
+            if session.overview.personal.value.rules.rule(id: id) != nil {
+                Button("定位分流规则") {
                     session.overview.ruleJump = id
                     session.navigation.destination = .rules
                 }
@@ -158,8 +158,8 @@ extension LogsView {
                     model.connectionJump = id
                     session.navigation.destination = .connections
                 }
-                if let rule = item.ruleID, model.personal.value.rules.contains(where: { $0.id == rule }) {
-                    Button("定位个人规则") {
+                if let rule = item.ruleID, model.personal.value.rules.rule(id: rule) != nil {
+                    Button("定位分流规则") {
                         model.ruleJump = rule
                         session.navigation.destination = .rules
                     }

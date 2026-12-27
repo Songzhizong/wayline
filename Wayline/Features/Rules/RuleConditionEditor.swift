@@ -55,12 +55,12 @@ struct RuleConditionEditor: View {
             }
             let updated = try request.condition.replacing(in: request.rule, with: draft)
             var rows = model.personal.value.editableRules
-            guard let index = rows.firstIndex(of: request.rule) else { throw SourceIssue.stale }
+            guard rows.rule(id: request.rule.id) == request.rule else { throw SourceIssue.stale }
             guard !updated.enabled || !model.outlet(updated.exit).invalid else {
                 error = String(localized: "请先修复失效出口或停用规则。", table: "Rules")
                 return
             }
-            rows[index] = updated
+            try rows.storeRule(updated, in: rows.parent(of: updated.id)?.id)
             saving = true
             Task {
                 defer { saving = false }

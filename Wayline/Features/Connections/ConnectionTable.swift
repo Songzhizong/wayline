@@ -207,7 +207,7 @@ struct ConnectionTable: View {
         if let children = row.children {
             if detailed {
                 let count = children.count { $0.item.origin == .personal }
-                if count > 0 { Text("个人规则 \(count)", tableName: "Connections") }
+                if count > 0 { Text("分流规则 \(count)", tableName: "Connections") }
             }
         } else {
             let item = row.item

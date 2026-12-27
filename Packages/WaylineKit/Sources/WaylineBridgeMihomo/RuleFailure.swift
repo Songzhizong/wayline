@@ -68,7 +68,7 @@ private extension MihomoCompilation {
 private extension RuleLocation {
     var label: String {
         switch kind {
-        case .personal: return String(localized: "个人规则", table: "Runtime")
+        case .personal: return String(localized: "分流规则", table: "Runtime")
         case .preference: return String(localized: "TUN 直连偏好", table: "Runtime")
         case .fallback: return String(localized: "默认兜底规则", table: "Runtime")
         case .subRule, .ruleProvider:

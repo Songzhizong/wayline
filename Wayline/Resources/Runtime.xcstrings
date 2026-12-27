@@ -2771,70 +2771,70 @@
         }
       }
     },
-    "个人规则 · " : {
+    "分流规则 · " : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules · "
+            "value" : "Routing rules · "
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则 · "
+            "value" : "分流规则 · "
           }
         }
       }
     },
-    "个人规则已失效。" : {
+    "分流规则已失效。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The personal rules have been invalidated."
+            "value" : "The routing rules have been invalidated."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则已失效。"
+            "value" : "分流规则已失效。"
           }
         }
       }
     },
-    "个人规则身份重复。" : {
+    "分流规则身份重复。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules and identity are duplicated."
+            "value" : "Routing rules and identity are duplicated."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则身份重复。"
+            "value" : "分流规则身份重复。"
           }
         }
       }
     },
-    "个人规则需要启用进程识别。" : {
+    "分流规则需要启用进程识别。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules need to enable process recognition."
+            "value" : "Routing rules need to enable process recognition."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则需要启用进程识别。"
+            "value" : "分流规则需要启用进程识别。"
           }
         }
       }
@@ -4702,23 +4702,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TUN 直连偏好"
-          }
-        }
-      }
-    },
-    "个人规则" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personal rule"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人规则"
           }
         }
       }

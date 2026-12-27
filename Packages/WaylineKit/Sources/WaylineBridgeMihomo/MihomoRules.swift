@@ -33,22 +33,23 @@ enum MihomoRules {
         }
 
         let processOff = input.settings.kernel.processMode == .off
-        let personal = Dictionary(input.library.rules.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        guard personal.count == input.library.rules.count else {
-            throw CompilationDiagnostic("duplicate_rule", String(localized: "个人规则身份重复。", table: "Runtime"))
+        let resolved = input.library.rules.resolvedRules
+        let personal = Dictionary(resolved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard personal.count == resolved.count else {
+            throw CompilationDiagnostic("duplicate_rule", String(localized: "分流规则身份重复。", table: "Runtime"))
         }
         for binding in plan.personal {
             guard var rule = personal[binding.id], rule.participatesInRouting, rule.issue == nil else {
-                throw CompilationDiagnostic("stale_rule", String(localized: "个人规则已失效。", table: "Runtime"), resource: binding.id.uuidString)
+                throw CompilationDiagnostic("stale_rule", String(localized: "分流规则已失效。", table: "Runtime"), resource: binding.id.uuidString)
             }
             guard !processOff || rule.applications.isEmpty else {
-                throw CompilationDiagnostic("process_disabled", String(localized: "个人规则需要启用进程识别。", table: "Runtime"), resource: binding.id.uuidString)
+                throw CompilationDiagnostic("process_disabled", String(localized: "分流规则需要启用进程识别。", table: "Runtime"), resource: binding.id.uuidString)
             }
             let target = try names.resolve(binding.target)
             append(try rule.expression(target: target), .personal(rule.id))
             if !binding.target.hasPrefix("builtin:"), rule.transport != .tcp {
                 // Use exactly the same predicates, narrowed to UDP. A skipped UDP adapter must
-                // never expose this traffic to a later personal rule, LAN preference or MATCH.
+                // never expose this traffic to a later routing rule, LAN preference or MATCH.
                 rule.transport = .udp
                 append(try rule.expression(target: "REJECT"), .personalProtection(rule.id))
             }

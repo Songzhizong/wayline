@@ -18,6 +18,8 @@ struct RulesView: View {
     @ViewState private var showHelp = false
     @ViewState private var sheet: RuleSheet?
     @ViewState private var clearing: PersonalRule?
+    @ViewState private var expanded = Set<UUID>()
+    @ViewState private var dissolving: PersonalRule?
     @ViewState private var removing: PersonalRule?
     @ViewState private var error: String?
     @ViewState private var dragScope = UUID()
@@ -33,32 +35,59 @@ struct RulesView: View {
 
     private func warning(_ rule: PersonalRule) -> String? {
         if model.outlet(rule.exit).invalid { return String(localized: "出口失效。请核对来源、代理链和策略组选择。不能自动改走默认分流。", table: "Rules") }
+        if rule.missingServiceData {
+            let ids = (rule.serviceIDs ?? []).filter { !personal.value.services.contains($0) }
+            return String(localized: "缺少服务数据 · \(ids.joined(separator: "、"))", table: "Rules")
+        }
         if missingBundles.contains(rule.id) { return String(localized: "应用包已移动、不可用或身份发生变化。请编辑规则并重新绑定。", table: "Rules") }
         guard let item = personal.coverage[rule.id],
-              let earlier = rows.first(where: { $0.id == item.earlier }) else { return nil }
+              let earlier = rows.rule(id: item.earlier) else { return nil }
         if item.complete {
             return String(localized: "「\(earlier.name)」排在前面，已覆盖本条规则的全部条件。如需优先使用本条规则，请调整顺序。", table: "Rules")
         }
         return String(localized: "「\(earlier.name)」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。", table: "Rules")
     }
 
-    private func match(_ rule: PersonalRule) -> RuleSearch? {
+    private func match(_ rule: PersonalRule, parent: PersonalRule? = nil) -> RuleSearch? {
+        let enabled = rule.enabled && parent?.enabled != false
         switch filter {
-        case .enabled where !rule.enabled, .disabled where rule.enabled: return nil
+        case .enabled where !enabled, .disabled where enabled: return nil
         case .issues where warning(rule) == nil: return nil
         default: break
         }
         return RuleSearch(rule: rule, query: query, outlet: model.outlet(rule.exit))
     }
 
-    private var ruleList: some View {
-        let matches: [Entry] = rows.enumerated().compactMap { index, rule in
-            match(rule).map { (index, rule, $0) }
+    private var filtering: Bool { !query.isEmpty || filter != .all }
+
+    private var entries: [Entry] {
+        var result = [Entry]()
+        for (index, rule) in rows.enumerated() {
+            let search = match(rule)
+            var children = [Entry]()
+            if rule.isGroup && (expanded.contains(rule.id) || filtering) {
+                for member in rule.members {
+                    if let hit = match(member, parent: rule) {
+                        children.append(Entry(offset: index, element: member, search: hit, parent: rule))
+                    }
+                }
+            }
+            if let search {
+                result.append(Entry(offset: index, element: rule, search: search, parent: nil))
+            } else if !children.isEmpty, let context = RuleSearch(rule: rule, query: "", outlet: model.outlet(rule.exit)) {
+                result.append(Entry(offset: index, element: rule, search: context, parent: nil, contextOnly: true))
+            }
+            result += children
         }
-        let active = matches.first { $0.element.id == selected } ?? matches.first
+        return result
+    }
+
+    private var ruleList: some View {
+        let matches = entries
+        let active = matches.first { $0.element.id == selected } ?? matches.first { !$0.contextOnly }
         return VStack(alignment: .leading, spacing: 0) {
             if let failure = personal.failure, rows.isEmpty {
-                WaylineErrorState(String(localized: "无法读取个人规则", table: "Rules"), detail: failure) { reloadButton }
+                WaylineErrorState(String(localized: "无法读取分流规则", table: "Rules"), detail: failure) { reloadButton }
             } else {
                 if let failure = personal.failure ?? error {
                     WaylineNotice(failure, kind: .error) { reloadButton }.padding(theme.metrics.large)
@@ -74,6 +103,14 @@ struct RulesView: View {
         .toolbar {
             WaylinePageHeader(title: Destination.rules.localizedTitle) { heading }
             ToolbarItem(placement: .primaryAction) {
+                Button(String(localized: "新建规则组", table: "Rules"), systemImage: "folder.badge.plus") {
+                    var group = PersonalRule()
+                    group.members = []
+                    edit(group)
+                }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked).padding(.trailing, 6)
+            }
+            .waylineIndependentToolbarItem()
+            ToolbarItem(placement: .primaryAction) {
                 Button("添加规则", systemImage: "plus") { edit(PersonalRule()) }
                     .buttonStyle(.waylinePrimary).controlSize(.regular)
                     .keyboardShortcut("n").disabled(locked)
@@ -81,19 +118,16 @@ struct RulesView: View {
             }
             .waylineIndependentToolbarItem()
         }
-        .onChange(of: rows, initial: true) { _, _ in
-            if let jump = model.ruleJump, rows.contains(where: { $0.id == jump }) {
-                model.ruleJump = nil
-                clearFilter()
-                selected = jump
-                showDetail = true
-            } else if !rows.contains(where: { $0.id == selected }) {
-                selected = rows.first?.id
-            }
+        .onChange(of: rows, initial: true) { _, updated in
+            if let selected, updated.rule(id: selected) == nil { self.selected = updated.first?.id }
+            jumpIfNeeded()
         }
+        .onChange(of: model.ruleJump) { jumpIfNeeded() }
+        .onChange(of: query) { selectMatchingMember() }
+        .onChange(of: filter) { selectMatchingMember() }
         .task(id: phase == .active ? personal.value.ruleSet.revision : nil) {
             guard phase == .active else { return }
-            let missing = await Self.unavailableBundles(in: rows)
+            let missing = await Self.unavailableBundles(in: rows.resolvedRules)
             if !Task.isCancelled && missingBundles != missing { missingBundles = missing }
         }
         .onChange(of: personal.value.ruleSet.revision) { _, _ in dragScope = UUID(); drop = nil; dragging = nil }
@@ -102,11 +136,10 @@ struct RulesView: View {
     var body: some View {
         ruleList
         .sheet(item: $sheet) { request in
-            PersonalRuleEditor(model: model, request: request) { id in
-                if let row = rows.first(where: { $0.id == id }), match(row) == nil { clearFilter() }
-                selected = id
-                showDetail = true
-                error = nil
+            if request.rule.isGroup {
+                RuleGroupEditor(model: model, request: request, completed: reveal)
+            } else {
+                PersonalRuleEditor(model: model, request: request, completed: reveal)
             }
         }
         .sheet(item: $conditionSheet) { request in
@@ -137,14 +170,53 @@ struct RulesView: View {
         } message: { row in
             Text("将移除全部 \(row.addresses.count) 个地址，保留名单及其设置。空名单不会拦截任何连接。", tableName: "Rules")
         }
-        .alert(String(localized: "删除个人规则？", table: "Rules"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-               presenting: removing) { row in
+        .alert(String(localized: "解散规则组？", table: "Rules"), isPresented: Binding(get: { dissolving != nil }, set: { if !$0 { dissolving = nil } }),
+               presenting: dissolving) { group in
+            Button("取消", role: .cancel) {}
+            Button(String(localized: "解散规则组", table: "Rules")) {
+                guard rows.contains(group) else { return }
+                update(select: group.members.first?.id) { try $0.dissolveGroup(group.id) }
+            }
+        } message: { group in
+            Text("「\(group.name)」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。", tableName: "Rules")
+        }
+        .alert(removing?.isGroup == true ? String(localized: "删除规则组及全部成员？", table: "Rules") : String(localized: "删除分流规则？", table: "Rules"),
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { row in
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
-                guard !row.supportsQuickBlock, rows.contains(row) else { return }
-                save(rows.filter { $0.id != row.id })
+                guard !row.supportsQuickBlock, rows.rule(id: row.id) == row else { return }
+                update(select: rows.parent(of: row.id)?.id) { try $0.removeRule(row.id) }
             }.keyboardShortcut(nil)
-        } message: { row in Text("删除「\(row.name)」后，相关流量将继续匹配后续规则。", tableName: "Rules") }
+        } message: { row in
+            if row.isGroup {
+                Text("将删除「\(row.name)」及其中的 \(row.memberCount) 条规则。要保留成员，请选择解散规则组。", tableName: "Rules")
+            } else {
+                Text("删除「\(row.name)」后，相关流量将继续匹配后续规则。", tableName: "Rules")
+            }
+        }
+    }
+
+    private func selectMatchingMember() {
+        guard filtering, let selected else { return }
+        let results = entries
+        guard results.contains(where: { $0.contextOnly && $0.element.id == selected }),
+              let hit = results.first(where: { $0.parent?.id == selected }) else { return }
+        self.selected = hit.element.id
+        expanded.insert(selected)
+    }
+
+    private func jumpIfNeeded() {
+        guard let id = model.ruleJump, rows.rule(id: id) != nil else { return }
+        model.ruleJump = nil
+        reveal(id)
+    }
+
+    private func reveal(_ id: UUID) {
+        if let parent = rows.parent(of: id) { expanded.insert(parent.id) }
+        if !entries.contains(where: { $0.element.id == id }) { clearFilter() }
+        selected = id
+        showDetail = true
+        error = nil
     }
 
     nonisolated private static func unavailableBundles(in rules: [PersonalRule]) async -> Set<UUID> {
@@ -159,34 +231,43 @@ struct RulesView: View {
     }
 
     private func clearFilter() { query = ""; filter = .all }
-    private func edit(_ rule: PersonalRule, after: UUID? = nil, ports: Bool = false) {
+    private func edit(_ rule: PersonalRule, after: UUID? = nil, ports: Bool = false, in group: PersonalRule? = nil) {
         let revision = personal.value.ruleSet.revision
         if rule.supportsQuickBlock {
             conditionSheet = RuleConditionRequest(rule: rule, revision: revision, condition: .address(nil), draft: PersonalRule())
         } else {
-            sheet = RuleSheet(rule: rule, revision: revision, after: after, editingPorts: ports)
+            let owner = group ?? rows.parent(of: after ?? rule.id)
+            var draft = rule
+            if let owner { draft.exit = owner.exit }
+            sheet = RuleSheet(rule: draft, revision: revision, after: after, editingPorts: ports, parent: owner)
         }
     }
 
     private var heading: some View {
         HStack(spacing: theme.metrics.small) {
-            Toggle("启用个人规则", isOn: Binding(get: { !personal.paused }, set: { _ in personal.toggleRules() }))
+            Toggle("启用分流规则", isOn: Binding(get: { !personal.paused }, set: { _ in personal.toggleRules() }))
                 .waylineToolbarSwitch().disabled(locked || rows.isEmpty)
             if personal.paused { WaylineStatusBadge(.init(String(localized: "已暂停"), .warning), style: .inline, marker: .symbol) }
             Button { showHelp.toggle() } label: {
                 Image(systemName: "questionmark.circle")
-            }.buttonStyle(.waylineIcon).controlSize(.regular).accessibilityLabel(String(localized: "个人规则帮助", table: "Rules")).help(String(localized: "个人规则帮助", table: "Rules"))
+            }.buttonStyle(.waylineIcon).controlSize(.regular).accessibilityLabel(String(localized: "分流规则帮助", table: "Rules")).help(String(localized: "分流规则帮助", table: "Rules"))
                 .popover(isPresented: $showHelp) {
-                    WaylineHelpPopover(title: String(localized: "个人规则")) {
-                        Text("启用的拦截名单优先匹配。普通规则从 1 开始，按顺序匹配，命中后停止。拖动左侧手柄可调整顺序，搜索或筛选时保留原序号。", tableName: "Rules")
+                    WaylineHelpPopover(title: String(localized: "分流规则")) {
+                        Text("拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。", tableName: "Rules")
                         Text("单击规则查看详情，右键选择「编辑规则…」进行编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。", tableName: "Rules")
-                        Text("未匹配的流量按「其他流量」设置分流。暂停个人规则时，这项设置适用于全部已接管的流量。", tableName: "Rules")
+                        Text("未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。", tableName: "Rules")
                     }
                 }
         }
     }
 
-    private typealias Entry = (offset: Int, element: PersonalRule, search: RuleSearch)
+    private struct Entry {
+        let offset: Int
+        let element: PersonalRule
+        let search: RuleSearch
+        let parent: PersonalRule?
+        var contextOnly = false
+    }
 
     private func workspace(_ matches: [Entry], active: Entry?, width: CGFloat) -> some View {
         let compact = width < 650
@@ -200,7 +281,7 @@ struct RulesView: View {
             if let active, !compact || showDetail {
                 VStack(alignment: .leading, spacing: 0) {
                     if compact {
-                        Button("个人规则", systemImage: "chevron.left") { showDetail = false }
+                        Button("分流规则", systemImage: "chevron.left") { showDetail = false }
                             .buttonStyle(.waylineGhost).padding(.leading, theme.metrics.medium)
                     }
                     detail(active)
@@ -210,7 +291,7 @@ struct RulesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { shortcuts(active) }
+        .background { shortcuts(active).id(active?.element.id) }
     }
 
     private var reloadButton: some View {
@@ -220,15 +301,36 @@ struct RulesView: View {
 
     @ViewBuilder private var emptyState: some View {
         if personal.document == nil {
-            WaylineLoadingState(String(localized: "正在读取个人规则…", table: "Rules"), delayed: true)
+            WaylineLoadingState(String(localized: "正在读取分流规则…", table: "Rules"), delayed: true)
         } else {
             WaylineEmptyState(title: String(localized: "没有匹配的规则", table: "Rules"), detail: String(localized: "尝试其他关键词或状态。", table: "Rules"), reset: .init { clearFilter() })
         }
     }
 
-    private func detail(_ entry: Entry) -> some View {
+    @ViewBuilder private func detail(_ entry: Entry) -> some View {
         let row = entry.element
-        return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset, warning: warning(row),
+        if row.isGroup {
+            RuleGroupDetail(model: model, group: row, priority: entry.offset, search: entry.search,
+                            edit: { edit(row) }, choose: { setExit($0, for: row) },
+                            add: { edit(PersonalRule(), in: row) }, select: reveal) {
+                actions(entry, includeEdit: false)
+            }.id(row.id).disabled(locked)
+        } else {
+            memberDetail(entry)
+        }
+    }
+
+    private func setExit(_ exit: PersonalRule.Exit, for row: PersonalRule) {
+        var next = row
+        next.exit = exit
+        replace(next, old: row)
+    }
+
+    private func memberDetail(_ entry: Entry) -> some View {
+        let row = entry.element
+        let showOwner: (() -> Void)? = entry.parent.map { owner in { reveal(owner.id) } }
+        return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset,
+                          owner: entry.parent, showOwner: showOwner, warning: warning(row),
                           edit: { edit(row) }, ports: { edit(row, ports: true) },
                           change: { condition in
             do {
@@ -237,11 +339,7 @@ struct RulesView: View {
             } catch { notify(sourceMessage(error), .error) }
         }, remove: { condition, name in
             removal = (row, condition, name)
-        }, choose: { exit in
-            var next = row
-            next.exit = exit
-            replace(next, old: row)
-        }) {
+        }, choose: { setExit($0, for: row) }) {
             actions(entry, includeEdit: false)
         }.id(row.id).disabled(locked)
     }
@@ -254,24 +352,27 @@ struct RulesView: View {
             }.keyboardShortcut("f")
             if let active, !active.element.supportsQuickBlock, !searchFocused, !locked {
                 let row = active.element
-                Button(String(localized: "上移规则", table: "Rules")) { move(row.id, .previous) }.keyboardShortcut(.upArrow, modifiers: .option)
-                    .disabled(!sortable || active.offset == 1)
-                Button(String(localized: "下移规则", table: "Rules")) { move(row.id, .next) }.keyboardShortcut(.downArrow, modifiers: .option)
-                    .disabled(!sortable || active.offset == rows.count - 1)
-                Button("复制规则") { edit(row.copy(), after: row.id) }.keyboardShortcut("d")
+                Button(String(localized: "上移规则", table: "Rules")) { move(selected ?? row.id, .previous) }.keyboardShortcut(.upArrow, modifiers: .option)
+                    .disabled(!sortable || atStart(active))
+                Button(String(localized: "下移规则", table: "Rules")) { move(selected ?? row.id, .next) }.keyboardShortcut(.downArrow, modifiers: .option)
+                    .disabled(!sortable || atEnd(active))
+                if !row.isGroup {
+                    Button("复制规则") { edit(row.copy(), after: row.id) }.keyboardShortcut("d")
+                }
             }
         }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
 
     private func navigator(_ matches: [Entry], active: Entry?, compact: Bool) -> some View {
         let ids = matches.map(\.element.id)
+        let count = filtering ? matches.count { !$0.contextOnly } : rows.count
         return VStack(spacing: theme.metrics.small) {
             HStack(spacing: theme.metrics.small) {
                 WaylineSearchField(title: String(localized: "搜索规则", table: "Rules"), query: $query, focus: $searchFocused)
                     .onSubmit {
                         if let active { select(active.element.id, compact: compact) }
                     }
-                WaylineCountBadge(matches.count, inline: true, suffix: matches.count == 1
+                WaylineCountBadge(count, inline: true, suffix: count == 1
                                   ? String(localized: " 条规则", table: "Rules") : String(localized: " 条", table: "Rules"))
                 Menu {
                     Picker(String(localized: "规则状态", table: "Rules"), selection: $filter) {
@@ -310,14 +411,14 @@ struct RulesView: View {
                         if key.key == .return {
                             if compact { showDetail = true } else { edit(active.element) }
                         } else if key.modifiers.contains(.option) {
-                            move(active.element.id, key.key == .upArrow ? .previous : .next)
+                            move(selected ?? active.element.id, key.key == .upArrow ? .previous : .next)
                         } else if let index = ids.firstIndex(of: active.element.id) {
                             let next = index + (key.key == .upArrow ? -1 : 1)
                             if ids.indices.contains(next) { selected = ids[next] }
                         }
                         return .handled
                     }
-                    .onChange(of: active?.offset, initial: true) { _, _ in
+                    .onChange(of: active.flatMap { ids.firstIndex(of: $0.element.id) }, initial: true) { _, _ in
                         if let id = active?.element.id { proxy.scrollTo(id) }
                     }
                 }
@@ -326,10 +427,21 @@ struct RulesView: View {
     }
 
     private func select(_ id: UUID, compact: Bool) {
+        if let parent = rows.parent(of: id) { expanded.insert(parent.id) }
         selected = id
         searchFocused = false
         listFocused = !compact
         showDetail = compact
+    }
+
+    private func atStart(_ entry: Entry) -> Bool {
+        if let parent = entry.parent { return parent.members.first?.id == entry.element.id }
+        return entry.offset == 1
+    }
+
+    private func atEnd(_ entry: Entry) -> Bool {
+        if let parent = entry.parent { return parent.members.last?.id == entry.element.id }
+        return entry.offset == rows.count - 1
     }
 
     @ViewBuilder private func actions(_ entry: Entry, includeEdit: Bool) -> some View {
@@ -340,57 +452,70 @@ struct RulesView: View {
             Button(String(localized: "清空名单…", table: "Rules"), role: .destructive) { clearing = row }
                 .disabled(row.addresses.isEmpty)
         } else {
-            if includeEdit { Button(String(localized: "编辑规则…", table: "Rules")) { edit(row) } }
-            Button(String(localized: "复制规则…", table: "Rules")) { edit(row.copy(), after: row.id) }
+            if row.isGroup {
+                if includeEdit { Button(String(localized: "编辑规则组", table: "Rules")) { edit(row) } }
+                Button(String(localized: "添加到组", table: "Rules")) { edit(PersonalRule(), in: row) }
+                Button(String(localized: "解散规则组…", table: "Rules")) { dissolving = row }
+            } else {
+                if includeEdit { Button(String(localized: "编辑规则…", table: "Rules")) { edit(row) } }
+                Button(String(localized: "复制规则…", table: "Rules")) { edit(row.copy(), after: row.id) }
+                let groups = rows.filter { $0.isGroup && $0.id != entry.parent?.id }
+                if !groups.isEmpty {
+                    Menu(String(localized: "移入规则组", table: "Rules")) {
+                        ForEach(groups) { group in
+                            Button(group.name + " · " + model.outlet(group.exit).displayTitle) {
+                                update(select: row.id) { try $0.moveRule(row.id, to: group.id) }
+                            }
+                        }
+                    }
+                }
+                if entry.parent != nil {
+                    Button(String(localized: "移出规则组", table: "Rules")) {
+                        update(select: row.id) { try $0.moveRule(row.id, to: nil) }
+                    }
+                }
+            }
             Divider()
-            let atTop = entry.offset == 1
-            let atBottom = entry.offset == rows.count - 1
+            let atTop = atStart(entry)
+            let atBottom = atEnd(entry)
             Button(String(localized: "移至顶部", table: "Rules")) { move(row.id, .first) }.disabled(!sortable || atTop)
             Button("上移") { move(row.id, .previous) }.disabled(!sortable || atTop)
             Button("下移") { move(row.id, .next) }.disabled(!sortable || atBottom)
             Button(String(localized: "移至底部", table: "Rules")) { move(row.id, .last) }.disabled(!sortable || atBottom)
             Divider()
-            Button(String(localized: "删除规则…", table: "Rules"), role: .destructive) { removing = row }
+            Button(row.isGroup ? String(localized: "删除规则组…", table: "Rules") : String(localized: "删除规则…", table: "Rules"), role: .destructive) { removing = row }
         }
+    }
+
+    private func droppingBelow(_ entry: Entry) -> Bool {
+        let siblings = entry.parent?.members ?? rows
+        guard let from = siblings.firstIndex(where: { $0.id == dragging }),
+              let to = siblings.firstIndex(where: { $0.id == entry.element.id }) else { return false }
+        return from < to
     }
 
     @ViewBuilder private func record(_ entry: Entry, chosen: Bool, compact: Bool) -> some View {
         let row = entry.element
-        let outlet = model.outlet(row.exit)
         let issue = warning(row)
-        let below = drop == row.id && (rows.firstIndex { $0.id == dragging } ?? entry.offset) < entry.offset
+        let below = drop == row.id && droppingBelow(entry)
         let content = HStack(spacing: 5) {
             HStack(spacing: 5) {
                 if row.supportsQuickBlock {
                     let hint = String(localized: "内置规则，优先匹配", table: "Rules")
-                    Image(systemName: "lock.fill").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                        .frame(width: 24).help(hint).accessibilityLabel(hint)
+                    RuleGlyph.reject.icon(size: 18)
+                        .opacity(row.enabled ? 1 : 0.55)
+                        .frame(width: 24).help(hint)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(hint)
                 } else {
-                    Text(String(entry.offset)).monospacedDigit().foregroundStyle(theme.colors.muted)
-                        .font(theme.fonts.compactBody).frame(minWidth: 24)
-                        .opacity(sortable && hovered == row.id ? 0 : 1)
-                        .overlay { handle(row) }
+                    ZStack {
+                        if entry.parent == nil {
+                            Text(String(entry.offset)).monospacedDigit().foregroundStyle(theme.colors.muted)
+                                .font(theme.fonts.compactBody).opacity(sortable && hovered == row.id ? 0 : 1)
+                        }
+                        handle(row)
+                    }.frame(width: 24)
                 }
-                RuleGlyph(row).icon(size: 26).padding(.trailing, 3)
-                    .opacity(row.enabled ? 1 : 0.55)
-                VStack(alignment: .leading, spacing: 4) {
-                    entry.search.text(row.name).font(theme.fonts.secondaryNavigation).help(row.name)
-                    if let subtitle = entry.search.subtitle {
-                        Text(subtitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                    } else if row.supportsQuickBlock {
-                        Text(row.addressCountTitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                    } else {
-                        HStack(spacing: 3) {
-                            if outlet.visibleRegion == nil {
-                                Image(systemName: "arrow.up.right").font(theme.fonts.caption)
-                            }
-                            HStack(spacing: 5) {
-                                if let region = outlet.visibleRegion { ServerRegionIcon(region: region, size: 14) }
-                                entry.search.text(outlet.displayTitle)
-                            }.font(theme.fonts.caption)
-                        }.foregroundStyle(theme.colors.muted).help(outlet.title)
-                    }
-                }.lineLimit(1).truncationMode(.middle).opacity(row.enabled ? 1 : 0.55)
+                title(entry)
                 Spacer(minLength: 0)
                 if let issue {
                     Image(systemName: "exclamationmark.triangle.fill").font(theme.fonts.caption).foregroundStyle(theme.colors.warning)
@@ -406,7 +531,8 @@ struct RulesView: View {
             })).waylineSwitch(.compact).labelsHidden()
         }
         .padding(.horizontal, theme.metrics.small)
-        .frame(minHeight: theme.metrics.rowHeight)
+        .padding(.leading, entry.parent == nil ? 0 : 22)
+        .frame(minHeight: entry.parent == nil ? theme.metrics.rowHeight : theme.metrics.secondaryHeight)
         .waylineListRow(selected: chosen, radius: theme.metrics.fieldRadius)
         .contentShape(Rectangle())
         .onHover { inside in
@@ -426,14 +552,51 @@ struct RulesView: View {
                 }
                 .dropDestination(for: String.self) { values, _ in
                     defer { dragging = nil; drop = nil }
-                    guard values == [dragScope.uuidString], let dragging, sortable, dragging != row.id else { return false }
+                    guard values == [dragScope.uuidString], let dragging, sortable, dragging != row.id,
+                          rows.parent(of: dragging)?.id == entry.parent?.id else { return false }
                     move(dragging, .target(row.id))
                     return true
                 } isTargeted: { inside in
-                    if inside && sortable && dragging != nil { drop = row.id }
+                    if inside, sortable, let dragging, rows.parent(of: dragging)?.id == entry.parent?.id { drop = row.id }
                     else if drop == row.id { drop = nil }
                 }
         }
+    }
+
+    private func title(_ entry: Entry) -> some View {
+        let row = entry.element
+        let outlet = model.outlet(row.exit)
+        return VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+            HStack(spacing: 4) {
+                entry.search.text(row.name).font(theme.fonts.secondaryNavigation).help(row.name)
+                if row.isGroup {
+                    let open = expanded.contains(row.id) || filtering
+                    Button {
+                        if open {
+                            expanded.remove(row.id)
+                            if let selected, rows.parent(of: selected)?.id == row.id { self.selected = row.id }
+                        } else { expanded.insert(row.id) }
+                    } label: {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .font(theme.fonts.caption).frame(width: 20, height: 20).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(filtering)
+                        .accessibilityLabel(open ? String(localized: "收起规则组", table: "Rules") : String(localized: "展开规则组", table: "Rules"))
+                }
+            }
+            if let subtitle = entry.search.subtitle {
+                Text(subtitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            } else if row.supportsQuickBlock {
+                Text(row.addressCountTitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            } else if entry.parent == nil {
+                HStack(spacing: 4) {
+                    Text(outlet.displayTitle).help(outlet.title)
+                    if row.isGroup {
+                        Text(row.memberCount == 1 ? String(localized: "· 1 条规则", table: "Rules")
+                             : String(localized: "· \(row.memberCount) 条规则", table: "Rules")).fixedSize()
+                    }
+                }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            }
+        }.lineLimit(1).truncationMode(.middle).opacity(row.enabled && entry.parent?.enabled != false ? 1 : 0.55)
     }
 
     @ViewBuilder private func handle(_ row: PersonalRule) -> some View {
@@ -483,7 +646,7 @@ struct RulesView: View {
                 Text("其他流量").font(theme.fonts.section).fixedSize()
                 if !personal.paused && !rows.isEmpty {
                     ViewThatFits(in: .horizontal) {
-                        Text("未命中个人规则时使用", tableName: "Rules")
+                        Text("未命中分流规则时使用", tableName: "Rules")
                             .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize()
                         Color.clear.frame(width: 0, height: 0)
                     }.layoutPriority(-1)
@@ -517,19 +680,28 @@ struct RulesView: View {
     }
 
     private func replace(_ row: PersonalRule, old: PersonalRule, selectAfterSave: Bool = true) {
-        guard let index = rows.firstIndex(of: old) else { return }
+        guard rows.rule(id: old.id) == old else { return }
         if row.enabled && model.outlet(row.exit).invalid { notify(String(localized: "请先修复失效出口。", table: "Rules"), .error); return }
-        var next = rows
-        next[index] = row
-        save(next)
+        update { try $0.storeRule(row, in: rows.parent(of: row.id)?.id) }
         if selectAfterSave { selected = row.id }
     }
 
-    private func save(_ rows: [PersonalRule]) {
+    private func update(select id: UUID? = nil, _ mutate: (inout [PersonalRule]) throws -> Void) {
+        var next = rows
+        do {
+            try mutate(&next)
+            save(next, select: id)
+        } catch { notify(sourceMessage(error), .error) }
+    }
+
+    private func save(_ rows: [PersonalRule], select id: UUID? = nil) {
         let revision = personal.value.ruleSet.revision
         Task {
-            do { try await personal.saveRules(rows, revision: revision); error = nil }
-            catch { self.error = sourceMessage(error) }
+            do {
+                try await personal.saveRules(rows, revision: revision)
+                error = nil
+                if let id { reveal(id) }
+            } catch { self.error = sourceMessage(error) }
         }
     }
 }

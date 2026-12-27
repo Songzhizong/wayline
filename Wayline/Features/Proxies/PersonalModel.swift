@@ -146,7 +146,7 @@ final class PersonalModel {
             guard !value.rules.contains(where: {
                 if case .node(let source, _) = $0.exit { return source == id }
                 return false
-            }) else { return String(localized: "个人规则仍在引用此配置，请先更换出口或删除相关规则。", table: "Proxies") }
+            }) else { return String(localized: "分流规则仍在引用此配置，请先更换出口或删除相关规则。", table: "Proxies") }
             for case .node(let source, _) in value.chains.flatMap(\.hops) where source == id {
                 return String(localized: "代理链仍在引用此配置，请先编辑或删除相关代理链。", table: "Proxies")
             }
@@ -175,7 +175,11 @@ final class PersonalModel {
                 }.value
                 install(result.0, result.1, result.2)
             } catch {
-                failure = String(localized: "无法读取个人代理和规则，请检查本地文件和访问权限。", table: "Proxies")
+                if case PersonalFiles.ReadFailure.incompatibleRules = error {
+                    failure = String(localized: "分流规则文件损坏或版本不兼容，已保留原件。请检查文件或使用兼容版本。", table: "Rules")
+                } else {
+                    failure = String(localized: "无法读取个人代理和规则，请检查本地文件和访问权限。", table: "Proxies")
+                }
                 emit(.libraryReadFailed, nil, error: error)
             }
         }

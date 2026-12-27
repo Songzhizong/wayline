@@ -205,19 +205,19 @@
         }
       }
     },
-    "暂停个人规则？" : {
+    "暂停分流规则？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suspend personal rules?"
+            "value" : "Suspend routing rules?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂停个人规则？"
+            "value" : "暂停分流规则？"
           }
         }
       }
@@ -239,19 +239,19 @@
         }
       }
     },
-    "本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。" : {
+    "本次运行将跳过所有分流规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This run will skip all personal rules, including intranet proxy and rejection rules. All the traffic that has been taken over will use the default routing. Automatically restore after restarting Wayline."
+            "value" : "This run will skip all routing rules, including intranet proxy and rejection rules. All the traffic that has been taken over will use the default routing. Automatically restore after restarting Wayline."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。"
+            "value" : "本次运行将跳过所有分流规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。"
           }
         }
       }

@@ -189,6 +189,17 @@ private struct RuleApplicationsTests {
         } catch SourceIssue.invalid { }
         var list = PersonalRule.blocklist(named: "示例规则")
         list.addresses = ["example.org"]
+        var group = PersonalRule()
+        group.name = "示例规则组"
+        group.exit = .direct
+        group.members = [first, second]
+        let grouped = [list, group, third]
+        precondition(RuleMove.next.apply(to: grouped, id: group.id) == [list, third, group])
+        let reordered = RuleMove.target(first.id).apply(to: grouped, id: second.id)!
+        precondition(reordered[1].members == [second, first])
+        precondition(RuleMove.next.apply(to: grouped, id: second.id) == nil)
+        precondition(RuleMove.target(third.id).apply(to: grouped, id: first.id) == nil)
+        precondition(RuleMove.target(first.id).apply(to: grouped, id: third.id) == nil)
         let pinned = [list] + rows
         for move in [RuleMove.first, .previous, .next, .last, .target(second.id)] {
             precondition(move.apply(to: pinned, id: list.id) == nil)

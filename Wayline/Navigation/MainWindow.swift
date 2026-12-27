@@ -138,7 +138,7 @@ struct MainWindow: View {
                 Spacer()
                 switch issue {
                 case .personal, .library:
-                    if page != .rules { Button("查看个人规则") { page = .rules } }
+                    if page != .rules { Button("查看分流规则") { page = .rules } }
                 case .global:
                     Button("选择出口") { model.requestExit(model.global) }
                 case .group:
@@ -255,13 +255,13 @@ struct MainWindow: View {
         .onChange(of: model.settings.portBlock?.id, initial: true) { _, _ in
             blocked = model.settings.portBlock
         }
-        .alert(String(localized: "暂停个人规则？", table: "Navigation"), isPresented: Binding(
+        .alert(String(localized: "暂停分流规则？", table: "Navigation"), isPresented: Binding(
             get: { model.personal.confirmPause }, set: { model.personal.confirmPause = $0 }
         )) {
             Button("取消", role: .cancel) {}
             Button("暂停", role: .destructive) { model.personal.pauseRules() }.keyboardShortcut(nil)
         } message: {
-            Text("本次运行将跳过所有个人规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。", tableName: "Navigation")
+            Text("本次运行将跳过所有分流规则，包括内网代理和拒绝规则。全部已接管流量将使用默认分流。重新启动 Wayline 后自动恢复。", tableName: "Navigation")
         }
     }
 

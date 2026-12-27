@@ -341,7 +341,7 @@ struct ConnectionsView: View {
                 }
             }
             if let locate = locateRule(item) {
-                Button(item.origin == .preference ? String(localized: "查看代理绕过列表", table: "Connections") : String(localized: "定位个人规则"), action: locate)
+                Button(item.origin == .preference ? String(localized: "查看代理绕过列表", table: "Connections") : String(localized: "定位分流规则"), action: locate)
             }
             if let locate = locateProxy(item) { Button(String(localized: "查看使用的代理", table: "Connections"), action: locate) }
             Divider()
@@ -379,7 +379,7 @@ struct ConnectionsView: View {
 
     private func locateRule(_ item: Connection) -> (() -> Void)? {
         if item.origin == .preference { return { session.navigation.show(.bypass) } }
-        guard let id = item.ruleID, model.personal.value.rules.contains(where: { $0.id == id }) else { return nil }
+        guard let id = item.ruleID, model.personal.value.rules.rule(id: id) != nil else { return nil }
         return { model.ruleJump = id; navigate(.rules) }
     }
 
@@ -391,7 +391,7 @@ struct ConnectionsView: View {
     private func openRule(_ action: ConnectionRuleAction, item: Connection) {
         guard model.personal.document != nil, !model.personal.busy, model.personal.failure == nil else {
             lastChange = nil
-            feedback = .init(model.personal.failure ?? String(localized: "请等待个人规则加载完成。", table: "Connections"), .warning)
+            feedback = .init(model.personal.failure ?? String(localized: "请等待分流规则加载完成。", table: "Connections"), .warning)
             return
         }
         inspector = false
@@ -400,9 +400,9 @@ struct ConnectionsView: View {
 
     private func saved(_ id: UUID, request: ConnectionRuleRequest) {
         let personal = model.personal
-        guard let rule = personal.value.rules.first(where: { $0.id == id }) else { return }
+        guard let rule = personal.value.rules.rule(id: id) else { return }
         lastChange = (id, personal.value.ruleSet.revision, request.rules)
-        let original = request.rules.first { $0.id == id }
+        let original = request.rules.rule(id: id)
         let message: String
         if request.action != .create, rule.addresses.count > (original?.addresses.count ?? 0) {
             let added = rule.addresses.dropFirst(original?.addresses.count ?? 0).formatted(.list(type: .and))
@@ -412,7 +412,7 @@ struct ConnectionsView: View {
         } else {
             message = String(localized: "已保存「\(rule.name)」。", table: "Connections")
         }
-        let warning = personal.paused ? String(localized: "个人规则已暂停，恢复后才会匹配。", table: "Connections")
+        let warning = personal.paused ? String(localized: "分流规则已暂停，恢复后才会匹配。", table: "Connections")
             : request.warning(for: rule)
         feedback = .init(message + " " + (warning ?? String(localized: "配置生效后，新连接将按规则顺序匹配。", table: "Connections")),
                          warning == nil ? .success : .warning)
@@ -433,7 +433,7 @@ struct ConnectionsView: View {
                         }
                     }.disabled(model.personal.busy)
                 }
-                if model.personal.value.rules.contains(where: { $0.id == change.id }) {
+                if model.personal.value.rules.rule(id: change.id) != nil {
                     Button("查看规则") { model.ruleJump = change.id; navigate(.rules) }
                 }
             }

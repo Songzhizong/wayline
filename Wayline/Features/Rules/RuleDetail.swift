@@ -16,6 +16,8 @@ struct RuleDetail<Actions: View>: View {
     let rule: PersonalRule
     let search: RuleSearch
     let priority: Int
+    let owner: PersonalRule?
+    let showOwner: (() -> Void)?
     let warning: String?
     let edit: () -> Void
     let ports: () -> Void
@@ -35,7 +37,7 @@ struct RuleDetail<Actions: View>: View {
                         WaylineSectionIcon.groups
                         Text("流量出口", tableName: "Rules").font(theme.fonts.section)
                     }
-                    RuleOutletCard(model: model, rule: rule, search: search, choose: choose)
+                    RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, choose: choose)
                     HStack {
                         Text("匹配条件").font(theme.fonts.section).fixedSize()
                         Spacer()
@@ -48,6 +50,20 @@ struct RuleDetail<Actions: View>: View {
                     if !rule.supportsQuickBlock {
                         applications
                         theme.listDivider
+                    }
+                    if let ids = rule.serviceIDs, !ids.isEmpty {
+                        VStack(alignment: .leading, spacing: theme.metrics.small) {
+                            ForEach(ids, id: \.self) { id in
+                                if model.personal.value.services.contains(id) {
+                                    Text(verbatim: id)
+                                } else {
+                                    Text("缺少服务数据 · \(id)", tableName: "Rules").foregroundStyle(theme.colors.warning)
+                                }
+                            }
+                            if let excluded = rule.excludedAddresses {
+                                Text("排除地址 · \(excluded.joined(separator: "、"))", tableName: "Rules")
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, theme.metrics.small)
                     }
                     addresses
                     if !rule.supportsQuickBlock {
@@ -70,10 +86,12 @@ struct RuleDetail<Actions: View>: View {
                 search.text(rule.name).font(theme.fonts.contentTitle)
                     .lineLimit(2).truncationMode(.middle).help(rule.name)
                 HStack(spacing: theme.metrics.small) {
-                    WaylineStatusBadge(rule.enabled ? .init(String(localized: "已启用"), .success) : .init(String(localized: "已停用"), .neutral),
+                    WaylineStatusBadge(rule.enabled && owner?.enabled != false ? .init(String(localized: "已启用"), .success) : .init(String(localized: "已停用"), .neutral),
                                        style: .inline, marker: .dot)
                     Divider().frame(height: 14)
-                    if rule.supportsQuickBlock {
+                    if let owner {
+                        Text(owner.enabled ? String(localized: "组优先级 \(priority)", table: "Rules") : String(localized: "规则组已停用", table: "Rules"))
+                    } else if rule.supportsQuickBlock {
                         Text("最高优先级", tableName: "Rules")
                         Divider().frame(height: 14)
                         search.text(RuleSearch.blockAction)
@@ -124,13 +142,13 @@ struct RuleDetail<Actions: View>: View {
     }
 
     private var addresses: some View {
-        let info = rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules")
+        let info = rule.hasServices ? String(localized: "自定义地址", table: "Rules") : rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules")
         return group(String(localized: "目标地址"), field: .hosts, info: info, add: .address(nil),
                      matches: search.addresses, total: rule.addresses.count) { index in
             let address = rule.addresses[index]
             let network = address.contains("/") || ServerRegion.isIP(address)
             let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :
-                (address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
+                (address.hasPrefix("+.") ? String(localized: "域名后缀", table: "Rules") : address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
             item(address, value: address, tag: kind, wildcard: !network && address.hasPrefix("*."), condition: .address(index)) {
                 theme.colors.muted.opacity(0.32).frame(width: 2, height: 26)
             }

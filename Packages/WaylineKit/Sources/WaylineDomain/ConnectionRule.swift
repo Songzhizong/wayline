@@ -69,12 +69,12 @@ extension PersonalRule {
     }
 
     public var supportsQuickBlock: Bool {
-        id == Self.blocklistID && exit == .reject && applications.isEmpty && ports.isEmpty && transport == .any
+        !isGroup && !hasServices && excludedAddresses == nil && id == Self.blocklistID && exit == .reject && applications.isEmpty && ports.isEmpty && transport == .any
     }
 
     public var isEmptyBlocklist: Bool { id == Self.blocklistID && addresses.isEmpty }
 
-    public var participatesInRouting: Bool { enabled && !isEmptyBlocklist }
+    public var participatesInRouting: Bool { enabled && exit != .unassigned && !isGroup && !isEmptyBlocklist }
 
     public enum Addition: Sendable {
         case application(Application, identifier: String?)
@@ -109,14 +109,14 @@ public struct ConnectionRuleChange: Sendable {
     public let rows: [PersonalRule]
 
     public init(rules: [PersonalRule], target: PersonalRule, addition: PersonalRule.Addition) throws {
-        guard let index = rules.firstIndex(of: target) else { throw SourceIssue.stale }
+        guard !target.isGroup, rules.rule(id: target.id) == target else { throw SourceIssue.stale }
         let updated = try target.adding(addition)
         if let issue = updated.issue { throw SourceIssue.invalid(issue) }
         var next = rules
-        next[index] = updated
+        try next.storeRule(updated, in: rules.parent(of: target.id)?.id)
         switch addition {
         case .application: narrows = target.applications.isEmpty
-        case .address: narrows = target.addresses.isEmpty && !target.supportsQuickBlock
+        case .address: narrows = target.addresses.isEmpty && !target.hasServices && !target.supportsQuickBlock
         }
         rule = updated
         duplicate = updated == target

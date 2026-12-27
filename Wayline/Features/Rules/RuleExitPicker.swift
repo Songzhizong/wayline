@@ -30,6 +30,7 @@ extension OverviewModel {
 
     func outlet(_ exit: PersonalRule.Exit?) -> RuleOutlet {
         switch exit {
+        case .unassigned: return RuleOutlet(title: String(localized: "未指定出口", table: "Rules"), symbol: "arrow.triangle.branch")
         case nil: return RuleOutlet(title: String(localized: "请选择出口", table: "Rules"), symbol: "arrow.triangle.branch", invalid: true)
         case .direct: return RuleOutlet(title: String(localized: "直连"), symbol: "arrow.left.arrow.right")
         case .reject: return RuleOutlet(title: String(localized: "拒绝"), symbol: "minus.circle.fill")
@@ -155,7 +156,7 @@ private struct RuleExitChoices: View {
     private var matchingSections: [(title: String, exits: [PersonalRule.Exit])] {
         let library = model.personal.value
         let sections: [(String, [PersonalRule.Exit])] = [
-            (String(localized: "内置出口"), [.direct, .reject]),
+            (String(localized: "内置出口"), [.direct, .reject, .unassigned]),
             (String(localized: "代理服务器"), library.endpoints.map(PersonalRule.Exit.personal)),
             (String(localized: "代理链"), library.chains.map { .personal($0.id) }),
             (String(localized: "个人策略组"), library.groups.map { .personal($0.id) })
@@ -180,6 +181,8 @@ struct RuleOutletCard: View {
     let rule: PersonalRule
     var compact = false
     var search: RuleSearch?
+    var owner: PersonalRule?
+    var showOwner: (() -> Void)?
     let choose: (PersonalRule.Exit) -> Void
 
     private var presentation: (region: ServerRegion?, detail: String) {
@@ -222,13 +225,19 @@ struct RuleOutletCard: View {
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 (search?.text(outlet.displayTitle) ?? Text(verbatim: outlet.displayTitle))
                     .font(theme.fonts.label).help(outlet.title)
-                if !display.detail.isEmpty {
+                if let owner {
+                    Text("跟随规则组「\(owner.name)」", tableName: "Rules")
+                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                } else if !display.detail.isEmpty {
                     (search?.text(display.detail) ?? Text(verbatim: display.detail)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                         .help(display.detail)
                 }
             }.lineLimit(2).truncationMode(.middle)
             Spacer(minLength: 0)
-            if !rule.supportsQuickBlock {
+            if let showOwner {
+                Button(String(localized: "查看规则组", table: "Rules"), action: showOwner)
+                    .buttonStyle(.waylineSecondary)
+            } else if owner == nil && !rule.supportsQuickBlock {
                 Button { open = true } label: {
                     WaylinePickerLabel(style: .compact) { Text(rule.exit == nil ? String(localized: "选择出口") : String(localized: "更换出口", table: "Rules")) }
                 }.buttonStyle(WaylinePickerButtonStyle(style: .compact)).fixedSize()
@@ -245,6 +254,6 @@ struct RuleOutletCard: View {
         .frame(minHeight: compact ? theme.metrics.rowHeight : 64)
         .waylineCardSurface(.compact, tint: compact || invalid ? color : nil)
         .contentShape(Rectangle())
-        .onTapGesture { if !rule.supportsQuickBlock { open = true } }
+        .onTapGesture { if owner == nil && !rule.supportsQuickBlock { open = true } }
     }
 }

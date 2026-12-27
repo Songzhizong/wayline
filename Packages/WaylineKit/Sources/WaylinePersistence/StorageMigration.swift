@@ -148,6 +148,15 @@ public enum StorageMigration {
             defer { close(fd) }
             guard fchmod(fd, 0o600) == 0 else { throw CocoaError(.fileWriteNoPermission) }
         }
+        if library == nil, items.isEmpty, credential == nil,
+           !["settings.json", "state.json", "Data/subscriptions.json", "Data/favorites.json", "Data/personal.json",
+             "Data/personal-rules.json", "setup-v1"].contains(where: { fm.fileExists(atPath: root.appending(path: $0).path) }) {
+            let presets = try Bundle.main.url(forResource: "presets", withExtension: "json", subdirectory: "Routing").map {
+                try JSONDecoder().decode([PersonalFiles.Preset].self, from: Data(contentsOf: $0))
+            } ?? []
+            try personal.initializeLocked(presets)
+            created += [root.appending(path: "Data/personal.json"), root.appending(path: "Data/personal-rules.json")]
+        }
         try PrivateFiles.write(Data("2\n".utf8), to: marker, replace: false)
         committed = true
     }

@@ -145,7 +145,7 @@ struct SubscriptionsView: View {
         }
         .sheet(isPresented: $creating) {
             let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            FrostDialog(size: .small, title: String(localized: "新建本地配置", table: "Subscriptions"), subtitle: String(localized: "profiles.create.description", defaultValue: "After creating the profile, you can add nodes, proxy groups, and routing rules.", table: "Subscriptions"), symbol: "doc.badge.plus",
+            FrostDialog(size: .small, title: String(localized: "新建本地配置", table: "Subscriptions"), subtitle: String(localized: "profiles.create.description", defaultValue: "After creating the profile, you can add nodes, proxy groups, and configuration rules.", table: "Subscriptions"), symbol: "doc.badge.plus",
                         enabled: !value.isEmpty && safeSourceName(value) && !value.contains("/"),
                         cancel: { creating = false }, primary: String(localized: "创建"), submit: {
                 creating = false

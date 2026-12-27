@@ -27,16 +27,17 @@
 
 ## Why Wayline?
 
-Your Clash profile already handles most of your traffic. What if you want to send one app through your own server, or add a few nodes to an existing proxy group? **Wayline lets you manage personal rules, servers, and two-hop chains without editing subscription YAML or writing scripts.**
+Your Clash profile already handles most of your traffic. What if you want to send one app through your own server, or add a few nodes to an existing proxy group? **Wayline lets you manage routing rules, servers, and two-hop chains without editing subscription YAML or writing scripts.**
 
 ### Route one app’s requests to a specific site
 
-Suppose you want VS Code to use a two-hop chain for TCP connections to `login.example.org` on port `443`. Your browser should still follow your subscription’s rules for the same site. In **Personal Rules**, drag in VS Code, enter the domain, port, and protocol, then choose the chain. One rule covers it.
+Suppose you want VS Code to use a two-hop chain for TCP connections to `login.example.org` on port `443`. Your browser should still follow your subscription’s rules for the same site. In **Routing Rules**, drag in VS Code, enter the domain, port, and protocol, then choose the chain. One rule covers it.
 
-![A personal rule routes VS Code through a two-hop chain only for the specified domain and TCP port 443](docs/screenshots/en/rules.webp)
+![A routing rule routes VS Code through a two-hop chain only for the specified domain and TCP port 443](docs/screenshots/en/rules.webp)
 
 - **Combine only the conditions you need.** Match an app alone, or narrow the rule by domain, IP address, network, or port range. Drag rules to reorder them. Wayline flags overlaps and rules fully covered by an earlier one.
-- **Keep your rules when you switch profiles.** Wayline stores personal rules separately and checks them first for traffic it receives. Rule, Global, and Direct modes determine what happens to everything else. You can pause all personal rules from the menu bar.
+- **Share an exit across rules.** Put rules in a group to move them together or change their exit in one place. Each member keeps its own conditions and switch.
+- **Keep your rules when you switch profiles.** Wayline stores routing rules separately and checks them first for traffic it receives. Rule, Global, and Direct modes determine what happens to everything else. You can pause all routing rules from the menu bar.
 
 ### Build a two-hop chain across profiles
 
@@ -60,7 +61,7 @@ You can also add individual nodes from another subscription, exclude specific me
 
 ## Check where your traffic goes
 
-- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a personal rule, add an app or destination to an existing rule, or block a destination. Choose an exact domain, a wildcard at any supported level, or the domain and all its subdomains. You can clear the built-in blocklist at any time. An empty list blocks nothing.
+- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a routing rule, add an app or destination to an existing rule, or block a destination. Choose an exact domain, a wildcard at any supported level, or the domain and all its subdomains. You can clear the built-in blocklist at any time. An empty list blocks nothing.
 - **Test a service.** Check a site from the overview to see which stage of a request took the most time or where it failed.
 - **Manage DNS independently.** Apply DNS settings to Wayline alone or to the whole Mac. Route queries by domain, use encrypted DNS, manage host mappings, and compare results in the query log and diagnostics. Switching profiles leaves your DNS policy intact.
 
@@ -94,7 +95,7 @@ Once the installed helper supports independent core updates, in-app updates and 
 ## Scope and privacy
 
 - **TUN mode (preview).** For apps that ignore the system proxy, specify a local proxy port or authorize the system service and try [TUN](docs/system-proxy.md#基础-tun). Use TUN on its own or alongside the system proxy. Start with one network, automatic interface selection and default settings. A physical IPv4 connection is required. Wayline pauses standalone DNS protection while TUN is active and tries to restore it when you turn TUN off. See [DNS limitations](docs/dns.md#tun-会话与独立保护) in Simplified Chinese.
-- **Personal rules** apply only to traffic that reaches Wayline. App conditions also require an identifiable source process.
+- **Routing rules** apply only to traffic that reaches Wayline. App conditions also require an identifiable source process.
 - **Local plaintext storage.** Wayline stores subscription URLs, configurations, and proxy credentials in local plaintext files. Release builds use `~/Library/Application Support/Wayline/` and development builds use `Local/` inside the checkout. Keep these directories out of bug reports and shared archives.
 
 ## Build from source
@@ -114,7 +115,7 @@ Run the Swift package tests with `./Scripts/test.sh`. For Xcode development, ope
 
 The detailed guides are in Simplified Chinese.
 
-- [Profiles, proxy groups, and personal rules](docs/configuration-and-proxies.md)
+- [Profiles, proxy groups, and routing rules](docs/configuration-and-proxies.md)
 - [Local proxy runtime and supported configurations](docs/local-runtime.md)
 - [System proxy setup, recovery, and removal](docs/system-proxy.md)
 - [Project structure](docs/project-structure.md) and [development guide](docs/development.md)

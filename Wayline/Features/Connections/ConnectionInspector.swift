@@ -97,7 +97,7 @@ struct ConnectionInspector: View {
                 ConnectionRuleMenu(perform: perform)
             } label: {
                 HStack(spacing: 4) {
-                    Text("个人规则")
+                    Text("分流规则")
                     Image(systemName: "chevron.down").font(.caption)
                 }
             }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylinePrimary)

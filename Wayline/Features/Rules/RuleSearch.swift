@@ -22,6 +22,9 @@ struct RuleSearch {
         if applications.isEmpty && addresses.isEmpty {
             let exit = outlet()
             var fields = [rule.name, rule.ports, rule.transport.localizedTitle, exit.title, exit.detail]
+            fields += rule.serviceIDs ?? []
+            fields += rule.serviceAddresses ?? []
+            fields += rule.excludedAddresses ?? []
             if rule.supportsQuickBlock { fields.append(Self.blockAction) }
             guard fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { return nil }
         }

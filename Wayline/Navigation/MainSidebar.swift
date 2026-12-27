@@ -2,7 +2,7 @@ import SwiftUI
 
 enum Destination: String, CaseIterable, Identifiable {
     case overview = "概览", proxies = "代理"
-    case subscriptions = "配置来源", rules = "个人规则", dns = "DNS"
+    case subscriptions = "配置来源", rules = "分流规则", dns = "DNS"
     case connections = "连接", logs = "日志"
     case settings = "设置"
 

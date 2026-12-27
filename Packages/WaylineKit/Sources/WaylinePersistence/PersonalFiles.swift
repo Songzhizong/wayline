@@ -4,6 +4,8 @@ import WaylineDomain
 
 /// One lock protects the two files and the transition from the original inline format.
 public struct PersonalFiles: Sendable {
+    public enum ReadFailure: Error { case incompatibleRules }
+
     private let directory: URL
     private var proxies: URL { directory.appending(path: "personal.json") }
     private var rules: URL { directory.appending(path: "personal-rules.json") }
@@ -15,6 +17,7 @@ public struct PersonalFiles: Sendable {
         var version = 2
         let storeID: UUID
         let revision: UUID
+        let initialRuleRevision: UUID?
         let servers: [PersonalLibrary.Entry]
         let links: [PersonalLibrary.Link]
         let chains: [PersonalLibrary.Chain]
@@ -22,6 +25,7 @@ public struct PersonalFiles: Sendable {
 
         init(_ value: PersonalLibrary, id: UUID) {
             storeID = id
+            initialRuleRevision = value.isInitialRuleSet ? value.ruleSet.revision : nil
             revision = value.revision
             servers = value.servers
             links = value.links
@@ -29,29 +33,24 @@ public struct PersonalFiles: Sendable {
             groups = value.groups
         }
 
-        func joined(_ file: PersonalRuleFile) throws -> PersonalLibrary {
-            guard version == 2, storeID == file.storeID, file.version == 1 else { throw SourceIssue.stale }
+        func joined(_ file: RoutingRuleDocument) throws -> PersonalLibrary {
+            guard version == 2, storeID == file.storeID else { throw SourceIssue.stale }
             var library = PersonalLibrary()
             library.revision = revision
             library.servers = servers
             library.links = links
             library.groups = groups
             library.chains = chains
-            return try library.attaching(PersonalRuleSet(revision: file.revision, rules: file.rules))
+            library.isInitialRuleSet = initialRuleRevision == file.set.revision
+            return try library.attaching(file.set)
         }
     }
 
-    private struct PersonalRuleFile: Codable {
-        var version = 1
+    private struct LegacyRules: Decodable {
+        let version: Int
         let storeID: UUID
         let revision: UUID
         let rules: [PersonalRule]
-
-        init(_ set: PersonalRuleSet, id: UUID) {
-            storeID = id
-            revision = set.revision
-            rules = set.rules
-        }
     }
 
     struct Snapshot: Codable {
@@ -86,45 +85,140 @@ public struct PersonalFiles: Sendable {
 
     static func legacy(_ bytes: Data) throws -> PersonalLibrary {
         let library = try JSONDecoder().decode(PersonalLibrary.self, from: bytes)
-        guard library.version == 1 else { throw SourceIssue.stale }
+        guard library.version == 1, library.archiveStoreID == nil else { throw SourceIssue.stale }
         try library.validateRuleReferences()
         return library
     }
 
+    private var root: URL { directory.deletingLastPathComponent() }
+    var serviceFile: URL { root.appending(path: "Services/current.json") }
+
+    var previousServiceFile: URL { root.appending(path: "Services/previous.json") }
+
+    private func servicesLocked() -> RoutingServices {
+        let candidates = [serviceFile, previousServiceFile,
+                          Bundle.main.url(forResource: "services", withExtension: "json", subdirectory: "Routing")]
+        for url in candidates.compactMap({ $0 }) {
+            guard let bytes = try? Data(contentsOf: url) else { continue }
+            if let catalog = try? JSONDecoder().decode(RoutingServices.self, from: bytes) { return catalog }
+        }
+        return RoutingServices()
+    }
+
+    struct Preset: Decodable {
+        let name: String
+        let services: [Member]
+        struct Member: Decodable { let id, name: String }
+    }
+
+    // Called only when creating a new storage root, never inferred from an empty item list.
+    func initializeLocked(_ presets: [Preset]) throws {
+        let catalog = servicesLocked()
+        var library = PersonalLibrary().binding(catalog)
+        let groups = try presets.map { definition in
+            var group = PersonalRule()
+            group.name = definition.name
+            group.exit = .unassigned
+            group.members = try definition.services.map { service in
+                guard catalog.contains(service.id) else { throw SourceIssue.stale }
+                var rule = PersonalRule()
+                rule.name = service.name
+                rule.serviceIDs = [service.id]
+                return rule
+            }
+            return group
+        }
+        library = try library.replacingRules(groups)
+        library.isInitialRuleSet = true
+        _ = try saveLocked(library, expected: nil)
+    }
+
     func loadLocked() throws -> (PersonalLibrary, Data?) {
         let snapshot = try snapshotLocked()
+        let catalog = servicesLocked()
         guard let bytes = snapshot.proxies else {
             guard snapshot.rules == nil else { throw SourceIssue.stale }
-            return (PersonalLibrary(), nil)
+            var empty = PersonalLibrary()
+            empty.isInitialRuleSet = try read(directory.appending(path: "storage-v2")) == nil
+            return (empty.binding(catalog), nil)
         }
-        let header = try JSONDecoder().decode(Header.self, from: bytes)
+        let decoder = JSONDecoder()
+        let header = try decoder.decode(Header.self, from: bytes)
+        let library: PersonalLibrary
+        let next: Snapshot
+        let recovery: String
+        let storeID: UUID
         if header.version == 1 {
             guard snapshot.rules == nil, header.storeID == nil else { throw SourceIssue.stale }
-            let library = try Self.legacy(bytes)
-            _ = try PersonalEditor.document(library)
-            let original = directory.deletingLastPathComponent()
-                .appending(path: "Recovery/BeforeRuleSplit/personal-\(UUID().uuidString).json")
-            try PrivateFiles.write(bytes, to: original, replace: false)
-            guard try read(original) == bytes else { throw SourceIssue.stale }
-            let next = try encoded(library, id: UUID())
-            try commitLocked(next, replacing: snapshot)
-            return (library, next.digest)
+            library = try Self.legacy(bytes)
+            storeID = UUID()
+            next = try encoded(library, id: storeID)
+            recovery = "BeforeRuleSplit"
+        } else {
+            guard header.version == 2, let id = header.storeID, let data = snapshot.rules else { throw SourceIssue.stale }
+            storeID = id
+            let ruleHeader = try decoder.decode(Header.self, from: data)
+            guard ruleHeader.storeID == id else { throw SourceIssue.stale }
+            if ruleHeader.version == 3 {
+                do { return (try decode(snapshot).binding(catalog), snapshot.digest) }
+                catch { throw ReadFailure.incompatibleRules }
+            }
+            guard (1...2).contains(ruleHeader.version) else { throw ReadFailure.incompatibleRules }
+            let old = try decoder.decode(LegacyRules.self, from: data)
+            let set = PersonalRuleSet(revision: old.revision, rules: old.rules)
+            let file = RoutingRuleDocument(set, id: id)
+            library = try decoder.decode(Resources.self, from: bytes).joined(file)
+            next = try Snapshot(proxies: bytes, rules: encodeRules(file))
+            recovery = "BeforeRulesV3"
         }
-        return (try decode(snapshot), snapshot.digest)
+        _ = try PersonalEditor.document(library)
+        let verified = try decode(next)
+        // Canonicalize the fixed preset label, port spelling and empty optionals only.
+        guard try encodeRules(RoutingRuleDocument(verified.ruleSet, id: storeID)) == next.rules
+        else { throw SourceIssue.stale }
+        let folder = root.appending(path: "Recovery/" + recovery)
+        let token = UUID().uuidString
+        for (name, data) in [("personal", snapshot.proxies), ("personal-rules", snapshot.rules)] {
+            guard let data else { continue }
+            let original = folder.appending(path: "\(name)-\(token).json")
+            try PrivateFiles.write(data, to: original, replace: false)
+            guard try read(original) == data else { throw SourceIssue.stale }
+        }
+        guard try snapshotLocked().digest == snapshot.digest else { throw SourceIssue.stale }
+        try commitLocked(next, replacing: snapshot, verifyPair: true)
+        return (verified.binding(catalog), next.digest)
+    }
+
+    func archiveLocked() throws -> PersonalLibrary {
+        var library = try loadLocked().0
+        if let bytes = try read(proxies) {
+            let header = try JSONDecoder().decode(Header.self, from: bytes)
+            guard let id = header.storeID else { throw SourceIssue.stale }
+            library.archiveStoreID = id
+        } else {
+            library.archiveStoreID = UUID()
+        }
+        return library
+    }
+
+    private func encodeRules(_ file: RoutingRuleDocument) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(file)
     }
 
     private func decode(_ snapshot: Snapshot) throws -> PersonalLibrary {
         guard let a = snapshot.proxies, let b = snapshot.rules else { throw SourceIssue.stale }
         let decoder = JSONDecoder()
         let resources = try decoder.decode(Resources.self, from: a)
-        return try resources.joined(decoder.decode(PersonalRuleFile.self, from: b))
+        return try resources.joined(decoder.decode(RoutingRuleDocument.self, from: b))
     }
 
     private func encoded(_ library: PersonalLibrary, id: UUID) throws -> Snapshot {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try Snapshot(proxies: encoder.encode(Resources(library, id: id)),
-                            rules: encoder.encode(PersonalRuleFile(library.ruleSet, id: id)))
+                            rules: encoder.encode(RoutingRuleDocument(library.ruleSet, id: id)))
     }
 
     public func save(_ library: PersonalLibrary, expected: Data?) throws -> Data {
@@ -139,11 +233,9 @@ public struct PersonalFiles: Sendable {
             guard old.digest == expected, let bytes = old.proxies, old.rules != nil else { throw SourceIssue.stale }
             let resources = try JSONDecoder().decode(Resources.self, from: bytes)
             guard resources.revision == library.revision else { throw SourceIssue.stale }
-            let file = PersonalRuleFile(library.ruleSet, id: resources.storeID)
+            let file = RoutingRuleDocument(library.ruleSet, id: resources.storeID)
             _ = try resources.joined(file)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(file)
+            let data = try encodeRules(file)
             try PrivateFiles.write(data, to: rules)
             return Snapshot(proxies: bytes, rules: data).digest!
         }
@@ -209,20 +301,20 @@ public struct PersonalFiles: Sendable {
         try FileManager.default.removeItem(at: journal)
     }
 
-    func commitLocked(_ next: Snapshot, replacing old: Snapshot) throws {
-        if next.proxies == old.proxies {
+    func commitLocked(_ next: Snapshot, replacing old: Snapshot, verifyPair: Bool = false) throws {
+        if !verifyPair && next.proxies == old.proxies {
             if next.rules != old.rules { try install(next.rules, at: rules) }
             return
         }
         if next.rules == old.rules {
-            try install(next.proxies, at: proxies)
+            if next.proxies != old.proxies { try install(next.proxies, at: proxies) }
             return
         }
         let undo = try JSONEncoder().encode(Undo(before: old, after: next))
         try PrivateFiles.write(undo, to: journal, replace: false)
         do {
             try install(next.rules, at: rules)
-            try install(next.proxies, at: proxies)
+            if next.proxies != old.proxies { try install(next.proxies, at: proxies) }
             let actual = try snapshotLocked()
             guard actual.digest == next.digest else { throw SourceIssue.stale }
             if actual.rules != nil { _ = try decode(actual) }

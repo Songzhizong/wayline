@@ -430,7 +430,7 @@ struct ResourceList: View {
         case .prepend: String(localized: "前置规则")
         case .append: String(localized: "后置规则")
         case .fallback: String(localized: "兜底规则")
-        default: document.local ? String(localized: "分流规则", table: "Subscriptions") : String(localized: "原始规则", table: "Subscriptions")
+        default: document.local ? String(localized: "配置规则", table: "Subscriptions") : String(localized: "原始规则", table: "Subscriptions")
         }
         let count = block.rows.count
         let folded = filtered ? searchCollapsed[block.id] ?? false :

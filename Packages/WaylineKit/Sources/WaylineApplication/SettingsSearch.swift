@@ -75,7 +75,7 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.bypassLAN, .capture, "代理绕过列表", "绕过局域网", "局域网直连 LAN TUN 系统代理例外"),
         .init(.simple, .capture, "代理绕过列表", "忽略简单主机名"),
         .init(.listDefaults, .capture, "代理绕过列表", "恢复默认列表", "恢复默认设置 重置列表 恢复默认绕过列表"),
-        .init(.bypass, .capture, "代理绕过列表", "自定义绕过地址", "忽略清单 忽略列表 直连地址 系统代理例外 系统代理绕过 共用绕过列表 TUN 直连偏好 内核直连 DIRECT 个人规则 bypass"),
+        .init(.bypass, .capture, "代理绕过列表", "自定义绕过地址", "忽略清单 忽略列表 直连地址 系统代理例外 系统代理绕过 共用绕过列表 TUN 直连偏好 内核直连 DIRECT 分流规则 bypass"),
 
         .init(.systemDefaults, .capture, "系统代理", "恢复系统代理默认设置", "恢复默认设置 重置系统代理"),
         .init(.system, .capture, "系统代理", "高级协议设置", "代理协议"),

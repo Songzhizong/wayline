@@ -90,10 +90,10 @@ struct TUNSettingsView: View {
                     Divider()
                     note(String(localized: "以下网段仅用于自动路由。每行填写一个 IPv4 或 IPv6 网段，如 192.168.1.0/24 或 fd00::/8。", table: "Settings")).padding(.vertical, theme.metrics.medium)
                     networkField(String(localized: "包含接管网段"), String(localized: "留空使用默认路由范围", table: "Settings"),
-                                 String(localized: "指定进入 TUN 的范围。进入后先匹配个人规则。", table: "Settings"), $editor.included, field: .included).setting(.included)
+                                 String(localized: "指定进入 TUN 的范围。进入后先匹配分流规则。", table: "Settings"), $editor.included, field: .included).setting(.included)
                     InlineCheck(.ranges, page: .capture, link: .ipv6)
                     networkField(String(localized: "排除接管网段"), String(localized: "留空不额外排除网段", table: "Settings"),
-                                 String(localized: "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行个人规则。", table: "Settings"), $editor.excluded, field: .excluded).padding(.top, theme.metrics.formRowGap).setting(.excluded)
+                                 String(localized: "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行分流规则。", table: "Settings"), $editor.excluded, field: .excluded).padding(.top, theme.metrics.formRowGap).setting(.excluded)
                     InlineCheck(.excludedBypass, page: .capture, link: .bypass)
                 }.padding(.horizontal, 6).padding(.bottom, 5)
             } label: {

@@ -16,10 +16,10 @@ final class PersonalRuleModel {
     @ObservationIgnored private var observation = UUID()
 
     func install(_ set: PersonalRuleSet, sources: SubscriptionStore?) {
-        guard installed?.revision != set.revision else { return }
-        let previous = installed
+        let sameCoverage = installed?.hasSameCoverage(as: set) == true
+        guard installed?.revision != set.revision || !sameCoverage else { return }
         installed = set
-        if previous?.hasSameCoverage(as: set) != true {
+        if !sameCoverage {
             analysis?.cancel()
             coverage = [:]
             if !set.rules.isEmpty {

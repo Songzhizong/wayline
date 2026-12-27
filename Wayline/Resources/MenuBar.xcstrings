@@ -391,19 +391,19 @@
         }
       }
     },
-    "管理个人规则…" : {
+    "管理分流规则…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Personal Rules…"
+            "value" : "Manage Routing Rules…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理个人规则…"
+            "value" : "管理分流规则…"
           }
         }
       }

@@ -197,7 +197,7 @@ private extension MenuSessionTests {
         try await model.personal.saveRules([rule], revision: model.personal.value.ruleSet.revision)
         guard catalogID != nil, catalogID == model.personal.catalog?.snapshotID,
               previousRules != model.personal.value.ruleSet.revision else { throw Failure("规则保存错误地刷新了个人代理目录") }
-        try await waitFor("个人规则目录未就绪") { model.personal.catalog?.revision == model.personal.value.revision && !model.personal.busy }
+        try await waitFor("分流规则目录未就绪") { model.personal.catalog?.revision == model.personal.value.revision && !model.personal.busy }
         guard OverviewModel.testCompositionCount == computed + 1, probe.submissions == submitted + 1,
               probe.installs == installed else { throw Failure("刷新中重复组合或提交了过期配置") }
         guard [one, two].allSatisfy({ model.proxies.recentChoices(in: $0.id).isEmpty }) else {

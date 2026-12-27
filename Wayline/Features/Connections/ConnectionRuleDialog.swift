@@ -20,8 +20,8 @@ struct ConnectionRuleDialog: View {
         self.model = model
         self.request = request
         self.completed = completed
-        let rules = request.rules.filter { !$0.supportsQuickBlock }
-        let initial = rules.first { !$0.addresses.isEmpty } ?? rules.first
+        let rules = request.candidates.filter { !$0.supportsQuickBlock }
+        let initial = rules.first { !$0.addresses.isEmpty || $0.hasServices } ?? rules.first
         _selected = State(initialValue: initial?.id.uuidString ?? "")
         _range = State(initialValue: request.ranges.first)
         _addApp = State(initialValue: request.action == .join && request.ranges.isEmpty)
@@ -36,7 +36,7 @@ struct ConnectionRuleDialog: View {
     }
 
     private func selectedRule(_ key: String) -> PersonalRule? {
-        request.rules.first { $0.id.uuidString == key && !$0.supportsQuickBlock }
+        request.candidates.first { $0.id.uuidString == key && !$0.supportsQuickBlock }
     }
 
     private func proposal(_ target: PersonalRule) throws -> ConnectionRuleChange {
@@ -68,7 +68,7 @@ struct ConnectionRuleDialog: View {
         } else {
             FrostDialog(size: .small, title: String(localized: "加入已有规则", table: "Connections"),
                         subtitle: "", symbol: "folder.badge.plus", cancel: { dismiss() },
-                        primary: String(localized: "创建个人规则", table: "Connections"), submit: { editing = request.editor }) {
+                        primary: String(localized: "创建分流规则", table: "Connections"), submit: { editing = request.editor }) {
                 Text("暂无可加入的普通规则。可从此连接创建规则，或通过「拦截目标」加入拦截名单。", tableName: "Connections")
             }
         }
@@ -81,7 +81,7 @@ struct ConnectionRuleDialog: View {
         let duplicate = change?.duplicate == true
         let needsEditor = !blocking && (limited || duplicate)
         let title = blocking ? String(localized: "拦截目标", table: "Connections") : String(localized: "加入已有规则", table: "Connections")
-        let subtitle = blocking ? String(localized: "将所选地址加入个人规则「\(rule.name)」", table: "Connections")
+        let subtitle = blocking ? String(localized: "将所选地址加入分流规则「\(rule.name)」", table: "Connections")
             : String(localized: "每次添加一类条件，保留规则的其他设置。", table: "Connections")
         let submit = blocking ? String(localized: "确认拦截", table: "Connections") : String(localized: "加入规则", table: "Connections")
         return FrostDialog(size: .standard, title: title, subtitle: subtitle,
@@ -93,7 +93,7 @@ struct ConnectionRuleDialog: View {
                            primary: needsEditor ? String(localized: "编辑规则", table: "Rules") : submit,
                            submit: {
             if needsEditor {
-                editing = RuleSheet(rule: limited ? change?.rule ?? rule : rule, revision: request.revision)
+                editing = RuleSheet(rule: limited ? change?.rule ?? rule : rule, revision: request.revision, parent: request.rules.parent(of: rule.id))
             } else if let change { save(change) }
         }) {
             if !blocking { rulePicker(rule) }
@@ -127,7 +127,7 @@ struct ConnectionRuleDialog: View {
                     : String(localized: "原规则匹配任意地址。添加后仅匹配所选范围，请在编辑器中确认。", table: "Connections"))
             }
             if model.personal.paused {
-                WaylineNotice(String(localized: "个人规则已暂停，恢复后才会匹配。", table: "Connections"))
+                WaylineNotice(String(localized: "分流规则已暂停，恢复后才会匹配。", table: "Connections"))
             } else if let change, let warning = request.warning(for: change.rule) {
                 WaylineNotice(warning)
             }
@@ -138,17 +138,18 @@ struct ConnectionRuleDialog: View {
     }
 
     private func rulePicker(_ rule: PersonalRule) -> some View {
-        let rules = request.rules.filter { !$0.supportsQuickBlock }
+        let rules = request.candidates.filter { !$0.supportsQuickBlock }
         let choices = rules.map { $0.id.uuidString }
-        let labels = Dictionary(uniqueKeysWithValues: zip(choices, rules.map(\.name)))
+        let labels = Dictionary(uniqueKeysWithValues: rules.map { row in
+            (row.id.uuidString, (request.rules.parent(of: row.id).map { $0.name + " › " } ?? "") + row.name)
+        })
         return VStack(alignment: .leading, spacing: 10) {
-            WaylineSearchPicker(title: String(localized: "个人规则"), placeholder: String(localized: "选择规则", table: "Connections"),
+            WaylineSearchPicker(title: String(localized: "分流规则"), placeholder: String(localized: "选择规则", table: "Connections"),
                                 choices: choices, selection: $selected, labels: labels,
                                 allowEmpty: false) { key, _ in
                 guard let row = selectedRule(key) else { return AnyView(EmptyView()) }
                 return AnyView(HStack {
-                    RuleGlyph(row).icon(size: 20)
-                    Text(row.name).lineLimit(1).truncationMode(.middle)
+                    Text(labels[key] ?? row.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     if !row.enabled {
                         Text("已停用").font(theme.fonts.caption).foregroundStyle(theme.colors.muted).fixedSize()
@@ -173,7 +174,7 @@ struct ConnectionRuleDialog: View {
     private func summary(_ rule: PersonalRule) -> String {
         let apps = rule.applications.map { ($0.value as NSString).lastPathComponent }
         let app = apps.isEmpty ? String(localized: "任意应用", table: "Rules") : apps.formatted(.list(type: .and))
-        let hosts = rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules")
+        let hosts = rule.hasServices ? (rule.serviceIDs ?? []).joined(separator: ", ") : rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules")
             : rule.addressCountTitle
         let ports = rule.ports.isEmpty ? String(localized: "任意端口", table: "Rules") : String(localized: "端口 \(rule.ports)")
         let proto = rule.transport == .any ? String(localized: "不限协议", table: "Rules") : rule.transport.rawValue

@@ -186,10 +186,10 @@ struct KernelSettingsView: View {
         guard editor.draft.processMode == .off else { return nil }
         var issues = [String]()
         if let rule = model.rulePlan.personal.first(where: { !$0.applications.isEmpty }) {
-            issues.append(String(localized: "个人规则「\(rule.name)」需要进程查找。", table: "Settings"))
+            issues.append(String(localized: "分流规则「\(rule.name)」需要进程查找。", table: "Settings"))
         }
         if model.effective?.rules?.requiresProcess == true {
-            issues.append(String(localized: "当前配置的分流规则需要进程查找。", table: "Settings"))
+            issues.append(String(localized: "当前配置中的规则需要进程查找。", table: "Settings"))
         }
         return issues.isEmpty ? nil : issues.joined(separator: "\n")
     }

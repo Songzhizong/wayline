@@ -157,7 +157,7 @@ private struct MenuSessionTests {
                 return
             }
             try await run()
-            print("通过：主窗口与菜单栏共享接管状态，个人规则顺序、启用和暂停状态保持一致")
+            print("通过：主窗口与菜单栏共享接管状态，分流规则顺序、启用和暂停状态保持一致")
         } catch {
             print("菜单栏会话测试失败：\(error)")
             exit(1)
@@ -306,7 +306,7 @@ private struct MenuSessionTests {
             panel.contentView?.layoutSubtreeIfNeeded()
             sheet.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(100))
-            guard panel.attachedSheet === sheet else { throw Failure("未挂载个人规则编辑器") }
+            guard panel.attachedSheet === sheet else { throw Failure("未挂载分流规则编辑器") }
         }
     }
 
@@ -974,7 +974,7 @@ private struct MenuSessionTests {
         ], since: now.addingTimeInterval(-300))
         guard counts.rows == 4, counts.personal == 3, counts.hitRate == 75,
               Connection.Result.allCases.allSatisfy({ counts.results[$0] == 1 }) else {
-            throw Failure("个人规则命中与实际出口应独立统计，并限定在五分钟内")
+            throw Failure("分流规则命中与实际出口应独立统计，并限定在五分钟内")
         }
 
         var samples = MockEngine.subscriptions()
@@ -1366,7 +1366,7 @@ private struct MenuSessionTests {
         guard search("名单") != nil, search("example") == nil else { throw Failure("空名单搜索异常") }
         rule.addresses = ["192.0.2.12", "login.example.org"]
         guard search("login")?.addresses == [1] else { throw Failure("拦截地址搜索异常") }
-        print("PASS personal rule search, highlighting and original condition indices")
+        print("PASS routing rule search, highlighting and original condition indices")
     }
 
     static func ruleMenuChecks() async throws {
@@ -1384,7 +1384,7 @@ private struct MenuSessionTests {
               let detail = fields.first(where: { $0.stringValue == name }),
               title.frame.maxX < icon.frame.minX, icon.frame.maxX < detail.frame.minX,
               detail.frame.maxX <= command.bounds.maxX else {
-            throw Failure("个人规则应在出口名称前显示单个国旗，长名称不能遮挡图标")
+            throw Failure("分流规则应在出口名称前显示单个国旗，长名称不能遮挡图标")
         }
         outlet.checking = true
         command.syncRule(outlet)
@@ -1397,7 +1397,7 @@ private struct MenuSessionTests {
         let session = AppSession(environment: .preview)
         let model = session.overview, personal = model.personal
         let bar = WaylineMenu(session: session)
-        try await waitFor("个人规则初始化超时") { !personal.busy && personal.document != nil }
+        try await waitFor("分流规则初始化超时") { !personal.busy && personal.document != nil }
         try bar.verifyEmptyRules()
         let (first, second) = ruleExamples()
         try await personal.saveRules([first, second], revision: personal.value.ruleSet.revision)
@@ -1409,8 +1409,20 @@ private struct MenuSessionTests {
               paused.item(withTitle: second.name)?.isEnabled == false else {
             throw Failure("暂停时应保留勾选和数量，且不能切换单条规则")
         }
-        try bar.invoke("启用个人规则", inRules: true)
+        try bar.invoke("启用分流规则", inRules: true)
         try await bar.verifyRuleCommands()
+        var group = PersonalRule()
+        group.name = "示例规则组"
+        group.members = [first, second]
+        group.exit = .reject
+        try await personal.saveRules([group], revision: personal.value.ruleSet.revision)
+        guard model.ruleStatus == "已启用 1/1", model.rulePlan.personal.map(\.id) == [first.id],
+              model.rulePlan.personal.first?.exit == .reject else { throw Failure("组出口或一级计数错误") }
+        try bar.invoke(group.name, inRules: true)
+        try await waitFor("菜单未停用规则组") { !personal.busy && model.ruleStatus == "已启用 0/1" }
+        guard model.rulePlan.personal.isEmpty else { throw Failure("停用组后仍有成员生效") }
+        try bar.invoke(group.name, inRules: true)
+        try await waitFor("启用规则组后成员状态发生变化") { !personal.busy && personal.value.rules == [group] }
         print("通过：菜单逐条启停、暂停、顺序和概览计数")
     }
 
@@ -1450,7 +1462,7 @@ private struct MenuSessionTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: main)
         window.contentView?.layoutSubtreeIfNeeded()
-        try await waitFor("个人规则初始化超时") { !personal.busy && personal.document != nil }
+        try await waitFor("分流规则初始化超时") { !personal.busy && personal.document != nil }
 
         let (first, second) = ruleExamples()
         try await checkCorePresentation(session, rule: first)
@@ -1534,14 +1546,14 @@ private struct MenuSessionTests {
                 session.menuStatus.appearance.singleLine = false
             }
             guard session.panel.activity.closed, personal.value.rules == rows, personal.paused else {
-                throw Failure("\(title) 后窗口被打开或个人规则发生变化")
+                throw Failure("\(title) 后窗口被打开或分流规则发生变化")
             }
             try bar.verifySelection(active: phase == .running ? mode : nil, paused: true)
         }
 
-        try bar.invoke("启用个人规则", inRules: true)
+        try bar.invoke("启用分流规则", inRules: true)
         guard !personal.paused, personal.value.rules == rows else {
-            throw Failure("菜单恢复个人规则后，主窗口的暂停状态或逐条设置有误")
+            throw Failure("菜单恢复分流规则后，主窗口的暂停状态或逐条设置有误")
         }
         try bar.verifySelection(active: nil, paused: false)
     }
@@ -1625,7 +1637,7 @@ private extension WaylineMenu {
 
     // The parent uses an attributed title that includes the live rule count.
     var rulesMenu: NSMenu? {
-        menu.items.compactMap(\.submenu).first { $0.item(withTitle: "启用个人规则") != nil }
+        menu.items.compactMap(\.submenu).first { $0.item(withTitle: "启用分流规则") != nil }
     }
 
     func invoke(_ title: String, inRules: Bool = false) throws {
@@ -1662,11 +1674,11 @@ private extension WaylineMenu {
                 throw MenuSessionTests.Failure("「\(title)」勾选有误")
             }
         }
-        guard let enable = rulesMenu?.item(withTitle: "启用个人规则") else {
-            throw MenuSessionTests.Failure("缺少「启用个人规则」菜单项")
+        guard let enable = rulesMenu?.item(withTitle: "启用分流规则") else {
+            throw MenuSessionTests.Failure("缺少「启用分流规则」菜单项")
         }
         guard enable.state == (paused ? .off : .on) else {
-            throw MenuSessionTests.Failure("菜单的个人规则启用状态与概览不一致")
+            throw MenuSessionTests.Failure("菜单的分流规则启用状态与概览不一致")
         }
     }
 }

@@ -3121,19 +3121,19 @@
         }
       }
     },
-    "个人规则命中" : {
+    "分流规则命中" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rule hits"
+            "value" : "Routing rule hits"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则命中"
+            "value" : "分流规则命中"
           }
         }
       }

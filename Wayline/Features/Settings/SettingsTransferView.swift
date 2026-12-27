@@ -50,6 +50,7 @@ struct SettingsTransferView: View {
     @ViewState private var error: String?
     @ViewState private var conflict: SettingsStore.WriteFailure?
     @ViewState private var success: String?
+    @ViewState private var missingServices: [String] = []
     private var store: SettingsStore { session.overview.settings }
     private var legacyJSON: Bool { mode == .restore && pending != nil && pending?.created == nil && !protect }
     private var encrypted: Bool { mode == .create ? protect : locked != nil }
@@ -98,6 +99,11 @@ struct SettingsTransferView: View {
                     cancel: success == nil ? { dismiss() } : nil, primary: primary, submit: submit) {
             if let success {
                 Label(success, systemImage: "checkmark.circle").foregroundStyle(theme.colors.success)
+                if !missingServices.isEmpty {
+                    Text("以下规则缺少服务数据，已保留服务引用。", tableName: "Settings")
+                        .foregroundStyle(theme.colors.warning)
+                    Text(verbatim: missingServices.joined(separator: "\n")).textSelection(.enabled)
+                }
                 if mode != .create && store.needsCredentialCleanup {
                     Text("本机仍有未使用的代理凭据，可在本地代理中重试清理。", tableName: "Settings")
                         .foregroundStyle(theme.colors.warning)
@@ -119,7 +125,16 @@ struct SettingsTransferView: View {
                             Text("此文件不含认证，无法修复本机凭据问题。", tableName: "Settings").foregroundStyle(theme.colors.warning)
                         }
                     }
-                    if pending.containsPersonal { Text("将替换本机的个人代理、代理链、个人策略组和个人规则。", tableName: "Settings").foregroundStyle(theme.colors.warning) }
+                    if pending.containsPersonal {
+                        restoreModePicker
+                        if replace {
+                            Text("将替换本机的个人代理、代理链、策略组和分流规则。备份未包含拦截名单时，将恢复为启用的空名单。", tableName: "Settings")
+                                .foregroundStyle(theme.colors.warning)
+                        } else {
+                            Text("合并个人代理、代理链、策略组和分流规则，同 ID 保留本机项目。", tableName: "Settings")
+                        }
+                        ruleWarnings(pending)
+                    }
                     if pending.sourceCount > 0 {
                         Text("备份含 \(pending.sourceCount) 个配置来源，仅添加缺失项，并暂停新增项的自动更新。", tableName: "Settings")
                     }
@@ -197,7 +212,7 @@ struct SettingsTransferView: View {
             option(String(localized: "应用与网络设置", table: "Settings"),
                    String(localized: "全局设置、DNS、Hosts 和本地代理认证", table: "Settings"), $includeSettings)
             option(String(localized: "配置与个人资源", table: "Settings"),
-                   String(localized: "订阅、本地配置、个人代理、代理链、策略组和个人规则", table: "Settings"), $includeSources)
+                   String(localized: "订阅、本地配置、个人代理、代理链、策略组和分流规则", table: "Settings"), $includeSources)
             option(String(localized: "运行选择与收藏", table: "Settings"),
                    String(localized: "当前配置、策略组选择和收藏的节点", table: "Settings"), $includeState)
             if !includeSources && (includeState || includeSettings) {
@@ -235,6 +250,34 @@ struct SettingsTransferView: View {
         }
     }
 
+    private var restoreModePicker: some View {
+        Picker("", selection: $replace) {
+            Text("合并恢复", tableName: "Settings").tag(false)
+            Text("覆盖恢复", tableName: "Settings").tag(true)
+        }.pickerStyle(.segmented).labelsHidden()
+    }
+
+    @ViewBuilder private func ruleWarnings(_ archive: SettingsArchive) -> some View {
+        let current = session.overview.personal.value
+        if !replace && archive.keepsDifferentBlocklist(current) {
+            Text("拦截名单有差异。合并将保留本机名单和开关，不导入备份名单。", tableName: "Settings")
+                .foregroundStyle(theme.colors.warning)
+        }
+        if archive.usesServices {
+            if !replace && !current.isInitialRuleSet {
+                Text("合并优先使用本机服务库，导入规则的匹配范围可能变化。", tableName: "Settings")
+            } else if !archive.missingServices.isEmpty {
+                Text("备份缺少部分服务数据。使用本机数据补齐时，匹配范围可能变化。", tableName: "Settings")
+            }
+            let missing = archive.unresolvedServices(current)
+            if !missing.isEmpty {
+                Text("以下规则缺少服务数据，已保留服务引用。", tableName: "Settings")
+                    .foregroundStyle(theme.colors.warning)
+                Text(verbatim: missing.joined(separator: "\n")).textSelection(.enabled)
+            }
+        }
+    }
+
     @ViewBuilder private func preview(_ archive: SettingsArchive) -> some View {
         DialogSection {
             Label(filename, systemImage: "doc.zipper").lineLimit(1).truncationMode(.middle)
@@ -264,7 +307,7 @@ struct SettingsTransferView: View {
                 category(String(localized: "配置与个人资源", table: "Settings"))
                 Text("\(archive.sourceCount - archive.localCount) 个订阅、\(archive.localCount) 个本地配置、\(archive.proxyCount) 个个人代理", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary).padding(.leading, 22)
-                Text("\(archive.chainCount) 条代理链、\(archive.groupCount) 个策略组、\(archive.ruleCount) 条个人规则", tableName: "Settings")
+                Text("\(archive.chainCount) 条代理链、\(archive.groupCount) 个策略组、\(archive.ruleCount) 条分流规则", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary).padding(.leading, 22)
             }
             if archive.state != nil {
@@ -273,15 +316,14 @@ struct SettingsTransferView: View {
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary).padding(.leading, 22)
             }
         }
-        if existing && (archive.hasResources || archive.containsFavorites || store.settings.proxy.credentialID != nil) {
-            Picker("", selection: $replace) {
-                Text("合并恢复", tableName: "Settings").tag(false)
-                Text("覆盖恢复", tableName: "Settings").tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+        let hasLocalRules = archive.containsPersonal && !session.overview.personal.value.isInitialRuleSet
+        if hasLocalRules || (existing && (archive.hasResources || archive.containsFavorites || store.settings.proxy.credentialID != nil)) {
+            restoreModePicker
             Text(replace ? String(localized: "所选范围内的本机数据将被替换，包括备份中没有的项目。", table: "Settings") :
                 String(localized: "合并来源、个人资源和收藏，同 ID 保留本机项目。备份中的设置和运行选择将覆盖本机值。", table: "Settings"))
                 .font(theme.fonts.compactBody).fixedSize(horizontal: false, vertical: true)
         }
+        ruleWarnings(archive)
         Label(String(localized: "备份校验通过", table: "Settings"), systemImage: "checkmark.circle.fill")
             .foregroundStyle(theme.colors.success)
         Text("恢复后不会自动接管网络。请检查网卡、端口和应用路径。", tableName: "Settings").foregroundStyle(.secondary)
@@ -356,9 +398,10 @@ struct SettingsTransferView: View {
                     let state = includeState ? store.state : nil
                     let login = includeSettings ? try store.login() : nil
                     let key = protect ? password : nil
-                    try await Task.detached(priority: .userInitiated) { [includeSources, files] in
+                    missingServices = try await Task.detached(priority: .userInitiated) { [includeSources, files] in
                         let archive = try files.dataBackup(settings: settings, state: state, login: login, includeSources: includeSources)
                         try files.writeBackup(archive, password: key, to: url)
+                        return archive.missingServices
                     }.value
                     session.log(.backupSaved)
                     success = String(localized: "数据备份已保存。", table: "Settings")

@@ -20,8 +20,8 @@ struct BypassCard: View {
             }.buttonStyle(.waylineSecondary).controlSize(.small)
         }) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行个人规则。", tableName: "Settings")
-                Text("**TUN**　进入 TUN 后，先匹配个人规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。", tableName: "Settings")
+                Text("**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行分流规则。", tableName: "Settings")
+                Text("**TUN**　进入 TUN 后，先匹配分流规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。", tableName: "Settings")
                 Text("直接使用 HTTP、SOCKS5 或 Mixed 端口的连接不受这些偏好影响。", tableName: "Settings")
             }
             .font(theme.fonts.compactBody).foregroundStyle(.secondary)
@@ -53,7 +53,7 @@ private struct BypassField: View {
         VStack(alignment: .leading, spacing: theme.metrics.medium) {
             CaptureAddressEditor(text: $text, field: .bypass, title: String(localized: "自定义绕过地址", table: "Settings"))
                 .frame(height: height)
-                .accessibilityHint(String(localized: "用作系统代理例外和 TUN 个人规则之后的直连偏好。", table: "Settings"))
+                .accessibilityHint(String(localized: "用作系统代理例外和 TUN 分流规则之后的直连偏好。", table: "Settings"))
             HStack {
                 Text("支持域名、通配符（*.local）、IP 和 CIDR 网段。用换行、逗号或分号分隔。", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary)
@@ -84,7 +84,7 @@ private struct ExpandedBypass: View {
 
     var body: some View {
         FrostDialog(size: .editor, title: String(localized: "编辑代理绕过列表", table: "Settings"),
-                    subtitle: String(localized: "系统代理用作例外，TUN 在个人规则之后按列表直连。完成后请在网络接管页面保存。", table: "Settings"),
+                    subtitle: String(localized: "系统代理用作例外，TUN 在分流规则之后按列表直连。完成后请在网络接管页面保存。", table: "Settings"),
                     symbol: "arrow.triangle.branch", error: issue, enabled: issue == nil,
                     shortcut: .save, cancel: { dismiss() }, primary: String(localized: "完成"), submit: {
                         apply(text)

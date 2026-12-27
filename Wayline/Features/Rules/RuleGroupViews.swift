@@ -1,0 +1,149 @@
+import SwiftUI
+import WaylineDomain
+
+struct RuleGroupEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.wayline) private var theme
+    let model: OverviewModel
+    let request: RuleSheet
+    let completed: (UUID) -> Void
+    @ViewState private var group: PersonalRule
+    @ViewState private var error: String?
+    @ViewState private var saving = false
+
+    init(model: OverviewModel, request: RuleSheet, completed: @escaping (UUID) -> Void) {
+        self.model = model
+        self.request = request
+        self.completed = completed
+        _group = State(initialValue: request.rule)
+    }
+
+    var body: some View {
+        let editing = model.personal.value.rules.contains { $0.id == group.id }
+        FrostDialog(size: .standard, title: editing ? String(localized: "编辑规则组", table: "Rules") : String(localized: "新建规则组", table: "Rules"),
+                    subtitle: "", symbol: "folder", tint: theme.colors.mint,
+                    headerAccessory: AnyView(Toggle("启用", isOn: $group.enabled).waylineSwitch(.compact)),
+                    error: error, busy: saving || model.personal.busy, shortcut: .submitAndSave,
+                    cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
+            WaylineFormField(title: String(localized: "名称"), inline: true) {
+                WaylineTextField(title: String(localized: "名称"), text: $group.name, prompt: String(localized: "规则组名称", table: "Rules"))
+            }
+            VStack(alignment: .leading, spacing: theme.metrics.small) {
+                Text("组出口", tableName: "Rules").font(theme.fonts.section)
+                RuleOutletCard(model: model, rule: group, compact: true) { group.exit = $0 }
+                Text("组内所有规则共用此出口。", tableName: "Rules").foregroundStyle(theme.colors.muted)
+            }
+        }
+        .onChange(of: group) { error = nil }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        var draft = group
+        draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let issue = draft.issue { error = issue; return }
+        if draft.enabled && model.outlet(draft.exit).invalid {
+            error = String(localized: "请先修复失效出口。", table: "Rules")
+            return
+        }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                var rows = model.personal.value.editableRules
+                try rows.storeRule(draft, after: request.after)
+                try await model.personal.saveRules(rows, revision: request.revision)
+                completed(draft.id)
+                dismiss()
+            } catch { self.error = sourceMessage(error) }
+        }
+    }
+}
+
+struct RuleGroupDetail<Actions: View>: View {
+    @Environment(\.wayline) private var theme
+    let model: OverviewModel
+    let group: PersonalRule
+    let priority: Int
+    let search: RuleSearch
+    let edit: () -> Void
+    let choose: (PersonalRule.Exit) -> Void
+    let add: () -> Void
+    let select: (UUID) -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        WaylineScrollView {
+            VStack(alignment: .leading, spacing: theme.metrics.medium) {
+                HStack(spacing: theme.metrics.small) {
+                    VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                        search.text(group.name).font(theme.fonts.contentTitle).lineLimit(2).help(group.name)
+                        HStack(spacing: theme.metrics.small) {
+                            WaylineStatusBadge(group.enabled ? .init(String(localized: "已启用"), .success) : .init(String(localized: "已停用"), .neutral),
+                                               style: .inline, marker: .dot)
+                            Divider().frame(height: 14)
+                            Text("优先级 \(priority)", tableName: "Rules").monospacedDigit()
+                        }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: edit) {
+                        ViewThatFits(in: .horizontal) {
+                            Label(String(localized: "编辑规则组", table: "Rules"), systemImage: "pencil").fixedSize()
+                            Image(systemName: "pencil")
+                        }
+                    }.buttonStyle(.waylineSecondary).layoutPriority(-1).help(String(localized: "编辑规则组", table: "Rules"))
+                    Menu(content: actions) { Image(systemName: "ellipsis") }
+                        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary)
+                        .accessibilityLabel(String(localized: "更多规则操作", table: "Rules"))
+                }
+                theme.listDivider
+                Text("组出口", tableName: "Rules").font(theme.fonts.section)
+                RuleOutletCard(model: model, rule: group, search: search, choose: choose)
+                Text("组内所有规则共用此出口。", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                HStack {
+                    Text("组内规则", tableName: "Rules").font(theme.fonts.section)
+                    WaylineCountBadge(group.memberCount, inline: true)
+                    Spacer()
+                    Button(String(localized: "添加到组", table: "Rules"), systemImage: "plus", action: add)
+                        .buttonStyle(.waylineGhost)
+                }.padding(.top, theme.metrics.small)
+                if group.memberCount == 0 {
+                    WaylineEmptyState(title: String(localized: "暂无组内规则", table: "Rules"), symbol: "folder",
+                                      detail: String(localized: "添加新规则，或右键点击已有规则将其移入此组。", table: "Rules"), size: .standard)
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(group.members.enumerated()), id: \.element.id) { index, member in
+                            if index > 0 { theme.listDivider }
+                            Button { select(member.id) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
+                                        search.text(member.name).font(theme.fonts.label)
+                                        Text(summary(member)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                                    }.lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                    if !member.enabled {
+                                        Text("已停用").font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                                    }
+                                    Image(systemName: "chevron.right").foregroundStyle(theme.colors.muted)
+                                }.padding(.vertical, theme.metrics.small).frame(minHeight: theme.metrics.rowHeight).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, theme.metrics.large).waylineCardSurface(.compact)
+                }
+            }.padding(theme.metrics.large)
+        }
+    }
+
+    private func summary(_ member: PersonalRule) -> String {
+        var parts = [String]()
+        if !member.applications.isEmpty {
+            parts.append(member.applications.map { ($0.value as NSString).lastPathComponent }.joined(separator: ", "))
+        }
+        if let address = member.addresses.first {
+            parts.append(member.addresses.count == 1 ? address : member.addressCountTitle)
+        }
+        if !member.ports.isEmpty { parts.append(member.ports) }
+        if member.transport != .any { parts.append(member.transport.localizedTitle) }
+        return parts.joined(separator: " · ")
+    }
+}

@@ -130,6 +130,7 @@ public struct EffectiveConfiguration: Sendable {
     public let versions: [UUID: SourceVersion]
     public let libraryRevision: UUID
     public let ruleRevision: UUID
+    public let serviceRevision: UUID?
 
     public struct SourceVersion: Sendable, Equatable {
         public let version: UUID
@@ -166,7 +167,7 @@ public enum ConfigurationComposer {
             case .library: String(localized: "个人代理和规则读取失败，请重新读取。", table: "Subscriptions")
             case .configuration: String(localized: "当前配置不可用，请检查「配置来源」。", table: "Subscriptions")
             case .fallback: String(localized: "缺少默认出口，请在配置规则中添加兜底规则。", table: "Subscriptions")
-            case .personal(let n): String(localized: "第 \(n) 条个人规则的出口或条件失效，请前往「个人规则」检查。", table: "Subscriptions")
+            case .personal(let n): String(localized: "第 \(n) 条分流规则的出口或条件失效，请前往「分流规则」检查。", table: "Subscriptions")
             case .global: String(localized: "全局出口不可用，请重新选择。", table: "Subscriptions")
             case .group(let name): String(localized: "「\(name)」的成员不可用，请检查来源和选择。", table: "Subscriptions")
             case .missing: String(localized: "分流所需的资源失效，请检查配置引用。", table: "Subscriptions")
@@ -349,15 +350,15 @@ public enum ConfigurationComposer {
                 let token = PersonalLibrary.key(id)
                 target = groupInfo["group:" + token] == nil ? token : "group:" + token
             case .node(let owner, let name): target = external(owner, name)
-            case nil: target = nil
+            case .unassigned, nil: target = nil
             }
             do {
-                guard let target, rule.issue == nil else { throw Issue.missing }
+                guard let target, !rule.missingServiceData, rule.issue == nil else { throw Issue.missing }
                 try collect(target)
                 prefix.append(.init(id: rule.id, target: target))
             } catch {
                 // The pinned preset occupies index zero and has no ordinary rule number.
-                guard let number = library.editableRules.firstIndex(where: { $0.id == rule.id }), number > 0 else {
+                guard let number = library.editableRules.topLevelIndex(of: rule.id), number > 0 else {
                     throw Issue.library
                 }
                 throw Issue.personal(number)
@@ -400,6 +401,6 @@ public enum ConfigurationComposer {
                                       pools: pools.filter { selected[$0.key] != nil },
                                       excludedNames: excludedNames.filter { selected[$0.key] != nil },
                                       compatible: compatible.filter { selected[$0.key] != nil }, healthOnly: healthOnly,
-                                      pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision)
+                                      pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision, serviceRevision: library.services.revision)
     }
 }

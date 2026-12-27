@@ -254,36 +254,36 @@
         }
       }
     },
-    "个人规则 %lld" : {
+    "分流规则 %lld" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal %lld"
+            "value" : "Routing rules %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则 %lld"
+            "value" : "分流规则 %lld"
           }
         }
       }
     },
-    "个人规则已暂停，恢复后才会匹配。" : {
+    "分流规则已暂停，恢复后才会匹配。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personal rules are paused. Resume them to apply this rule."
+            "value" : "Routing rules are paused. Resume them to apply this rule."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则已暂停，恢复后才会匹配。"
+            "value" : "分流规则已暂停，恢复后才会匹配。"
           }
         }
       }
@@ -659,36 +659,36 @@
         }
       }
     },
-    "创建个人规则" : {
+    "创建分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create Personal Rule"
+            "value" : "Create Routing Rule"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建个人规则"
+            "value" : "创建分流规则"
           }
         }
       }
     },
-    "创建个人规则…" : {
+    "创建分流规则…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create Personal Rule…"
+            "value" : "Create Routing Rule…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建个人规则…"
+            "value" : "创建分流规则…"
           }
         }
       }
@@ -965,19 +965,19 @@
         }
       }
     },
-    "将所选地址加入个人规则「%@」" : {
+    "将所选地址加入分流规则「%@」" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add the selected address to the personal rule “%@”"
+            "value" : "Add the selected address to the routing rule “%@”"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将所选地址加入个人规则「%@」"
+            "value" : "将所选地址加入分流规则「%@」"
           }
         }
       }
@@ -2119,19 +2119,19 @@
         }
       }
     },
-    "请等待个人规则加载完成。" : {
+    "请等待分流规则加载完成。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please wait for the personal rules to be loaded."
+            "value" : "Please wait for the routing rules to be loaded."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请等待个人规则加载完成。"
+            "value" : "请等待分流规则加载完成。"
           }
         }
       }

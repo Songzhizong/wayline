@@ -3,7 +3,7 @@ import Network
 
 public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     public enum Exit: Hashable, Codable, Sendable {
-        case direct, reject, personal(UUID), node(source: UUID, name: String)
+        case direct, reject, unassigned, personal(UUID), node(source: UUID, name: String)
     }
     public enum Transport: String, Codable, CaseIterable, Sendable {
         case any = "任意", tcp = "TCP", udp = "UDP"
@@ -26,9 +26,53 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     /// Used for icons and explicit rebinding only.
     public var bundleIdentifiers: [String:String]?
     public var addresses: [String] = []
+    public var serviceIDs: [String]? {
+        didSet { if oldValue != serviceIDs { serviceAddresses = nil } }
+    }
+    public var excludedAddresses: [String]?
+    public var hasServices: Bool { serviceIDs?.isEmpty == false }
+    // Derived from the effective catalog. Never encoded into the user document.
+    public package(set) var serviceAddresses: [String]?
+    public var missingServiceData: Bool { hasServices && serviceAddresses == nil }
+    public mutating func removeService(_ id: String) {
+        guard let ids = serviceIDs, ids.contains(id) else { return }
+        let remaining = ids.filter { $0 != id }
+        serviceIDs = remaining.isEmpty ? nil : remaining
+        if remaining.isEmpty { excludedAddresses = nil }
+    }
+
     public var ports = ""
     public var transport = Transport.any
     public var exit: Exit?
+    // nil is a standalone rule, [] is an empty group. Only the parent stores an exit.
+    package private(set) var groupedRules: [PersonalRule]?
+    public var isGroup: Bool { groupedRules != nil }
+    public var memberCount: Int { groupedRules?.count ?? 0 }
+
+    /// Editing uses each member's own switch. Routing also accounts for the group switch.
+    public var members: [PersonalRule] {
+        get {
+            (groupedRules ?? []).map { child in
+                var row = child
+                row.exit = exit
+                return row
+            }
+        }
+        set {
+            groupedRules = newValue.map { child in
+                var row = child
+                row.exit = nil
+                return row
+            }
+        }
+    }
+
+    // This conformance only reads and writes the pre-v3 inline representation.
+    private enum CodingKeys: String, CodingKey {
+        case id, name, enabled, processes, bundlePaths, processPatterns, bundleIdentifiers
+        case addresses, ports, transport, exit, groupedRules
+    }
+
     public init(id: UUID = UUID()) { self.id = id }
 
     // Earlier versions let users repurpose the quick blocklist. Preserve their exact
@@ -41,12 +85,16 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
 
     public func copy() -> Self {
         var copy = PersonalRule()
+        if isGroup { copy.members = members.map { $0.copy() } }
         copy.name = String(localized: "\(name) 副本")
         copy.bundlePaths = bundlePaths
         copy.processes = processes
         copy.processPatterns = processPatterns
         copy.bundleIdentifiers = bundleIdentifiers
         copy.addresses = addresses
+        copy.serviceIDs = serviceIDs
+        copy.excludedAddresses = excludedAddresses
+        copy.serviceAddresses = serviceAddresses
         copy.ports = ports
         copy.transport = transport
         copy.exit = exit
@@ -66,26 +114,28 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
             return
         }
         if IPv4Address(item) != nil || IPv6Address(item) != nil { return }
-        let wildcard = item.hasPrefix("*.")
+        let wildcard = item.hasPrefix("*.") || item.hasPrefix("+.")
         let host = wildcard ? String(item.dropFirst(2)) : item
         guard host.count <= 253, !host.allSatisfy({ $0.isNumber || $0 == "." }),
               host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
                 !$0.isEmpty && $0.count <= 63 && $0.first != "-" && $0.last != "-" &&
                 $0.allSatisfy { $0.isLetter || $0.isNumber || "-_".contains($0) }
-              }) else { throw SourceIssue.invalid(String(localized: "请填写完整域名、*.example.org、IP 或 CIDR，不含协议和路径。", table: "Rules")) }
+              }) else { throw SourceIssue.invalid(String(localized: "请填写完整域名、*.example.org、+.example.org、IP 或 CIDR，不含协议和路径。", table: "Rules")) }
     }
 
     package func validateConditions() throws {
-        let values = addresses + [ports]
+        let values = addresses + (excludedAddresses ?? []) + [ports]
         guard values.allSatisfy({
             $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) &&
             !$0.contains { ",()\0".contains($0) || $0.isNewline }
         }) else { throw SourceIssue.invalid(String(localized: "匹配项或出口包含不支持的逗号、括号、换行或首尾空格。", table: "Rules")) }
-        guard !applications.isEmpty || !addresses.isEmpty || !ports.isEmpty || transport != .any else {
+        guard !applications.isEmpty || !addresses.isEmpty || hasServices || !ports.isEmpty || transport != .any else {
             throw SourceIssue.invalid(String(localized: "至少指定一个条件。其他流量由默认分流处理。", table: "Rules"))
         }
         for app in applications { try app.validate() }
-        for address in addresses { try Self.validateAddress(address) }
+        for address in addresses + (excludedAddresses ?? []) { try Self.validateAddress(address) }
+        guard (serviceIDs ?? []).allSatisfy(RoutingServices.validID),
+              hasServices || excludedAddresses?.isEmpty != false else { throw SourceIssue.stale }
         if !ports.isEmpty, let issue = MatchValidation.ranges(ports, limit: 65535) {
             throw SourceIssue.invalid(issue)
         }
@@ -97,6 +147,13 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         guard let exit else { return String(localized: "请选择出口。", table: "Rules") }
         if case .node(_, let name) = exit, !GroupSettings.validName(name) || SourcePrivacy.sensitive(name) {
             return String(localized: "请重新选择配置节点。", table: "Rules")
+        }
+        if let groupedRules {
+            guard id != Self.blocklistID, !hasServices, excludedAddresses == nil, applications.isEmpty, addresses.isEmpty, ports.isEmpty, transport == .any,
+                  groupedRules.allSatisfy({ !$0.isGroup && $0.id != Self.blocklistID && $0.exit == nil }) else {
+                return String(localized: "规则组只能包含普通规则，成员共用组出口。", table: "Rules")
+            }
+            return members.lazy.compactMap(\.issue).first
         }
         if id == Self.blocklistID {
             guard supportsQuickBlock else { return String(localized: "拦截名单只能按目标地址拒绝连接。", table: "Rules") }
@@ -207,7 +264,10 @@ public enum RuleCoverage {
         func contains(_ other: Self) -> Bool {
             switch (self, other) {
             case let (.domain(pattern), .domain(name)):
-                return pattern == name || (pattern.hasPrefix("*.") && name.hasSuffix(pattern.dropFirst()))
+                if pattern.hasPrefix("+.") {
+                    return name == pattern.dropFirst(2) || name.hasSuffix(pattern.dropFirst())
+                }
+                return pattern == name || (pattern.hasPrefix("*.") && !name.hasPrefix("+.") && name.hasSuffix(pattern.dropFirst()))
             case let (.network(a, bits), .network(b, otherBits)):
                 guard a.count == b.count, bits >= 0, bits <= otherBits, otherBits <= b.count * 8 else { return false }
                 let bytes = bits / 8, remainder = bits % 8
@@ -230,11 +290,17 @@ public enum RuleCoverage {
     private struct Scope {
         let rule: PersonalRule
         let hosts: [Address]
+        let custom: [Address]
+        let services: [Address]
+        let excluded: [Address]
         let apps: [PersonalRule.Application]
         let ports: [ClosedRange<Int>]
         init(_ rule: PersonalRule) {
             self.rule = rule
-            hosts = rule.addresses.map(Address.init)
+            custom = rule.addresses.map(Address.init)
+            services = (rule.serviceAddresses ?? []).map(Address.init)
+            excluded = (rule.excludedAddresses ?? []).map(Address.init)
+            hosts = custom + services
             apps = rule.applications
             let ranges = rule.ports.split(separator: "/").compactMap { item -> ClosedRange<Int>? in
                 let ends = item.split(separator: "-").compactMap { Int($0) }
@@ -250,6 +316,16 @@ public enum RuleCoverage {
             ports = merged
         }
 
+        func matches(_ values: [String]) -> Bool {
+            guard !rule.missingServiceData else { return false }
+            if hosts.isEmpty { return true }
+            let addresses = values.map(Address.init)
+            func hit(_ items: [Address]) -> Bool {
+                items.contains { item in addresses.contains(where: item.contains) }
+            }
+            return hit(custom) || (hit(services) && !hit(excluded))
+        }
+
         private func overlapsHosts(_ other: Scope) -> Bool {
             hosts.isEmpty || other.hosts.isEmpty || other.hosts.contains { item in
                 hosts.contains { $0.contains(item) || item.contains($0) }
@@ -262,6 +338,19 @@ public enum RuleCoverage {
             })
         }
         func covers(_ other: Scope) -> Bool? {
+            // Only report proven coverage. An exception can cut a hole in a larger prefix.
+            guard !rule.missingServiceData, !other.rule.missingServiceData else { return nil }
+            if !excluded.isEmpty || !other.excluded.isEmpty {
+                guard other.hosts.count == 1, let host = other.hosts.first else { return nil }
+                switch host {
+                case .domain(let name) where !name.hasPrefix("*.") && !name.hasPrefix("+."):
+                    guard matches([name]), other.matches([name]) else { return nil }
+                case .network(let bytes, let bits) where bits == bytes.count * 8:
+                    guard let text = (other.rule.addresses + (other.rule.serviceAddresses ?? [])).first,
+                          matches([text]), other.matches([text]) else { return nil }
+                default: return nil
+                }
+            }
             let network = rule.transport, next = other.rule.transport
             guard network == .any || next == .any || network == next,
                   overlapsHosts(other),
@@ -277,7 +366,7 @@ public enum RuleCoverage {
         }
     }
     public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
-        let scopes = PersonalRuleSet.prioritizingBlocklist(rules).filter(\.participatesInRouting).map(Scope.init)
+        let scopes = PersonalRuleSet.prioritizingBlocklist(rules).resolvedRules.filter(\.participatesInRouting).map(Scope.init)
         var result = [UUID:Warning]()
         // Different single exact domains cannot overlap. Keep the other scopes
         // in a separate ordered list and merge by position to retain precedence.
@@ -293,7 +382,7 @@ public enum RuleCoverage {
                 }
                 return full
             }
-            if current.hosts.count == 1, case .domain(let name) = current.hosts[0], !name.hasPrefix("*.") {
+            if current.hosts.count == 1, case .domain(let name) = current.hosts[0], !name.hasPrefix("*."), !name.hasPrefix("+.") {
                 let matches = exact[name] ?? []
                 var a = 0, b = 0
                 while a < matches.count || b < general.count {
@@ -322,11 +411,11 @@ extension RuleCoverage {
         guard rule.participatesInRouting, rule.transport == .any || rule.transport.rawValue == transport else { return false }
         let scope = Scope(rule)
         guard rule.ports.isEmpty || scope.ports.contains(where: { $0.contains(port) }),
-              scope.hosts.isEmpty || hosts.contains(where: { host in scope.hosts.contains { $0.contains(Address(host)) } })
+              scope.matches(hosts)
         else { return false }
         func glob(_ pattern: String, _ value: String?) -> Bool {
             guard let value else { return false }
-            // Personal rules support only * and ?. Treat square brackets as literals.
+            // Routing rules support only * and ?. Treat square brackets as literals.
             let escaped = pattern.replacingOccurrences(of: "[", with: "[[]")
             if pattern.hasPrefix("/") { return fnmatch(escaped, value, FNM_PATHNAME | FNM_NOESCAPE) == 0 }
             return fnmatch(escaped.lowercased(), value.lowercased(), FNM_NOESCAPE) == 0

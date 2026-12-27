@@ -111,7 +111,7 @@ import WaylinePersistence
         let file = directory.appending(path: "wayline-2025-01-01.log")
         try Data(repeating: 10, count: 262_144).write(to: file)
         try files.record(.rulesSaved, preferences: p, now: date)
-        #expect(try files.history().events.last?.message == "已保存个人规则")
+        #expect(try files.history().events.last?.message == "已保存分流规则")
         p.autoCleanup = false
         try Data(repeating: 10, count: 1_048_576).write(to: file)
         #expect(throws: CocoaError.self) { try files.record(.terminated, preferences: p, now: date) }
@@ -250,7 +250,7 @@ extension ApplicationLogTests {
         let cursor = try #require(page.cursor)
         try files.record(.terminated, preferences: prefs, now: date)
         let more = try files.history(cursor: cursor)
-        #expect(more.events.map(\.message) == ["已保存个人规则"])
+        #expect(more.events.map(\.message) == ["已保存分流规则"])
         #expect(more.cursor == nil)
         #expect(throws: CancellationError.self) { try files.history(cancelled: { true }) }
     }

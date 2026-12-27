@@ -6,6 +6,13 @@ enum RuleMove {
     case first, previous, next, last, target(UUID)
 
     func apply(to rows: [PersonalRule], id: UUID) -> [PersonalRule]? {
+        if let owner = rows.parent(of: id),
+           let i = rows.firstIndex(where: { $0.id == owner.id }) {
+            guard let moved = apply(to: owner.members, id: id) else { return nil }
+            var result = rows
+            result[i].members = moved
+            return result
+        }
         guard let from = rows.firstIndex(where: { $0.id == id }) else { return nil }
         let first = rows.first?.supportsQuickBlock == true ? 1 : 0
         guard from >= first else { return nil }

@@ -15,6 +15,28 @@ public struct SettingsArchive: Codable, Sendable {
     public private(set) var login: ProxyLogin?
     public internal(set) var dns: DNSSettings?
     var format: Int?
+    var portable: Bool { format == 3 || format == 4 }
+    var referencedServices: RoutingServices?
+    public var missingServices: [String] {
+        personal?.missingServices(in: referencedServices ?? RoutingServices()) ?? []
+    }
+    public var usesServices: Bool { personal?.referencedServiceIDs.isEmpty == false }
+
+    public func keepsDifferentBlocklist(_ current: PersonalLibrary) -> Bool {
+        guard let personal, !current.isInitialRuleSet,
+              let local = current.editableRules.first, let backup = personal.editableRules.first else { return false }
+        return local.enabled != backup.enabled || local.addresses != backup.addresses
+    }
+
+    public func unresolvedServices(_ current: PersonalLibrary) -> [String] {
+        guard let personal else { return [] }
+        return personal.rules.resolvedRules.compactMap { row in
+            let missing = (row.serviceIDs ?? []).filter {
+                referencedServices?.contains($0) != true && !current.services.contains($0)
+            }
+            return missing.isEmpty ? nil : row.name + " · " + missing.joined(separator: ", ")
+        }
+    }
     public internal(set) var created: Date?
     public internal(set) var includesSettings: Bool?
     public var hasSettings: Bool { includesSettings ?? true }
@@ -157,7 +179,7 @@ public struct SettingsArchive: Codable, Sendable {
     private static func decode(_ clear: Data, legacy: Bool, portable: Bool) throws -> Self {
         var value = try JSONDecoder().decode(Self.self, from: clear)
         if portable {
-            guard value.format == 3, value.created != nil, value.includesSettings != nil,
+            guard value.portable, value.created != nil, value.includesSettings != nil,
                   value.hasSettings == (value.dns != nil), value.hasSettings || value.login == nil,
                   value.hasSettings || value.hasResources || value.state != nil,
                   value.sources.isEmpty || value.containsPersonal,
@@ -176,9 +198,14 @@ public struct SettingsArchive: Codable, Sendable {
         value.state?.cleanExit = nil
         value.state?.recentChoices = nil
         if let library = value.personal {
-            guard library.version == 1 else { throw SourceIssue.stale }
+            guard library.version == 1, (value.format == 4) == (library.archiveStoreID != nil)
+            else { throw SourceIssue.stale }
             try library.validateRuleReferences()
             _ = try PersonalEditor.document(library)
+        }
+        if let services = value.referencedServices {
+            guard value.format == 4, let library = value.personal,
+                  Set(services.entries.keys).isSubset(of: library.referencedServiceIDs) else { throw SourceIssue.stale }
         }
         if let favorites = value.favorites { try validateFavorites(favorites) }
         guard Set(value.sources.map(\.item.id)).count == value.sources.count else { throw CocoaError(.fileReadCorruptFile) }

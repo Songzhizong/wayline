@@ -75,7 +75,24 @@ extension PersonalLibrary {
             value.chains.count != chains.count || value.groups.count != groups.count {
             value.revision = UUID()
         }
-        let combined = combine(rules, incoming.rules)
-        return combined.count == rules.count ? value : try value.replacingRules(combined)
+        if isInitialRuleSet { return try value.attaching(incoming.ruleSet) }
+        // Local identity wins even if a rule has moved between groups since export.
+        let existing = Set(rules.map(\.id) + rules.resolvedRules.map(\.id))
+        var combined = rules
+        for row in incoming.rules where !row.supportsQuickBlock {
+            if row.isGroup {
+                let missing = row.members.filter { !existing.contains($0.id) }
+                if let i = combined.firstIndex(where: { $0.id == row.id && $0.isGroup }) {
+                    combined[i].members += missing
+                } else if !existing.contains(row.id) {
+                    var group = row
+                    group.members = missing
+                    combined.append(group)
+                }
+            } else if !existing.contains(row.id) {
+                combined.append(row)
+            }
+        }
+        return combined == rules ? value : try value.replacingRules(combined)
     }
 }

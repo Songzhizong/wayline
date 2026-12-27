@@ -31,7 +31,7 @@ struct DistributionSummary: View {
             Spacer(minLength: 0)
             Button(action: openRules) {
                 HStack {
-                    Text("个人规则")
+                    Text("分流规则")
                     Spacer(minLength: 0)
                     Text(model.ruleStatus).foregroundStyle(theme.colors.accent)
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(theme.colors.accent)
@@ -92,7 +92,7 @@ struct DistributionSummary: View {
             }.minimumScaleFactor(0.8).frame(minHeight: 20)
             Divider()
             HStack {
-                Text("个人规则命中", tableName: "Overview")
+                Text("分流规则命中", tableName: "Overview")
                 Spacer(minLength: 0)
                 Text("\(counts.personal) 次 · \(counts.hitRate)%", tableName: "Overview").monospacedDigit()
             }.foregroundStyle(theme.colors.muted).frame(minHeight: 20)

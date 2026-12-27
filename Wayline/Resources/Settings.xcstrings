@@ -1,6 +1,108 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "备份缺少部分服务数据。使用本机数据补齐时，匹配范围可能变化。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some service data is missing from the backup. Using local data may change which destinations match."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份缺少部分服务数据。使用本机数据补齐时，匹配范围可能变化。"
+          }
+        }
+      }
+    },
+    "合并优先使用本机服务库，导入规则的匹配范围可能变化。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merging uses local service data first. Imported rules may match different destinations."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并优先使用本机服务库，导入规则的匹配范围可能变化。"
+          }
+        }
+      }
+    },
+    "拦截名单有差异。合并将保留本机名单和开关，不导入备份名单。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The blocklists differ. Merging keeps the local list and its enabled state, skipping the backup list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截名单有差异。合并将保留本机名单和开关，不导入备份名单。"
+          }
+        }
+      }
+    },
+    "合并个人代理、代理链、策略组和分流规则，同 ID 保留本机项目。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge personal proxies, chains, policy groups and routing rules. Keep local items with matching IDs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并个人代理、代理链、策略组和分流规则，同 ID 保留本机项目。"
+          }
+        }
+      }
+    },
+    "将替换本机的个人代理、代理链、策略组和分流规则。备份未包含拦截名单时，将恢复为启用的空名单。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This replaces all local personal proxies, chains, policy groups and routing rules. If the backup has no blocklist, the list will be cleared and enabled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将替换本机的个人代理、代理链、策略组和分流规则。备份未包含拦截名单时，将恢复为启用的空名单。"
+          }
+        }
+      }
+    },
+    "以下规则缺少服务数据，已保留服务引用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service data is missing for these rules. Their service references are preserved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以下规则缺少服务数据，已保留服务引用。"
+          }
+        }
+      }
+    },
     "断网时保留已开启的系统代理和 TUN 开关。网络恢复后自动重试，手动关闭可取消。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -457,19 +559,19 @@
         }
       }
     },
-    "%lld 条代理链、%lld 个策略组、%lld 条个人规则" : {
+    "%lld 条代理链、%lld 个策略组、%lld 条分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chains: %lld · Groups: %lld · Personal rules: %lld"
+            "value" : "Chains: %lld · Groups: %lld · Routing rules: %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 条代理链、%lld 个策略组、%lld 条个人规则"
+            "value" : "%lld 条代理链、%lld 个策略组、%lld 条分流规则"
           }
         }
       }
@@ -539,36 +641,36 @@
         }
       }
     },
-    "**TUN**　进入 TUN 后，先匹配个人规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。" : {
+    "**TUN**　进入 TUN 后，先匹配分流规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**TUN** Personal rules apply first. Of the remaining connections, those on this list go directly to their destination (DIRECT). All others follow the default proxy mode."
+            "value" : "**TUN** Routing rules apply first. Of the remaining connections, those on this list go directly to their destination (DIRECT). All others follow the default proxy mode."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**TUN**　进入 TUN 后，先匹配个人规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。"
+            "value" : "**TUN**　进入 TUN 后，先匹配分流规则。若未命中，下方匹配的目标由内核直连（DIRECT），其余按默认代理模式处理。"
           }
         }
       }
     },
-    "**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行个人规则。" : {
+    "**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行分流规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**System Proxy** Matching connections follow the macOS route. Personal rules apply only if the connection reaches Wayline another way."
+            "value" : "**System Proxy** Matching connections follow the macOS route. Routing rules apply only if the connection reaches Wayline another way."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行个人规则。"
+            "value" : "**系统代理**　匹配的连接沿用 macOS 原有路径。若未从其他入口进入 Wayline，就不会执行分流规则。"
           }
         }
       }
@@ -4732,23 +4834,7 @@
         }
       }
     },
-    "将替换本机的个人代理、代理链、个人策略组和个人规则。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The personal proxy, proxy chain, personal proxy group and personal rules of the machine will be replaced."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将替换本机的个人代理、代理链、个人策略组和个人规则。"
-          }
-        }
-      }
-    },
+
     "将永久删除订阅、个人代理、认证、规则、设置、应用内日志和更新备份。外部导出的文件保持不变。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6615,19 +6701,19 @@
         }
       }
     },
-    "指定进入 TUN 的范围。进入后先匹配个人规则。" : {
+    "指定进入 TUN 的范围。进入后先匹配分流规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Specify the range to enter TUN. After entering, match the personal rules first."
+            "value" : "Specify the range to enter TUN. After entering, match the routing rules first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指定进入 TUN 的范围。进入后先匹配个人规则。"
+            "value" : "指定进入 TUN 的范围。进入后先匹配分流规则。"
           }
         }
       }
@@ -6649,19 +6735,19 @@
         }
       }
     },
-    "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行个人规则。" : {
+    "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行分流规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The excluded network segment does not enter TUN, and the original path (such as OpenVPN) is used. If you do not enter Wayline from other entrances, your personal rules will not be enforced."
+            "value" : "The excluded network segment does not enter TUN, and the original path (such as OpenVPN) is used. If you do not enter Wayline from other entrances, your routing rules will not be enforced."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行个人规则。"
+            "value" : "排除的网段不进入 TUN，沿用原有路径（如 OpenVPN）。若未从其他入口进入 Wayline，就不会执行分流规则。"
           }
         }
       }
@@ -9718,19 +9804,19 @@
         }
       }
     },
-    "用作系统代理例外和 TUN 个人规则之后的直连偏好。" : {
+    "用作系统代理例外和 TUN 分流规则之后的直连偏好。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use it as a direct connection preference after system proxy exception and TUN personal rules."
+            "value" : "Use it as a direct connection preference after system proxy exception and TUN routing rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用作系统代理例外和 TUN 个人规则之后的直连偏好。"
+            "value" : "用作系统代理例外和 TUN 分流规则之后的直连偏好。"
           }
         }
       }
@@ -10448,19 +10534,19 @@
         }
       }
     },
-    "系统代理用作例外，TUN 在个人规则之后按列表直连。完成后请在网络接管页面保存。" : {
+    "系统代理用作例外，TUN 在分流规则之后按列表直连。完成后请在网络接管页面保存。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The system proxy is used as an exception, and TUN is directly connected to the list after the personal rules. After completion, please save it on the network takeover page."
+            "value" : "The system proxy is used as an exception, and TUN is directly connected to the list after the routing rules. After completion, please save it on the network takeover page."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统代理用作例外，TUN 在个人规则之后按列表直连。完成后请在网络接管页面保存。"
+            "value" : "系统代理用作例外，TUN 在分流规则之后按列表直连。完成后请在网络接管页面保存。"
           }
         }
       }
@@ -11041,7 +11127,7 @@
         }
       }
     },
-    "订阅、本地配置、个人代理、代理链、策略组和个人规则" : {
+    "订阅、本地配置、个人代理、代理链、策略组和分流规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11053,7 +11139,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "订阅、本地配置、个人代理、代理链、策略组和个人规则"
+            "value" : "订阅、本地配置、个人代理、代理链、策略组和分流规则"
           }
         }
       }
@@ -12754,19 +12840,19 @@
         }
       }
     },
-    "默认保留订阅、个人规则、代理凭据和设置，重新安装后可以继续使用。" : {
+    "默认保留订阅、分流规则、代理凭据和设置，重新安装后可以继续使用。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "By default, subscriptions, personal rules, proxy credentials and settings are retained, and can continue to be used after reinstallation."
+            "value" : "By default, subscriptions, routing rules, proxy credentials and settings are retained, and can continue to be used after reinstallation."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "默认保留订阅、个人规则、代理凭据和设置，重新安装后可以继续使用。"
+            "value" : "默认保留订阅、分流规则、代理凭据和设置，重新安装后可以继续使用。"
           }
         }
       }
@@ -13026,24 +13112,24 @@
         }
       }
     },
-    "个人规则「%@」需要进程查找。" : {
+    "分流规则「%@」需要进程查找。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The personal rule “%@” requires process lookup."
+            "value" : "The routing rule “%@” requires process lookup."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人规则「%@」需要进程查找。"
+            "value" : "分流规则「%@」需要进程查找。"
           }
         }
       }
     },
-    "当前配置的分流规则需要进程查找。" : {
+    "当前配置中的规则需要进程查找。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -13055,7 +13141,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前配置的分流规则需要进程查找。"
+            "value" : "当前配置中的规则需要进程查找。"
           }
         }
       }

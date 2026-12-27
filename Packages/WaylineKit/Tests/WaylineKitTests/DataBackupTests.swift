@@ -171,6 +171,74 @@ import Yams
     }
 }
 
+@Test @MainActor func legacyEncryptedRestoreSeparatesPersonalDataFromSources() throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let input = root.appending(path: "input")
+    let output = root.appending(path: "output")
+    func sources(_ base: URL) -> SubscriptionFiles {
+        SubscriptionFiles(data: base.appending(path: "Data"), subscriptions: base.appending(path: "Subscriptions"))
+    }
+    let shared = Subscription(name: "示例订阅 A", host: "example.org")
+    var missing = Subscription(name: "示例订阅 B", host: "example.org")
+    missing.automatic = true
+    for item in [shared, missing] {
+        try sources(input).register(item.id, url: URL(string: "https://example.org/backup")!)
+    }
+    try sources(input).save([shared, missing])
+    var rule = PersonalRule()
+    rule.name = "示例规则"
+    rule.addresses = ["login.example.org"]
+    rule.exit = .reject
+    var original = try PersonalLibrary().replacingRules([rule])
+    original.revision = original.ruleSet.revision // Early backups had no separate rule revision.
+    _ = try PersonalFiles(directory: input.appending(path: "Data")).save(original, expected: nil)
+    let snapshot = try MaintenanceFiles(root: input).snapshot(AppSettings(), state: nil, login: nil, includeSources: true)
+    let password = UUID().uuidString
+    let archive = try SettingsArchive.readBackup(snapshot.encrypted(password: password), password: password)
+    try #require(archive.format == nil && archive.containsPersonal)
+
+    var local = shared
+    local.name = "示例订阅 C"
+    let extra = Subscription(name: "示例订阅 D", host: "example.org")
+    let address = URL(string: "https://example.org/local")!
+    let repo = sources(output)
+    for item in [local, extra] { try repo.register(item.id, url: address) }
+    try repo.save([local, extra])
+    var edited = rule
+    edited.addresses = ["*.example.org"]
+    var list = PersonalRule.blocklist(named: "示例名单")
+    list.addresses = ["blocked.example.org"]
+    var library = try PersonalLibrary().replacingRules([list, edited])
+    library.servers = [.init(yaml: "{name: Example, type: socks5, server: example.org, port: 1080}")]
+    let files = PersonalFiles(directory: output.appending(path: "Data"))
+    let before = try files.save(library, expected: nil)
+    let destination = MaintenanceFiles(root: output)
+    let store = SettingsStore(repository: SettingsFiles(directory: output))
+
+    let conflict = output.appending(path: "settings.json")
+    try Data("invalid".utf8).write(to: conflict)
+    #expect(throws: (any Error).self) { try destination.restore(archive, store: store, mode: .replace) }
+    #expect(try files.load().1 == before)
+    #expect(try repo.load() == [local, extra])
+    try FileManager.default.removeItem(at: conflict)
+
+    #expect(try destination.restore(archive, store: store, mode: .replace) == 1)
+    let restored = try files.load().0
+    #expect(restored.rules == [rule])
+    #expect(restored.servers.isEmpty)
+    #expect(restored.ruleSet.revision == original.revision)
+    missing.automatic = false
+    #expect(try repo.load() == [local, extra, missing])
+    #expect(try repo.address(shared.id) == address)
+
+    _ = try files.save(library, expected: files.load().1)
+    #expect(try destination.restore(archive, store: store, mode: .merge) == 0)
+    let merged = try files.load().0
+    #expect(merged.rules.last == edited && merged.rules.first?.addresses == list.addresses)
+    #expect(merged.endpoints == library.endpoints)
+}
+
 @Test @MainActor func portableBackupScopesAndRollback() async throws {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -165,7 +165,7 @@ struct RemovalDialog: View {
         }) {
             Toggle(String(localized: "同时删除这台 Mac 上的 Wayline 个人数据", table: "Settings"), isOn: $erase).waylineCheckbox()
             Text(erase ? String(localized: "将永久删除订阅、个人代理、认证、规则、设置、应用内日志和更新备份。外部导出的文件保持不变。", table: "Settings")
-                 : String(localized: "默认保留订阅、个人规则、代理凭据和设置，重新安装后可以继续使用。", table: "Settings"))
+                 : String(localized: "默认保留订阅、分流规则、代理凭据和设置，重新安装后可以继续使用。", table: "Settings"))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: installation.removed) { _, removed in if removed { dismiss() } }

@@ -2675,13 +2675,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After creating the profile, you can add nodes, proxy groups, and routing rules."
+            "value" : "After creating the profile, you can add nodes, proxy groups, and configuration rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建后可以直接添加节点、策略组和分流规则。"
+            "value" : "创建后可以直接添加节点、策略组和配置规则。"
           }
         }
       }
@@ -4678,19 +4678,19 @@
         }
       }
     },
-    "分流规则" : {
+    "配置规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shuff rules"
+            "value" : "Configuration Rules"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分流规则"
+            "value" : "配置规则"
           }
         }
       }
@@ -11495,19 +11495,19 @@
         }
       }
     },
-    "第 %lld 条个人规则的出口或条件失效，请前往「个人规则」检查。" : {
+    "第 %lld 条分流规则的出口或条件失效，请前往「分流规则」检查。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rule %lld has an invalid outbound or condition. Check it in Personal Rules."
+            "value" : "Rule %lld has an invalid outbound or condition. Check it in Routing Rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %lld 条个人规则的出口或条件失效，请前往「个人规则」检查。"
+            "value" : "第 %lld 条分流规则的出口或条件失效，请前往「分流规则」检查。"
           }
         }
       }
