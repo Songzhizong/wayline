@@ -65,6 +65,32 @@
 
 可以用一个问题检验接口。**只给几条样例数据和空回调，能否独立展示这个组件？** 如果需要先启动整套应用会话，检查能否把数据获取与动作处理留给外层。
 
+### 滚动区域布局
+
+遵循[滚动与边距](wayline-ui.md#滚动与边距)。先让视口占满所在容器的可用宽度，再给正文和固定控件分别加水平留白。
+
+```swift
+// 错误，父级留白让滚动条跟着正文一起内缩。
+VStack {
+    header
+    WaylineScrollView { rows }
+}.padding(.horizontal, m.section)
+
+// 推荐，标题和正文对齐，滚动条贴弹窗边缘。
+VStack {
+    header.padding(.horizontal, m.section)
+    WaylineScrollView { rows.padding(.horizontal, m.section) }
+}
+
+// 卡片已统一提供水平留白，视口延伸到卡片边缘，正文仍与标题对齐。
+WaylineCard(height: .fill) {
+    header
+    WaylineScrollView(parentInset: m.cardInset) { rows }
+}
+```
+
+`parentInset` 只传入父容器已经施加的单侧水平留白。原生列表的 `waylineNativeList(parentInset:)` 与行内容的 `waylineScrollContent(parentInset:)` 传入同一个值，让视口贴边并保持行内文字和按钮的位置。父级已贴边时保留默认值。避免重复添加正文留白、在页面猜测滚动条宽度或隐藏滚动条来遮掩偏移。
+
 ## 如何升级和验收
 
 按[分级验证](../AGENTS.md#分级验证)选择以下范围。第 4 至 15 项按组件类别查阅，列出的多场景检查和专项脚本用于对应基础实现的回归。
@@ -76,19 +102,21 @@
 1. **确定影响范围。** 修改共享实现前搜索相关调用点、样式别名和预览。局部需求保留其他场景的默认行为。
 2. **维护单一实现。** 新能力尽量给出保持原行为的默认值。若接口必须变化，同步迁移受影响的调用点。避免长期并存 `V2`、`New` 或页面专用副本。全局规则改变时同步更新[界面规范](wayline-ui.md)。
 3. **核验可用性。** 使用[隔离样例](../Wayline/PreviewContent/MainWindowPreview.swift)或本地状态覆盖关键差异，不读取用户配置。共享实现只有一个调用点时用不同内容或尺寸补验。
-4. **核验公共顶栏。** 改动[页面顶栏](wayline-ui.md#页面顶栏)、窗口工具栏样式或顶栏控件时，在 1180 pt 和 900 pt 窗宽下逐页切换概览、代理、连接、日志、配置、个人规则、DNS 和设置。标题距侧栏分隔线、右侧操作外缘距窗口右边缘均为 16 pt。用 `-MockSubscriptionCount 1 -OpenDNS` 直接打开宽窗口，缩窄再拉宽，确认标题始终对齐正文卡片，点击最右侧「查询记录」可切换分页。实测窗口顶边到正文分隔线上缘均为 **52 pt**。普通窗口可用 `window.frame.height - window.contentLayoutRect.height` 核对。检查 34 pt 高的控件上下各留约 9 pt，切页和缩放时分隔线不跳动，标题和主要控件不被裁切或挤入溢出菜单。确认顶栏没有启停或接管状态，异常提示在分隔线下方显示，恢复后消失。
+4. **核验公共顶栏。** 改动[页面顶栏](wayline-ui.md#页面顶栏)、窗口工具栏样式或顶栏控件时，在 1180 pt 和 900 pt 窗宽下逐页切换概览、代理、连接、日志、配置、个人规则、DNS 和设置。标题距侧栏分隔线、右侧操作外缘距窗口右边缘均为 16 pt。用 `-MockSubscriptionCount 1 -OpenDNS` 直接打开宽窗口，缩窄再拉宽，确认标题始终对齐正文卡片，点击最右侧「查询记录」可切换分页。实测窗口顶边到正文分隔线上缘均为 **52 pt**。普通窗口可用 `window.frame.height - window.contentLayoutRect.height` 核对。检查 28 pt 高的按钮上下各留约 12 pt，切页和缩放时分隔线不跳动，标题和主要控件不被裁切或挤入溢出菜单。确认顶栏没有启停或接管状态，异常提示在分隔线下方显示，恢复后消失。
 5. **核验下拉选择。** 按[下拉选择验收](wayline-ui.md#下拉选择)分别检查收起与展开状态。至少覆盖顶栏配置切换、设置单选和一个可搜索浮层。普通单选只需点开一次，第一层须直接展示候选项。验证当前值勾选、切换回显、取消不写入及窄窗口的可达性。
 6. **核验按钮。** 按[按钮验收](wayline-ui.md#按钮)检查五种样式和三档尺寸。至少覆盖顶栏添加、正文测速、列表图标、设置保存与弹窗确认。对照检查不可重复提交和可取消的操作，确认普通按钮的替换没有影响专用控件、菜单层级及快捷键。
 7. **核验普通输入。** 按[普通输入框验收](wayline-ui.md#普通输入框)检查标准与紧凑两档。覆盖设置端口与步进器、规则名称与端口表达式、可显隐密文、始终遮罩的密码及自适应多行字段。确认输入、校验和提交时机不变，特殊输入保留原操作。
-8. **核验设置与表单。** 按[分组、设置行与字段规范](wayline-ui.md#设置分组设置行与表单字段)检查设置页、配置详情和编辑弹窗。对照普通开关、含说明的下拉框、端口复合控件和并排字段。确认 50 / 64 pt 为最小行高，长文可增高，连续行不叠加组间距。检查缩放重排、焦点、搜索定位、展开与禁用、错误恢复、密码保护、草稿及即时保存语义。
+8. **核验设置与表单。** 按[分组、设置行与字段规范](wayline-ui.md#设置分组设置行与表单字段)检查设置页、配置详情和编辑弹窗。对照普通开关、含说明的下拉框、端口复合控件和并排字段。确认 44 / 56 pt 为最小行高，长文可增高，连续行不叠加组间距。检查缩放重排、焦点、搜索定位、展开与禁用、错误恢复、密码保护、草稿及即时保存语义。
 9. **核验公共弹窗。** 按[弹窗验收](wayline-ui.md#弹窗验收)实际挂载 Sheet，检查四档普通尺寸和自适应工作区。覆盖展开与收起、长错误滚动、底部操作可达性、Esc、回车、⌘S、危险操作和重复提交。核对专用布局与业务状态，确认未改变确认范围、写入时机和取消路径。
 10. **核验列表与表格。** 按[列表与表格验收](wayline-ui.md#列表与表格验收)检查信息密度、列对齐、固定表头、末行分隔、状态反馈和空结果恢复。验证滚动、键盘与行内操作互不干扰。连接与日志必须保留原生表格，使用隔离大样本检查多选、增量刷新和惰性加载。
 11. **核验卡片。** 按[卡片验收](wayline-ui.md#卡片验收)对照概览等高与设置、DNS 内容自适应两种布局。检查标题操作、选中和键盘焦点、实际生效标记、内嵌按钮、材质回退与惰性滚动。列表容器和紧凑节点只复用表面，不重复包裹。
 12. **核验状态标签与徽章。** 按[状态标签与徽章验收](wayline-ui.md#状态标签与徽章验收)检查实际业务状态、同一状态的跨页面一致性、类别和计数、选中对比度、辅助功能与大样本滚动。保留交互控件及原生表格的专有反馈。
-13. **核验空状态与反馈。** 按[空状态与反馈验收](wayline-ui.md#空状态与反馈验收)核对不同数据状态、失败恢复、长提示重排、键盘和辅助功能。首次读取与刷新分别检查，避免重复反馈、旧请求覆盖、选择丢失和整页阻塞。
+13. **核验空状态与反馈。** 按[空状态与反馈验收](wayline-ui.md#空状态与反馈验收)核对不同数据状态、失败恢复、长提示重排、键盘和辅助功能。首次读取与刷新分别检查，避免重复反馈、旧请求覆盖、选择丢失和整页阻塞。涉及[分栏高度](wayline-ui.md#滚动与边距)时，运行 `./Scripts/test-menu-session.sh --server-checks`，在中英文主窗口验证长提示和多条提示不会把分栏撑出窗口。
 14. **核验开关与复选框。** 按[开关与复选框验收](wayline-ui.md#开关与复选框验收)检查状态、选择、组合布局和提交时机。运行 `./Scripts/test-menu-session.sh` 检查尺寸与换行，可设置 `WAYLINE_TOGGLE_PREVIEW` 为仓库外已有目录输出深浅窗口截图。
 15. **核验组合控件。** 对照[组合控件验收](wayline-ui.md#组合控件验收)。运行 `./Scripts/test-menu-session.sh` 检查分页、数值边界、隔离剪贴板、重排、折叠及浮层限高。将 `WAYLINE_COMPONENT_PREVIEW` 指向仓库外的已有目录可输出深浅窗口。
 16. **完成交付。** 按[界面验收流程](../.agents/skills/wayline-ui/SKILL.md#在实际界面验收)报告检查结果。新增、移动或移除共享入口时更新下表，纯内部改动无需登记。
+
+共享滚动实现变更按[滚动区域验收](acceptance.md#滚动区域验收)验证页面、弹窗和局部容器。
 
 ## 常用入口
 
@@ -107,17 +135,18 @@
 | 空状态 | [WaylineEmptyState](../Wayline/DesignSystem/Feedback/WaylineEmptyState.swift) | 完整、标准和紧凑布局，支持清除搜索、还原筛选及业务操作。见[反馈规范](wayline-ui.md#空状态加载与错误提示) |
 | 加载状态 | [WaylineLoadingState](../Wayline/DesignSystem/Feedback/WaylineLoadingState.swift) | 内容、局部和行内加载。可选延迟显示，按钮仍使用 `.waylineLoading()` |
 | 错误状态 | [WaylineErrorState](../Wayline/DesignSystem/Feedback/WaylineErrorState.swift) | 无法展示内容时说明原因，页面提供重试和设置入口 |
+| 浮动通知和校验气泡 | [WaylineFeedbackLayer](../Wayline/DesignSystem/Feedback/WaylineFeedbackLayer.swift) | 主窗口详情栏和弹窗分别挂载 `.waylineFeedbackLayer()`。通过环境中的 `waylineNotify` 提交短时结果。校验信息由字段的 `issue` 驱动，浮层跟随字段定位 |
 | 提示条与行内提示 | [WaylineNotice](../Wayline/DesignSystem/Feedback/WaylineNotice.swift) | 信息、成功、警告、错误。可选标题、操作和关闭。页面与弹窗共用 |
 | 普通输入 | [WaylineTextField](../Wayline/DesignSystem/Controls/WaylineTextField.swift)、[WaylineField](../Wayline/DesignSystem/Controls/WaylineField.swift) | 普通文本、数字、密文与自适应多行输入使用前者。搜索、组合输入等专用控件可复用后者的外框。见[普通输入框验收](wayline-ui.md#普通输入框) |
 | 品牌图 | [WaylineControls](../Wayline/DesignSystem/WaylineControls.swift) | WaylineBrandLogo 显示应用标识 |
 | 设置分组 | [WaylineSettingsSection](../Wayline/DesignSystem/Containers/WaylineSettingsSection.swift) | 统一卡片、标题、可选操作和标题分隔线。业务决定行间分隔和展开状态 |
 | 设置行 | [WaylineSettingsRow](../Wayline/DesignSystem/Containers/WaylineSettingsRow.swift) | 标题、可选说明与图标、可重排的右侧控件。设置定位、校验和写入时机由调用方维护 |
-| 表单字段 | [WaylineFormField](../Wayline/DesignSystem/Containers/WaylineFormField.swift) | 上下或行内排布，统一标签、说明和错误。控件保留自身绑定、焦点与键盘行为 |
+| 表单字段 | [WaylineFormField](../Wayline/DesignSystem/Containers/WaylineFormField.swift) | 上下或行内排布，统一标签和说明。字段错误交给输入控件。控件保留自身绑定、焦点与键盘行为 |
 | 页面顶栏 | [WaylinePageHeader](../Wayline/DesignSystem/Containers/WaylinePageHeader.swift) | 在原生工具栏组合页面标题和页面操作。标题组合及自带底色的操作在单个 `ToolbarItem` 上使用 `waylineIndependentToolbarItem()`，仅在 macOS 26 及以上隐藏共享背景。纯图标组保留默认行为。[MainWindow](../Wayline/Navigation/MainWindow.swift) 统一绘制分隔线并在下方展示异常提示 |
 | 配置选择 | [ConfigurationMenu](../Wayline/SharedUI/Sources/ConfigurationMenu.swift) | 区分切换当前配置和仅浏览配置的绑定 |
 | 展开与折叠 | [WaylineDisclosure](../Wayline/DesignSystem/Containers/WaylineDisclosure.swift) | 表单标题用 WaylineDisclosure，已有 DisclosureGroup 应用 WaylineDisclosureStyle。列表用 WaylineDisclosureHeader，专用表格可复用 WaylineDisclosureArrow |
 | 数字与步进器 | [WaylineNumberField](../Wayline/DesignSystem/Controls/WaylineNumberField.swift) | 绑定字符串草稿，传入范围、单位和步长。正整数草稿可用 waylineDigits，直接写入的设置用 WaylineCommittedNumber |
-| 复制 | [WaylineCopyButton](../Wayline/DesignSystem/Controls/WaylineCopyButton.swift) | 通过闭包按需提供允许复制的内容，沿用按钮样式。原生菜单和异步批量操作只调用 WaylineClipboard.write |
+| 复制 | [WaylineCopyButton](../Wayline/DesignSystem/Controls/WaylineCopyButton.swift) | 通过闭包按需提供允许复制的内容，沿用按钮样式。窗口内的菜单和批量操作调用 `waylineNotify.copy`，独立系统菜单保留 `WaylineClipboard.write` |
 | 只读详情 | [WaylineInfoRow](../Wayline/DesignSystem/Containers/WaylineInfoRow.swift) | 传入安全显示值或内容闭包，需要固定标签列时指定 column |
 | 说明浮层 | [WaylineHelpPopover](../Wayline/DesignSystem/Containers/WaylineHelpPopover.swift) | 放入系统 popover 内，提供标题、可选宽度和说明，保留业务选择与确认流程 |
 | 分页 | [WaylinePagination](../Wayline/DesignSystem/Controls/WaylinePagination.swift) | 已知总数传入 WaylinePageRange 和换页回调。历史模式传入页码与可选新旧方向动作 |
@@ -128,6 +157,7 @@
 | 组合菜单 | [WaylineFilterMenu](../Wayline/DesignSystem/Controls/WaylineFilterMenu.swift)、[WaylinePickerMenu](../Wayline/DesignSystem/Controls/WaylinePicker.swift) | 前者接收标题与菜单内容，后者可组合图标和状态。单选列表在菜单内使用 `.pickerStyle(.inline).labelsHidden()`。独立条件才分级 |
 | 可搜索选择 | [WaylineSearchPicker](../Wayline/DesignSystem/Controls/WaylineSearchPicker.swift) | 支持分组、过滤、清空、选中标记与遮罩。可用 `itemLabel` 定制可见选项和当前值，遮罩与空项走原有文字。专用浮层复用 `WaylinePickerLabel` 和 `WaylinePickerButtonStyle`，保留各自提交时机 |
 | 卡片 | [WaylineCard](../Wayline/DesignSystem/Containers/WaylineCard.swift) | 默认高度跟随内容，父级控制等高时传 `height: .fill`。支持选中和键盘焦点的独立呈现 |
+| 分组图标 | [WaylineSectionIcon、WaylineSectionTile](../Wayline/DesignSystem/Foundations/WaylineSymbolTile.swift) | 分组标题和资源入口使用 22 pt 多彩浅色底板。优先复用[共用图标](../Wayline/SharedUI/SectionIcons.swift)，操作和状态图标保留各自的样式 |
 | 卡片标题 | [WaylineCardHeader、WaylineCardTitle](../Wayline/DesignSystem/Containers/WaylineCardHeader.swift) | 标题可附图标、状态、操作及分隔线。特殊身份布局可单独复用标题 |
 | 卡片表面 | [waylineCardSurface](../Wayline/DesignSystem/Containers/WaylineCardSurface.swift) | 标准、紧凑、列表与弹窗列表共享材质、描边和交互反馈。业务持有选择、焦点和点击行为 |
 | 普通弹窗 | [FrostDialog](../Wayline/DesignSystem/Dialogs/FrostDialog.swift)、[DialogHeader](../Wayline/DesignSystem/Dialogs/DialogHeader.swift) | 统一标题、图标、来源、帮助与取消。业务提供内容、校验和提交回调。可通过 `headerAccessory` 在帮助前插入控件，通过 `leadingAction` 在底部操作行左侧放置预览等辅助操作。文件选择、短提示与简单确认使用原生面板或 Alert |
@@ -135,7 +165,7 @@
 | 弹窗操作 | [DialogFooter、DialogActions](../Wayline/DesignSystem/Dialogs/DialogFooter.swift) | 共用错误区、按钮、禁用状态与快捷键。额外操作用 accessory，保留多行换行和业务取消逻辑 |
 | 弹窗分组 | [DialogSection](../Wayline/DesignSystem/Dialogs/DialogSection.swift) | 使用统一的组内边距、边框和字段间距，底栏错误使用公共提示条 |
 | 表单与选择 | [DialogFields](../Wayline/DesignSystem/Dialogs/DialogFields.swift) | `DialogField` 和 `DialogPicker` 通过 WaylineFormField 组合输入框与单选框。保留密文遮罩与多行编辑行为 |
-| 搜索 | [WaylineSearchField](../Wayline/DesignSystem/Controls/WaylineSearchField.swift) | 页面、顶栏、弹窗与选择器统一使用。默认标准尺寸，顶栏用 `.compact`。可用 `label` 保留上方标题、`autofocus` 在打开时聚焦、`endSearch` 结束可收起的搜索。见[搜索框验收](wayline-ui.md#搜索框) |
+| 搜索 | [WaylineSearchField](../Wayline/DesignSystem/Controls/WaylineSearchField.swift) | 页面、顶栏、弹窗与选择器统一使用。默认标准尺寸，顶栏用 `.compact`。可用 `label` 保留上方标题、`autofocus` 在打开时聚焦。见[搜索框验收](wayline-ui.md#搜索框) |
 | 标签切换与分段单选 | [WaylineSegments](../Wayline/DesignSystem/Controls/WaylineSegments.swift) | 所有横向单选分段统一使用此组件。并排列表内的次级筛选可用 `subdued: true` 省略底槽和分隔线。主分段和次级筛选共用中性选中滑块。文字传入 `label`，图标、摘要、计数可通过 `@ViewBuilder` 组合，仍需提供可朗读的标签。见[标签切换](wayline-ui.md#标签切换) |
 | 已加载出口 | [OutletPicker](../Wayline/SharedUI/Routing/OutletPicker.swift) | 服务检测、DNS 查询共用菜单与当前值，按出口 ID 读取地区 |
 | 节点与延迟 | [MemberIdentity、MemberLabel](../Wayline/SharedUI/Network/MemberIdentity.swift)、[MemberDelay](../Wayline/SharedUI/Network/MemberDelay.swift) | 在[功能层](../Wayline/Features/Nodes/MemberPresentation.swift)解析地区和测速状态。菜单与紧凑行沿用同一名称和地区。组内快捷切换用 `displayMembers`，排序只作用于展示 |

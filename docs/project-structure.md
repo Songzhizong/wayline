@@ -19,9 +19,9 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Features/DNS | [DNS 管理](dns.md)的五个分页、诊断与编辑弹窗。DNSModel 协调 DNSFiles、DNSProcess 和系统服务租约。独立保护使用 WaylineCore 的 `dns` 子命令，TUN 通过私有 Controller 读取和管理主内核内的会话 DNS。 |
 | Wayline/Features/Settings | [设置中心](settings-center.md)的七个页面和设置项搜索定位。AppSession 持有本地代理、网络接管和内核编辑器。CaptureEditor 统一校验和保存共用绕过、系统代理与 TUN 参数。AppEnvironment 注入 SettingsFiles |
 | Wayline/Features/Subscriptions | 配置卡片、最近更新、资源列表与右侧详情、默认节点来源与成员编辑器、空状态、订阅表单、本地文件导入与 YAML 编辑器。SubscriptionStore 负责浏览、编辑、更新调度与汇总记录，ConfigurationLinks 保存关联，ConfigurationCatalog 提供资源计数和静态预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
-| Wayline/Features/Proxies | 代理页配置切换、策略组分栏、收藏排序及窄窗口选择 |
+| Wayline/Features/Proxies | 代理页配置切换、策略组分栏及窄窗口选择 |
 | Wayline/Features/Rules | 个人规则导航、条件详情、Frost 编辑弹窗与出口选择。PersonalRuleModel 管理规则保存、出口检查与后台覆盖分析，PersonalModel 协调个人资源和规则的一致快照，WaylineDomain 的 PersonalRule 定义匹配条件，WaylineApplication 的 RulePlan 描述个人规则与默认分流 |
-| Wayline/Features/Nodes | 当前组成员网格与列表、筛选、详情、[节点延迟测速](local-runtime.md#节点延迟测速)和原节点收藏。正式运行通过 Mihomo 测速，隔离预览使用模拟数据 |
+| Wayline/Features/Nodes | 当前组成员网格与列表、搜索与筛选、最近使用、详情、[节点延迟测速](local-runtime.md#节点延迟测速)和原节点收藏。正式运行通过 Mihomo 测速，隔离预览使用模拟数据 |
 | Wayline/DesignSystem | [主题与界面规范](wayline-ui.md)、窗口磨砂与材质分层、品牌图、按钮、表单、卡片与公共顶栏。Controls 提供[按钮](wayline-ui.md#按钮)、[普通输入框](wayline-ui.md#普通输入框)、[搜索框](wayline-ui.md#搜索框)、分段单选和[下拉选择](wayline-ui.md#下拉选择)，包括组合筛选与可搜索选择。Containers 提供公共顶栏、[卡片容器、标题和表面](wayline-ui.md#卡片)、[列表与表格](wayline-ui.md#列表与表格)和[设置分组、设置行与表单字段](wayline-ui.md#设置分组设置行与表单字段)。Feedback 提供[空状态、加载与错误提示](wayline-ui.md#空状态加载与错误提示)及[状态标签、信息标签、数量徽章和状态圆点](wayline-ui.md#状态标签与徽章)。Dialogs 提供 [Frost 弹窗](wayline-ui.md#frost-弹窗)、自适应布局、标题、底栏与快捷键、提示、分组和表单控件 |
 | Wayline/SharedUI | 跨功能业务展示组件。Network 提供节点标识和延迟徽章，Routing 提供出口选择行，Sources 提供配置选择菜单。见[目录分工](wayline-components.md#目录分工) |
 | Wayline/Resources、PreviewContent | 原生资源目录和 Xcode 预览入口 |
@@ -61,7 +61,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 
 ## 应用装配与数据流
 
-代理页通过 NodesViewModel 调用 NodeService。应用层声明 FavoriteRepository 与 ProxyEngine。JSONFavorites 负责版本化文件和原子写入，MemoryFavorites 只供预览和测试，MockEngine 提供固定延迟。收藏按节点 ID 保存，日常节点由配置静态预览与个人库提供，纯样例预览仍可使用模拟组。筛选随窗口和当前组变化，选择与组收藏由共享会话按配置 ID 保存。跨功能跳转由 Navigation 协调。
+代理页通过 NodesViewModel 调用 NodeService。应用层声明 FavoriteRepository 与 ProxyEngine。JSONFavorites 负责版本化文件和原子写入，MemoryFavorites 只供预览和测试，MockEngine 提供固定延迟。收藏按节点 ID 保存，日常节点由配置静态预览与个人库提供，纯样例预览仍可使用模拟组。筛选随窗口和当前组变化，选择与历史由共享会话按配置和组 ID 保存，个人组跨配置共享。跨功能跳转由 Navigation 协调。
 
 WaylineApplication 中的 ConfigurationComposer 复用 ConfigurationCatalog 的组预览、GlobalRoute 和 RulePlan。ConfigurationRules 按当前配置版本绑定规则位置、目标和规则集，EffectiveConfiguration 分开保存有效成员与依赖。OverviewModel 在后台刷新组合，丢弃过期结果，向主窗口和菜单栏发布诊断。
 

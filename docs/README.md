@@ -41,12 +41,18 @@
 
 [设计稿目录](design/)按[设计稿管理约定](../AGENTS.md#设计稿管理)维护。采纳设计稿不代表功能已上线。
 
-- 概览与菜单栏包括[概览](design/overview.jpg)、[概览单配置](design/overview-single.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
+- 公共控件以[基础组件规范](design/basic-components.jpg)为准，所有协议的服务器表单沿用[添加代理服务器](design/proxy-server-editor.jpg)的层级和布局。
+- [字段校验气泡](design/field-validation.jpg)仅用于输入错误的定位和浮层形式。实际错误外环与气泡用色按[反馈规范](wayline-ui.md#布局与交互)收敛。
+- [主侧边栏图标](design/sidebar-icons.jpg)仅采用 C 方案的彩色圆角底板，选中时保留图标原色。
+- [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
+- [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
+- 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
 - [连接列表详细模式](design/connections.jpg)展示应用名旁的连接数、无常驻底色的分组行和缩进的双行明细。另见[规则操作入口](design/connections-rule-menu.jpg)、[从连接创建规则](design/connections-create-rule.jpg)、[加入已有规则](design/connections-add-to-rule.jpg)和[拦截目标](design/connections-block-target.jpg)。
-- 配置来源包括[顶栏与卡片标题](design/subscriptions-toolbar.jpg)、[单配置卡片](design/subscriptions-single.jpg)、[多配置卡片与最近更新](design/subscriptions.jpg)、[当前配置高亮](design/subscriptions-active.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
-- 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
+- 配置来源包括[顶栏操作](design/subscriptions-toolbar.jpg)、[单配置通栏](design/subscriptions-single.jpg)、[多配置网格与当前配置高亮](design/subscriptions.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
+- 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
+  - [服务器地区图标](design/proxy-server-regions.jpg)仅采用 B 方案的局域网服务器和未知地区地球，减弱阴影。
   - 代理链包括[列表](design/proxy-chains.jpg)、[编辑与中转排序](design/proxy-chain.jpg)、[中转图标叠放](design/proxy-chain-relays.jpg)、[本机图标](design/proxy-chain-local.jpg)（仅采用 C2 白猫）和[测速目标图标](design/proxy-chain-target.jpg)（仅采用 A 品牌图标和 C 彩色速度表）。
-- 个人规则包括[个人规则列表与详情](design/rules-list.jpg)、[规则编辑](design/personal-rule-editor.jpg)和[拦截名单](design/rules-blocklist.jpg)。
+- 个人规则包括[个人规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。
   - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口](design/dns-outlet-picker.jpg)。
