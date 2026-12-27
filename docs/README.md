@@ -7,7 +7,8 @@
 | 需要了解 | 主要文档 | 相关入口 |
 | --- | --- | --- |
 | 产品边界、分流顺序和权限 | [整体架构](architecture.md) | [两层分流](architecture.md#两层分流) |
-| 逐项查看产品想法与待讨论问题 | [特色功能构想](feature-ideas.md) | [六项主要构想](feature-ideas.md#六项主要构想) · [十项日常功能](feature-ideas.md#十项日常功能) |
+| 按优先级查看产品想法与待讨论问题 | [特色功能构想](requirements/README.md) | [SSH 代理与分流](configuration-and-proxies.md#通过-ssh-访问服务) · [P2 日常分流与开发环境](requirements/README.md#p2-日常分流与开发环境) |
+| 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
@@ -27,6 +28,7 @@
 | --- | --- |
 | 如何安装、使用，有什么限制 | 中英文项目 README。避免依赖仓库内部讨论和本机环境 |
 | 项目当前能做什么，还有哪些关键限制 | [项目上下文](project-context.md)保留项目级结论，具体行为在上表对应专题维护 |
+| 新需求解决什么问题、哪些取舍尚未确定 | 在 [docs/requirements/](requirements/README.md) 按专题保存讨论稿，由目录首页索引。与当前实现和开发安排分开记录 |
 | 到哪里改，为什么这样设计 | [工程结构](project-structure.md)记录模块归属，[架构](architecture.md)解释职责边界和关键取舍 |
 | 如何复现和验证 | [开发指南](development.md)记录环境与命令，[验收清单](acceptance.md)记录可重复场景。一次性结果放[研究记录](research/README.md)，注明版本、环境和未覆盖范围 |
 | AI 如何协作 | [全局约定](../AGENTS.md)规定工作边界和默认做法，[项目 Skill](../AGENTS.md#项目-skill-匹配)提供专项判断和操作。检查方式见[规则校验](development.md#规则校验) |

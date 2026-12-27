@@ -118,8 +118,18 @@ public struct AppLogRecord: Sendable {
     func entry(id: Int, link: LogLink?) -> LogEvent {
         switch content {
         case .mihomo(let level, let text):
+            let message: String
+            switch text {
+            case "[TCP] SSH host mismatch":
+                message = String(localized: "SSH 服务器身份不匹配，已停止连接。请重新核实主机公钥。", table: "Logs")
+            case "[TCP] SSH login failed":
+                message = String(localized: "SSH 登录失败。请检查用户名和登录凭据。", table: "Logs")
+            case "[TCP] SSH channel rejected":
+                message = String(localized: "SSH 转发请求被拒绝。请检查转发权限和目标是否可达。", table: "Logs")
+            default: message = text
+            }
             return LogEvent(id: id, date: date, source: .core, level: level, category: category,
-                            message: text, operation: nil, link: nil, detail: nil, session: session, isMihomo: true)
+                            message: message, operation: nil, link: nil, detail: nil, session: session, isMihomo: true)
         case .application(let event):
             let message = Bundle.main.localizedLabel(event.message.description, table: "Logs") + (reason.map { " · " + $0.title } ?? "")
             return LogEvent(id: id, date: date, source: .app, level: event.level, category: event.category,

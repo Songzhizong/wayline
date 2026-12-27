@@ -1,9 +1,10 @@
+import CryptoKit
 import Foundation
 import Darwin
 
 /// Capabilities shared by the source editor and the saved node checks.
 public struct NodeSettings: Sendable {
-    public static let protocols = ["trojan", "ss", "vmess", "vless", "hysteria2", "tuic", "http", "socks5", "anytls"]
+    public static let protocols = ["trojan", "ss", "vmess", "vless", "hysteria2", "tuic", "http", "socks5", "anytls", "ssh"]
     public static let vmessCiphers = ["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"]
     public static let ssCiphers = [
         "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
@@ -40,6 +41,7 @@ public struct NodeSettings: Sendable {
 
     public func defaultPort(tls: Bool) -> String {
         switch type {
+        case "ssh": "22"
         case "ss": "8388"
         case "socks5": "1080"
         case "http" where !tls: "8080"
@@ -101,6 +103,23 @@ public struct NodeSettings: Sendable {
         if type != "hysteria2" || text("ports").isEmpty || !text("port").isEmpty {
             guard let port = Int(text("port")), (1...65535).contains(port) else {
                 throw SourceIssue.invalid(String(localized: "端口必须是 1 至 65535 的整数。", table: "Subscriptions"))
+            }
+        }
+        if type == "ssh" {
+            guard !text("username").isEmpty else {
+                throw SourceIssue.invalid(String(localized: "请填写 SSH 用户名。", table: "Subscriptions"))
+            }
+            let key = fields["private-key"] ?? ""
+            let password = fields["password"] ?? ""
+            guard password.isEmpty != key.isEmpty, !key.isEmpty || (fields["private-key-passphrase"] ?? "").isEmpty else {
+                throw SourceIssue.invalid(String(localized: "请使用密码或私钥其中一种方式登录 SSH。", table: "Subscriptions"))
+            }
+            if !key.isEmpty && !SSHKey.isInline(key) {
+                throw SourceIssue.invalid(String(localized: "请导入或粘贴完整的 SSH 私钥正文，不能使用文件路径。", table: "Subscriptions"))
+            }
+            let keys = text("host-key").split(whereSeparator: \.isNewline)
+            guard !keys.isEmpty, keys.allSatisfy({ SSHKey.fingerprint(String($0)) != nil }) else {
+                throw SourceIssue.invalid(String(localized: "请填写可信的 SSH 服务器公钥，包含密钥类型和公钥正文。", table: "Subscriptions"))
             }
         }
         let token = type == "tuic" && !text("token").isEmpty
@@ -203,5 +222,28 @@ public struct NodeHeader: Codable, Sendable, Identifiable {
         encoder.outputFormatting = .sortedKeys
         guard !rows.isEmpty, let data = try? encoder.encode(rows) else { return "" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+public enum SSHKey {
+    // Mihomo also accepts a file name in this field. Only pass key material.
+    // Decoding and unlocking the key remain the SSH adapter's responsibility.
+    public static func isInline(_ value: String) -> Bool {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let header = text.split(whereSeparator: \.isNewline).first,
+              header.hasPrefix("-----BEGIN "), header.hasSuffix("PRIVATE KEY-----") else { return false }
+        return text.hasSuffix("-----END " + header.dropFirst("-----BEGIN ".count))
+    }
+
+    // OpenSSH fingerprints cover the wire blob, excluding the type label and optional comment.
+    public static func fingerprint(_ line: String) -> String? {
+        let parts = line.split(maxSplits: 2, whereSeparator: \.isWhitespace)
+        guard parts.count >= 2, let blob = Data(base64Encoded: String(parts[1])),
+              blob.count > 4 else { return nil }
+        let size = blob.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        guard size == parts[0].utf8.count, blob.count > size + 4,
+              blob.dropFirst(4).prefix(size).elementsEqual(parts[0].utf8) else { return nil }
+        let digest = Data(SHA256.hash(data: blob)).base64EncodedString()
+        return "SHA256:" + digest.dropLast()
     }
 }

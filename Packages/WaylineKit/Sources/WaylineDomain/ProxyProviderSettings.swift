@@ -5,7 +5,7 @@ public enum ProxyProviderSettings {
     public static let labels = ["http":"HTTP", "file":String(localized: "文件", table: "Subscriptions"), "inline":String(localized: "内联", table: "Subscriptions")]
     public static let ipVersions = ["dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"]
     public static let protocols = NodeSettings.protocols + [
-        "ssr", "snell", "hysteria", "wireguard", "ssh", "mieru", "shadowquic", "sudoku",
+        "ssr", "snell", "hysteria", "wireguard", "mieru", "shadowquic", "sudoku",
         "gost-relay", "direct", "dns", "reject", "rematch", "masque", "trusttunnel", "openvpn",
         "tailscale", "zerotier", "easytier"
     ]

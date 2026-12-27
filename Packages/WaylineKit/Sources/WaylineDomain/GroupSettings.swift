@@ -22,7 +22,7 @@ public enum GroupSettings {
 
     private static let protocols = ["ss":"Shadowsocks", "shadowsocks":"Shadowsocks", "ssr":"ShadowsocksR",
         "vmess":"VMess", "vless":"VLESS", "trojan":"Trojan", "hysteria2":"Hysteria2", "hy2":"Hysteria2",
-        "tuic":"TUIC", "anytls":"AnyTLS", "http":"Http", "socks5":"Socks5"]
+        "tuic":"TUIC", "anytls":"AnyTLS", "http":"Http", "socks5":"Socks5", "ssh":"Ssh"]
 
     public static func exclusions(_ text: String) -> [String] {
         var seen = Set<String>()

@@ -148,6 +148,12 @@ enum ProxyProviderYAML {
             eligible += 1
             let dialer = common ?? item["dialer-proxy"]?.string ?? ""
             if !dialer.isEmpty { dialers.insert(dialer) }
+            // Existing password-only subscriptions predate the SSH editor.
+            // Require a pin on explicit edits without invalidating the whole subscription on read.
+            if !editing, proto == "ssh", item["private-key"] == nil, item["host-key"]?.sequence?.isEmpty != false {
+                warning = warning ?? String(localized: "未配置 SSH 主机公钥。", table: "Subscriptions")
+                continue
+            }
             let settings = NodeSettings(proto)
             if settings.known && !expression && included == true {
                 // Validate the effective node, without mutating the original payload.

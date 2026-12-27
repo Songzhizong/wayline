@@ -1,6 +1,57 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "SSH 服务器身份不匹配，已停止连接。请重新核实主机公钥。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH host identity mismatch. The connection was stopped. Verify the server’s host key."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 服务器身份不匹配，已停止连接。请重新核实主机公钥。"
+          }
+        }
+      }
+    },
+    "SSH 登录失败。请检查用户名和登录凭据。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH login failed. Check the username and credentials."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 登录失败。请检查用户名和登录凭据。"
+          }
+        }
+      }
+    },
+    "SSH 转发请求被拒绝。请检查转发权限和目标是否可达。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH forwarding was rejected. Check forwarding permissions and target reachability."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 转发请求被拒绝。请检查转发权限和目标是否可达。"
+          }
+        }
+      }
+    },
     " 仍显示上次读取的记录。" : {
       "extractionState" : "manual",
       "localizations" : {

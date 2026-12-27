@@ -138,6 +138,14 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     let executable = dir.appendingPathComponent("WaylineCore")
     let digest = Data(SHA256.hash(data: try Data(contentsOf: executable, options: .mappedIfSafe)))
     let checker = CoreChecker(executable: executable, expectedSHA256: digest)
+    var fields = NodeSettings("ssh").defaults
+    fields.merge(["name": "SSH", "server": "ssh.example.org", "username": "example", "host-key": sshHost,
+                  "private-key": P256.Signing.PrivateKey().pemRepresentation]) { _, new in new }
+    let ssh = try PersonalEditor.draft(.nodes, yaml: "", fields: fields)
+    let library = try PersonalEditor.applying(.resource(.fragment(.nodes, nil, ssh.yaml)), to: .init())
+    let input = try compilationInput(library: library, mode: .global, pin: PersonalLibrary.key(library.servers[0].id))
+    let sshCandidate = try MihomoCompiler.compile(input)
+    #expect(try await checker.check(sshCandidate).valid)
     let country = try Data(contentsOf: dir.appending(path: "synthetic.metadb"))
     try await checker.validateCountry(country)
     let regions = try await checker.countries(["1.1.1.1", "203.0.113.3", "2001:db8::1", "10.1.2.3"], data: country)

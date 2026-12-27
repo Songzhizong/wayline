@@ -218,7 +218,7 @@ struct SettingsTransferView: View {
                 Toggle(String(localized: "使用密码加密", table: "Settings"), isOn: $protect).waylineSwitch().labelsHidden()
             }
             if !protect {
-                Label(String(localized: "备份未加密，能打开文件的人可以查看订阅地址和密码。", table: "Settings"),
+                Label(String(localized: "备份未加密，能打开文件的人可以查看其中的订阅地址、密码和私钥。", table: "Settings"),
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(theme.colors.warning).font(theme.fonts.compactBody)
                     .fixedSize(horizontal: false, vertical: true)

@@ -40,6 +40,14 @@
 - 显式引用使用来源 ID 和原始节点名，可指定个人名称。动态成员可以限定到选定配置，仅使用可显示名称且没有前置代理的独立节点。复杂正则的静态判断、外部代理集合成员及真实可用性仍需内核验证。订阅更新后按来源 ID 和节点原名检查引用。固定中转或出口失效会连带停用依赖它的链路预览，手选项丢失后不自动切换至同名节点或直连。通过服务器行的「编辑或更换引用」可显式绑定到新节点，保留个人名称和 ID。显式引用与动态来源命中同一节点时保留显式项。
 - [个人资源存储](../Packages/WaylineKit/Sources/WaylinePersistence/PersonalFiles.swift)将代理与规则分文件保存，共享写锁。预览只保存在内存中。[数据备份](settings-center.md)将配置和个人资源作为一个整体迁移，双跳链已通过[本地回环](local-runtime.md)实际逐跳转发，该次回环验收未覆盖系统接管。
 
+#### 通过 SSH 访问服务
+
+1. 在「我的代理」添加代理服务器，协议选 SSH，填写主机、端口（默认 22）和用户名。选择密码，或粘贴私钥、从文件导入私钥。有加密口令时一并填写。应用保存密钥正文，之后无需访问原文件。个人库明文保存，文件权限为 `0600`。备份个人资源会包含认证材料，建议加密备份。
+2. 从可信渠道取得**服务器主机公钥**。填写 OpenSSH 公钥行，每行一条，核对显示的 SHA256 指纹。单独的指纹不能替代公钥。每台服务器分别配置，主机公钥不匹配时连接失败。旧订阅中的密码型 SSH 节点可能未配置主机公钥，使用前请核实。
+3. 单跳直接选这台服务器。双跳先新建固定代理链，依次选择中转和最终出口。两台服务器可分别用密码和私钥。中转需要允许转发到第二跳，最终出口需要允许转发到目标地址。
+4. 在[个人规则](#个人规则与默认分流)中选 TCP，目标填 IP 或 CIDR（例如 `192.0.2.0/24`），按需限定应用和目标端口，出口选服务器或代理链。客户端保留原目标地址和端口，通过现有代理入口或 TUN 进入 Wayline。路由排除和本机解析失败仍可能使连接无法进入 Wayline。SSH 仅转发 TCP，未命中这条 TCP 规则的 UDP 继续匹配后续规则。
+5. 在连接详情核对规则和出口。SSH 端口可达只说明 TCP 建连成功。内核日志可提示主机身份不匹配、登录失败或转发被拒绝。详见[场景与验证范围](requirements/ssh-proxy.md)。
+
 **已确定的产品边界。**
 
 - 按[两层分流](architecture.md#两层分流)处理进入 Wayline 的流量。个人规则在规则、全局和直连模式下都优先。当前配置的分流规则仅在默认代理模式为规则时参与。订阅保留完整原文和独立覆写，按白名单提取资源。订阅不能控制本机监听、认证、控制接口、网络接管或路由模式。
@@ -176,7 +184,7 @@
 
 ### 资源表单
 
-配置来源中的 [NodeForm](../Wayline/Features/Subscriptions/NodeForm.swift) 按 SOCKS5、HTTP、Shadowsocks、Trojan、VMess、VLESS、Hysteria 2、TUIC、AnyTLS 显示认证、连接、TLS、传输和协议选项。只读详情与编辑共用布局，敏感值默认隐藏。表单仅回写改动字段，[NodeYAML](../Packages/WaylineKit/Sources/WaylinePersistence/NodeYAML.swift) 处理布尔、数字、列表、请求头与嵌套映射。协议及 TLS、传输、插件、混淆与认证选项切换时暂存会话草稿。表单与 YAML 共用节点校验，未知协议仅允许保留已有配置或复制改名。节点校验针对附加和编辑，不改变上游导入策略，未进行内核连通性验证。其余专有参数仍通过 YAML 编辑。
+配置来源中的 [NodeForm](../Wayline/Features/Subscriptions/NodeForm.swift) 按 SOCKS5、HTTP、Shadowsocks、Trojan、VMess、VLESS、Hysteria 2、TUIC、AnyTLS、SSH 显示认证、连接、TLS、传输和协议选项。只读详情与编辑共用布局，敏感值默认隐藏。表单仅回写改动字段，[NodeYAML](../Packages/WaylineKit/Sources/WaylinePersistence/NodeYAML.swift) 处理布尔、数字、列表、请求头与嵌套映射。协议及 TLS、传输、插件、混淆与认证选项切换时暂存会话草稿。表单与 YAML 共用节点校验，未知协议仅允许保留已有配置或复制改名。节点校验针对附加和编辑，不改变上游导入策略，未进行内核连通性验证。其余专有参数仍通过 YAML 编辑。
 
 配置来源的 [ProxyProviderForm](../Wayline/Features/Subscriptions/ProxyProviderForm.swift) 管理 Mihomo v1.19.36 的 HTTP、文件及内联代理集合。集合整体附加或移除，内部节点和备用节点共用节点表单，完成子编辑仅更新草稿。单节点和批量 YAML 提交共用节点校验，导入时兼容引号包裹的标准十进制间隔。支持筛选、按序改名、三态节点参数覆写和健康检查配置。高级表达式和 age 密钥通过 YAML 管理。顶层节点、内联和备用声明分别统计，外部节点数未知。[集合诊断](../Packages/WaylineKit/Sources/WaylinePersistence/ProxyProviderDiagnostics.swift) 检查显式引用、条件重名、路径及可确定的拨号循环，下载依赖和不确定循环提示风险。明确被筛除或被覆写遮蔽的拨号引用不阻止删除，重名暂停的集合可继续编辑。不下载集合、读取外部文件、执行表达式或健康检查。Debug 使用 `-MockSubscriptionCount 1 -PreviewProxyProviders` 进入隔离示例。
 

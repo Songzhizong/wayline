@@ -24,8 +24,11 @@ private func testSource() throws -> SourceDocument {
     """, id: UUID(), version: UUID())
 }
 
-@Test func nineNodeFormsRoundTrip() throws {
+let sshHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+
+@Test func nodeFormsRoundTrip() throws {
     let fields: [String: [String: String]] = [
+        "ssh": ["username":"example", "password":"false", "host-key":sshHost],
         "socks5": ["tls":"true", "udp":"true", "skip-cert-verify":"false", "username":"007", "password":"false"],
         "http": ["tls":"true", "sni":"example.org", "headers":headers, "fingerprint":String(repeating: "aa", count: 32)],
         "ss": ["cipher":"aes-256-gcm", "password":"secret", "plugin":"obfs", "plugin-opts.mode":"tls",
@@ -164,4 +167,44 @@ private func testSource() throws -> SourceDocument {
     #expect(try SourceYAML.parse(hy.yaml)["hop-interval"]?.tag == Tag(.int))
     let invalid = try draft("hysteria2", ["password":"test", "ports":"2000-1000"])
     #expect(throws: SourceIssue.self) { try NodeSettings("hysteria2").validate(invalid.values) }
+}
+
+@Test func sshCredentialsRoundTripAndSwitchWithoutPersistingInactiveSecrets() throws {
+    #expect(SSHKey.fingerprint(sshHost + " sample") == "SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA")
+    #expect(SSHKey.fingerprint("SHA256:unknown") == nil)
+    #expect(SSHKey.fingerprint(sshHost.replacingOccurrences(of: "ssh-ed25519", with: "ssh-rsa")) == nil)
+    let row = try draft("ssh", ["username":"example", "host-key":sshHost, "password":"initial"])
+    #expect(row.values["port"] == "22")
+    #expect(ServerEndpoint(row.values)?.tcp == true)
+    var options = NodeOptionDraft()
+    var fields = row.values
+    options.change("ssh-auth", to: "key", fields: &fields)
+    let inline = "-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic\n-----END OPENSSH PRIVATE KEY-----\n"
+    fields["private-key"] = inline
+    fields["private-key-passphrase"] = "0123"
+    let updated = try PersonalEditor.draft(.nodes, yaml: row.yaml, fields: fields)
+    let library = try PersonalEditor.applying(.resource(.fragment(.nodes, nil, updated.yaml)), to: .init())
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = PersonalFiles(directory: root)
+    _ = try store.save(library, expected: nil)
+    let attributes = try FileManager.default.attributesOfItem(atPath: root.appending(path: "personal.json").path)
+    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    let saved = try PersonalEditor.document(store.load().0)[.nodes][0]
+    #expect(saved.values["password"] == nil)
+    #expect(saved.values["private-key"] == inline)
+    #expect(saved.values["private-key-passphrase"] == "0123")
+    let yaml = try SourceYAML.parse(saved.yaml)
+    #expect(yaml["host-key"]?.sequence?.first?.string == sshHost)
+    options.change("ssh-auth", to: "password", fields: &fields)
+    let restored = try PersonalEditor.draft(.nodes, yaml: saved.yaml, fields: fields)
+    #expect(restored.values == row.values)
+    options.change("ssh-auth", to: "key", fields: &fields)
+    #expect(fields["private-key"] == inline)
+    for invalid in [["private-key":"example.pem"], ["password":"other"], ["host-key":""], ["username":""]] {
+        let bad = try PersonalEditor.draft(.nodes, yaml: saved.yaml, fields: invalid)
+        #expect(throws: SourceIssue.self) {
+            try PersonalEditor.applying(.resource(.fragment(.nodes, 0, bad.yaml)), to: library)
+        }
+    }
 }

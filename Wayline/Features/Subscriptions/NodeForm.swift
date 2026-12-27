@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WaylineDomain
 
 struct NodeForm: View {
@@ -28,7 +29,7 @@ struct NodeForm: View {
     private var token: Bool { tokenMode ?? !(values["token"] ?? "").isEmpty }
     private var network: String { values["network"] ?? "" }
     nonisolated static let protocolNames = ["trojan": "Trojan", "ss": "Shadowsocks", "vmess": "VMess", "vless": "VLESS",
-                         "hysteria2": "Hysteria 2", "tuic": "TUIC", "socks5": "SOCKS5", "http": "HTTP", "anytls": "AnyTLS"]
+                         "hysteria2": "Hysteria 2", "tuic": "TUIC", "socks5": "SOCKS5", "http": "HTTP", "anytls": "AnyTLS", "ssh": "SSH"]
 
     private var names: [String: String] { Self.protocolNames }
 
@@ -97,7 +98,9 @@ struct NodeForm: View {
             basic
             if let serverPreferences { ServerPreferencesForm(preferences: serverPreferences) }
             if settings.known {
-                authentication
+                if type == "ssh" {
+                    SSHAuthentication(values: $values, options: $options, readOnly: readOnly)
+                } else { authentication }
                 connection
                 if tls { security }
                 if !settings.networks.isEmpty { transport }
@@ -362,5 +365,105 @@ struct NodeForm: View {
                 }
             }
         }
+    }
+}
+
+private struct SSHAuthentication: View {
+    @Environment(\.wayline) private var theme
+    @Binding var values: [String: String]
+    @Binding var options: NodeOptionDraft
+    let readOnly: Bool
+    @ViewState private var keyMode: Bool?
+    @ViewState private var importing = false
+    @ViewState private var keyError: String?
+
+    private var hasKey: Bool { !(values["private-key"] ?? "").isEmpty }
+    private func field(_ name: String) -> Binding<String> {
+        Binding(get: { values[name] ?? "" }, set: { values[name] = $0 })
+    }
+
+    var body: some View {
+        DialogSection(title: String(localized: "身份验证")) {
+            if readOnly {
+                WaylineInfoRow(String(localized: "用户名")) { Text(verbatim: "••••••") }
+                WaylineInfoRow(String(localized: "认证方式", table: "Subscriptions")) {
+                    Text(hasKey ? String(localized: "私钥", table: "Subscriptions") : String(localized: "密码"))
+                }
+            } else {
+                DialogField(title: String(localized: "用户名"), text: field("username"), prompt: String(localized: "用户名"), secret: true)
+                WaylineFormField(title: String(localized: "认证方式", table: "Subscriptions"), inline: true) {
+                    WaylineSegments(title: String(localized: "认证方式", table: "Subscriptions"), values: [false, true],
+                                    selection: Binding(get: { keyMode ?? hasKey }, set: { useKey in
+                        keyMode = useKey
+                        keyError = nil
+                        var fields = values
+                        options.change("ssh-auth", to: useKey ? "key" : "password", fields: &fields)
+                        values = fields
+                    })) { $0 ? String(localized: "私钥", table: "Subscriptions") : String(localized: "密码") }
+                }
+                if keyMode ?? hasKey {
+                    privateKey
+                    DialogField(title: String(localized: "私钥口令", table: "Subscriptions"), text: field("private-key-passphrase"),
+                                prompt: String(localized: "可选"), secret: true)
+                } else {
+                    DialogField(title: String(localized: "密码"), text: field("password"),
+                                prompt: String(localized: "输入密码", table: "Subscriptions"), secret: true)
+                }
+            }
+        }
+        DialogSection(title: String(localized: "服务器身份", table: "Subscriptions")) {
+            if !readOnly {
+                DialogField(title: String(localized: "主机公钥", table: "Subscriptions"), text: field("host-key"),
+                            prompt: "ssh-ed25519 AAAA…", multiline: true)
+                Text("从可信渠道获取 OpenSSH 主机公钥，每行一条。请核对下方指纹。", tableName: "Subscriptions")
+                    .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+            }
+            let keys = (values["host-key"] ?? "").split(whereSeparator: \.isNewline)
+            ForEach(keys.indices, id: \.self) { i in
+                if let fingerprint = SSHKey.fingerprint(String(keys[i])) {
+                    Text(verbatim: fingerprint).font(theme.fonts.caption.monospaced()).textSelection(.enabled)
+                } else {
+                    WaylineNotice(String(localized: "请填写可信的 SSH 服务器公钥，包含密钥类型和公钥正文。", table: "Subscriptions"))
+                }
+            }
+            if readOnly && keys.isEmpty {
+                WaylineNotice(String(localized: "未配置 SSH 主机公钥。", table: "Subscriptions"))
+            }
+        }
+    }
+
+    private var privateKey: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.small) {
+            HStack {
+                Label(hasKey ? String(localized: "已载入私钥", table: "Subscriptions") : String(localized: "未载入私钥", table: "Subscriptions"),
+                      systemImage: hasKey ? "checkmark.circle" : "key")
+                Spacer()
+                Button(String(localized: "粘贴私钥", table: "Subscriptions")) {
+                    loadKey(NSPasteboard.general.string(forType: .string))
+                }
+                Button(String(localized: "从文件导入…", table: "Subscriptions")) { importing = true }
+            }.buttonStyle(.waylineGhost).controlSize(.small)
+            if let keyError { WaylineNotice(keyError) }
+            Text("私钥和口令随配置明文保存在本机。备份时建议启用加密。", tableName: "Subscriptions")
+                .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+        }.fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                loadKey(try String(contentsOf: url, encoding: .utf8))
+            } catch {
+                keyError = String(localized: "无法读取私钥文件，请选择 UTF-8 文本文件。", table: "Subscriptions")
+            }
+        }
+    }
+
+    private func loadKey(_ text: String?) {
+        guard let text, SSHKey.isInline(text) else {
+            keyError = String(localized: "请导入或粘贴完整的 SSH 私钥正文，不能使用文件路径。", table: "Subscriptions")
+            return
+        }
+        values["private-key"] = text
+        keyError = nil
     }
 }

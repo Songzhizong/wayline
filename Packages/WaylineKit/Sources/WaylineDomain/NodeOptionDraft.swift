@@ -37,6 +37,10 @@ public struct NodeOptionDraft {
             restore("obfs/" + next)
         case "udp-over-tcp":
             if next == "false" { suspend(key, ["udp-over-tcp-version"]) } else { restore(key) }
+        case "ssh-auth":
+            if next == "key" { suspend("password", ["password"]); restore("key") }
+            else { suspend("key", ["private-key", "private-key-passphrase"]); restore("password") }
+            return
         case "tuic-auth":
             if next == "token" { suspend("uuid", ["uuid", "password"]); restore("token") }
             else { suspend("token", ["token"]); restore("uuid") }

@@ -131,6 +131,18 @@ func (l *eventLog) observe(event log.Event) {
 		return
 	}
 	message := event.Payload
+	// SSH errors may include the untrusted server key or a remote message.
+	// Retain only the failure stage, without attributing it to a particular hop.
+	if strings.Contains(message, "ssh:") {
+		switch {
+		case strings.Contains(message, "ssh: handshake failed: host key mismatch"):
+			message = "[TCP] SSH host mismatch"
+		case strings.Contains(message, "ssh: handshake failed: ssh: unable to authenticate"):
+			message = "[TCP] SSH login failed"
+		case strings.Contains(message, "ssh: rejected:"):
+			message = "[TCP] SSH channel rejected"
+		}
+	}
 	l.mu.Lock()
 	mask, overflow := l.mask, l.secretBytes > maxSecretBytes
 	l.mu.Unlock()

@@ -93,7 +93,8 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     let dangerous = try compilationDocument("""
     proxies: [{name: Test, type: http, server: test.invalid, port: 443, private-key: unwanted.pem}]
     """)
-    for source in [file, dangerous] {
+    let ssh = try compilationDocument("proxies: [{name: Test, type: ssh, server: test.invalid, port: 22, host-key: ['\(sshHost)'], private-key: unwanted.pem}]")
+    for source in [file, dangerous, ssh] {
         let input = try compilationInput(source)
         #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
     }
@@ -382,4 +383,52 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     #expect(throws: SourceIssue.self) { try PersonalEditor.applying(.remove(alias.id), to: library) }
     path.exit = .node(source, "Relay")
     #expect(throws: SourceIssue.self) { try PersonalEditor.applying(.chain(path), to: library) }
+}
+
+@Test func sshPersonalRuleCompilesFixedChainAndGuardsUDP() throws {
+    let a = PersonalLibrary.Entry(yaml: """
+    name: A
+    type: ssh
+    server: relay.example.org
+    port: 22
+    username: example
+    password: example
+    host-key: ["\(sshHost)"]
+    """)
+    let b = PersonalLibrary.Entry(yaml: """
+    name: B
+    type: ssh
+    server: exit.example.org
+    port: 22
+    username: example
+    host-key: ["\(sshHost)"]
+    private-key: |
+      -----BEGIN OPENSSH PRIVATE KEY-----
+      synthetic
+      -----END OPENSSH PRIVATE KEY-----
+    """)
+    let chain = PersonalLibrary.Chain(name: "SSH", relay: a.id, exit: b.id)
+    var library = PersonalLibrary()
+    library.servers = [a, b]
+    library.chains = [chain]
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.addresses = ["192.0.2.0/24"]
+    rule.exit = .personal(chain.id)
+    library = try library.replacingRules([rule])
+    let result = try MihomoCompiler.compile(compilationInput(library: library, mode: .direct))
+    let node = try YAML.parse(String(decoding: result.yaml, as: UTF8.self))
+    let proxies = try #require(node["proxies"]?.sequence)
+    let relay = try result.names.resolve(PersonalLibrary.key(a.id))
+    let exit = try result.names.resolve(PersonalLibrary.key(b.id))
+    let name = try result.names.resolve(PersonalLibrary.key(chain.id))
+    let chained = try #require(proxies.first { $0["name"]?.string == name })
+    #expect(chained["dialer-proxy"]?.string == relay)
+    #expect(chained["private-key"]?.string?.contains("synthetic") == true)
+    #expect(chained["host-key"]?.sequence?.count == 1)
+    #expect(proxies.first { $0["name"]?.string == exit }?["dialer-proxy"] == nil)
+    let rules = try #require(node["rules"]?.array(of: String.self))
+    #expect(rules.first?.contains("192.0.2.0/24") == true && rules.first?.contains(name) == true)
+    #expect(rules.contains { $0.contains("NETWORK,UDP") && $0.contains("REJECT") })
+    #expect(rules.last == "MATCH,DIRECT")
 }

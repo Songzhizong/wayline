@@ -3985,19 +3985,19 @@
         }
       }
     },
-    "备份未加密，能打开文件的人可以查看订阅地址和密码。" : {
+    "备份未加密，能打开文件的人可以查看其中的订阅地址、密码和私钥。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anyone with access to this unencrypted backup can read subscription URLs and passwords."
+            "value" : "Anyone with access to this unencrypted backup can read the subscription URLs, passwords and private keys it contains."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "备份未加密，能打开文件的人可以查看订阅地址和密码。"
+            "value" : "备份未加密，能打开文件的人可以查看其中的订阅地址、密码和私钥。"
           }
         }
       }

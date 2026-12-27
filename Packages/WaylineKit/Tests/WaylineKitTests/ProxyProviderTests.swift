@@ -239,6 +239,15 @@ private func pool(_ yaml: String, source: String = "rules: ['MATCH,DIRECT']") th
     #expect(!local.mergeBlocked && local[.proxyProviders][0].providerWarning != nil)
 }
 
+@Test func sshLegacyProviderWarnsOnReadAndRequiresPinOnEdit() throws {
+    let yaml = "P: {type: inline, payload: [{name: A, type: ssh, server: example.org, port: 22, username: example, password: sample}]}"
+    let doc = try original("proxy-providers: {\(yaml)}")
+    let row = try #require(doc[.proxyProviders].first)
+    #expect(row.providerIssue == nil && row.providerWarning != nil)
+    let draft = try SourceYAML.draft(.proxyProviders, yaml: yaml, fields: [:])
+    #expect(draft.providerIssue != nil)
+}
+
 @Test func proxyProviderRedactionAndLargePayload() async throws {
     let list = (0..<2000).map { "{name: N\($0), type: http, server: hidden.invalid, port: 80, password: sentinel}" }.joined(separator:",")
     let yaml = "proxy-providers: {P: {type: http, url: https://hidden.invalid/sentinel, header: {X: [sentinel]}, payload: [\(list)], age-secret-key: sentinel}}"

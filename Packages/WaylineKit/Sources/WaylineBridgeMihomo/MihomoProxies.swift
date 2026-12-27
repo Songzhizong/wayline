@@ -141,11 +141,18 @@ struct MihomoProxies {
     func proxy(_ original: Node, name: String, id: String) throws -> Node {
         let invalid = CompilationDiagnostic("invalid_proxy", String(localized: "节点协议、参数或嵌套字段不受支持。", table: "Runtime"), resource: id)
         guard let type = original["type"]?.string, let mapping = original.mapping else { throw invalid }
+        if type == "ssh", id.hasPrefix("personal:") || original["private-key"] != nil {
+            guard let keys = original["host-key"]?.sequence, !keys.isEmpty else {
+                throw CompilationDiagnostic("ssh_host_key", String(localized: "未配置 SSH 主机公钥。", table: "Subscriptions"), resource: id)
+            }
+        }
         let settings = NodeSettings(type)
         var fields = [String: String]()
         for (field, value) in mapping {
-            guard let key = field.string, !["certificate", "ca"].contains(key.lowercased()),
-                  key.lowercased() != "private-key" || type == "wireguard" else { throw invalid }
+            guard let key = field.string, !["certificate", "ca"].contains(key.lowercased()) else { throw invalid }
+            if key.lowercased().replacingOccurrences(of: "_", with: "-") == "private-key", type != "wireguard" {
+                guard type == "ssh", key == "private-key", let body = value.string, SSHKey.isInline(body) else { throw invalid }
+            }
             if key == "headers", value.mapping?.allSatisfy({ entry in
                 entry.value.scalar != nil || entry.value.sequence?.allSatisfy { $0.scalar != nil } == true
             }) != true { throw invalid }

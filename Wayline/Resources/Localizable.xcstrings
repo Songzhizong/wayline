@@ -3336,7 +3336,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Secret code"
+            "value" : "Password"
           }
         },
         "zh-Hans" : {

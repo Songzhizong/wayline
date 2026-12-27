@@ -9,7 +9,7 @@ enum NodeYAML {
                                      "plugin-opts.skip-cert-verify"]
     static let numbers: Set<String> = ["port", "alterId", "udp-over-tcp-version", "idle-session-check-interval",
                                        "idle-session-timeout", "min-idle-session"]
-    static let lists: Set<String> = ["alpn", "h2-opts.host", "http-opts.path"]
+    static let lists: Set<String> = ["alpn", "h2-opts.host", "http-opts.path", "host-key"]
     static let headers: Set<String> = ["headers", "ws-opts.headers", "http-opts.headers", "xhttp-opts.headers"]
     static let groups: Set<String> = ["ws-opts", "h2-opts", "http-opts", "xhttp-opts", "grpc-opts",
                                       "reality-opts", "plugin-opts"]
@@ -88,7 +88,8 @@ enum NodeYAML {
             return Node(String(seconds))
         }
         if lists.contains(key) {
-            let items = field.components(separatedBy: CharacterSet(charactersIn: ",\r\n"))
+            let separators = key == "host-key" ? CharacterSet.newlines : CharacterSet(charactersIn: ",\r\n")
+            let items = field.components(separatedBy: separators)
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             return items.isEmpty ? nil : Node(items.map(string))
         }
@@ -134,6 +135,7 @@ enum NodeYAML {
 
     static func validateKnown(_ root: Node, settings: NodeSettings, fields: [String:String]) throws {
         let strings: Set<String> = ["name", "type", "server", "username", "password", "token", "uuid", "cipher",
+            "private-key", "private-key-passphrase",
             "obfs-password", "network", "sni", "servername", "dialer-proxy", "client-fingerprint", "fingerprint",
             "reality-opts.public-key", "reality-opts.short-id", "name-cert-verify", "plugin", "flow", "obfs"]
 

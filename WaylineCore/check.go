@@ -561,8 +561,22 @@ func safeOptions(n *yaml.Node, root bool) bool {
 			key := strings.ReplaceAll(strings.ToLower(item.Value), "_", "-")
 			switch key {
 			case "private-key":
-				// WireGuard decodes an inline value. SSH and TLS also accept filenames.
-				if !root || field(n, "type").Value != "wireguard" {
+				if !root {
+					return false
+				}
+				switch field(n, "type").Value {
+				case "wireguard": // Always inline.
+				case "ssh":
+					// v1.19.36 opens a file unless the string contains PRIVATE KEY.
+					// Only the canonical inline field is allowed, before adapter parsing.
+					value := n.Content[i+1]
+					hosts := field(n, "host-key")
+					if item.Value != key || value.ShortTag() != "!!str" ||
+						hosts.Kind != yaml.SequenceNode || len(hosts.Content) == 0 ||
+						!strings.Contains(value.Value, "PRIVATE KEY") || !strings.HasPrefix(strings.TrimSpace(value.Value), "-----BEGIN ") {
+						return false
+					}
+				default:
 					return false
 				}
 			case "privatekey", "certificate", "ca", "ca-file", "key-file",

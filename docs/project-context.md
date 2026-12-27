@@ -15,7 +15,7 @@ Wayline 是面向个人使用的 macOS 原生代理与分流客户端，支持 m
 
 | 能力 | 当前范围 |
 | --- | --- |
-| [配置与个人资源](configuration-and-proxies.md) | 订阅和本地配置共用来源列表，最多一份当前配置。浏览与启用分离。订阅覆写按原始资源键的 UTF-8 字节移除。支持覆写、跨来源成员、个人服务器、双跳链、个人组与有序个人规则。个人规则独立存储和修订，旧个人库自动拆分，备份仍按完整关联恢复。失效的指定出口不能静默改成直连。集合改名或筛选的[单词语义](mihomo-native-integration.md)无法确认时，安装前拒绝候选。 |
+| [配置与个人资源](configuration-and-proxies.md) | 订阅和本地配置共用来源列表，最多一份当前配置。浏览与启用分离。订阅覆写按原始资源键的 UTF-8 字节移除。支持覆写、跨来源成员、个人服务器、双跳链、个人组与有序个人规则。[SSH 代理](configuration-and-proxies.md#通过-ssh-访问服务)复用个人服务器、固定双跳链和 TCP 分流，每跳可用密码或私钥。个人规则独立存储和修订，旧个人库自动拆分，备份仍按完整关联恢复。失效的指定出口不能静默改成直连。集合改名或筛选的[单词语义](mihomo-native-integration.md)无法确认时，安装前拒绝候选。 |
 | [本地代理](local-runtime.md) | HTTP、SOCKS5、Mixed 仅监听 IPv4 回环。启用认证时只转发 TCP。兼容配置可重载，涉及自动组、集合、子规则等变化时按兼容性检查受控重启。 |
 | [系统代理](system-proxy.md) | 管理员授权的独立 Helper 负责系统变更与恢复。本地代理可独立运行，停止接管默认保留本地服务。冷启动默认[恢复上次正常退出时的状态](settings-center.md#代理启动策略)，首次启动保持停止。服务已就绪和网络已接管分别判断。 |
 | [基础 TUN](tun-plan.md) | Debug 和 Release 的手动开关已接入[服务托管与原生 Listener](architecture.md#tun-接管方向)。本地代理、系统代理、TUN 和会话 DNS 共用一个主内核，系统代理和 TUN 独立开关。默认通过 Mihomo 原生接管 IPv4 和 IPv6，会话 DNS 仍需物理 IPv4 出口。[双栈托管内核实测](research/tun-validation.md#双栈托管内核实测)已通过两轮真实 utun 收发与恢复。[正式版单机验证](research/tun-validation.md)覆盖接管切换、显式 TCP 连续性、UDP 往返和 53 端口劫持。Proxifier 共存时曾拒绝 TCP DNS，退出后该项通过。针对[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)导致的 HTTPS 失败，已启用原生系统 DNS 登记，[隔离域名的系统查询](research/tun-validation.md#精简检查后与-proxifier-共存复验)通过，公网复验仍是首版阻塞项。[第一阶段](tun-plan.md#首版验收)仍需补验出口、配置切换、恢复和升级。 |
