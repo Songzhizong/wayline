@@ -32,7 +32,7 @@
 | 监测 | 统一的连接、日志与测速入口 | 按环境筛选，保留连接建立时的归属与可确认的路径 |
 | 其他公共能力 | 应用设置、更新、内核管理。DNS、Hosts 与嗅探建议先共享 | 如需同一域名在不同环境得到不同结果，需单独评估解析隔离 |
 
-**共享定义与独立选择。** 修改订阅中的组成员可能影响多个环境，切换某个环境的手选成员应只改变该环境。若复用公共个人规则，用户需能区分「仅在此环境停用」和「修改所有引用环境共用的规则」。公共与专用规则如何合并排序、拦截名单如何参与，尚未确定。
+**共享定义与独立选择。** 修改订阅中的组成员可能影响多个环境，切换某个环境的手选成员应只改变该环境。若复用公共分流规则，用户需能区分「仅在此环境停用」和「修改所有引用环境共用的规则」。公共与专用规则如何合并排序、拦截名单如何参与，尚未确定。
 
 ## 默认身份与独立启停
 
@@ -60,7 +60,7 @@
 | 需求 | 可利用的能力 | 需要验证的边界 |
 | --- | --- | --- |
 | 每个入口使用自己的规则 | Mihomo 的[监听参数](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/inbound/base.go#L91-L120)可传递规则表名，[分流逻辑](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/tunnel/tunnel.go#L661-L729)按名称选择子规则表 | 指定表缺失时会取主表，规则耗尽还可能直连。需验证环境缺失、出口失效和 UDP 不受支持时不会误用其他环境的路径 |
-| 各自使用规则、全局或直连模式 | [现有规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)已将个人规则和默认出口组合，可按环境分别表达 | 内核模式全局共享。需隔离原订阅已有的子规则、规则集和名称，保持[两层分流](../architecture.md#两层分流)的顺序 |
+| 各自使用规则、全局或直连模式 | [现有规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)已将分流规则和默认出口组合，可按环境分别表达 | 内核模式全局共享。需隔离原订阅已有的子规则、规则集和名称，保持[两层分流](../architecture.md#两层分流)的顺序 |
 | 同一来源独立选组 | [手选组实例](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outboundgroup/selector.go)各自保存选择，可为不同环境分别创建 | 嵌套组、代理链和按名称引用其他出口的节点可能间接共享状态。自动组还可能产生重复健康检查 |
 | 独立启动、停止和更新 | [WaylineCore](../../WaylineCore/run.go)管理监听与运行配置，[控制器](../../WaylineCore/controller.go)可更新单个手选组 | [当前检查](../../WaylineCore/check.go)将含子规则等配置标为整体替换时需重启。按入口划分规则表可能扩大[重启影响](../local-runtime.md#托管后的配置更新)，还需核对[依赖 DNS 的规则保护](../../WaylineCore/dns_version.go)能否覆盖各表 |
 | DNS 与故障隔离 | [现有解析接入](../../WaylineCore/dns_link.go)使用共享解析器，[内核配置应用](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/hub/executor/executor.go#L84-L123)统一更新 Hosts、DNS 和嗅探 | 分开监听无法保证各环境拥有独立解析缓存、Fake-IP 映射或故障恢复。主内核退出可能同时影响全部环境 |

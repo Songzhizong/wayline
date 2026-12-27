@@ -73,7 +73,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 
 - 从 [ProxyProviderYAML](../Packages/WaylineKit/Sources/WaylinePersistence/ProxyProviderYAML.swift) 的导入和拨号依赖检查，经 [ConfigurationCatalog](../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationCatalog.swift) 的成员预览，到 [MihomoProviders](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift) 的运行展开，核对同一份输入。预览不能确认的动态成员保持待核验，避免提前拒绝有效输入或展示不完整的确定结果。
 - 对照上游 [Provider](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L396-L466) 和 [GroupBase](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outboundgroup/groupbase.go#L140-L228)。集合按段扫描，按本段输入名去重后应用拨号选项与覆写。下一段可再次命中改名后的同一行，首次沿用原身份，后续命中再以本段输入名摘要区分。组筛选可见改名后的名称，多 Provider 多段筛选先整体排序并按名称去重，再按名称和类型排除。仅有兼容 Provider 时，`include-all-proxies` 按普通节点原有的 UTF-8 排序追加匹配项，保留多段重复命中。
-- 每个输出成员须能追溯到来源版本、集合和原始成员。收藏、个人规则、代理链及手选绑定稳定 ID，[运行名称](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuntimeNames.swift)隔离重名。禁止在内部编号上执行原名筛选，或只按最终名称、列表位置反推身份。重名、覆写碰撞或成员消失时不得静默错绑。
+- 每个输出成员须能追溯到来源版本、集合和原始成员。收藏、分流规则、代理链及手选绑定稳定 ID，[运行名称](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuntimeNames.swift)隔离重名。禁止在内部编号上执行原名筛选，或只按最终名称、列表位置反推身份。重名、覆写碰撞或成员消失时不得静默错绑。
 - 保留 [GroupSettings](../Packages/WaylineKit/Sources/WaylineDomain/GroupSettings.swift) 的资源保护。当前 Foundation 匹配有约 20 毫秒的进度检查、取消及 4096 字节的表达式、名称和替换输出限制。regexp2 默认没有等价的匹配时限。长输入、复杂表达式和大量成员须在受限环境验证，匹配中止不得被当作正常无匹配。
 - 显式引用、去重、排除占位和默认名称按 UTF-8 字节区分，不合并规范等价的不同拼写。显式成员保留配置顺序，不能因集合筛选重排而意外优先选中 DIRECT。排除条件同时核对配置名和内核类型。Foundation 与 regexp2 在反向引用、Unicode 大小写折叠和替换模板上存在差异。使用 `\w`、`\W`、`\b` 或 `\B` 时，名称含标记、连接控制符或具有 Alphabetic 属性的非字母类别字符（如带圈字母）会阻止安装。对其余非 ASCII 字符，使用 Foundation 正则实测单词分类并与固定版 regexp2 的类别规则核对。单词边界另排除格式字符并核对边界行为。分类不一致的私用字符只影响依赖单词语义的表达式。模式内反向引用或大小写折叠无法确认一致时也拒绝候选。对 `(?i)^us` 一类锚定的 ASCII 字面前缀，受检部分全为 ASCII 时允许其后带重音字母。反例见[问题与回归](research/mihomo-round-three.md#确认问题及回归)。
 
@@ -105,7 +105,7 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 
 上游 [ParseParams](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/rules/common/base.go#L27-L34) 只识别已知参数，第二行的拼写错误可能导致额外解析。Swift 在编译前拦截。另一个方向上，直接提交 `FINAL,DIRECT` 被拒绝，需保留 [ConfigurationComposer](../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationComposer.swift) 对来源兜底别名的兼容。
 
-[个人规则编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)保留表单与条件组合，[MihomoRules](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)保留来源改写、个人规则优先级、指定代理被跳过时的相邻拒绝保护及终止兜底。不能保证 UDP 保护的子规则继续拒绝。保留嵌套深度、进程识别开关、重新匹配、数据库和文件权限约束。对未知语法，只有确认引用完整且可安全改写和执行时才允许透传，否则拒绝应用并说明原因。
+[分流规则编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)保留表单与条件组合，[MihomoRules](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)保留来源改写、分流规则优先级、指定代理被跳过时的相邻拒绝保护及终止兜底。不能保证 UDP 保护的子规则继续拒绝。保留嵌套深度、进程识别开关、重新匹配、数据库和文件权限约束。对未知语法，只有确认引用完整且可安全改写和执行时才允许透传，否则拒绝应用并说明原因。
 
 ### 诊断与执行路径
 
@@ -117,7 +117,7 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 | [冷启动](../WaylineCore/run.go) | 使用同一份候选，复核运行限制、进程能力、规则顺序、兜底与选组。用回环流量确认命中规则和实际出口 |
 | [热重载](../WaylineCore/reload.go) | 只用公开组件解析器，避免完整 ParseRawConfig 修改运行中的进程级设置。不兼容时返回 409 走受控重启。拒绝、写入结果不明和重启失败分别检查恢复行为 |
 
-**验收**　覆盖含逗号的正则、逻辑嵌套、子规则循环、经典规则集丢行、多国家 GEOIP、缺少数据库、进程识别关闭、跨配置改名、错误参数和三种模式下的个人规则优先级。验证 `no-resolve` 的实际查询次数及不支持 UDP 时的拒绝结果。出现错误改写、位置丢失或意外直连时保留相应前置检查。
+**验收**　覆盖含逗号的正则、逻辑嵌套、子规则循环、经典规则集丢行、多国家 GEOIP、缺少数据库、进程识别关闭、跨配置改名、错误参数和三种模式下的分流规则优先级。验证 `no-resolve` 的实际查询次数及不支持 UDP 时的拒绝结果。出现错误改写、位置丢失或意外直连时保留相应前置检查。
 
 ## 测速与健康检查
 
