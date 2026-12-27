@@ -225,12 +225,16 @@ def main():
     parser.add_argument('--inputs', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--verify', type=Path)
+    parser.add_argument('--fetch-release', type=Path)
+    parser.add_argument('--bundle', type=Path, help='install verified data in a build copy of Routing')
     parser.add_argument('--first', action='store_true')
     parser.add_argument('--previous', type=Path)
     parser.add_argument('--sign', type=Path)
     args = parser.parse_args()
+    if args.fetch_release:
+        return fetch_release(args.fetch_release)
     if args.verify:
-        return verify(args.verify)
+        return verify(args.verify, args.bundle)
     out = args.output
     if args.sign:
         return publish(out, args.sign)
@@ -268,11 +272,13 @@ def main():
     (out/'services.json').write_bytes(encode(result))
 
 
-def verify(folder):
-    envelope = json.loads((folder/'manifest.json').read_bytes())
+def verified_manifest(data, bundle):
+    if len(data) > 16384:
+        raise ValueError('oversized service manifest')
+    envelope = json.loads(data)
     payload = base64.b64decode(envelope['payload'], validate=True)
     signature = base64.b64decode(envelope['signature'], validate=True)
-    keys = (BUNDLE/'Routing-Keys.txt').read_text().splitlines()
+    keys = (bundle/'Routing-Keys.txt').read_text().splitlines()
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp)
         (path/'sig').write_bytes(signature)
@@ -292,12 +298,55 @@ def verify(folder):
             raise ValueError('untrusted service signing key')
     manifest = json.loads(payload)
     name = str(uuid.UUID(manifest['revision'])) + '.json'
-    data = (folder/name).read_bytes()
-    body = json.loads(data)
-    if (manifest['file'] != name or manifest['length'] != len(data) or manifest['sha256'] != digest(data)
-            or any(body[k] != manifest[k] for k in ('revision', 'published', 'version'))):
+    if (manifest['version'] != 1 or manifest['file'] != name or manifest['published'] <= 0
+            or not 1 <= manifest['length'] <= 4194304):
+        raise ValueError('unsupported service manifest')
+    return manifest
+
+
+def verified_body(manifest, data):
+    if manifest['length'] != len(data) or manifest['sha256'] != digest(data):
         raise ValueError('invalid published package')
-    (folder/'current.json').write_bytes(data)
+    body = json.loads(data)
+    if any(body[k] != manifest[k] for k in ('revision', 'published', 'version')):
+        raise ValueError('inconsistent service metadata')
+    return body
+
+
+def fetch_release(folder):
+    # Pin one tree without checking out historical packages or trusting branch files as paths.
+    subprocess.run(['git', 'clone', '--quiet', '--no-checkout', '--filter=blob:none', '--depth=1',
+                    '--branch', 'service-data', '--no-tags', 'https://github.com/Songzhizong/wayline.git',
+                    str(folder)], check=True, timeout=120)
+
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(folder), *args], timeout=90)
+
+    commit = git('rev-parse', '--verify', 'refs/remotes/origin/service-data').decode().strip()
+    envelope = git('show', commit + ':manifest.json')
+    manifest = verified_manifest(envelope, BUNDLE)
+    data = git('show', commit + ':' + manifest['file'])
+    verified_body(manifest, data)
+    (folder/manifest['file']).write_bytes(data)
+    (folder/'manifest.json').write_bytes(envelope)
+    print(f"service-data {commit} · {manifest['revision']} · SHA-256 {manifest['sha256']}")
+
+
+def verify(folder, bundle=None):
+    manifest = verified_manifest((folder/'manifest.json').read_bytes(), bundle or BUNDLE)
+    data = (folder/manifest['file']).read_bytes()
+    body = verified_body(manifest, data)
+    if bundle is None:
+        (folder/'current.json').write_bytes(data)
+        return
+    target = bundle/'services.json'
+    if body['published'] < json.loads(target.read_bytes())['published']:
+        raise ValueError('published service data predates the bundled snapshot')
+    presets = json.loads((bundle/'presets.json').read_bytes())
+    required = {item['id'] for group in presets for item in group['services']}
+    if not required.issubset(body['entries']):
+        raise ValueError('missing service required by a preset')
+    target.write_bytes(data)
 
 
 def publish(out, key):

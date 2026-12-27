@@ -227,7 +227,7 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 
 ## 独立更新
 
-**GitHub Actions 负责生成和发布，客户端按自己的检查间隔获取签名数据。** 用户无需选择上游，首次离线也能使用。应用发版可携带近期已验证的基础数据，服务数据发布无需等待应用构建。
+**GitHub Actions 负责生成和发布，客户端按自己的检查间隔获取签名数据。** 用户无需选择上游，首次离线也能使用。服务数据发布无需等待应用构建。每次[应用正式发版](../distribution.md#正式版内置服务库)自动内置构建开始时最新的已签名生效包。两个架构使用相同数据。安装新版沿用现有的[本机加载顺序](routing-rules.md#数据归属)，不强制覆盖当前有效库。
 
 ### 生成与发布
 
@@ -346,7 +346,7 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 
 [服务定义](../../Configuration/Services/definitions.json)记录稳定 ID、范围说明、别名、分类、图标键、上游分类和维护者补充项。`review.json` 按服务 ID、来源与分类保存完整上游行。`include` 表示已核对的产品范围，其余分组名称说明忽略原因。上游顺序和属性顺序不影响决定。更改属性、引入新根域、将精确域扩大为后缀、改变已忽略条目或增加网段都需重新核对。仅上次实际发布且已审核的后缀内不涉及这些风险的普通变化可直接采用。上游属性按 `:@ads,@telemetry` 格式拆分后比较。忽略上游单行不会在保留的父域上产生排除项。`report.json` 的 `coveredIgnored` 逐项列出仍由父域覆盖的地址、来源与原因，首版涉及 YouTube、Spotify、Instagram、Facebook、TikTok 和 GitHub。
 
-- [内置包](../../Wayline/Resources/Routing/services.json)的 `origins` 记录 V2Fly 发布版本、文件 SHA-256 与 Telegram 官方前缀表的 SHA-256。首版采用官方表 9 条 IPv4 和 5 条 IPv6 前缀。比对 Loyalsoldier 后未采用额外的 IPv4 范围，也未按合并后的前缀重写官方边界。
+- [仓库内置快照](../../Wayline/Resources/Routing/services.json)的 `origins` 记录 V2Fly 发布版本、文件 SHA-256 与 Telegram 官方前缀表的 SHA-256。首版采用官方表 9 条 IPv4 和 5 条 IPv6 前缀。比对 Loyalsoldier 后未采用额外的 IPv4 范围，也未按合并后的前缀重写官方边界。
 - GitHub 单独选取常用下载主机，避免将整个用户内容父域、npm 和 Copilot 一并纳入。Grok 与 X 在 `grok.x.com` 的交集按优先级匹配。Netflix 和 Disney+ 未将动态主机正则扩大为共享云域名。各项来源及许可说明随[应用资源](../../Wayline/Resources/Routing/Routing-Notices.txt)一同分发。
 - [生成器](../../Scripts/service_library.py)按上次发布的有效包计算差异。服务条目数下降超过 25% 时冻结该项，在 `report.json` 列出对应前后内容的摘要。确认后可在该项定义里写入一次对应的 `approvedDrop`，下次内容不同需重新审核。空集合、缺失核心主机、未知条件和未批准的交集不能用这个字段放行。撤下服务时从发布定义移除，保留旧 ID，禁止复用。
 
@@ -360,9 +360,9 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 | **Actions → Service library → Run workflow**，选择 `main` | 默认只检查。明确勾选 **Sign and publish reviewed changes**（`publish`）且开关为 `true` 才允许发布 |
 | 开关为 `false` 或未设置 | 此后定时和手动运行都只检查，不撤回已经生效的清单 |
 
-首次使用内置包作对照，即使内容一致也需要建立首份签名清单。此后先验签并校验上次发布的包，失败则停止。从运行页的 **Artifacts** 下载 `service-review`，解压后查看 `report.json`，核对 `held`（暂缓项和原因）、`changed`（内容变化、来源及补充项）和 `coveredIgnored`（仍被父域覆盖的忽略项）。工作流成功也可能有服务保留旧数据。
+首次使用仓库内置快照作对照，即使内容一致也需要建立首份签名清单。此后先验签并校验上次发布的包，失败则停止。从运行页的 **Artifacts** 下载 `service-review`，解压后查看 `report.json`，核对 `held`（暂缓项和原因）、`changed`（内容变化、来源及补充项）和 `coveredIgnored`（仍被父域覆盖的忽略项）。工作流成功也可能有服务保留旧数据。
 
-发布时先签名并复验，再上传以修订 UUID 命名的不可变 JSON 与 `Routing-Notices.txt`，最后单独更新 `manifest.json`。若首次上传后清单切换中断，下次从内置包重新对照，已存在的同名包必须逐字节一致。
+发布时先签名并复验，再上传以修订 UUID 命名的不可变 JSON 与 `Routing-Notices.txt`，最后单独更新 `manifest.json`。若首次上传后清单切换中断，下次从仓库内置快照重新对照，已存在的同名包必须逐字节一致。
 
 ### 签名与本机存储
 

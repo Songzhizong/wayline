@@ -34,7 +34,8 @@ if [[ -n "$local_slice" ]]; then
     base="$base-Local-$WAYLINE_LOCAL_STAMP"
     output=dist/local
 else
-    for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt}; do
+    for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt} \
+                Resources/Routing/{services.json,Routing-Keys.txt,presets.json}; do
         cmp "$primary/$item" "$intel/$item"
     done
     if plutil -extract WaylineLocalBuild raw "$primary/Info.plist" >/dev/null 2>&1; then exit 1; fi
@@ -82,6 +83,7 @@ if [[ -n "$local_slice" ]]; then
 fi
 verify_app() {
     ./Scripts/verify-release.sh "$1" "$leaf" "$slice"
+    cmp "$1/Contents/Resources/Routing/services.json" "$primary/Resources/Routing/services.json"
     cmp "$1/Contents/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
     cmp "$1/Contents/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 }

@@ -30,6 +30,8 @@
 
 [自签名分发与验收](distribution.md)使用 `./Scripts/dmg.sh`，分别输出 Apple Silicon 和 Intel 拖拽安装镜像。首次打包通过 python3 和 pip 将 Finder 布局依赖 ds_store 和 mac_alias 安装到工程 .build/dmg-tools。打包仅挂载临时磁盘，不操作 Finder 或安装应用。只构建正式应用可用 `./Scripts/build.sh --release`，可追加 `arm64` 或 `x86_64` 单独构建。调试版执行 `open -n .build/Wayline.app --args -SetupPreview` 可在隔离环境体验设置向导。见[首次安装正式版](system-proxy.md#首次安装正式版)。常规开发构建仍使用工程内的 Local 数据。
 
+正式版构建自动获取并验签[最新生效的服务库](distribution.md#正式版内置服务库)。本机若默认使用 LibreSSL，可在安装 Homebrew 的 `openssl@3` 后用 `PATH="$(brew --prefix openssl@3)/bin:$PATH" ./Scripts/build.sh --release`。开发构建、Xcode 和本地自用 DMG 使用[仓库快照](../Wayline/Resources/Routing/services.json)，无需联网获取服务库。
+
 [系统代理与 WaylineHelper](system-proxy.md)包含独立恢复、安装、更新、卸载和实机验收说明。普通构建与回归不注册服务或写入系统代理。`./Scripts/test-approval.sh` 静态检查后台检测边界和服务清单，`./Scripts/test-uninstall.sh` 在临时目录检查卸载保护。两者均不代替实机授权、退出和立即重装。构建后运行 `./Scripts/test-update-archive.sh` 可在临时目录验证更新备份和失败保护。
 
 使用 Swift 6 工具链和 macOS SDK。在根目录执行 `./Scripts/test.sh` 测试本地包。独立命令行工具需要显式指定 Testing 框架路径，脚本会自动处理。执行 `./Scripts/build.sh` 按本机架构构建主程序、Helper 和 WaylineCore。需要验证两种架构时，执行 `./Scripts/build.sh --universal` 生成 Universal 2 开发版。两种命令均验证本地签名并输出到 `.build/Wayline.app`。运行 `open .build/Wayline.app`。首次运行需要等待系统模块缓存生成。

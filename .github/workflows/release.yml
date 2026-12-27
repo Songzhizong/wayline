@@ -52,6 +52,15 @@ jobs:
         with:
           go-version-file: WaylineCore/go.mod
           cache: false
+      - name: Fetch and verify the service library for both architectures
+        run: |
+          set -eu
+          openssl_bin="$(brew --prefix openssl@3)/bin"
+          echo "$openssl_bin" >> "$GITHUB_PATH"
+          export PATH="$openssl_bin:$PATH"
+          services="$(mktemp -d)"
+          python3 -I Scripts/service_library.py --fetch-release "$services"
+          echo "WAYLINE_SERVICE_DIR=$services" >> "$GITHUB_ENV"
       - name: Test and prepare dependencies before importing secrets
         run: |
           set -eu

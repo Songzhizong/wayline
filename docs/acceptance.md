@@ -154,6 +154,19 @@ open -n .build/Wayline.app --args -MockSubscriptionCount 0 -OpenProxies -Preview
 3. 生成器使用安装了 PyYAML 的 Python 环境，可复用[规则校验](development.md#规则校验)环境。运行 `python3 -B -m unittest discover -s Scripts -p test_service_library.py`。核对线上数据时，把同一修订的 `manifest.json` 和对应 JSON 放入临时目录，执行 `python3 Scripts/service_library.py --verify <临时目录>`。成功后在该目录写入 `current.json`。用 `python3 Scripts/service_library.py --previous <临时目录>/current.json --output <空目录>` 对比上游。离线复验另传 `--inputs <目录>`，目录中准备 GitHub 发布信息 `latest`、原始分类文件 `dlc` 和官方前缀文件 `cidr`。仅检查时无需私钥。
 4. 复核 [Actions](https://github.com/Songzhizong/wayline/actions/workflows/service-library.yml) 的事件类型、来源提交和 `service-review` 报告。手动检查保持 `publish` 未选中。定时检查若没有有效变化，签名和推送均应跳过。有变化时，核对数据包先于清单写入，按[发布操作](requirements/service-library.md#发布操作)检查暂缓项及覆盖关系。
 5. 验证正式地址时，使用带项目公钥的隔离客户端与独立数据目录。覆盖同版本重复检查、代理停止时从旧版更新、运行中暂存和后台到期检查。核对签名、摘要、检查时间、候选及上一版文件，再确认生效修订与规则引用一致，用户规则内容和修订不变。后台检查需留出完整轮询周期和下载时间。
+6. 复验[正式版内置服务库](distribution.md#正式版内置服务库)时，用下面的命令在临时目录取一次已生效的签名包并运行客户端测试。核对日志中的分支提交、修订和摘要。第 3 步的脚本测试另覆盖签名或包体损坏、预置引用缺失和旧包回退保护。
+
+```sh
+(
+    set -eu
+    services="$(mktemp -d)"
+    trap 'rm -r "$services"' EXIT
+    python3 -I Scripts/service_library.py --fetch-release "$services"
+    WAYLINE_SERVICE_DIR="$services" ./Scripts/test.sh --filter serviceLibraryReleaseBundle
+)
+```
+
+正式打包后，分别从两个只读挂载的镜像检查 `Wayline.app/Contents/Resources/Routing/services.json`，用 `shasum -a 256` 对照该次应用构建日志中的摘要。构建期间数据分支可能前进，复核时使用日志里锁定的提交。开发版和本地自用包应与仓库快照一致。
 
 ## 配置来源模拟场景
 

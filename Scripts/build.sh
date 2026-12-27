@@ -20,11 +20,19 @@ case "${1:-}" in
         fi
         ;;
     --release|--local-release)
+        [[ $# == 1 || ( $# == 2 && ( "$2" == arm64 || "$2" == x86_64 ) ) ]] || exit 64
+        if [[ "$1" == --release && -z "${WAYLINE_SERVICE_DIR:-}" ]]; then
+            services="$(mktemp -d)"
+            trap 'rm -r "$services"' EXIT
+            python3 -I Scripts/service_library.py --fetch-release "$services"
+            WAYLINE_SERVICE_DIR="$services" "$0" "$@"
+            exit
+        fi
         if [[ "$1" == --release && $# == 1 ]]; then
             "$0" --release arm64
             exec "$0" --release x86_64
         fi
-        [[ "$2" == arm64 || "$2" == x86_64 ]] || exit 64
+        [[ $# == 2 ]] || exit 64
         export WAYLINE_SLICE="$2"
         slices=("$2")
         product=".build/release/$2/Wayline.app"
@@ -56,6 +64,9 @@ out="$product/Contents"
 mkdir -p "$out/MacOS"
 # Both architectures compile the same app snapshot even if the editor saves mid-build.
 cp -R Wayline "$work/Wayline"
+if [[ "${1:-}" == --release ]]; then
+    python3 -I Scripts/service_library.py --verify "$WAYLINE_SERVICE_DIR" --bundle "$work/Wayline/Resources/Routing"
+fi
 if [[ "$WAYLINE_CONFIGURATION" == debug ]]; then
     python3 -I Scripts/build-debug-app.py "$work" "${slices[@]}"
 else

@@ -50,7 +50,7 @@ WAYLINE_LOCAL_P12="/Volumes/Backup/Wayline-Release.p12" ./Scripts/local-dmg.sh
 
 ## 生成和分享
 
-在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`。两份应用的版本、内核源码和许可必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明与数据库。两份镜像均通过后再写入 `dist/`。
+在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`，此时沿用应用内的服务库。两份应用的版本、内核源码、许可、服务库、公钥和预置组必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明、数据库与服务库。两份镜像均通过后再写入 `dist/`。
 
 分享对应架构的 DMG、各自的 .sha256 及安装说明。GitHub Actions 在每份发布草稿中自动列出两种芯片对应的校验命令、首次打开受阻时的处理步骤和本标签的安装指南。手动编辑草稿时请保留这些内容。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
 
@@ -61,11 +61,19 @@ shasum -a 256 -c Wayline-0.1.0-12-SHA256SUMS
 
 Wayline 原创内容按 [GPL-3.0-only](../LICENSE) 分发。发布 DMG 时，在同一下载页免费提供与该二进制对应的完整源码，或给出可直接获取该源码的链接。提供对应构建的工程快照（含 Swift 主程序、WaylineKit、Helper、工程配置和构建脚本）、WaylineCore 源码包及所需的依赖源码，保留各组件许可与署名。应用内的 `WaylineCore-source.tar.gz` 只覆盖内核及其依赖。分享 DMG 时请一并提供该版本的完整源码入口。见 [GPLv3 第 5、6 节](https://www.gnu.org/licenses/gpl-3.0.html#section6)。
 
+### 正式版内置服务库
+
+[应用发布工作流](../.github/workflows/release.yml)在导入应用签名证书前读取 [service-data](https://github.com/Songzhizong/wayline/tree/service-data) 分支。每次构建锁定一次分支提交，按该提交的 `manifest.json` 选择当前生效的完整包。即使新包已经上传，清单切换前仍使用上个版本。重跑构建会重新取最新提交。可在 **Fetch and verify the service library for both architectures** 步骤查看提交号、修订和 SHA-256。
+
+[服务库脚本](../Scripts/service_library.py)用应用源码中的 [Ed25519 公钥](../Wayline/Resources/Routing/Routing-Keys.txt)验签，再核对格式、文件名、长度、摘要、修订和发布时间。客户端测试读取同一份数据，验证离线初始化和在线同版检查。[构建脚本](../Scripts/build.sh)对每个架构用构建副本中的公钥复验，把原始包写入临时副本的 `Routing/services.json` 后再打包签名。应用发版不需要服务库私钥，也不写回源码或数据分支。
+
+本机运行 `./Scripts/dmg.sh` 或 `./Scripts/build.sh --release` 同样自动获取服务库，需要可访问 GitHub 的 Git 和支持 Ed25519 的 OpenSSL。获取、验签或完整性检查失败，包比源码快照更旧，或缺少预置组引用的服务时，构建停止。先核对网络、清单、应用公钥和预置组，再重新构建。不要用旧包替代。复测见[服务库验收](acceptance.md#服务库验收)。
+
 ## Helper 升级核对
 
 `Scripts/dmg.sh` 从 GitHub 最新公开正式版下载两份基准 DMG，在候选镜像只读回挂期间，按架构核对发布证书、Helper 与 WaylineCore 各自的标识和签名代码摘要（CDHash）和 launchd 配置。仅重签名可保留相同 CDHash。签名或架构校验失败会中止。仅 Core 的签名代码变化时报告差异，允许独立更新。Helper 代码或任务配置发生变化时，默认中止打包，避免只修改订阅或界面却要求用户重新授权。结果写入构建日志及 Actions 任务摘要。
 
-离线打包可将上一正式版同一版本、同一构建号的两个 DMG 放入独立目录，用 `WAYLINE_BASELINE_DIR=/path/to/previous ./Scripts/dmg.sh`。有意更新 Helper 或任务清单且已核实差异时，在本机设置 `WAYLINE_ALLOW_HELPER_CHANGE=true`，或在 Actions 手动运行时勾选 `allow_helper_change`，并在发布说明中告知已安装系统服务的用户需要重新授权。首次从 0.1.3 迁移至拆分后的 Helper 属于此情形。
+要复用本地基准，将上一正式版同一版本、同一构建号的两个 DMG 放入独立目录，用 `WAYLINE_BASELINE_DIR=/path/to/previous ./Scripts/dmg.sh`。此设置只省去基准镜像下载，正式构建仍需获取服务库。有意更新 Helper 或任务清单且已核实差异时，在本机设置 `WAYLINE_ALLOW_HELPER_CHANGE=true`，或在 Actions 手动运行时勾选 `allow_helper_change`，并在发布说明中告知已安装系统服务的用户需要重新授权。首次从 0.1.3 迁移至拆分后的 Helper 属于此情形。
 
 Helper 的正式构建在链接阶段去除调试映射，避免工作目录和对象文件时间影响 Mach-O UUID；开发构建保留调试信息。在不同目录分别构建原始代码和修改订阅代码后的副本，Intel 与 Apple Silicon 的同架构 Helper 均得到相同 CDHash。打包检查已验证只改 launchd 配置也会拦截。
 
@@ -161,7 +169,7 @@ pbcopy < /dev/null
 
 1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
 2. **仅 v0.1.6 自动换证**。自动触发与手动重试都允许本次 Helper 变更，要求上一正式版为 0.1.5 Build 17。旧 DMG 和旧 Helper 必须符合旧指纹，新包必须符合不同的新指纹。后续版本忽略旧指纹，默认阻止未预期的 Helper 变化。失败时可直接重跑原工作流，无需重推标签。需要明确批准其他版本的 Helper 变化时，打开 Actions → Build Wayline Release → Run workflow，选默认分支（其当前提交必须有对应标签）并勾选 `allow_helper_change`。也可执行 `gh workflow run release.yml --ref v0.1.7 -f allow_helper_change=true` 指定已合并的对应标签。
-3. 核对提交、标签和工作流后批准环境部署。工作流从 go.mod 选择 Go，运行测试，把证书导入临时钥匙串，构建并回挂两个镜像、校验更新包，退出时删除临时钥匙串。只有选定的安装包、校验文件、说明、内核源码包及许可进入发布任务。任务再次检查标签和摘要后创建草稿，不覆盖已有版本。
+3. 核对提交、标签和工作流后批准环境部署。工作流从 go.mod 选择 Go，获取并验签[正式版内置服务库](#正式版内置服务库)，运行测试，把证书导入临时钥匙串，构建并回挂两个镜像、校验更新包，退出时删除临时钥匙串。只有选定的安装包、校验文件、说明、内核源码包及许可进入发布任务。任务再次检查标签和摘要后创建草稿，不覆盖已有版本。
 4. 检查 Release 草稿及源码入口后手动发布为最新正式版。换证版需明确提示使用旧证书的用户先在旧版恢复网络、移除服务，再手动安装并重新授权。旧客户端不能跨证书自动更新，后续直接跳过迁移版本的用户也需手动安装。确认新版本已成为最新正式版后，删除环境变量 `WAYLINE_PREVIOUS_FINGERPRINT`，保留原始备份。此后换电脑只需有相应 GitHub 权限。
 
 本地可运行 `./Scripts/test-release-signing.sh` 以一次性证书测试导入、错误指纹拦截、实际签名及清理。此测试不使用正式秘密。云端配置和真实跨版本安装需另行验证。

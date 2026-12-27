@@ -17,9 +17,9 @@ private struct ServiceFixture {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     let key = Curve25519.Signing.PrivateKey()
     var files: PersonalFiles { PersonalFiles(directory: root.appending(path: "Data")) }
-    func seed() throws {
+    func seed(services: Data? = nil) throws {
         let presets = try JSONDecoder().decode([PersonalFiles.Preset].self, from: Self.bytes("presets.json"))
-        try PrivateFiles.write(Self.bytes("services.json"), to: files.serviceFile)
+        try PrivateFiles.write(services ?? Self.bytes("services.json"), to: files.serviceFile)
         try files.withWriter { try files.initializeLocked(presets) }
     }
     func signed(_ generation: Int, removing: [String] = [], version: Int = 1, truncated: Bool = false,
@@ -49,6 +49,30 @@ private struct ServiceFixture {
             return truncated ? body.dropLast() : body
         }
     }
+}
+
+// Release CI exercises the selected revision with the actual client decoder. New
+// services and retirements need not match the checked-in catalog counts below.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_SERVICE_DIR"] != nil))
+func serviceLibraryReleaseBundle() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["WAYLINE_SERVICE_DIR"])
+    let folder = URL(fileURLWithPath: path)
+    let fixture = ServiceFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let keys = String(decoding: try ServiceFixture.bytes("Routing-Keys.txt"), as: UTF8.self)
+        .split(whereSeparator: \.isNewline).compactMap { Data(base64Encoded: String($0)) }
+    let updates = ServiceUpdates(files: fixture.files, keys: keys) { name, _ in
+        try Data(contentsOf: folder.appending(path: name))
+    }
+    let envelope = try JSONDecoder().decode(ServiceUpdates.Envelope.self,
+        from: Data(contentsOf: folder.appending(path: "manifest.json")))
+    let manifest = try JSONDecoder().decode(ServiceUpdates.Manifest.self, from: envelope.payload)
+    let body = try Data(contentsOf: folder.appending(path: manifest.revision.uuidString.lowercased() + ".json"))
+    try fixture.seed(services: body)
+    let (initial, _) = try fixture.files.load()
+    #expect(initial.services.official == manifest.revision)
+    #expect(initial.rules.map(\.memberCount) == [3, 3, 3, 4])
+    #expect(try await !updates.check())
 }
 
 @Test func serviceLibraryOfflinePresetsAndCompilation() throws {

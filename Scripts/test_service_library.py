@@ -120,20 +120,76 @@ class ServicePipeline(unittest.TestCase):
         self.assertNotIn('beta', self.build()['entries'])
         self.assertTrue(self.report['changed']['beta']['removed'])
 
+    def signed_release(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name)
+        bundle = folder/'Routing'
+        bundle.mkdir()
+        key = folder/'key'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', str(key)], check=True)
+        public = subprocess.check_output(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'])
+        (bundle/'Routing-Keys.txt').write_bytes(base64.b64encode(public[-32:]))
+        (bundle/'presets.json').write_bytes(lib.encode([dict(services=[dict(id='alpha')])]))
+        (bundle/'services.json').write_bytes(lib.encode(self.previous))
+        self.sources['v2fly/alpha'].append('full:new.example.org')
+        package = dict(self.build(), published=2)
+        (folder/'services.json').write_bytes(lib.encode(package))
+        lib.publish(folder, key)
+        return folder, bundle, folder/(package['revision'] + '.json')
+
     def test_signature_and_corruption(self):
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
-            key = folder/'key'
-            subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', str(key)], check=True)
-            public = subprocess.check_output(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'])
-            (folder/'Routing-Keys.txt').write_bytes(base64.b64encode(public[-32:]))
-            (folder/'services.json').write_bytes(lib.encode(self.previous))
-            lib.publish(folder, key)
-            with patch.object(lib, 'BUNDLE', folder):
+        folder, bundle, package = self.signed_release()
+        with patch.object(lib, 'BUNDLE', bundle):
+            lib.verify(folder)
+            self.assertEqual((folder/'current.json').read_bytes(), package.read_bytes())
+            package.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
                 lib.verify(folder)
-                (folder/(self.previous['revision'] + '.json')).write_bytes(b'{}')
-                with self.assertRaises(ValueError):
-                    lib.verify(folder)
+
+    def test_release_uses_only_manifest_package_and_preserves_signed_bytes(self):
+        folder, bundle, package = self.signed_release()
+        for name in ['current.json', 'services.json', 'other.json']:
+            (folder/name).write_bytes(b'{}')
+        lib.verify(folder, bundle)
+        self.assertEqual((bundle/'services.json').read_bytes(), package.read_bytes())
+        self.assertNotEqual(package.read_bytes(), lib.encode(self.previous))
+        self.assertEqual((folder/'current.json').read_bytes(), b'{}')
+
+    def test_release_rejects_tampering_and_missing_inputs_before_replacement(self):
+        folder, bundle, package = self.signed_release()
+        envelope = folder/'manifest.json'
+        for path, changed in [(package, package.read_bytes().replace(b'new.', b'old.')),
+                              (envelope, lib.encode(dict(json.loads(envelope.read_bytes()),
+                                                         signature=base64.b64encode(bytes(64)).decode()))),
+                              (bundle/'Routing-Keys.txt', b''),
+                              (bundle/'presets.json', lib.encode([dict(services=[dict(id='retired')])])),
+                              (package, None), (envelope, None)]:
+            with self.subTest(file=path.name):
+                original = path.read_bytes()
+                if changed is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(changed)
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    lib.verify(folder, bundle)
+                self.assertEqual((bundle/'services.json').read_bytes(), lib.encode(self.previous))
+                path.write_bytes(original)
+
+    def test_release_rejects_rollback_and_unsupported_signed_format(self):
+        folder, bundle, package = self.signed_release()
+        target = bundle/'services.json'
+        target.write_bytes(lib.encode(dict(self.previous, published=3)))
+        with self.assertRaisesRegex(ValueError, 'predates'):
+            lib.verify(folder, bundle)
+        envelope = json.loads((folder/'manifest.json').read_bytes())
+        payload = json.loads(base64.b64decode(envelope['payload']))
+        for change in [dict(version=2), dict(length=4194305), dict(file='../other.json')]:
+            data = lib.encode(dict(payload, **change))
+            signed = lib.encode(dict(payload=base64.b64encode(data).decode(),
+                                     signature=base64.b64encode(lib.sign(data, folder/'key')).decode()))
+            with self.assertRaisesRegex(ValueError, 'unsupported'):
+                lib.verified_manifest(signed, bundle)
 
 
 if __name__ == '__main__':
