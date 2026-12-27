@@ -77,6 +77,8 @@ public enum TUNOperation: Int, Sendable { case start = 1, renew, stop }
 public enum HelperFailure: Int, LocalizedError {
     case identity = 1, version, unavailable, timeout, installation, approval, conflict, busy, recovery, changed, invalid, expired, service
     case incomplete, publication, permissionUnknown, incompatibleProtocol, tunConflict, tunRecovery, waitingForNetwork
+    case matchingProxy, unusedProxy, otherProxy
+
     public var errorDescription: String? {
         switch self {
         case .waitingForNetwork: String(localized: "等待网络连接", table: "Runtime")
@@ -96,6 +98,9 @@ public enum HelperFailure: Int, LocalizedError {
         case .installation: String(localized: "请从“应用程序”打开已安装的 Wayline，在“设置 → 高级 → 系统服务”中注册并检查连接。", table: "Runtime")
         #endif
         case .approval: String(localized: "请在“登录项与扩展”中允许 \(HelperIdentity.name) 在后台运行。", table: "Runtime")
+        case .matchingProxy: String(localized: "系统代理已指向 Wayline。重新接管后，停止接管时会关闭这些代理。", table: "Runtime")
+        case .unusedProxy: String(localized: "系统代理指向空闲的本地端口。清理并接管后，停止接管时会关闭这些代理。", table: "Runtime")
+        case .otherProxy: String(localized: "系统代理指向其他已占用的本地端口。临时切换后，停止接管时会恢复原代理。", table: "Runtime")
         case .conflict: String(localized: "网络服务已有代理或自动配置，请检查系统网络设置。", table: "Runtime")
         case .busy: String(localized: "已有其他会话或正在维护，请稍后再试。", table: "Runtime")
         case .recovery: String(localized: "可能残留系统代理，请检查网络设置并执行应急恢复。", table: "Runtime")

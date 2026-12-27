@@ -11,6 +11,7 @@ public final class HelperLease: @unchecked Sendable {
     private var active: (id: UUID, pid: Int32, plan: ProxyPlan, until: ContinuousClock.Instant)?
     private var drainedUntil: ContinuousClock.Instant?
     private var previous: (UUID, HelperFailure)?
+    private var offer: (id: UUID, pid: Int32, plan: ProxyPlan, conflict: LocalProxyConflict)?
     private var retryAfter: ContinuousClock.Instant?
 
     public init(transaction: ProxyTransaction,
@@ -23,6 +24,7 @@ public final class HelperLease: @unchecked Sendable {
 
     private func failure(_ error: Error) -> HelperFailure {
         if let failure = error as? HelperFailure { return failure }
+        if error is LocalProxyConflict { return .conflict }
         switch error as? ProxyTransactionError {
         case .conflict: return .conflict
         case .busy: return .busy
@@ -85,11 +87,27 @@ public final class HelperLease: @unchecked Sendable {
         perform {
             guard active == nil, previous?.0 != id, drainedUntil.map({ now() >= $0 }) ?? true
             else { throw HelperFailure.busy }
+            let previousOffer = offer
+            offer = nil
+            var plan = plan
+            let confirmation = plan.confirmation
+            plan.confirmation = nil
             try recover()
             guard (try? plan.validate()) != nil else { throw HelperFailure.invalid }
             guard owns(plan) else { throw HelperFailure.identity }
             log.notice("Signed listeners verified, starting proxy transaction")
-            try transaction.start(plan, session: id)
+            var approved: LocalProxyConflict?
+            if let confirmation {
+                guard let previousOffer, previousOffer.id == confirmation, previousOffer.pid == pid,
+                      previousOffer.plan == plan else { throw HelperFailure.changed }
+                approved = previousOffer.conflict
+            }
+            do {
+                try transaction.start(plan, session: id, approved: approved)
+            } catch let conflict as LocalProxyConflict {
+                offer = (id, pid, plan, conflict)
+                throw conflict.reason
+            }
             active = (id, pid, plan, now() + .seconds(12))
             log.notice("Proxy transaction persisted, applied and verified")
         }

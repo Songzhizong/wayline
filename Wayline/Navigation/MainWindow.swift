@@ -2,6 +2,23 @@ import WaylineApplication
 import SwiftUI
 import WaylineDomain
 
+struct ProxyRecoveryNotice: View {
+    let message: String
+    let action: String
+    let enabled: Bool
+    let confirm: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        WaylineNotice(message, kind: .warning) {
+            HStack {
+                Button(action, action: confirm).buttonStyle(.waylinePrimary)
+                Button(String(localized: "保留现状", table: "Runtime"), action: dismiss).buttonStyle(.waylineGhost)
+            }.controlSize(.small).disabled(!enabled)
+        }
+    }
+}
+
 struct MainWindow: View {
     @Environment(\.wayline) private var theme
     private let subscriptions: SubscriptionStore
@@ -86,10 +103,17 @@ struct MainWindow: View {
         // A wrapped notice measured at minimum width must not set the split view's minimum height.
         if let capture = model.local?.capture,
            let warning = capture.warning ?? (capture.uncertain ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {
-            HStack {
-                WaylineNotice(warning, kind: .error)
-                Button("检查服务") { session.navigation.show(.service) }
-            }.padding(.horizontal, 20).padding(.top, 10).frame(minHeight: 0)
+            if let item = capture.replacement, !capture.uncertain {
+                ProxyRecoveryNotice(message: warning, action: item.action,
+                                    enabled: model.canToggle(.system) && !capture.managing,
+                                    confirm: { capture.confirm(item) }, dismiss: { capture.dismiss(item) })
+                    .padding(.horizontal, 20).padding(.top, 10)
+            } else {
+                HStack {
+                    WaylineNotice(warning, kind: .error)
+                    Button("检查服务") { session.navigation.show(.service) }
+                }.padding(.horizontal, 20).padding(.top, 10)
+            }
         }
         if let warning = model.local?.message {
             HStack {

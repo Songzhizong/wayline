@@ -70,11 +70,6 @@ public final class MacProxyBackend: ProxyBackend {
         return keys.compactMap { states[$0]?["PrimaryService"] as? String }
     }
 
-    static func hasConflict(_ state: [String: Any]) -> Bool {
-        ["HTTP", "HTTPS", "SOCKS", "FTP", "Gopher", "RTSP", "ProxyAutoConfig", "ProxyAutoDiscovery"]
-            .contains { (state[$0 + "Enable"] as? NSNumber)?.boolValue == true }
-    }
-
     public struct Environment: Sendable {
         public let services: Int
         public let selected: Int
@@ -90,15 +85,15 @@ public final class MacProxyBackend: ProxyBackend {
                             primary: try backend.primaryServices(), manual: manual)
         guard let state = SCDynamicStoreCopyProxies(nil) as? [String: Any] else { throw unavailable }
         backend.preferences = preferences
-        var conflict = hasConflict(state)
+        var conflict = ProxySnapshot.hasConflict(state)
         for id in ids {
             guard let snapshot = try backend.read(id) else { throw unavailable }
-            if hasConflict(snapshot.configuration ?? [:]) { conflict = true }
+            if ProxySnapshot.hasConflict(snapshot.configuration ?? [:]) { conflict = true }
         }
         return Environment(services: candidates.count, selected: ids.count, conflict: conflict)
     }
 
-    public func preflight() throws {
+    public func preflight() throws -> [String: Any] {
         #if DEBUG
         // Also refuse a suspended release transaction while holding the SC lock.
         var info = stat()
@@ -106,7 +101,7 @@ public final class MacProxyBackend: ProxyBackend {
         else { throw ProxyTransactionError.conflict }
         #endif
         guard let state = SCDynamicStoreCopyProxies(nil) as? [String: Any] else { throw Self.unavailable }
-        if Self.hasConflict(state) { throw ProxyTransactionError.conflict }
+        return state
     }
 
     public func targets(_ plan: ProxyPlan) throws -> [String] {
@@ -209,8 +204,6 @@ public final class MacProxyBackend: ProxyBackend {
 }
 
 public extension ProxyBackend {
-    func preflight() throws {}
-
     // Backends without a separate publication layer rely on saved readback.
     func restored(_ plan: ProxyPlan, services: [String]) throws -> Bool { true }
 }

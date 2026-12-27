@@ -10,7 +10,7 @@ protocol CaptureClient: Sendable {
     func tun(_ id: UUID, operation: TUNOperation) async throws
     func verifyTUNInstallation() async throws
     func health() async throws
-    func start(_ plan: ProxyPlan) async throws
+    func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) async throws
     func stop() async throws
     func verify() async throws
     func register() async throws
@@ -57,6 +57,40 @@ final class SystemCapture {
     private(set) var connected = false
     private(set) var needsApproval = false
     private(set) var lastFailure: HelperFailure?
+
+    struct Replacement {
+        let id: UUID
+        let action: String
+
+        init?(_ reason: HelperFailure?, id: UUID) {
+            self.id = id
+            switch reason {
+            case .matchingProxy: action = String(localized: "重新接管", table: "Runtime")
+            case .unusedProxy: action = String(localized: "清理并接管", table: "Runtime")
+            case .otherProxy: action = String(localized: "临时切换", table: "Runtime")
+            default: return nil
+            }
+        }
+    }
+
+    private(set) var replacement: Replacement?
+    // Only the task created by this explicit start may carry the confirmation.
+    // Port preflight can be asynchronous, cancelled or superseded by another start.
+    @TaskLocal private static var confirmation: UUID?
+
+    func confirm(_ item: Replacement) {
+        guard replacement?.id == item.id, let model, model.canToggle(.system),
+              !uncertain, !managing, !model.systemProxyEnabled else { return }
+        Self.$confirmation.withValue(item.id) { model.settings.startCapture(.system) }
+    }
+
+    func dismiss(_ item: Replacement) {
+        guard replacement?.id == item.id else { return }
+        replacement = nil
+        warning = nil
+        lastFailure = nil
+    }
+
     var notify: (() -> Void)?
     var hostingCore: Bool { model?.local?.managed == true }
     var canReinstall: Bool { lastFailure == .version && !uncertain && !hasLease && !requested && !hostingCore }
@@ -66,7 +100,7 @@ final class SystemCapture {
     }
 
     func refreshApproval() async {
-        guard !managing, !requested, tunID == nil, let helper = client as? HelperClient else { return }
+        guard replacement == nil, !managing, !requested, tunID == nil, let helper = client as? HelperClient else { return }
         if needsApproval, case .pending = helper.registration { return }
         guard !Task.isCancelled, !managing, !requested else { return }
         await manage(.check)
@@ -126,6 +160,7 @@ final class SystemCapture {
         defer { management = nil }
         await serialized { [self] in
             guard active == nil, !requested, tunID == nil else { return }
+            replacement = nil
             do {
                 switch action {
                 case .check: try await client.health()
@@ -215,6 +250,7 @@ final class SystemCapture {
     func prepareTUN(_ id: UUID) async throws {
         await serialized { [self] in
             guard tunID == nil, !uncertain else { return }
+            replacement = nil
             notice = String(localized: "正在启动 TUN", table: "Runtime")
             warning = nil
             do {
@@ -272,15 +308,18 @@ final class SystemCapture {
     }
 
     func start(_ live: ProxySettings) async throws {
+        let confirmation = Self.confirmation
+        guard confirmation == nil || confirmation == replacement?.id else { throw HelperFailure.changed }
+        if let replacement { dismiss(replacement) }
         verified = nil
         restoredListeners = nil
         requested = true
         log("请求开启系统代理")
-        await reconcile(live)
+        await reconcile(live, confirming: confirmation)
         guard active != nil else { throw HelperFailure.unavailable }
     }
 
-    func reconcile(_ live: ProxySettings, rollback: Bool = false) async {
+    func reconcile(_ live: ProxySettings, rollback: Bool = false, confirming: UUID? = nil) async {
         await serialized { [self] in
             guard requested, let model else { return }
             do {
@@ -310,7 +349,13 @@ final class SystemCapture {
                 guard requested else { return }
                 notice = String(localized: "正在接管", table: "Runtime")
                 log(plan.services == nil ? "本地监听就绪，自动选择网络服务" : "本地监听就绪，核验指定网络服务")
-                try await client.start(plan)
+                let id = UUID()
+                do {
+                    try await client.start(plan, session: id, confirming: confirming)
+                } catch {
+                    replacement = Replacement(error as? HelperFailure, id: id)
+                    throw error
+                }
                 connected = true
                 verified = plan
                 active = plan
@@ -359,7 +404,7 @@ final class SystemCapture {
         let failure = error as? HelperFailure
         lastFailure = failure
         needsApproval = failure == .approval
-        connected = false
+        connected = replacement != nil
         if failure == .changed {
             log("网络或系统代理被外部修改，停止接管", error: true)
             if model?.settings.settings.systemProxy.conflictPolicy == .notify {
@@ -372,7 +417,9 @@ final class SystemCapture {
         } else if let failure, [.recovery, .timeout, .unavailable, .busy].contains(failure) {
             markUncertain()
         }
-        if !uncertain { notice = failure == .changed ? String(localized: "外部设置已变更", table: "Runtime") : String(localized: "系统代理接管失败", table: "Runtime") }
+        if replacement != nil {
+            notice = tunActive ? String(localized: "TUN 已接管", table: "Runtime") : String(localized: "未接管系统网络")
+        } else if !uncertain { notice = failure == .changed ? String(localized: "外部设置已变更", table: "Runtime") : String(localized: "系统代理接管失败", table: "Runtime") }
         model?.power.lostCapture()
     }
 
@@ -414,6 +461,7 @@ final class SystemCapture {
     }
 
     func stop() async {
+        if let replacement { dismiss(replacement) }
         await stopProxy()
         await endTUN()
     }

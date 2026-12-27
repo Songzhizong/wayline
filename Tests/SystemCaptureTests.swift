@@ -34,8 +34,13 @@ private actor IsolatedCaptureClient: CaptureClient {
         if let removalFailure { throw removalFailure }
         healthFailure = .installation
     }
-    func start(_ plan: ProxyPlan) throws {
+    var conflict: HelperFailure?
+    var attempts: [(UUID, UUID?)] = []
+    func simulateConflict(_ error: HelperFailure?) { conflict = error }
+    func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) throws {
         try plan.validate()
+        attempts.append((session, confirming))
+        if let conflict { throw conflict }
         operations.append(plan.http ?? -1)
         network.withLock { $0 = 1 }
     }
@@ -158,8 +163,25 @@ private extension MenuSessionTests {
         try await waitFor("重连测试配置未就绪") {
             model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions)
         }
+        await client.simulateConflict(.matchingProxy)
         model.systemProxyEnabled = true
+        try await waitFor("接管冲突未保留本地代理") { model.power.phase == .localOnly && capture.replacement != nil }
+        guard let cancelled = capture.replacement, let original = local.status?.session,
+              !model.systemProxyEnabled, await client.operations.isEmpty else { throw Failure("未确认就改变了系统代理") }
+        capture.dismiss(cancelled)
+        capture.confirm(cancelled)
+        guard capture.warning == nil, model.power.phase == .localOnly else { throw Failure("取消后仍接受了旧确认") }
+        model.systemProxyEnabled = true
+        try await waitFor("未能再次请求接管") { model.power.phase == .localOnly && capture.replacement != nil }
+        guard let current = capture.replacement, current.id != cancelled.id else { throw Failure("重复使用了旧请求") }
+        await client.simulateConflict(nil)
+        try menu.invoke(current.action)
         try await waitFor("系统代理未就绪") { model.systemProxyEnabled && model.canToggle(.tun) }
+        let attempts = await client.attempts
+        guard attempts.count == 3, attempts[0].1 == nil, attempts[1].1 == nil, attempts[2].1 == current.id,
+              local.status?.session == original, capture.warning == nil, capture.replacement == nil else {
+            throw Failure("确认未绑定到本次接管，或重启了本地代理")
+        }
         model.tunEnabled = true
         try await waitFor("双开未就绪") { model.power.bothActive && capture.tunActive }
         let revision = local.status?.revision
@@ -539,6 +561,44 @@ private extension WaylineMenu {
         guard !titles.contains(model.statusTitle + " · " + model.runtimeNotice),
               warning.map(titles.contains) ?? true else {
             throw MenuSessionTests.Failure("接管状态重复或缺少异常提示")
+        }
+    }
+}
+
+private extension MenuSessionTests {
+    static func proxyRecoveryNotices(_ window: NSWindow, folder: String) async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        environment.runtime = RuntimeSession(bridge: MockBridge())
+        environment.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        defer { model.power.stop() }
+        try await waitFor("隔离配置未就绪") { model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions) }
+        for (index, reason) in [HelperFailure.matchingProxy, .unusedProxy, .otherProxy].enumerated() {
+            await client.simulateConflict(reason)
+            model.systemProxyEnabled = true
+            try await waitFor("未显示接管选项") { model.power.phase == .localOnly && capture.replacement != nil }
+            guard let item = capture.replacement, let text = capture.warning else { throw Failure("缺少接管提示") }
+            let content = ProxyRecoveryNotice(message: text, action: item.action, enabled: model.canToggle(.system),
+                                              confirm: { capture.confirm(item) }, dismiss: { capture.dismiss(item) })
+                .padding().waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor))
+            let host = NSHostingView(rootView: content)
+            host.sizingOptions = []
+            window.contentView = host
+            for (appearance, width) in [(NSAppearance.Name.aqua, 800), (.darkAqua, 460)] {
+                window.appearance = NSAppearance(named: appearance)
+                window.setContentSize(.init(width: width, height: 190))
+                try await Task.sleep(for: .milliseconds(100))
+                window.selectNextKeyView(nil)
+                host.layoutSubtreeIfNeeded()
+                guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获接管提示") }
+                host.cacheDisplay(in: host.bounds, to: image)
+                try image.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("recovery-\(index)-\(width).png"))
+            }
+            capture.dismiss(item)
         }
     }
 }

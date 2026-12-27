@@ -34,7 +34,7 @@ chmod 755 "$core"
 # a test process whose signing identifier deliberately matches neither app.
 {
     cat "$src"/WaylineNetworkValues/ProxyExceptions.swift
-    cat "$src"/WaylineProxyService/{HelperProtocol,ServiceFiles,ProxyPlan,HelperLease,Transaction,TransactionBackend,TransactionJournal}.swift
+    cat "$src"/WaylineProxyService/{HelperProtocol,ServiceFiles,ProxyPlan,LocalProxyConflict,HelperLease,Transaction,TransactionBackend,TransactionJournal}.swift
     cat "$src"/WaylineHelper/{ListenerOwner,ManagedCore,CoreUpdate,TUNSupervisor}.swift
     sed '/^@main enum Daemon/,$d' "$src"/WaylineHelper/Daemon.swift
     sed '/^public actor HelperClient/,$d' "$src"/WaylineSystemProxy/HelperClient.swift
@@ -52,7 +52,7 @@ chmod 755 "$core"
     > "$work/Check.swift"
 if grep -E 'NSXPCConnection\(machServiceName:|"/private/var/run|"/Library/' "$work/Check.swift"; then exit 1; fi
 if [[ $# == 0 ]]; then
-    xcrun swiftc -swift-version 6 -parse-as-library "$work/Check.swift" -lbsm -o "$work/check"
+    xcrun swiftc -package-name WaylineKit -swift-version 6 -parse-as-library "$work/Check.swift" -lbsm -o "$work/check"
     codesign -f --options runtime --timestamp=none -s "$leaf" -i local.wayline.fixture "$work/check"
     "$work/check"
     exit
@@ -68,7 +68,7 @@ cp Configuration/CommandLineInfo.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.wayline.fixture "$app/Contents/Info.plist"
 sed -e "s|/private/var/run/wl-|$work/run/wl-|g" -e 's/"local\.wayline\.core"/"local.wayline.fixture.core"/g' \
     "$src/WaylineBridgeMihomo/CoreProcess.swift" > "$work/CoreProcess.swift"
-xcrun swiftc -D MANAGED_RUNTIME "${flags[@]}" "$work"/{Check,CoreProcess}.swift \
+xcrun swiftc -package-name WaylineKit -D MANAGED_RUNTIME "${flags[@]}" "$work"/{Check,CoreProcess}.swift \
     "$src/WaylineBridgeMihomo/"{MihomoController,CountrySnapshot,DNSProcess,DNSProbeReport}.swift \
     "${objects[@]}" -lbsm -o "$app/Contents/MacOS/Wayline"
 codesign -f --options runtime --timestamp=none -s "$leaf" -i local.wayline.fixture "$app"

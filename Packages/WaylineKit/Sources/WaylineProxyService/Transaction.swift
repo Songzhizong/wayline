@@ -18,7 +18,7 @@ private extension ProxyPlan {
     func target(_ original: ProxySnapshot) throws -> ProxySnapshot {
         var values = original.configuration ?? [:]
         // Enabling a dormant dictionary must not enable a latent PAC or another proxy.
-        for key in ["HTTP", "HTTPS", "SOCKS", "ProxyAutoConfig", "ProxyAutoDiscovery", "FTP", "RTSP", "Gopher"] {
+        for key in ProxySnapshot.proxyKeys {
             if let flag = values[key + "Enable"], (flag as? NSNumber)?.intValue != 0 {
                 throw Failure.conflict
             }
@@ -94,18 +94,37 @@ public final class ProxyTransaction {
     }
 
     public func start(_ plan: ProxyPlan, session: UUID) throws {
+        try start(plan, session: session, approved: nil)
+    }
+
+    func start(_ plan: ProxyPlan, session: UUID, approved: LocalProxyConflict?) throws {
         try plan.validate()
         try journal.exclusive {
             guard !pending else { throw Failure.busy }
             do {
                 try locked {
-                    try backend.preflight()
+                    let published = try backend.preflight()
                     let ids = try backend.targets(plan)
                     guard !ids.isEmpty else { throw Failure.unavailable }
+                    let conflict = ProxySnapshot.hasConflict(published)
+                    guard !conflict || ids.count == 1 else { throw Failure.conflict }
+                    guard approved == nil || conflict else { throw Failure.changed }
                     var record = TransactionRecord(session: session, plan: plan, services: [:])
                     for id in ids {
                         guard let original = try backend.read(id) else { throw Failure.unavailable }
-                        record.services[id] = .init(original: original, intent: try plan.target(original))
+                        if conflict {
+                            guard let candidate = LocalProxyConflict(service: id, saved: original, published: published, plan: plan)
+                            else { throw Failure.conflict }
+                            guard let approved else { throw candidate }
+                            guard approved == candidate else { throw Failure.changed }
+                            let disabled = candidate.disabled(original)
+                            // A temporary switch restores the original proxy. A confirmed cleanup
+                            // must never re-enable the stale endpoint, even after a crash.
+                            let restore = candidate.reason == .otherProxy ? original : disabled
+                            record.services[id] = .init(original: restore, intent: try plan.target(disabled))
+                        } else {
+                            record.services[id] = .init(original: original, intent: try plan.target(original))
+                        }
                     }
                     try journal.save(record)
                     events.notice("系统代理快照与意图已保存，目标服务数 \(ids.count, privacy: .public)")
@@ -126,6 +145,10 @@ public final class ProxyTransaction {
                     record.phase = .active
                     try journal.save(record)
                 }
+            } catch let conflict as LocalProxyConflict {
+                // No snapshot has been staged while we wait for explicit consent.
+                events.notice("检测到本地代理，等待用户确认")
+                throw conflict
             } catch {
                 events.error("系统代理接管失败，检查事务是否需要回滚")
                 if pending { try restoreLocked() }

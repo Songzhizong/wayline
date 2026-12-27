@@ -186,7 +186,14 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         }
         let state = menu.note("")
         state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
-        if let warning = model.local?.capture?.warning { menu.note(warning) }
+        if let capture = model.local?.capture, let warning = capture.warning {
+            menu.note(warning)
+            if let item = capture.replacement, !capture.uncertain {
+                menu.command(item.action, enabled: model.canToggle(.system) && !capture.managing) {
+                    capture.confirm(item)
+                }
+            }
+        }
         if let message = model.local?.message { menu.note(message) }
         notices()
         if let issue = model.compositionIssue {

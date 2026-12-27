@@ -1,6 +1,125 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "系统代理已指向 Wayline。重新接管后，停止接管时会关闭这些代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxies already point to Wayline. If you take over again, Wayline will turn them off when you stop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理已指向 Wayline。重新接管后，停止接管时会关闭这些代理。"
+          }
+        }
+      }
+    },
+    "系统代理指向空闲的本地端口。清理并接管后，停止接管时会关闭这些代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxies point to unused local ports. If you clear them and take over, Wayline will leave them off when you stop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理指向空闲的本地端口。清理并接管后，停止接管时会关闭这些代理。"
+          }
+        }
+      }
+    },
+    "系统代理指向其他已占用的本地端口。临时切换后，停止接管时会恢复原代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxies use other local ports that are busy. If you switch temporarily, Wayline will restore the original proxies when you stop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理指向其他已占用的本地端口。临时切换后，停止接管时会恢复原代理。"
+          }
+        }
+      }
+    },
+    "重新接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新接管"
+          }
+        }
+      }
+    },
+    "清理并接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear and Take Over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清理并接管"
+          }
+        }
+      }
+    },
+    "临时切换" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Temporarily"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "临时切换"
+          }
+        }
+      }
+    },
+    "保留现状" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Current Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留现状"
+          }
+        }
+      }
+    },
     "等待网络连接" : {
       "extractionState" : "manual",
       "localizations" : {

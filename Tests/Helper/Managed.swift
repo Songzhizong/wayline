@@ -18,14 +18,14 @@ private final class MemoryBackend: ProxyBackend {
     var current = ProxySnapshot(present: false, enabled: false, configuration: nil)
     func lock() {}
     func unlock() {}
-    func preflight() {}
+    func preflight() -> [String: Any] { current.configuration ?? [:] }
     var offline = false
     func targets(_ plan: ProxyPlan) -> [String] { offline ? [] : ["test"] }
     func read(_ service: String) -> ProxySnapshot? { current }
     func write(_ snapshot: ProxySnapshot, service: String) { current = snapshot }
     func commit() {}
     func effective(_ plan: ProxyPlan) -> Bool { current.enabled }
-    func restored(_ plan: ProxyPlan, services: [String]) -> Bool { !current.enabled }
+    func restored(_ plan: ProxyPlan, services: [String]) -> Bool { !ProxySnapshot.hasConflict(preflight()) }
 }
 
 @main private enum ManagedFixture {
@@ -181,6 +181,19 @@ private final class MemoryBackend: ProxyBackend {
         // The simulated system proxy remains independently effective during TUN.
         let plan = ProxyPlan(http: value, https: value, socks: value, services: nil, exceptions: [], simple: true)
         let planBytes = try JSONEncoder().encode(plan)
+        let offer = UUID(), takeover = UUID()
+        store.current = ProxySnapshot(present: true, enabled: true, configuration: [
+            "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": value
+        ])
+        try await reject(.start(offer, planBytes), .matchingProxy)
+        precondition(store.current.configuration?["HTTPSEnable"] == nil)
+        var confirmed = plan
+        confirmed.confirmation = offer
+        try await request(.start(takeover, JSONEncoder().encode(confirmed)))
+        try await request(.verify(takeover))
+        try await request(.stop(takeover))
+        precondition(store.current.configuration?["HTTPEnable"] as? Int == 0)
+        store.current = ProxySnapshot(present: false, enabled: false, configuration: nil)
         try await request(.start(proxy, planBytes))
         precondition(store.current.enabled)
         try await request(.dns(UUID(), pipes.pid, 1053))

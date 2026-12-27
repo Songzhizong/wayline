@@ -4,7 +4,7 @@ import Foundation
 public protocol ProxyBackend: AnyObject {
     func lock() throws
     func unlock()
-    func preflight() throws
+    func preflight() throws -> [String: Any]
     func targets(_ plan: ProxyPlan) throws -> [String]
     func read(_ service: String) throws -> ProxySnapshot?
     func write(_ snapshot: ProxySnapshot, service: String) throws
@@ -14,6 +14,12 @@ public protocol ProxyBackend: AnyObject {
 }
 
 public struct ProxySnapshot {
+    static let proxyKeys = ["HTTP", "HTTPS", "SOCKS", "FTP", "Gopher", "RTSP", "ProxyAutoConfig", "ProxyAutoDiscovery"]
+
+    static func hasConflict(_ state: [String: Any]) -> Bool {
+        proxyKeys.contains { (state[$0 + "Enable"] as? NSNumber)?.boolValue == true }
+    }
+
     public var present: Bool
     public var enabled: Bool
     public var configuration: [String: Any]?

@@ -16,6 +16,7 @@ private final class MemoryPreferences: ProxyBackend {
     var publishedRestore = true
     var commits = 0
     var beforeCommit: (() throws -> Void)?
+    func preflight() -> [String: Any] { [:] }
     func lock() {}
     func unlock() { staged.removeAll() }
     func targets(_ plan: ProxyPlan) -> [String] { selected }

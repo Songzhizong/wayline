@@ -839,6 +839,7 @@ final class LocalProxy {
         update = nil
         applying = false
         await capture?.stopProxy()
+        if let capture, let item = capture.replacement { capture.dismiss(item) }
         await detachTUN()
         await revocation?.value
         await engine.stop()

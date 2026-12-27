@@ -8,7 +8,8 @@ private final class LeasePreferences: ProxyBackend {
     var writes = 0
     func lock() {}
     func unlock() {}
-    func preflight() {}
+    var published = [String: Any]()
+    func preflight() -> [String: Any] { published }
     func targets(_ plan: ProxyPlan) -> [String] { selected }
     func read(_ service: String) -> ProxySnapshot? {
         data[service] ?? ProxySnapshot(present: false, enabled: false, configuration: nil)
@@ -196,4 +197,127 @@ func disconnectedProxyLease(_ result: String) {
     #expect(HelperIdentity.tunDirectory == "/private/var/run/local.wayline.tun.release")
     #expect(HelperIdentity.plist == "/Library/LaunchDaemons/local.wayline.helper.plist")
     #endif
+}
+
+private func replacementFixture(_ body: (LeasePreferences, HelperLease, ProxyPlan, URL) throws -> Void) rethrows {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    for name in ["HTTP", "HTTPS", "SOCKS"] {
+        backend.published[name + "Enable"] = 1
+        backend.published[name + "Proxy"] = "127.0.0.1"
+        backend.published[name + "Port"] = 7890
+    }
+    backend.published["ExceptionsList"] = ["example.org"]
+    backend.data["one"] = ProxySnapshot(present: true, enabled: true, configuration: backend.published)
+    let plan = ProxyPlan(http: 7890, https: 7890, socks: 7890, services: nil, exceptions: [], simple: true)
+    let lease = HelperLease(transaction: ProxyTransaction(backend: backend, directory: directory), owns: { _ in true })
+    try body(backend, lease, plan, directory)
+}
+
+@Test(arguments: ["stop", "crash", "external", "switch"])
+func confirmedLoopbackRecovery(_ event: String) throws {
+    try replacementFixture { backend, lease, plan, directory in
+        let first = UUID(), session = UUID()
+        #expect(lease.start(first, plan: plan) == HelperFailure.matchingProxy.rawValue)
+        #expect(backend.writes == 0)
+        var confirmed = plan
+        confirmed.confirmation = first
+        let wire = try JSONDecoder().decode(ProxyPlan.self, from: JSONEncoder().encode(confirmed))
+        #expect(lease.start(session, plan: wire) == 0)
+        #expect(lease.verify(session) == 0)
+        #expect(backend.data["one"]?.configuration?["HTTPEnable"] as? Int == 1)
+        switch event {
+        case "crash":
+            try ProxyTransaction(backend: backend, directory: directory).recover()
+        case "external":
+            backend.data["one"]?.configuration?["HTTPPort"] = 9876
+            #expect(lease.stop(session) == HelperFailure.changed.rawValue)
+            #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == 9876)
+            #expect(backend.data["one"]?.configuration?["HTTPEnable"] as? Int == 1)
+        case "switch":
+            backend.selected = ["two"]
+            backend.data["two"] = backend.data["one"]
+            #expect(lease.verify(session) == HelperFailure.conflict.rawValue)
+            #expect(backend.data["two"]?.configuration?["HTTPEnable"] as? Int == 1)
+        default:
+            #expect(lease.stop(session) == 0)
+        }
+        let saved = backend.data["one"]?.configuration
+        for name in ["HTTP", "HTTPS", "SOCKS"] where event != "external" || name != "HTTP" {
+            #expect(saved?[name + "Enable"] as? Int == 0)
+        }
+        #expect(saved?["ExceptionsList"] as? [String] == ["example.org"])
+        let current = event == "crash" ? HelperLease(
+            transaction: ProxyTransaction(backend: backend, directory: directory), owns: { _ in true }
+        ) : lease
+        #expect(current.start(UUID(), plan: confirmed) == HelperFailure.changed.rawValue)
+    }
+}
+
+@Test(arguments: ["owner", "request", "service", "pac", "host", "port", "scope", "disabled", "protocol", "discovery", "published"])
+func replacementMustStillMatch(_ change: String) {
+    replacementFixture { backend, lease, plan, _ in
+        let first = UUID()
+        #expect(lease.start(first, plan: plan, pid: 42) == HelperFailure.matchingProxy.rawValue)
+        var confirmed = plan
+        switch change {
+        case "request": confirmed = ProxyPlan(http: 7890, https: 7890, socks: 7890, services: nil, exceptions: [], simple: false)
+        case "service": backend.data["two"] = backend.data["one"]; backend.selected = ["two"]
+        case "scope": backend.selected.append("two")
+        case "pac": backend.data["one"]?.configuration?["ProxyAutoConfigEnable"] = 1
+        case "discovery": backend.published["ProxyAutoDiscoveryEnable"] = 1
+        case "host": backend.data["one"]?.configuration?["HTTPProxy"] = "proxy.example.org"
+        case "port": backend.data["one"]?.configuration?["HTTPPort"] = 9876
+        case "disabled": backend.data["one"]?.enabled = false
+        case "protocol": backend.data["one"]?.configuration?["FTPEnable"] = 1
+        case "published": backend.published.removeAll()
+        default: break
+        }
+        confirmed.confirmation = first
+        let result = lease.start(UUID(), plan: confirmed, pid: change == "owner" ? 43 : 42)
+        #expect([HelperFailure.changed.rawValue, HelperFailure.conflict.rawValue].contains(result))
+        #expect(backend.writes == 0)
+    }
+}
+
+@Test(arguments: ["unused", "occupied", "becameUnused"])
+func differentLocalProxyPort(_ state: String) throws {
+    try replacementFixture { backend, lease, plan, _ in
+        var fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+        defer { if fd >= 0 { close(fd) } }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0
+            }
+        }
+        try #require(result)
+        let port = Int(address.sin_port.bigEndian)
+        for name in ["HTTP", "HTTPS", "SOCKS"] { backend.published[name + "Port"] = port }
+        backend.data["one"]?.configuration = backend.published
+        if state == "unused" { close(fd); fd = -1 }
+        let first = UUID(), session = UUID()
+        let reason: HelperFailure = state == "unused" ? .unusedProxy : .otherProxy
+        #expect(lease.start(first, plan: plan) == reason.rawValue)
+        #expect(backend.writes == 0)
+        var confirmed = plan
+        confirmed.confirmation = first
+        if state == "becameUnused" {
+            close(fd)
+            fd = -1
+            #expect(lease.start(session, plan: confirmed) == HelperFailure.changed.rawValue)
+            #expect(backend.writes == 0)
+            return
+        }
+        #expect(lease.start(session, plan: confirmed) == 0)
+        #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == 7890)
+        #expect(lease.stop(session) == 0)
+        #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == port)
+        #expect(backend.data["one"]?.configuration?["HTTPEnable"] as? Int == (state == "unused" ? 0 : 1))
+    }
 }

@@ -7,6 +7,8 @@ public struct ProxyPlan: Codable, Equatable, Sendable {
     public let services: [String]?
     public let exceptions: [String]
     public let simple, reapply: Bool
+    /// Request only. Consumed before the plan is persisted or reapplied.
+    package var confirmation: UUID?
 
     public init(http: Int?, https: Int?, socks: Int?, services: [String]?, exceptions: [String], simple: Bool, reapply: Bool = true) {
         self.reapply = reapply

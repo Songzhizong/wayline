@@ -64,8 +64,8 @@ import os
 
 @Test func macProxyRejectsAnAlreadyPublishedProxy() {
     for key in ["HTTP", "HTTPS", "SOCKS", "FTP", "ProxyAutoConfig", "ProxyAutoDiscovery"] {
-        #expect(MacProxyBackend.hasConflict([key + "Enable": 1]))
-        #expect(!MacProxyBackend.hasConflict([key + "Enable": 0]))
+        #expect(ProxySnapshot.hasConflict([key + "Enable": 1]))
+        #expect(!ProxySnapshot.hasConflict([key + "Enable": 0]))
     }
 }
 

@@ -321,6 +321,8 @@ private struct MenuSessionTests {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
+        try await proxyRecoveryNotices(window, folder: folder)
+        window.contentView = host
         for (appearance, width) in [(NSAppearance.Name.aqua, 780.0), (.darkAqua, 620.0)] {
             window.appearance = NSAppearance(named: appearance)
             window.setContentSize(.init(width: width, height: 540))

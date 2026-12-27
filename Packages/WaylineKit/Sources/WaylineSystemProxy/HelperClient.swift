@@ -270,12 +270,13 @@ public actor HelperClient {
         guard ServiceFiles.absent else { throw HelperFailure.service }
     }
 
-    public func start(_ plan: ProxyPlan) async throws {
+    public func start(_ plan: ProxyPlan, session id: UUID = UUID(), confirming: UUID? = nil) async throws {
         guard transition == .idle, session == nil else { throw HelperFailure.busy }
         try plan.validate()
         transition = .proxy
         defer { transition = .idle }
-        let id = UUID()
+        var plan = plan
+        plan.confirmation = confirming
         do {
             try await request(.start(id, JSONEncoder().encode(plan)))
             session = id
