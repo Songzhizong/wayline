@@ -95,6 +95,8 @@ struct ServiceEditor: View {
             }
             if let status = result?.httpStatus {
                 WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: status)
+            } else if let result {
+                ServiceFailureDetails(result: result)
             }
         }
         .onAppear { expected = draft.expected.map(String.init) ?? "" }

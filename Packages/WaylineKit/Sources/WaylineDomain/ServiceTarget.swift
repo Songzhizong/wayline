@@ -151,6 +151,12 @@ public struct ServiceResult: Sendable, Equatable {
     public let samples: [ServiceSample]
     public let date = Date()
 
+    /// Earlier dial attempts may have failed before a successful retry.
+    public var failedPhase: ServiceSample.Phase? {
+        guard code == 0 else { return nil }
+        return samples.last?.failedPhase
+    }
+
     public init(_ state: State, milliseconds: Int = 0, code: Int = 0,
                 outlet: Connection.Exit = .unknown, rule: String? = nil, samples: [ServiceSample] = []) {
         let exit: String? = switch outlet.result {

@@ -125,6 +125,13 @@ private struct ServiceTile: View {
         return model.checks.results[target.id]
     }
 
+    private var help: String {
+        if let result, let stage = result.failureStageTitle {
+            return [target.name, result.accessTitle, stage].joined(separator: " · ")
+        }
+        return target.name + " · " + (result == nil ? String(localized: "检测服务", table: "Overview") : String(localized: "查看结果", table: "Overview"))
+    }
+
     var body: some View {
         Button {
             if result == nil && model.canCheck && model.checks.pending.isEmpty {
@@ -154,7 +161,7 @@ private struct ServiceTile: View {
             .contentShape(Rectangle())
         }.buttonStyle(.waylineRow)
             .waylineListRow(.compact, radius: theme.metrics.iconRadius)
-            .help(target.name + " · " + (result == nil ? String(localized: "检测服务", table: "Overview") : String(localized: "查看结果", table: "Overview")))
+            .help(help)
         .popover(isPresented: $detail) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -180,8 +187,8 @@ private struct ServiceTile: View {
                     if let status = result.httpStatus { WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: status) }
                     if result.responseSpeed != nil {
                         WaylineInfoRow(String(localized: "响应时间")) { ServiceResponseTime(result: result) }
-                    } else if result.milliseconds > 0 {
-                        WaylineInfoRow(String(localized: "失败前耗时", table: "Overview"), value: "\(result.milliseconds) ms")
+                    } else {
+                        ServiceFailureDetails(result: result)
                     }
                     if !result.samples.isEmpty { ServiceTimings(samples: result.samples) }
                     if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
@@ -189,6 +196,19 @@ private struct ServiceTile: View {
                     WaylineInfoRow(String(localized: "检测时间", table: "Overview")) { Text(result.date, style: .time) }
                 }
             }.padding(20).frame(width: 350)
+        }
+    }
+}
+
+struct ServiceFailureDetails: View {
+    let result: ServiceResult
+
+    var body: some View {
+        if let stage = result.failureStageTitle {
+            WaylineInfoRow(String(localized: "失败阶段", table: "Overview"), value: stage)
+        }
+        if result.milliseconds > 0 {
+            WaylineInfoRow(String(localized: "失败前耗时", table: "Overview"), value: "\(result.milliseconds) ms")
         }
     }
 }
@@ -201,6 +221,7 @@ private struct ServiceTimings: View {
         ViewThatFits(in: .vertical) {
             rows.fixedSize(horizontal: false, vertical: true)
             ScrollView { rows.padding(.trailing, 8) }
+                .defaultScrollAnchor(samples.last?.failedPhase == nil ? .top : .bottom, for: .initialOffset)
         }
         .frame(maxHeight: 172)
         .font(theme.fonts.caption)
@@ -312,6 +333,11 @@ struct ServiceIcon: View {
 }
 
 private extension ServiceResult {
+    var failureStageTitle: String? {
+        if state == .redirect { return String(localized: "重定向", table: "Overview") }
+        return failedPhase?.title
+    }
+
     @MainActor func exitLabel(fallback: String) -> MemberLabel {
         MemberLabel(exit ?? fallback, region: exitRegion, size: 15)
     }

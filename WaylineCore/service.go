@@ -317,7 +317,9 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 				}
 				return conn, err
 			}}
-		if spec.ExitLookup {
+		// Identify service checks and exit lookups on every hop. Leave
+		// the separate chain measurement path unchanged.
+		if !rt.delayOnly && timing == nil {
 			req.Header.Set("User-Agent", "Wayline/1.0")
 		}
 		res, err := transport.RoundTrip(req)

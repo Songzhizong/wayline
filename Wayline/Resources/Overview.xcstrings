@@ -1416,13 +1416,29 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Time-consuming before failure"
+            "value" : "Time to failure"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "失败前耗时"
+          }
+        }
+      }
+    },
+    "失败阶段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failure stage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败阶段"
           }
         }
       }

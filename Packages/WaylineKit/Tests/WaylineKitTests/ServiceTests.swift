@@ -108,4 +108,15 @@ import WaylineMock
     #expect(samples.last?.retry == true)
     #expect(samples.last?.failedPhase == nil)
     #expect(samples.last?.steps == [.init(.headers, 200)])
+    #expect(ServiceResult(.normal, code: 204, samples: samples).failedPhase == nil)
+    #expect(ServiceResult(.redirect, samples: samples).failedPhase == nil)
+}
+
+@Test func serviceFailureUsesOnlyTheFinalAttempt() {
+    let first = ServiceSample(failed: true, steps: [.init(.tcp, 40)])
+    let last = ServiceSample(hop: 1, retry: true, failed: true, steps: [.init(.connect, 100), .init(.tlsReply, 860)])
+    #expect(ServiceResult(.timeout, samples: [first, last]).failedPhase == .tlsReply)
+    #expect(ServiceResult(.connection, samples: [first, .init(failed: true, steps: [])]).failedPhase == nil)
+    #expect(ServiceResult(.timeout).failedPhase == nil)
+    #expect(ServiceResult(.forbidden, code: 403, samples: [first]).failedPhase == nil)
 }

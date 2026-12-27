@@ -109,6 +109,30 @@ func TestServiceHTTP(t *testing.T) {
 	}
 }
 
+func TestServiceUserAgent(t *testing.T) {
+	rt := serviceTestRuntime(t, &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"DIRECT": adapter.NewProxy(outbound.NewDirect())}}})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != "Wayline/1.0" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/end", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	for _, method := range []string{"GET", "HEAD"} {
+		report := rt.service(context.Background(), serviceRequest{
+			Address: server.URL + "/start", Method: method, Follow: true, Timeout: 2, Proxy: "DIRECT",
+		})
+		if report.Code != http.StatusNoContent || len(report.Samples) != 2 {
+			t.Errorf("%s: missing Wayline identity on initial request or redirect: %+v", method, report)
+		}
+	}
+}
+
 // Two real HTTP CONNECT handshakes followed by a HEAD on the same socket.
 // No Internet access, direct fallback, or independent single-hop probes.
 func TestChainTiming(t *testing.T) {
