@@ -44,13 +44,18 @@ import WaylinePersistence
     }
 }
 
-@Test func serverEndpointFiltersCredentialsAndTransport() async throws {
+@Test func serverEndpointFiltersCredentialsAndTransport() throws {
     let v6 = try #require(ServerEndpoint(["type":"socks5", "server":"::1", "port":"1080"]))
     #expect(v6.display == "[::1]:1080" && v6.socksGreeting)
     #expect(ServerEndpoint(["server":"socks5://user@host"]) == nil)
     let udp = try #require(ServerEndpoint(["type":"hysteria2", "server":"localhost", "ports":"1100-1200"]))
     #expect(udp.display == "localhost:1100-1200")
-    #expect(await ServerProbe.connect(udp, timeout: 1).state == .unsupported)
+    #expect(!udp.canProbe && v6.canProbe)
+    let quic = ["type": "tuic", "server": "localhost", "port": "443"]
+    #expect(ServerEndpoint(quic)?.canProbe == true)
+    for key in ["skip-cert-verify", "disable-sni"] {
+        #expect(ServerEndpoint(quic.merging([key: "true"]) { _, value in value })?.canProbe == false)
+    }
 }
 
 @Test func chainTargetsAreOptionalValidatedAndIndependent() throws {

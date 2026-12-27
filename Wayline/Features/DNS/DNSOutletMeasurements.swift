@@ -67,7 +67,7 @@ extension DNSModel {
         guard current() else { return }
         if !extra.isEmpty {
             guard let local else { throw DNSIssue(String(localized: "出口不可用")) }
-            let input = try await local.measurementInput(extra, forTUNDNS: probe != nil)
+            let input = try await local.measurementInput(extra, usingTUN: probe != nil)
             guard current() else { return }
             if let probe {
                 let adapters = try await Task.detached { try DNSMeasurement.compiledProxies(input, ids: extra) }.value

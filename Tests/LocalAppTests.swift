@@ -210,8 +210,16 @@ private extension MenuSessionTests {
             }
             var path = PersonalLibrary.Chain(name: "Loopback", relay: library.endpoints[0], exit: library.endpoints[1])
             path.testAddress = "http://127.0.0.1:34567/chain-test"
-            let unloaded = PersonalLibrary.Chain(name: "Unloaded", relay: library.endpoints[1], exit: library.endpoints[0])
+            var extra = PersonalLibrary.Entry(yaml: "{name: Extra, type: http, server: 127.0.0.1, port: \(port)}")
+            extra.preferences = .init(mode: .custom, address: "http://127.0.0.1:34567/custom")
+            var endpoint = PersonalLibrary.Entry(yaml: "{name: Endpoint, type: http, server: relay.example.org, port: \(port)}")
+            endpoint.preferences = .init(mode: .connection)
+            library.servers.append(endpoint)
+            library.servers.append(extra)
+            var unloaded = PersonalLibrary.Chain(name: "Unloaded", relay: extra.id, exit: library.endpoints[1])
+            unloaded.configure(.automatic, additional: [.personal(library.endpoints[0])])
             library.chains = [path, unloaded]
+            library.groups = [.init(yaml: "{name: Sample, type: select, proxies: [Relay, Loopback, Unloaded, Extra, Endpoint]}")]
             var rule = PersonalRule()
             rule.name = "Sample"
             rule.addresses = ["example.org"]
@@ -245,6 +253,12 @@ private extension MenuSessionTests {
         }
         try await publish("start")
         do {
+            guard let endpoint = model.personal.catalog?.servers.first(where: { model.personal.servers[$0.id]?.preferences.mode == .connection }),
+                  try await model.nodes.measure([endpoint], concurrency: 1) == 1,
+                  model.nodes.connections[endpoint.id] == .port, model.nodes.delays[endpoint.id] == nil,
+                  runtime.endpointChecks == 0, local.status == nil else {
+                throw Failure("停机时未通过临时内核单独检测服务器入口")
+            }
             let count = try await model.nodes.measure([chain], concurrency: 1)
             guard count == 1, let result = model.nodes.chainResults[chain.id]?.result,
                   result.relayMS == nil, result.exitMS == nil, result.responseMS != nil,
@@ -263,13 +277,14 @@ private extension MenuSessionTests {
             guard model.settings.update({
                 $0.proxy.mixedPort.port = port
                 $0.kernel.speedTest.url = "http://127.0.0.1:34567/chain-test"
+                $0.kernel.speedTest.scope = .all
             }) else { throw Failure("混合测速参数无效") }
             model.settings.startLocal()
             try await waitFor("混合测速主内核未就绪") { local.measurementReady && local.outlets[server.id] != nil }
             try await publish("update")
             let routes = DNSChannel.snapshot()
-            let success = try await model.nodes.measure([server, chain], concurrency: 2)
-            guard success == 2, runtime.measured.sorted() == [server.id, chain.id].sorted(),
+            let success = try await model.nodes.measure([server, chain, endpoint], concurrency: 2)
+            guard success == 3, runtime.endpointChecks == 1, model.nodes.connections[endpoint.id] == .port, runtime.measured.sorted() == [server.id, chain.id].sorted(),
                   DNSChannel.snapshot() == routes, let sample = model.nodes.chainResults[chain.id],
                   sample.result.relayMS == nil, sample.result.exitMS == nil else {
                 throw Failure("未开启 TUN 时已加载的节点和代理链应共用主内核测速")
@@ -278,50 +293,69 @@ private extension MenuSessionTests {
             guard runtime.measured.last == chain.id, runtime.measured.count == 3 else {
                 throw Failure("已加载的代理链应使用主内核诊断")
             }
-            guard let unloaded = model.personal.catalog?.chains.last,
-                  local.outlets[chain.id] != nil, local.outlets[unloaded.id] == nil else {
+            guard let unloaded = model.personal.catalog?.chains.last, let extra = model.personal.catalog?.servers.last,
+                  let revision = local.status?.revision, local.outlets[chain.id] != nil,
+                  local.outlets[unloaded.id] == nil, local.outlets[extra.id] == nil else {
                 throw Failure("隔离代理链加载范围不符")
             }
-            let partial = try await local.measurement([server, chain, unloaded], test: nil) { _, _ in throw RuntimeFailure.invalid }
-            guard let check = partial.chain, try await partial.latency(server) != nil,
-                  try await check(chain, sample.address, .latency).responseMS != nil else {
-                throw Failure("临时内核准备失败影响了已加载节点或链路")
+            let batch = [unloaded, chain, server, extra]
+            let speed = model.settings.settings.kernel.speedTest
+            // The offline factory must never be called during a live batch.
+            let probe = try await local.measurement(batch, test: nil) { _, _ in
+                throw Failure("主内核运行时不应启动独立内核")
             }
-            do {
-                _ = try await check(unloaded, sample.address, .latency)
-                throw Failure("未加载的代理链回退到主内核")
-            } catch RuntimeFailure.unavailable {}
-            // Only simulate the app's TUN state. Both HTTP CONNECTs and the final HEAD use loopback.
+            guard let check = probe.chain, try await probe.latency(extra) != nil,
+                  try await check(unloaded, sample.address, .latency).responses.count == 2 else {
+                throw Failure("主内核未执行独立节点或多中转代理链测速")
+            }
+            await probe.close()
+            // Simulate TUN state only. The signed main core performs real loopback requests.
             local.simulateTUN(.managedByTUN)
             defer { local.simulateTUN(.off) }
             runtime.measured.removeAll()
-            let batch = [unloaded, chain, server]
-            let measured = try await model.nodes.measure(batch, concurrency: 3)
-            let speed = model.settings.settings.kernel.speedTest
+            let measured = try await model.nodes.measure(batch + [endpoint], concurrency: 4)
             let summary = model.nodes.summary(for: batch, speed: speed)
-            guard measured == 2, runtime.measured.sorted() == [server.id, chain.id].sorted(),
+            guard measured == batch.count + 1, runtime.endpointChecks == 2, model.nodes.connections[endpoint.id] == .port,
+                  model.nodes.delays[endpoint.id] == nil, runtime.measured.sorted() == batch.map(\.id).sorted(),
                   let live = model.nodes.chainResults[chain.id], live.result.responseMS != nil,
                   live.result.relayMS == nil, live.result.exitMS == nil,
-                  model.nodes.delayText(unloaded.id) == String(localized: "未执行"),
-                  summary.count == 2, summary.retry.isEmpty, DNSChannel.snapshot() == routes else {
-                throw Failure("TUN 混合测速未复用主内核或误报未加载的链路")
+                  model.nodes.chainResults[unloaded.id]?.result.responses.count == 2,
+                  summary.count == batch.count, summary.retry.isEmpty, DNSChannel.snapshot() == routes else {
+                throw Failure("TUN 混合测速未通过主内核完成")
             }
             try await verifyDiagnostic()
             await model.nodes.diagnose(unloaded, address: live.address)
-            guard runtime.measured.count == 3, runtime.measured.last == chain.id,
-                  let skipped = model.nodes.diagnostics[unloaded.id], skipped.result == nil else {
-                throw Failure("TUN 下诊断未区分已加载和未加载的代理链")
+            guard let diagnostic = model.nodes.diagnostics[unloaded.id]?.result,
+                  diagnostic.relayMS != nil, diagnostic.exitMS != nil, diagnostic.responses.count == 2 else {
+                throw Failure("未加载的代理链缺少分跳诊断")
             }
-            let wrongTarget = "http://127.0.0.1:34567/missing"
+            let wrongTarget = "http://127.0.0.1:34568/missing"
             _ = try await model.nodes.measure([chain], concurrency: 1, chainOverride: wrongTarget)
             guard model.nodes.failed.contains(chain.id), model.nodes.chainResults[chain.id]?.address == wrongTarget else {
                 throw Failure("主内核忽略链路测速目标或未报告真实请求失败")
             }
             var draft = speed
+            draft.timeout += 1
             draft.url = wrongTarget
-            guard try await model.nodes.measure([chain], concurrency: 1, test: draft) == 1,
-                  model.nodes.chainResults[chain.id]?.address == live.address else {
-                throw Failure("链路自定义目标被草稿全局地址覆盖")
+            runtime.measured.removeAll()
+            guard try await model.nodes.measure(batch, concurrency: 2, test: draft) == 2,
+                  runtime.measured.sorted() == batch.map(\.id).sorted(),
+                  model.nodes.failed.contains(server.id), model.nodes.failed.contains(unloaded.id),
+                  model.nodes.delays[extra.id] != nil, model.nodes.chainResults[chain.id]?.address == live.address,
+                  model.settings.settings.kernel.speedTest == speed else {
+                throw Failure("主内核未区分草稿、个人测速地址和代理链独立地址")
+            }
+            runtime.measured.removeAll()
+            local.networkChanged()
+            try await waitFor("TUN 下网络变化未触发自动测速") {
+                !model.nodes.measuring && !runtime.measured.isEmpty
+            }
+            guard runtime.endpointChecks == 3, model.nodes.connections[endpoint.id] == .port,
+                  runtime.measured.sorted() == batch.map(\.id).sorted(),
+                  batch.allSatisfy({ model.nodes.delays[$0.id] != nil }),
+                  local.status?.revision == revision, local.outlets[unloaded.id] == nil,
+                  local.outlets[extra.id] == nil, DNSChannel.snapshot() == routes else {
+                throw Failure("TUN 自动测速未按范围执行或改变了运行配置")
             }
             local.simulateTUN(.off)
             // A non-responsive session resolver must not block TUN teardown.

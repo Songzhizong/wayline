@@ -46,13 +46,31 @@ import WaylinePersistence
     }
     func close(_ ids: Set<UUID>) async throws { try await base.close(ids) }
     var measured = [String]()
+    var endpointChecks = 0
     func latencyMilliseconds(for node: ProxyNode) async throws -> Int? {
         measured.append(node.id)
         return try await base.latencyMilliseconds(for: node)
     }
-    func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind, revision: UUID) async throws -> ChainMeasurement {
-        measured.append(node.id)
-        return try await base.measureChain(node, address: address, timeout: timeout, kind: kind, revision: revision)
+    private func recordEndpoint() { endpointChecks += 1 }
+    private func record(_ node: ProxyNode) { measured.append(node.id) }
+    func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest,
+                     revision: UUID) async throws -> NodeMeasurement {
+        let probe = try await base.measurement(extra: extra, aliases: aliases, test: test, revision: revision)
+        return NodeMeasurement(latency: { node in
+            await self.record(node)
+            return try await probe.latency(node)
+        }, connection: { endpoint in
+            await self.recordEndpoint()
+            return try await probe.connection(endpoint)
+        }, custom: { node, address in
+            guard let custom = probe.custom else { throw RuntimeFailure.unavailable }
+            await self.record(node)
+            return try await custom(node, address)
+        }, chain: { node, address, kind in
+            guard let chain = probe.chain else { throw RuntimeFailure.unavailable }
+            await self.record(node)
+            return try await chain(node, address, kind)
+        }, close: probe.close)
     }
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
         try await base.checkService(target, revision: revision)

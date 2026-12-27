@@ -156,8 +156,7 @@ final class LocalProxy {
         tunID = grant.id
         tunNetwork = network
         tunIPv6 = model.settings.settings.kernel.ipv6
-        // A temporary measurement Core has no native interface finder.
-        // Retire any pre-attach probes before enabling automatic routes.
+        // Results from before the route change cannot describe the new path.
         automaticTest?.cancel()
         model.nodes.cancelMeasurement()
         do {
@@ -317,57 +316,35 @@ final class LocalProxy {
         // A rejected update can leave an older graph serving the same IDs.
         guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
         let revision = status?.revision
-        let timeout = test?.timeout ?? model.settings.settings.kernel.speedTest.timeout
-        let temporary = nodes.filter { node in
-            guard revision != nil, outlets[node.id] != nil else { return true }
-            // Loaded chains accept the requested URL and timeout on the live adapter.
-            if chainHops[node.id] != nil { return false }
-            return test != nil || model.personal.servers[node.id]?.preferences.mode == .custom
-        }
-        let targets = Set(temporary.map(\.id))
-        let probe: NodeMeasurement?
-        if temporary.isEmpty || usingTUN {
-            // A separate process cannot bypass TUN. Never fall back to the live graph
-            // for an unavailable temporary target.
-            probe = nil
-        } else {
-            do {
-                probe = try await temporaryMeasurement(temporary, model: model, test: test, make: make)
-            } catch {
-                try Task.checkCancellation()
-                guard !(error is CancellationError), temporary.count < nodes.count else { throw error }
-                probe = nil
-            }
-        }
-        return NodeMeasurement(latency: { [engine] node in
-            if targets.contains(node.id) {
-                guard let probe else { throw RuntimeFailure.unavailable }
-                return try await probe.latency(node)
-            }
-            return try await engine.latencyMilliseconds(for: node)
-        }, custom: probe?.custom, chain: { [engine] node, address, kind in
-            if targets.contains(node.id) {
-                guard let check = probe?.chain else { throw RuntimeFailure.unavailable }
-                return try await check(node, address, kind)
-            }
-            guard let revision else { throw RuntimeFailure.unavailable }
-            return try await engine.measureChain(node, address: address, timeout: timeout, kind: kind, revision: revision)
-        }, close: { await probe?.close() })
-    }
-
-    private func temporaryMeasurement(_ nodes: [ProxyNode], model: OverviewModel, test: KernelSettings.SpeedTest?,
-        make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
+        let speed = test ?? model.settings.settings.kernel.speedTest
         let aliases = Dictionary(uniqueKeysWithValues: nodes.compactMap { node -> (String, String)? in
             guard let key = model.globalID(for: .node(node)), key != node.id else { return nil }
             return (node.id, key)
         })
         let ids = Set(nodes.map { aliases[$0.id] ?? $0.id })
-        let input = try await measurementInput(ids, test: test)
-        return try await make(input, aliases)
+        guard let revision else {
+            guard !usingTUN else { throw RuntimeFailure.unavailable }
+            let input = try await measurementInput(ids, test: test)
+            guard status == nil, measurementReady, !model.power.stopping else { throw CancellationError() }
+            return try await make(input, aliases)
+        }
+
+        let missing = ids.subtracting(outlets.keys)
+        if !missing.isEmpty {
+            do {
+                let input = try await measurementInput(missing, test: test, usingTUN: usingTUN)
+                return try await engine.measurement(extra: input, aliases: aliases, test: speed, revision: revision)
+            } catch {
+                try Task.checkCancellation()
+                guard !(error is CancellationError), missing.count < ids.count else { throw error }
+                // An unavailable source must not prevent tests of installed nodes.
+            }
+        }
+        return try await engine.measurement(extra: nil, aliases: aliases, test: speed, revision: revision)
     }
 
-    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil, forTUNDNS: Bool = false) async throws -> RuntimeConfiguration {
-        guard let model, !tearingDown, usingTUN == forTUNDNS else { throw RuntimeFailure.unavailable }
+    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil, usingTUN expectedTUN: Bool = false) async throws -> RuntimeConfiguration {
+        guard let model, !tearingDown, usingTUN == expectedTUN else { throw RuntimeFailure.unavailable }
         let stamp = model.generation
         let library = model.personal.value, personal = model.personal.catalog
         let route = model.global, active = model.current, sources = model.configurations
@@ -386,7 +363,7 @@ final class LocalProxy {
             docs[id] = try await self.sources.document(for: item, cacheForEditing: false)
         }
         try Task.checkCancellation()
-        guard stamp == model.generation, usingTUN == forTUNDNS else { throw CancellationError() }
+        guard stamp == model.generation, usingTUN == expectedTUN else { throw CancellationError() }
         return RuntimeConfiguration(configuration: plan, documents: docs, library: library,
                                     settings: settings, target: .localOnly)
     }
@@ -400,6 +377,7 @@ final class LocalProxy {
         message = nil
         do {
             guard let model else { throw CancellationError() }
+            model.nodes.cancelMeasurement()
             while true {
                 try Task.checkCancellation()
                 let generation = model.generation
@@ -721,7 +699,7 @@ final class LocalProxy {
             if test.scope == .favorites && !model.nodes.ready { await model.nodes.load() }
             guard !Task.isCancelled, !applying, !tearingDown, status != nil,
                   generation == model.generation, !model.nodes.measuring else { return }
-            let targets = model.measurementTargets(test).filter { outlets[$0.id] != nil }
+            let targets = model.measurementTargets(test)
             guard !targets.isEmpty else { return }
             _ = try? await model.nodes.measure(targets, concurrency: test.concurrency)
         }
@@ -772,9 +750,9 @@ final class LocalProxy {
                     baseline = (0, 0)
                 }
                 totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
-                if !usingTUN, sample.status.revision == status?.revision {
-                    model.checks.refresh(model)
-                    checkMeasurements(model)
+                if sample.status.revision == status?.revision {
+                    if !usingTUN { model.checks.refresh(model) }
+                    if !usingTUN || (verifiedTUNNetwork != nil && !releasingTUN) { checkMeasurements(model) }
                 }
                 for event in sample.events where event.id > eventID {
                     eventID = event.id

@@ -336,6 +336,15 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     let manualRoot = try YAML.parse(String(decoding: manual.yaml, as: UTF8.self))
     #expect(manualRoot["proxy-groups"]?.sequence?.first?["type"]?.string == "select")
     #expect(manual.names.chains == result.names.chains)
+    let adapters = try MeasurementAdapters(manual)
+    for (path, host) in zip(paths, ["second.invalid", "first.invalid"]) {
+        let request = try YAML.parse(adapters.path(path))
+        #expect(request.sequence?.count == 2)
+        #expect(request[0]?["name"]?.string == path)
+        #expect(request[0]?["dialer-proxy"]?.string == request[1]?["name"]?.string)
+        #expect(request[1]?["server"]?.string == host)
+    }
+    #expect(adapters.independent(key) == nil)
     let relays = try #require(input.configuration.dependencies[key]).dropLast()
     let target = "https://example.org/test?source=manual"
     var sampled = [String]()

@@ -158,9 +158,9 @@ func allowedDelay(s string) bool {
 	return err == nil && port != 0
 }
 
-// Both native delay and explicit hop diagnostics borrow a proxy from one
-// generation. A graph change cancels them before publishing new adapters.
-func (rt *localRuntime) beginMeasurement(ctx context.Context, cancel context.CancelFunc, generation uint64, name string) (C.Proxy, int) {
+// A graph change cancels measurements before publishing new adapters.
+// Endpoint checks borrow only the generation, without an outbound proxy.
+func (rt *localRuntime) beginMeasurement(ctx context.Context, cancel context.CancelFunc, generation uint64, name string, path *measurementPath) (C.Proxy, int) {
 	rt.gate.Lock()
 	defer rt.gate.Unlock()
 	if generation != rt.generation || !rt.ready.Load() || ctx.Err() != nil {
@@ -169,9 +169,16 @@ func (rt *localRuntime) beginMeasurement(ctx context.Context, cancel context.Can
 		}
 		return nil, http.StatusServiceUnavailable
 	}
-	proxy := tunnel.Proxies()[name]
-	if proxy == nil {
-		return nil, http.StatusNotFound
+	var proxy C.Proxy
+	if name != "" {
+		if path != nil {
+			proxy = path.nodes[name]
+		} else {
+			proxy = tunnel.Proxies()[name]
+		}
+		if proxy == nil {
+			return nil, http.StatusNotFound
+		}
 	}
 	if rt.measurements == nil {
 		rt.measurements = make(map[context.Context]context.CancelFunc)
@@ -213,9 +220,23 @@ func (rt *localRuntime) delay(w http.ResponseWriter, r *http.Request, name strin
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	var path *measurementPath
+	if r.Method == http.MethodPost {
+		payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfig))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		path, err = rt.parsePath(r.Context(), name, payload)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer path.close()
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(ms)*time.Millisecond)
 	defer cancel()
-	proxy, status := rt.beginMeasurement(ctx, cancel, generation, name)
+	proxy, status := rt.beginMeasurement(ctx, cancel, generation, name, path)
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 		return
@@ -282,8 +303,12 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	w.Header().Set("Content-Type", "application/json")
-	if base, ok := strings.CutSuffix(path, "/delay"); ok && r.Method == "GET" && proxyPath.MatchString(base) && rt.ready.Load() {
+	if base, ok := strings.CutSuffix(path, "/delay"); ok && (r.Method == http.MethodGet || (r.Method == http.MethodPost && !rt.delayOnly)) && proxyPath.MatchString(base) && rt.ready.Load() {
 		rt.delay(w, r, strings.TrimPrefix(base, "/proxies/"))
+		return
+	}
+	if path == "/wayline/endpoint" && r.Method == http.MethodPost {
+		rt.checkEndpoint(w, r)
 		return
 	}
 	if path == "/wayline/probe" && r.Method == http.MethodPost {

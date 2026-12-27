@@ -21,6 +21,7 @@ import (
 
 type serviceRequest struct {
 	Address, Method, Proxy string
+	Adapters               *string `json:",omitempty"`
 	Timeout                int
 	Generation             uint64
 	Follow, ExitLookup     bool
@@ -43,6 +44,7 @@ type serviceResponse struct {
 type measuredRelay struct{ C.Proxy }
 type timingKey struct{}
 type chainTiming struct {
+	proxy       C.Proxy
 	mu          sync.Mutex
 	name        string
 	boundary    time.Time
@@ -146,15 +148,19 @@ func validExitLookup(u *url.URL, spec serviceRequest) bool {
 
 func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	var spec serviceRequest
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
-	d.DisallowUnknownFields()
 	probe := r.URL.Path == "/wayline/probe"
+	limit := int64(16384)
+	if probe && !rt.delayOnly {
+		limit += 2 * maxConfig
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	d.DisallowUnknownFields()
 	maxTimeout := 30
 	if probe {
 		maxTimeout = maxNodeTimeoutSeconds
 	}
 	if d.Decode(&spec) != nil || d.Decode(&struct{}{}) != io.EOF ||
-		spec.Timeout < 1 || spec.Timeout > maxTimeout || (spec.Method != "GET" && spec.Method != "HEAD") ||
+		(spec.Adapters != nil && (!probe || rt.delayOnly)) || spec.Timeout < 1 || spec.Timeout > maxTimeout || (spec.Method != "GET" && spec.Method != "HEAD") ||
 		len(spec.Address) > 4096 || (spec.Proxy != "" && spec.Proxy != "DIRECT" && !strings.HasPrefix(spec.Proxy, "wl_")) {
 		w.WriteHeader(400)
 		return
@@ -183,7 +189,16 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	if probe && !rt.delayOnly {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		proxy, status := rt.beginMeasurement(ctx, cancel, spec.Generation, spec.Proxy)
+		var path *measurementPath
+		if spec.Adapters != nil {
+			path, err = rt.parsePath(ctx, spec.Proxy, []byte(*spec.Adapters))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer path.close()
+		}
+		proxy, status := rt.beginMeasurement(ctx, cancel, spec.Generation, spec.Proxy, path)
 		if status != http.StatusOK {
 			w.WriteHeader(status)
 			return
@@ -194,7 +209,7 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		result := rt.service(context.WithValue(ctx, timingKey{}, &chainTiming{name: relay}), spec)
+		result := rt.service(context.WithValue(ctx, timingKey{}, &chainTiming{name: relay, proxy: proxy}), spec)
 		if !rt.endMeasurement(ctx, spec.Generation) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -249,7 +264,12 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		}
 		return client, nil
 	}
-	proxy := rt.active.Proxies[spec.Proxy]
+	var proxy C.Proxy
+	if timing != nil && timing.proxy != nil {
+		proxy = timing.proxy
+	} else {
+		proxy = rt.active.Proxies[spec.Proxy]
+	}
 	rt.gate.RUnlock()
 	if proxy == nil {
 		return nil, unavailable

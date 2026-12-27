@@ -1,3 +1,5 @@
+import Foundation
+import Yams
 import WaylineApplication
 import WaylineDomain
 import WaylineRuntimeAPI
@@ -35,5 +37,39 @@ extension RuntimeNames {
         if summary == nil, let failure { return failure }
         return ChainMeasurement(relayMS: summary?.relayMS, exitMS: summary?.exitMS,
             responseMS: summary?.responseMS, responses: responses)
+    }
+}
+
+/// Serialize each compiled definition once. A request takes only its own
+/// outbound and dialers, including private paths of multi-relay chains.
+struct MeasurementAdapters: Sendable {
+    let names: RuntimeNames
+    private var rows = [String: (yaml: String, via: String?)]()
+
+    init(_ output: MihomoCompilation) throws {
+        names = output.names
+        let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+        for node in root["proxies"]?.sequence ?? [] {
+            try Task.checkCancellation()
+            guard let name = node["name"]?.string else { throw RuntimeFailure.invalid }
+            let row = try Yams.serialize(node: YAML.list([node]), width: -1, allowUnicode: true)
+            rows[name] = (row, node["dialer-proxy"]?.string)
+        }
+    }
+
+    func path(_ name: String) throws -> String {
+        var next: String? = name
+        var yaml = ""
+        while let key = next, key != "DIRECT" {
+            guard let row = rows[key] else { throw RuntimeFailure.unavailable }
+            yaml += row.yaml
+            next = row.via
+        }
+        return yaml
+    }
+
+    func independent(_ id: String) -> String? {
+        guard let name = names.forward[id], let row = rows[name], row.via == nil else { return nil }
+        return row.yaml
     }
 }

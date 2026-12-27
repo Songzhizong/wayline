@@ -56,15 +56,18 @@ public struct ChainMeasurement: Sendable {
 /// after the last request has drained, including cancellation.
 public struct NodeMeasurement: Sendable {
     public let latency: @Sendable (ProxyNode) async throws -> Int?
+    public let connection: @Sendable (ServerEndpoint) async throws -> ServerProbe
     public let custom: (@Sendable (ProxyNode, String) async throws -> Int?)?
     public let chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)?
     public let close: @Sendable () async -> Void
 
     public init(latency: @escaping @Sendable (ProxyNode) async throws -> Int?,
+                connection: @escaping @Sendable (ServerEndpoint) async throws -> ServerProbe = { _ in ServerProbe(.notRun) },
                 custom: (@Sendable (ProxyNode, String) async throws -> Int?)? = nil,
                 chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)? = nil,
                 close: @escaping @Sendable () async -> Void = {}) {
         self.latency = latency
+        self.connection = connection
         self.custom = custom
         self.chain = chain
         self.close = close

@@ -43,7 +43,6 @@ struct AppEnvironment: Sendable {
     var sampleDelays: [String:Int] { runtime == nil ? MockEngine.sampleDelays : [:] }
     var lanAddresses: any LANAddressProviding = MockLANAddresses()
     var portChecker: any PortAvailabilityChecking = MockPortChecker()
-    var probeServer: ServerProbe.Run = { _, _ in ServerProbe(.reachable) }
     var lookupCountries: (@Sendable ([String]) async throws -> [String])?
     var countryDatabase: CountryDatabase?
     var personalFiles: PersonalFiles?
@@ -88,7 +87,6 @@ struct AppEnvironment: Sendable {
                                          engine: runtime),
                     lanAddresses: MacLANAddresses(),
                     portChecker: MacPortAvailabilityChecker(),
-                    probeServer: ServerProbe.connect,
                     lookupCountries: { addresses in
                         guard let data = country.snapshot() else { return [] }
                         return try await verifier.countries(addresses, data: data)

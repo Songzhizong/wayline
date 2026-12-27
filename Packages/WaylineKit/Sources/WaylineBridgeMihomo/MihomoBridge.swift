@@ -465,82 +465,93 @@ public struct MihomoBridge: CoreBridge {
         }
     }
 
-    /// Called on a dedicated bridge, independent of the app's live session.
+    private static func measurementPlan(_ input: RuntimeConfiguration) throws -> MihomoCompilation {
+        guard input.target == .localOnly, input.configuration.mode == .direct,
+              input.configuration.personal.isEmpty, input.settings.proxy.credentialID == nil else {
+            throw RuntimeFailure.invalid
+        }
+        return try MihomoCompiler.compile(input, measurement: true)
+    }
+
+    /// Only used when the main session is stopped.
     public func measurement(_ input: RuntimeConfiguration, aliases: [String: String]) async throws -> NodeMeasurement {
-        let test = input.settings.kernel.speedTest
-        guard let url = URL(string: test.effectiveURL), input.target == .localOnly,
-              input.configuration.mode == .direct, input.configuration.personal.isEmpty,
-              input.settings.proxy.credentialID == nil else { throw RuntimeFailure.invalid }
-        let output = try MihomoCompiler.compile(input, measurement: true)
-        let names = output.names.forward
+        let output = try Self.measurementPlan(input)
         let controller = try await process.start(yaml: output.yaml, delayOnly: true)
         do {
             let state = try await controller.configs()
             guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {
                 throw RuntimeFailure.mismatch
             }
-            @Sendable func latency(_ name: String, _ target: URL) async throws -> Int? {
-                try await Self.measure(controller, generation: state.generation, name: name, url: target, timeout: test.timeout * 1000)
-            }
-            return NodeMeasurement(latency: { node in
-                guard let name = names[aliases[node.id] ?? node.id] else { throw RuntimeFailure.unavailable }
-                return try await latency(name, url)
-            }, custom: { node, address in
-                guard let name = names[aliases[node.id] ?? node.id], name.hasPrefix("wl_"),
-                      ServiceTarget("测速", address).valid, let target = URL(string: address) else { throw RuntimeFailure.invalid }
-                return try await latency(name, target)
-            }, chain: { node, address, kind in
-                try await Self.measureChain(aliases[node.id] ?? node.id, address: address, timeout: test.timeout,
-                    kind: kind, names: output.names, controller: controller, generation: state.generation)
-            }, close: { [process] in await process.stop() })
+            return try Self.batch(controller, generation: state.generation, names: output.names, aliases: aliases,
+                                  test: input.settings.kernel.speedTest, close: { [process] in await process.stop() })
         } catch {
             await process.stop()
             throw RuntimeFailure.sanitized(error)
         }
     }
 
+    public func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest,
+                            in live: Active) async throws -> NodeMeasurement {
+        let adapters = try extra.map { try MeasurementAdapters(Self.measurementPlan($0)) }
+        return try Self.batch(live.controller, generation: live.generation, names: live.candidate.output.names,
+                              aliases: aliases, test: test, extra: adapters)
+    }
+
     public func latencyMilliseconds(for node: ProxyNode, in live: Active) async throws -> Int? {
-        guard let name = live.candidate.output.names.forward[node.id],
-              let url = URL(string: live.candidate.kernel.speedTest.effectiveURL) else { throw RuntimeFailure.unavailable }
-        return try await Self.measure(live.controller, generation: live.generation, name: name, url: url, timeout: live.candidate.kernel.speedTest.timeout * 1000)
+        let batch = try await measurement(extra: nil, aliases: [:], test: live.candidate.kernel.speedTest, in: live)
+        return try await batch.latency(node)
     }
 
-    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind,
-                             in live: Active) async throws -> ChainMeasurement {
-        try await Self.measureChain(node.id, address: address, timeout: timeout, kind: kind,
-            names: live.candidate.output.names, controller: live.controller, generation: live.generation)
-    }
-
-    private static func measureChain(_ id: String, address: String, timeout: Int, kind: ChainMeasurement.Kind,
-                                     names: RuntimeNames, controller: MihomoController, generation: Int) async throws -> ChainMeasurement {
-        guard (1...60).contains(timeout), let url = URL(string: address) else { throw RuntimeFailure.invalid }
-        return try await names.measureChain(id, address: address) { path in
-            try await probe {
-                if kind == .hops {
-                    let report = try await controller.check(.init(address: address, method: "HEAD", proxy: path,
-                        timeout: timeout, generation: generation, follow: false), measurement: true)
-                    return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
-                        responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
-                        timedOut: report.failure == "timeout")
-                }
+    private static func batch(_ controller: MihomoController, generation: Int, names: RuntimeNames,
+                              aliases: [String: String], test: KernelSettings.SpeedTest,
+                              extra: MeasurementAdapters? = nil, close: @escaping @Sendable () async -> Void = {}) throws -> NodeMeasurement {
+        guard (1...60).contains(test.timeout), let url = URL(string: test.effectiveURL) else { throw RuntimeFailure.invalid }
+        @Sendable func latency(_ node: ProxyNode, _ target: URL) async throws -> Int? {
+            let id = aliases[node.id] ?? node.id
+            let installed = names.forward[id]
+            guard let name = installed ?? extra?.names.forward[id], name.hasPrefix("wl_") else { throw RuntimeFailure.unavailable }
+            let adapters = installed == nil ? try extra?.path(name) : nil
+            return try await probe {
                 do {
-                    let ms = try await controller.delay(name: path, url: url, generation: generation, timeout: timeout * 1000)
-                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: ms)
-                } catch ControllerError.rejected(502) {
-                    // Failure of one path must not suppress the other relays.
-                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil)
-                } catch ControllerError.rejected(504) {
-                    return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: true)
-                }
+                    return try await controller.delay(name: name, url: target, generation: generation,
+                                                      timeout: test.timeout * 1000, adapters: adapters)
+                } catch ControllerError.rejected(504) { return nil }
             }
         }
-    }
-
-    private static func measure(_ controller: MihomoController, generation: Int, name: String, url: URL, timeout: Int) async throws -> Int? {
-        try await probe {
-            do { return try await controller.delay(name: name, url: url, generation: generation, timeout: timeout) }
-            catch ControllerError.rejected(504) { return nil }
-        }
+        return NodeMeasurement(latency: { try await latency($0, url) }, connection: { endpoint in
+            try await probe {
+                try await controller.connection(endpoint, generation: generation, timeout: test.timeout)
+            }
+        }, custom: { node, address in
+            guard ServiceTarget("测速", address).valid, let target = URL(string: address) else { throw RuntimeFailure.invalid }
+            return try await latency(node, target)
+        }, chain: { node, address, kind in
+            let id = aliases[node.id] ?? node.id
+            let isolated = names.forward[id] == nil ? extra : nil
+            guard let target = URL(string: address) else { throw RuntimeFailure.invalid }
+            return try await (isolated?.names ?? names).measureChain(id, address: address) { path in
+                let adapters = try isolated?.path(path)
+                return try await probe {
+                    if kind == .hops {
+                        let report = try await controller.check(.init(address: address, method: "HEAD", proxy: path,
+                            timeout: test.timeout, generation: generation, follow: false, adapters: adapters), measurement: true)
+                        return ChainMeasurement(relayMS: report.relayMS, exitMS: report.exitMS,
+                            responseMS: report.failure.isEmpty && report.code > 0 ? report.milliseconds : nil,
+                            timedOut: report.failure == "timeout")
+                    }
+                    do {
+                        let ms = try await controller.delay(name: path, url: target, generation: generation,
+                                                            timeout: test.timeout * 1000, adapters: adapters)
+                        return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: ms)
+                    } catch ControllerError.rejected(502) {
+                        // Failure of one path must not suppress the other relays.
+                        return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil)
+                    } catch ControllerError.rejected(504) {
+                        return ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: nil, timedOut: true)
+                    }
+                }
+            }
+        }, close: close)
     }
 
     private static func probe<T>(_ request: () async throws -> T) async throws -> T {

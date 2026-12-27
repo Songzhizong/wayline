@@ -1,7 +1,6 @@
 import Foundation
 import WaylineDomain
 import WaylineRuntimeAPI
-import Yams
 
 /// Each worker owns one sequential DNS child. A separate measurement core may
 /// provide its own private dial socket without publishing any live route names.
@@ -26,17 +25,9 @@ public struct DNSMeasurement: Sendable {
     // Only the selected independent adapter crosses the private controller socket. The
     // live tunnel supplies the interface finder and the installed DNS policy.
     public static func compiledProxies(_ input: RuntimeConfiguration, ids: Set<String>) throws -> [String:String] {
-        let output = try MihomoCompiler.compile(input)
-        let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
-        var nodes = [String:Node]()
-        for proxy in root["proxies"]?.sequence ?? [] {
-            if let name = proxy["name"]?.string { nodes[name] = proxy }
-        }
+        let adapters = try MeasurementAdapters(MihomoCompiler.compile(input))
         var result = [String:String]()
-        for id in ids {
-            guard let name = output.names.forward[id], let node = nodes[name], node["dialer-proxy"] == nil else { continue }
-            result[id] = try Yams.serialize(node: YAML.list([node]), width: -1, allowUnicode: true)
-        }
+        for id in ids { result[id] = adapters.independent(id) }
         return result
     }
 

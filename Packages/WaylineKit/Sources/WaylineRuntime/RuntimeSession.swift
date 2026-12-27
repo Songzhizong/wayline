@@ -158,15 +158,28 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         try await measure { try await bridge.latencyMilliseconds(for: node, in: $0) }
     }
 
-    public func measureChain(_ node: ProxyNode, address: String, timeout: Int, kind: ChainMeasurement.Kind, revision: UUID) async throws -> ChainMeasurement {
-        try await measure { live in
-            guard live.status.revision == revision else { throw RuntimeFailure.unavailable }
-            return try await bridge.measureChain(node, address: address, timeout: timeout, kind: kind, in: live)
+    // Borrow the installed session, never its lifetime. Check each queued request
+    // before and after execution, even when preparing a large batch spans an edit.
+    public func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest,
+                            revision: UUID) async throws -> NodeMeasurement {
+        let probe = try await measure(revision: revision) {
+            try await bridge.measurement(extra: extra, aliases: aliases, test: test, in: $0)
         }
+        return NodeMeasurement(latency: { node in
+            try await self.measure(revision: revision) { _ in try await probe.latency(node) }
+        }, connection: { endpoint in
+            try await self.measure(revision: revision) { _ in try await probe.connection(endpoint) }
+        }, custom: { node, address in
+            guard let custom = probe.custom else { throw RuntimeFailure.unavailable }
+            return try await self.measure(revision: revision) { _ in try await custom(node, address) }
+        }, chain: { node, address, kind in
+            guard let chain = probe.chain else { throw RuntimeFailure.unavailable }
+            return try await self.measure(revision: revision) { _ in try await chain(node, address, kind) }
+        })
     }
 
-    private func measure<T: Sendable>(_ run: (Bridge.State) async throws -> T) async throws -> T {
-        guard let live = active, !changing else { throw RuntimeFailure.unavailable }
+    private func measure<T: Sendable>(revision: UUID? = nil, _ run: (Bridge.State) async throws -> T) async throws -> T {
+        guard let live = active, !changing, revision == nil || live.status.revision == revision else { throw RuntimeFailure.unavailable }
         let stamp = operation
         try Task.checkCancellation()
         let result: Result<T, Error>

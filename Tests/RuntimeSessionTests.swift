@@ -24,7 +24,7 @@ import WaylineRuntime
         return (fd, Int(UInt16(bigEndian: a.sin_port)))
     }
 
-    static func testServerProbe() async throws {
+    static func testServerProbe(_ probe: NodeMeasurement) async throws {
         let (listener, number) = try reserve()
         defer { close(listener) }
         let fields = ["server": "127.0.0.1", "type": "socks5", "port": String(number)]
@@ -39,11 +39,11 @@ import WaylineRuntime
             guard recv(client, &greeting, 4, MSG_WAITALL) == 4, greeting == [5, 2, 0, 2] else { return false }
             return send(client, [UInt8(5), 2], 2, 0) == 2
         }
-        let result = await ServerProbe.connect(endpoint, timeout: 3)
+        let result = try await probe.connection(endpoint)
         guard await responder.value, result.state == .reachable, result.ip == "127.0.0.1" else {
             throw RuntimeFailure.mismatch
         }
-        let timeout = await ServerProbe.connect(endpoint, timeout: 1)
+        let timeout = try await probe.connection(endpoint)
         guard timeout.state == .timedOut else { throw RuntimeFailure.mismatch }
     }
 
@@ -110,8 +110,6 @@ import WaylineRuntime
             try await benchmarkProviders(RuntimeSession(bridge: MihomoBridge(executable: core, expectedSHA256: digest)), port: port)
             return
         }
-        try await testServerProbe()
-        print("PASS SOCKS5 negotiation and timeout without a target")
         let core = URL(fileURLWithPath: CommandLine.arguments[1])
         let digest = Data(SHA256.hash(data: try Data(contentsOf: core)))
         let locks = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -234,6 +232,7 @@ import WaylineRuntime
                 library: library, settings: probeSettings, target: .localOnly)
             let probe = try await MihomoBridge(executable: core, expectedSHA256: digest)
                 .measurement(probeInput, aliases: [:])
+            try await testServerProbe(probe)
             let delay = try await probe.latency(node)
             await probe.close()
             precondition(delay == nil)
@@ -241,6 +240,11 @@ import WaylineRuntime
             let primary = candidate.configuration.fallback
             let labels = [primary: "Example", "builtin:DIRECT": "Unauthorized"]
             let initial = try await session.apply(candidate, labels: labels)
+            let live = try await session.measurement(extra: nil, aliases: [:], test: probeSettings.kernel.speedTest,
+                                                     revision: initial.revision)
+            try await testServerProbe(live)
+            await live.close()
+            print("PASS main and temporary cores negotiate SOCKS5 and time out without a target")
             let originalRoutes = DNSChannel.snapshot()
             precondition(originalRoutes.names.count == 2 && originalRoutes.names[primary] != nil && originalRoutes.names["main"] == originalRoutes.names[primary])
             // The offline child must report the immutable source position and

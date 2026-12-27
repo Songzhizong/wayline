@@ -459,7 +459,6 @@ final class OverviewModel {
         self.settings = settings
         nodes.personal = personal
         nodes.globalTestAddress = { [weak settings] in settings?.settings.kernel.speedTest.effectiveURL ?? KernelSettings.SpeedTest.defaultURL }
-        nodes.timeout = { [weak settings] in settings?.settings.kernel.speedTest.timeout ?? 5 }
         personal.invalidateDelays = { [weak nodes] in nodes?.clearPersonalDelays() }
 
     }

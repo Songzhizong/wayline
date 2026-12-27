@@ -53,6 +53,13 @@ public struct ServerEndpoint: Sendable, Equatable {
         serverName = fields["sni"].flatMap { !$0.isEmpty && NodeSettings.validHost($0) ? $0 : nil }
     }
 
+    public var canProbe: Bool {
+        guard let port, port > 0 else { return false }
+        if tcp { return true }
+        guard let quicALPN, !quicALPN.isEmpty else { return false }
+        return quicALPN.allSatisfy { (1...255).contains($0.utf8.count) }
+    }
+
     public var display: String {
         let suffix = port.map(String.init) ?? ports
         return (host.contains(":") ? "[\(host)]" : host) + (suffix.isEmpty ? "" : ":" + suffix)

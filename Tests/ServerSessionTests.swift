@@ -341,18 +341,17 @@ private extension MenuSessionTests {
         guard let all = model.personal.catalog?.servers else { throw Failure("代理服务器目录为空") }
         let speed = model.settings.settings.kernel.speedTest
         let calls = ServerCalls()
-        nodes.probeServer = { endpoint, _ in
-            await calls.record(endpoint.host == "edge.example.com" ? "connection" : "preflight")
-            return ServerProbe(.reachable, ip: "203.0.113.10")
-        }
         nodes.prepare = { targets, _ in
             await calls.record("prepare")
-            guard targets == Array(all.prefix(3)) else { throw Failure("仅检测连接的服务器不应参与目标测速") }
+            guard targets.isEmpty || targets == Array(all.prefix(3)) else { throw Failure("仅检测连接的服务器不应参与目标测速") }
             return NodeMeasurement(latency: { node in
                 await calls.record("global")
                 if node.id == all[0].id { return 86 }
                 guard node.id == all[2].id else { throw Failure("使用了错误的测速方式") }
                 return nil
+            }, connection: { endpoint in
+                await calls.record(endpoint.host == "edge.example.com" ? "connection" : "preflight")
+                return ServerProbe(.reachable, ip: "203.0.113.10")
             }, custom: { node, address in
                 await calls.record("custom")
                 guard node.id == all[1].id, address == "https://service.example/health" else { throw Failure("自定义测速地址丢失") }
@@ -378,7 +377,7 @@ private extension MenuSessionTests {
             throw Failure("未正确汇总超时及仅检测连接的成员")
         }
         _ = try await nodes.measure([all[3]], concurrency: 1)
-        guard await calls.drain() == ["connection": 1] else { throw Failure("仅连接模式调用了目标测速") }
+        guard await calls.drain() == ["prepare": 1, "connection": 1, "close": 1] else { throw Failure("仅连接模式调用了目标测速") }
         print("PASS server checks: full=3 preflight=0 connection-only=1 target=0")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 540),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -916,10 +915,12 @@ private extension MenuSessionTests {
             throw Failure("状态筛选应保留各类计数，且仅重测筛选范围内的异常节点")
         }
 
-        nodes.prepare = { _, _ in throw RuntimeFailure.invalid }
-        nodes.probeServer = { _, _ in
-            await calls.record("connection")
-            return ServerProbe(.port)
+        nodes.prepare = { targets, _ in
+            guard targets.isEmpty else { throw RuntimeFailure.invalid }
+            return NodeMeasurement(latency: { _ in throw RuntimeFailure.unavailable }, connection: { _ in
+                await calls.record("connection")
+                return ServerProbe(.port)
+            })
         }
         let count = try await nodes.measure(all, concurrency: 2)
         let unavailable = nodes.summary(for: all, speed: speed)
@@ -935,8 +936,16 @@ private extension MenuSessionTests {
         _ = try await nodes.measure([all[0]], concurrency: 1)
         guard nodes.connections[first] == .notRun else { throw Failure("出口不可用时误报已发起连接") }
 
+        nodes.prepare = { _, _ in throw RuntimeFailure.unavailable }
+        _ = try await nodes.measure([all[3]], concurrency: 1)
+        guard nodes.connections[last] == .notRun, !nodes.needsRetry(last) else {
+            throw Failure("内核不可用时不应绕过内核执行连接检测")
+        }
+
         for state in [ServerProbe.State.quic, .unsupported, .timedOut, .dns, .refused, .negotiation] {
-            nodes.probeServer = { _, _ in ServerProbe(state) }
+            nodes.prepare = { _, _ in
+                NodeMeasurement(latency: { _ in throw RuntimeFailure.unavailable }, connection: { _ in ServerProbe(state) })
+            }
             _ = try await nodes.measure([all[3]], concurrency: 1)
             let summary = nodes.summary(for: [all[3]], speed: speed)
             let retry = !state.positive && state != .unsupported

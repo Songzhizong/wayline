@@ -1,0 +1,70 @@
+package main
+
+import (
+	"context"
+	"strings"
+
+	"github.com/metacubex/mihomo/adapter"
+	"github.com/metacubex/mihomo/adapter/outbound"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/tunnel"
+	"go.yaml.in/yaml/v3"
+)
+
+// Mihomo resolves dialer-proxy by name at dial time. A probe owns exactly one
+// outbound path. Its names must never resolve through the live tunnel's map.
+type measurementPath struct {
+	C.Tunnel
+	nodes map[string]C.Proxy
+}
+
+func (p *measurementPath) Proxies() map[string]C.Proxy { return p.nodes }
+
+func (p *measurementPath) close() {
+	for _, proxy := range p.nodes {
+		_ = proxy.Close()
+	}
+}
+
+// The request lists the exit first, followed by each required dialer. Reject
+// missing, cyclic or unrelated definitions before dialing anything.
+func (rt *localRuntime) parsePath(ctx context.Context, name string, payload []byte) (*measurementPath, error) {
+	var doc yaml.Node
+	var items []map[string]any
+	if rt.delayOnly || len(payload) == 0 || len(payload) > maxConfig ||
+		yaml.Unmarshal(payload, &doc) != nil || len(doc.Content) != 1 ||
+		!safeTree(doc.Content[0], 0) || !safeProxies(doc.Content[0]) ||
+		doc.Decode(&items) != nil || len(items) == 0 {
+		return nil, unavailable
+	}
+	rt.events.protect(&doc)
+	path := &measurementPath{Tunnel: tunnel.Tunnel, nodes: make(map[string]C.Proxy)}
+	ok := false
+	defer func() {
+		if !ok {
+			path.close()
+		}
+	}()
+	for _, item := range items {
+		if ctx.Err() != nil || !strings.HasPrefix(name, "wl_") || item["name"] != name || path.nodes[name] != nil {
+			return nil, unavailable
+		}
+		proxy, err := adapter.ParseProxy(item, adapter.WithTunnelForAPI(path))
+		if err != nil {
+			return nil, unavailable
+		}
+		path.nodes[name] = proxy
+		if proxy.Name() != name {
+			return nil, unavailable
+		}
+		name = proxy.ProxyInfo().DialerProxy
+	}
+	if name == "DIRECT" {
+		path.nodes[name] = adapter.NewProxy(outbound.NewDirect())
+	} else if name != "" {
+		return nil, unavailable
+	}
+	instrumentRelays(path.nodes)
+	ok = true
+	return path, nil
+}

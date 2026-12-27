@@ -1,5 +1,6 @@
 internal import CWaylineHTTP
 import Foundation
+import WaylineApplication
 import WaylineDomain
 
 enum ControllerError: Error, Sendable {
@@ -318,14 +319,54 @@ struct MihomoController: Sendable {
                               body: JSONEncoder().encode(["name": member]))
     }
 
-    func delay(name: String, url: URL, generation: Int, timeout: Int = 5000) async throws -> Int {
+    func delay(name: String, url: URL, generation: Int, timeout: Int = 5000, adapters: String? = nil) async throws -> Int {
         struct Delay: Decodable { let delay: Int }
         guard (1...60000).contains(timeout), ["http", "https"].contains(url.scheme?.lowercased()),
               url.host != nil, url.user == nil, url.password == nil,
               let target = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { throw ControllerError.invalidRequest }
         let path = try "/proxies/" + resource(name) + "/delay?generation=\(generation)&timeout=\(timeout)&url=" + target
+        if let adapters {
+            let data = try await request(path, method: "POST", body: Data(adapters.utf8), timeout: timeout + 1000)
+            return try JSONDecoder().decode(Delay.self, from: data).delay
+        }
         return try await get(path, Delay.self, timeout: timeout + 1000).delay
+    }
+
+    func connection(_ endpoint: ServerEndpoint, generation: Int, timeout: Int) async throws -> ServerProbe {
+        struct Check: Encodable {
+            let generation, timeout: Int
+            let host: String
+            let port: UInt16
+            let transport: String
+            let serverName: String?
+            let alpn: [String]?
+        }
+        struct Reply: Decodable {
+            enum State: String, Decodable {
+                case port, reachable, quic, timedOut, refused, dns, negotiation, failed
+            }
+            let state: State
+            let ip: String?
+        }
+        guard endpoint.canProbe, let port = endpoint.port else { return ServerProbe(.unsupported) }
+        let check = Check(generation: generation, timeout: timeout, host: endpoint.host, port: port,
+                          transport: endpoint.tcp ? (endpoint.socksGreeting ? "socks5" : "tcp") : "quic",
+                          serverName: endpoint.tcp ? nil : endpoint.serverName, alpn: endpoint.quicALPN)
+        let data = try await request("/wayline/endpoint", method: "POST", body: JSONEncoder().encode(check),
+                                     timeout: timeout * 1000 + 1000)
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        let state: ServerProbe.State = switch reply.state {
+        case .port: .port
+        case .reachable: .reachable
+        case .quic: .quic
+        case .timedOut: .timedOut
+        case .refused: .refused
+        case .dns: .dns
+        case .negotiation: .negotiation
+        case .failed: .failed
+        }
+        return ServerProbe(state, ip: reply.ip)
     }
 
     struct Check: Encodable {
@@ -333,6 +374,7 @@ struct MihomoController: Sendable {
         let timeout, generation: Int
         let follow: Bool
         var exitLookup = false
+        var adapters: String?
     }
     struct Report: Decodable {
         let body: Data?
@@ -404,7 +446,7 @@ struct MihomoController: Sendable {
         let result: (Int, Data) = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 let queue: OperationQueue
-                if path.contains("/delay?") { queue = Self.delayQueue }
+                if path.contains("/delay?") || path == "/wayline/endpoint" { queue = Self.delayQueue }
                 else if path == "/wayline/tun/dns/probe" { queue = Self.dnsProbeQueue }
                 else if method == "POST" { queue = Self.serviceQueue }
                 else { queue = Self.queue }

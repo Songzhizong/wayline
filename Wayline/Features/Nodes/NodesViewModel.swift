@@ -41,8 +41,6 @@ final class NodesViewModel {
     private(set) var diagnostics = [String: HopDiagnostic]()
     private(set) var diagnosing: String?
     @ObservationIgnored private var diagnostic: Task<Void, Never>?
-    @ObservationIgnored var timeout: () -> Int = { 5 }
-    @ObservationIgnored var probeServer: ServerProbe.Run = { _, _ in ServerProbe(.unsupported) }
     private(set) var connections = [String:ServerProbe.State]()
     private(set) var skipped = Set<String>()
     private(set) var tested: Set<String> = []
@@ -223,6 +221,7 @@ final class NodesViewModel {
     func load() async {
         do {
             favorites = try await service.favorites()
+            errorMessage = nil
             ready = true
         } catch is CancellationError {
             return
@@ -257,12 +256,18 @@ final class NodesViewModel {
             })
             let limit = min(KernelSettings.SpeedTest.concurrencyRange.upperBound, max(1, concurrency))
             let targets = nodes.filter { servers[$0.id]?.preferences.mode != .connection }
+            // Endpoint checks need the same core, but no compiled outbound or credentials.
+            let hasEndpoint = nodes.contains {
+                guard let server = servers[$0.id] else { return false }
+                return server.preferences.mode == .connection && server.endpoint?.canProbe == true
+            }
             let probe: NodeMeasurement?
             do {
-                if targets.isEmpty { probe = nil }
+                if targets.isEmpty && !hasEndpoint { probe = nil }
                 else if let prepare { probe = try await prepare(targets, test) }
                 else {
                     probe = NodeMeasurement(latency: { [service] in try await service.latency(for: $0) },
+                        connection: { _ in ServerProbe(.reachable) },
                         custom: { [service] node, _ in try await service.latency(for: node) },
                         chain: { [service] node, _, _ in
                             ChainMeasurement(relayMS: nil, exitMS: nil, responseMS: try await service.latency(for: node))
@@ -271,11 +276,13 @@ final class NodesViewModel {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                // A broken target configuration must not suppress independent endpoint probes.
                 try Task.checkCancellation()
-                probe = nil
+                // A broken target configuration need not prevent an endpoint-only batch.
+                if hasEndpoint, !targets.isEmpty, let prepare {
+                    probe = try? await prepare([], test)
+                } else { probe = nil }
             }
-            let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit, seconds: test?.timeout ?? timeout())
+            let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit)
             await probe?.close()
             try Task.checkCancellation()
             return count
@@ -291,8 +298,7 @@ final class NodesViewModel {
     // Refill a slot as soon as it finishes. One unavailable member must not
     // cancel the other requests or hold their results behind a slow node.
     private func collect(_ nodes: [ProxyNode], _ probe: NodeMeasurement?, servers: [String:PersonalServer],
-                         addresses: [String:String], limit: Int, seconds: Int) async -> Int {
-        let run = probeServer
+                         addresses: [String:String], limit: Int) async -> Int {
         return await withTaskGroup(of: (String, Outcome).self) { group in
             var queue = nodes.makeIterator()
             var count = 0
@@ -308,8 +314,11 @@ final class NodesViewModel {
                             return (node.id, .chain(address, try await check(node, address, .latency)))
                         }
                         if let server, server.preferences.mode == .connection {
-                            guard let endpoint = server.endpoint else { return (node.id, .connection(ServerProbe(.unsupported))) }
-                            return (node.id, .connection(await run(endpoint, seconds)))
+                            guard let endpoint = server.endpoint, endpoint.canProbe else {
+                                return (node.id, .connection(ServerProbe(.unsupported)))
+                            }
+                            guard let probe else { return (node.id, .unavailable) }
+                            return (node.id, .connection(try await probe.connection(endpoint)))
                         }
                         // URLTest owns the entire dial and timeout budget. Its result
                         // does not identify the entry IP or the failed transport stage.

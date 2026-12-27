@@ -6,7 +6,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 | --- | --- | --- |
 | [本地代理冷启动](settings-center.md#端口占用检测) | [WaylineCore](../WaylineCore/run.go) 以实际运行身份绑定 TCP 和所需的 UDP 端口 | 处理实际绑定错误并提示冲突端口，冷启动不以设置页的 TCP 试绑结果决定能否监听 |
 | [日常 TUN](#原生-tun-监听) | Mihomo 与 sing-tun 管理网卡、自动路由、出站选卡和网络变化 | Helper 核验身份和会话归属，管理租约与恢复。WaylineCore 处理原生启动错误、协调会话 DNS 并确认设备释放。路由表用于[验收和诊断](research/tun-validation.md#双栈托管内核实测)，不逐条匹配来决定启停成败 |
-| [个人代理测速](#个人代理测速) | 完整测速的拨号和 URLTest 采样 | 仅连接检测、状态解释与地区展示 |
+| [个人代理测速](#个人代理测速) | 节点解析、出站选卡、拨号和 URLTest 采样 | 仅连接模式的握手范围、状态解释与地区展示 |
 | [DNS 解析](#dns-解析) | 通过已核验的代理适配器拨号 | 独立解析服务、专用后缀保护、出口版本和系统租约 |
 | [代理集合与策略组](#代理集合与策略组) | 解析内联快照、选组和健康检查 | 资源授权、身份与顺序校验、按组展开 |
 | [规则解析与校验](#规则解析与校验) | 原生表达式解析、匹配和部分经典规则值校验 | 结构、引用、保护规则与来源诊断 |
@@ -24,7 +24,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 
 ## 个人代理测速
 
-[个人服务器检测](local-runtime.md#个人服务器检测)按用户选择执行一种检测。完整测速直接调用 URLTest，避免一次独立预检和一次实际测速分别使用不同的 DNS、入口地址、网卡或超时预算。仅连接模式调用 [ServerProbe](../Packages/WaylineKit/Sources/WaylineApplication/ServerProbe.swift)，不请求目标。端口可达、SOCKS5 认证方式协商或 QUIC 握手成功均不能证明账号认证成功。
+[个人服务器检测](local-runtime.md#个人服务器检测)按用户选择执行一种检测。完整测速直接调用 URLTest，避免一次独立预检和一次实际测速分别使用不同的 DNS、入口地址、网卡或超时预算。仅连接模式通过同一内核的 [入口检测](../WaylineCore/endpoint.go) 执行。TCP 使用 `dialer.DialContext`，QUIC 使用节点解析器和 `dialer.ListenPacket`，共用 Mihomo 的出站接口选择。检测不请求目标，也不写入代理健康记录。端口可达、SOCKS5 认证方式协商或 QUIC 握手成功均不能证明账号认证成功。
 
 | 完整测速的观测结果 | 代理连接 | 目标测速 |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 
 [控制端点](../WaylineCore/controller.go)只返回延迟和有限的 HTTP 状态。[服务观测器](../WaylineCore/probe.go)的 INNER 跟踪信息不能证明 URLTest 内部拨号失败的阶段。禁止用原始错误文案猜测失败原因或为诊断额外拨号。[节点列表](../Wayline/Features/Nodes/NodesViewModel.swift)逐项更新两列状态和重测资格，忽略失效配置的迟到结果。入口地址不明时保留手动地区或配置 IP 的识别，不沿用上次拨号地址。
 
-**回归检查**　[服务器会话](../Tests/ServerSessionTests.swift)覆盖混合批次、准备失败、取消、切换和重测。[回环计数](../WaylineCore/delay_server_test.go)区分预检、实际拨号和 HEAD。完整测速额外预检为零，仅连接模式目标请求为零。统一延迟允许内核在同一预算内二次采样。按状态码判断[服务可用性](local-runtime.md#服务可用性)和[代理链分跳观测](local-runtime.md#代理链测速)分别验证。
+**回归检查**　[服务器会话](../Tests/ServerSessionTests.swift)覆盖混合批次、准备失败、取消、切换和重测。[回环计数](../WaylineCore/delay_server_test.go)区分预检、实际拨号和 HEAD。完整测速额外预检为零，仅连接模式目标请求为零。[入口回环测试](../WaylineCore/endpoint_test.go)核对节点解析、选卡、关闭端口、协商内容、证书校验与配置切换取消。统一延迟允许内核在同一预算内二次采样。按状态码判断[服务可用性](local-runtime.md#服务可用性)和[代理链分跳观测](local-runtime.md#代理链测速)分别验证。
 
 ## DNS 解析
 
@@ -131,7 +131,9 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 - [集合健康任务](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/healthcheck.go#L68-L101)按 URL 注册和合并。共享实例前核对期望状态码、筛选范围、周期、超时和懒检查。不能只比对 URL。
 - DNS 出口测速即使不写入选择，也会通过运行中代理拨号。[自动组拨号失败](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outboundgroup/urltest.go#L57-L75)可能触发健康检查和重新选组。应分别验证 Wayline 未更改配置、内核健康状态是否改变、后续流量实际出口是否改变。
 
-[独立测速内核](../WaylineCore/run.go)区分节点测速和 DNS 出口测速。[节点测速进程](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift)仅接入主应用的节点解析通道，不发布出口版本，不绑定主内核的拨号套接字。DNS 出口测速继续使用独立目录和私有拨号套接字。比较两种路径时核对专用 DNS、拨号依赖、连接复用和自动组状态。临时内核的结果不能证明运行内核使用相同出口。
+本地代理运行时，[节点测速](local-runtime.md#节点延迟测速)共用当前主内核。未加载的节点和链路按需调用 `adapter.ParseProxy`，通过 `WithTunnelForAPI` 将拨号代理限定到[本次请求的路径](../WaylineCore/measurement.go)。[回归测试](../WaylineCore/measurement_test.go)检查同名出口隔离、依赖缺失和配置切换取消。
+
+[独立测速内核](../WaylineCore/run.go)区分本地代理停止时的节点测速和 DNS 出口测速。[节点测速进程](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift)仅接入主应用的节点解析通道，不发布出口版本，不绑定主内核的拨号套接字。DNS 出口测速继续使用独立目录和私有拨号套接字。比较两种路径时核对专用 DNS、拨号依赖、连接复用和自动组状态。临时内核的结果不能证明运行内核使用相同出口。
 
 ### 重测与失效
 

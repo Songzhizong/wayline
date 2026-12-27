@@ -75,7 +75,6 @@ final class AppSession {
         overview.geography = environment.countryDatabase.map(GeographyModel.init)
         overview.geography?.observe(settings)
         overview.personal.lookup = environment.lookupCountries
-        overview.nodes.probeServer = environment.probeServer
         overview.personal.configure(environment.personalFiles, sources: subscriptions, preview: environment.previewLibrary)
         if let engine = environment.runtime {
             let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
