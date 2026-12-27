@@ -33,6 +33,21 @@ class ServicePipeline(unittest.TestCase):
         self.report = dict(held={}, changed={})
         return lib.generate(self.definitions, self.review, self.sources, self.previous, self.report)
 
+    def test_release_authentication_is_limited_to_github_metadata(self):
+        with patch.object(lib.urllib.request, 'urlopen') as open_url:
+            with patch.dict(lib.os.environ, GH_TOKEN='fixture'):
+                lib.download(lib.V2FLY_RELEASE)
+                request = open_url.call_args.args[0]
+                self.assertEqual(request.get_header('Authorization'), 'Bearer fixture')
+                redirect = lib.urllib.request.HTTPRedirectHandler().redirect_request(
+                    request, None, 302, '', {}, 'https://example.org/asset')
+                self.assertFalse(redirect.has_header('Authorization'))
+                lib.download('https://example.org/asset')
+                self.assertFalse(open_url.call_args.args[0].has_header('Authorization'))
+            with patch.dict(lib.os.environ, clear=True):
+                lib.download(lib.V2FLY_RELEASE)
+                self.assertFalse(open_url.call_args.args[0].has_header('Authorization'))
+
     def test_yaml_schema(self):
         item = dict(name='sample', length=1, rules=['domain:example.org'])
         self.assertEqual(lib.parse(b'lists: [{name: sample, rules: ["domain:example.org"], length: 1}]'),

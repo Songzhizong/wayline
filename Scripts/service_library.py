@@ -4,6 +4,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,6 +17,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "Configuration/Services"
 BUNDLE = ROOT / "Wayline/Resources/Routing"
+V2FLY_RELEASE = 'https://api.github.com/repos/v2fly/domain-list-community/releases/latest'
 CATEGORIES = ["ai", "media", "social", "developer", "games", "productivity"]
 
 
@@ -28,7 +30,11 @@ def digest(data):
 
 
 def download(url):
-    with urllib.request.urlopen(url, timeout=90) as response:
+    request = urllib.request.Request(url)
+    # Only authenticate the fixed API request, never redirects or asset URLs.
+    if url == V2FLY_RELEASE and (token := os.environ.get('GH_TOKEN')):
+        request.add_unredirected_header('Authorization', 'Bearer ' + token)
+    with urllib.request.urlopen(request, timeout=90) as response:
         return response.read()
 
 
@@ -231,8 +237,7 @@ def main():
     out.mkdir(exist_ok=True, parents=True)
     if (out/'services.json').exists() or (out/'manifest.json').exists():
         raise ValueError('use an empty staging directory')
-    release = json.loads((args.inputs/'latest').read_bytes() if args.inputs else download(
-        'https://api.github.com/repos/v2fly/domain-list-community/releases/latest'))
+    release = json.loads((args.inputs/'latest').read_bytes() if args.inputs else download(V2FLY_RELEASE))
     asset = next(a for a in release['assets'] if a['name'] == 'dlc.dat_plain.yml')
     data = (args.inputs/'dlc').read_bytes() if args.inputs else download(asset['browser_download_url'])
     if 'sha256:' + digest(data) != asset['digest']:
