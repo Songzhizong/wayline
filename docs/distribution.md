@@ -121,6 +121,8 @@ go test -count=1 -mod=vendor .
 
 ## GitHub Release 与在线升级
 
+本节仅适用于 Wayline 应用。[服务库](requirements/service-library.md#数据维护与上线)使用独立的 `Service library` 工作流和 Ed25519 签名，更新 `service-data` 分支，不创建应用标签、DMG 或 GitHub Release。
+
 ### 一次性配置
 
 [发布工作流](../.github/workflows/release.yml)由新版本标签自动触发，也可手动启动，使用 GitHub 标准 macOS 托管机打包，在独立 Ubuntu 任务中创建草稿。公开仓库的[标准托管机运行时间免费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。无需自托管 Runner 或 Apple 开发者会员。仅发布维护者需要以下配置。贡献者照常执行 `./Scripts/build.sh`。

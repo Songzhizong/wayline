@@ -1,10 +1,10 @@
 # Wayline 服务库需求与设计
 
-**首版确定收录 6 类共 32 个服务，新用户预置 4 个规则组、13 条成员规则。** 已接入[分流规则 v3](routing-rules.md)，内置库可离线使用。客户端已内置服务库签名公钥，正式在线更新需等首包发布。Wayline 维护服务数据，用户决定关联哪些服务、补充或排除哪些地址、匹配哪些应用，以及流量走哪个出口。
+**首版收录 6 类共 32 个服务，新用户预置 4 个规则组、13 条成员规则。** 已接入[分流规则 v3](routing-rules.md)，内置库可离线使用。[首包已独立发布并通过客户端在线验签](../research/service-library-validation.md)，已开启定时发布。Wayline 维护服务数据，用户决定关联哪些服务、补充或排除哪些地址、匹配哪些应用，以及流量走哪个出口。
 
-[首版服务目录](#首版服务目录) · [预置规则组](#预置规则组) · [使用场景](#使用场景) · [服务库弹窗](#服务库弹窗) · [多服务规则编辑器](#编辑关联服务的规则) · [匹配行为](#匹配行为) · [现有功能衔接](#与现有分流规则功能的衔接) · [数据来源](#数据选取) · [独立更新](#独立更新) · [恢复与失效](#恢复与失效) · [验收](#验收) · [待确认事项](#待确认事项)
+[首版服务目录](#首版服务目录) · [预置规则组](#预置规则组) · [使用场景](#使用场景) · [服务库弹窗](#服务库弹窗) · [多服务规则编辑器](#编辑关联服务的规则) · [匹配行为](#匹配行为) · [现有功能衔接](#与现有分流规则功能的衔接) · [数据来源](#数据选取) · [独立更新](#独立更新) · [恢复与失效](#恢复与失效) · [验收](#验收) · [首包验收记录](../research/service-library-validation.md) · [剩余工作](#剩余工作)
 
-本文维护服务的产品行为、界面和数据发布要求。规则文件格式、迁移及备份契约以[分流规则配置文件设计](routing-rules.md)为准。现有应用行为见[分流规则与默认分流](../configuration-and-proxies.md#分流规则与默认分流)。服务数据由 GitHub Actions 独立生成和发布，更新不依赖 Wayline 发版。当前参数和发布前提见[数据维护与上线](#数据维护与上线)。
+本文维护服务的产品行为、界面和数据发布要求。规则文件格式、迁移及备份契约以[分流规则配置文件设计](routing-rules.md)为准。现有应用行为见[分流规则与默认分流](../configuration-and-proxies.md#分流规则与默认分流)。服务数据由 GitHub Actions 独立生成和发布，更新不依赖 Wayline 发版。发布开关、审核报告及密钥轮换见[数据维护与上线](#数据维护与上线)。
 
 ## 使用场景
 
@@ -205,9 +205,9 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 - 例如，给「AI 服务」选定出口后，三条启用的成员规则共用该出口。停用 Claude 只影响该成员，另外两条仍按原顺序匹配。需要不同出口时可以移出成员或移入其他组。
 - 已有用户升级不插入预置组。用户可以手动添加预置组，也可以改名、排序、移动、解散或删除。重启、升级和更新服务库都不补回用户删除的内容。仅有未修改的自动预置组时，首次合并恢复遵循[全新规则库约定](routing-rules.md#恢复规则与拦截名单)，避免出现两套同名组。
 
-### 上线前的范围核对
+### 服务覆盖范围核对
 
-上述名单和顺序是首版产品约定。发布前逐项核对有效地址和品牌素材，以下场景尤其容易影响其他服务。范围未核实的条目按[生成与发布](#生成与发布)处理，不用更宽泛的上游分类代替，也不创建指向缺失数据的预置成员。
+调整服务定义或上游条目时，逐项核对有效地址。以下场景还需结合真实应用的新连接验证。范围未核实的条目按[生成与发布](#生成与发布)处理，不用更宽泛的上游分类代替，也不创建指向缺失数据的预置成员。
 
 | 服务 | 需要验证的行为 |
 | --- | --- |
@@ -221,22 +221,22 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 ### 数据选取
 
 - 域名优先从 [V2Fly 正式发行版](https://github.com/v2fly/domain-list-community/releases)的 `dlc.dat_plain.yml` 提取。采用上游已展开的分类，保留精确域与后缀差异。`claude` 可映射 `anthropic`，`npm` 可映射 `npmjs`。上游键只出现在生成侧。参考[格式说明](https://github.com/v2fly/domain-list-community)和[许可](https://github.com/v2fly/domain-list-community/blob/master/LICENSE)。
-- 支持 IPv4、IPv6 单地址和 CIDR。先验证 Telegram，用[官方清单](https://core.telegram.org/resources/cidr.txt)与 [Loyalsoldier 的文本分类](https://github.com/Loyalsoldier/geoip/tree/release/text)比较实际覆盖范围。仅在服务有明确专用网段且有业务需要时纳入。不将整个云厂商、共享 CDN 或 ASN 默认归给单个产品。不能假定[现有国家数据库](../local-runtime.md#geoip-国家数据库)提供相同的服务分类。
+- 支持 IPv4、IPv6 单地址和 CIDR。Telegram 采用[官方清单](https://core.telegram.org/resources/cidr.txt)，已与 [Loyalsoldier 的文本分类](https://github.com/Loyalsoldier/geoip/tree/release/text)核对覆盖范围。仅在服务有明确专用网段且有业务需要时纳入。不将整个云厂商、共享 CDN 或 ASN 默认归给单个产品。不能假定[现有国家数据库](../local-runtime.md#geoip-国家数据库)提供相同的服务分类。
 - 首版不生成关键词、正则、ASN、进程、端口和协议条件。无法等价表达的上游条目进入差异报告，不把正则改成宽泛的云服务后缀。对地域、广告和遥测属性逐类判断。
 - 维护者的范围修正作用于服务库，用户的补充和排除只作用于本条规则。发布前分别核对数据及品牌素材的来源与再分发条件，保留需要的版权和许可声明。设计稿中的品牌图形仅用于展示预期效果。
 
 ## 独立更新
 
-**已确定由 GitHub Actions 自动生成和发布，客户端内置基础数据并支持独立在线更新。** 用户无需选择上游，首次离线也能使用。应用发版可携带近期已验证的基础数据，服务数据发布无需等待应用构建。
+**GitHub Actions 负责生成和发布，客户端按自己的检查间隔获取签名数据。** 用户无需选择上游，首次离线也能使用。应用发版可携带近期已验证的基础数据，服务数据发布无需等待应用构建。
 
 ### 生成与发布
 
-建议在现有仓库使用独立工作流和数据分支。与[应用发布工作流](../../.github/workflows/release.yml)分开授权及触发，不创建应用版本标签。上游格式和地址变化由生成侧处理。新增使用现有格式的服务只需维护定义及可用素材。
+[Service library](https://github.com/Songzhizong/wayline/actions/workflows/service-library.yml) 只从 `main` 运行，向 [service-data](https://github.com/Songzhizong/wayline/tree/service-data) 写入数据。它与[应用发布工作流](../../.github/workflows/release.yml)分开触发，不创建应用版本标签。上游格式和地址变化由生成侧处理。新增使用现有格式的服务只需维护定义及可用素材。
 
-1. 建议每日检查上游并支持手动触发。记录每个来源的版本与校验结果。按定义提取、归一化和去重，应用维护者的范围修正，保留每项变化的来源。
-2. 检查 ID 唯一性、地址语义、分类引用、空服务、跨服务重叠和已知用例。以实际发布内容比较差异，忽略输入顺序、抓取时间等无关变化。内容未变时不发新版。
+1. 每日定时检查上游，也支持手动触发。记录每个来源的版本与校验结果。按定义提取、归一化和去重，应用维护者的范围修正，保留每项变化的来源。
+2. 检查 ID 唯一性、地址语义、分类引用、空服务、跨服务重叠和已知用例。以实际发布内容比较差异，忽略输入顺序、抓取时间等无关变化。首包发布后，目录和地址均未变化时跳过签名和推送。
 3. 按下表复用已审核的决定，生成差异报告。列出需要复核的条目、受影响服务和变化原因。通过检查的常规变化自动发布，未通过审核的新服务不进入目录。
-4. 发布完整数据包和版本清单。建议清单含格式版本、数据修订、发布时间、包地址、长度和摘要，独立签名并由客户端内置公钥验证。先上传按修订固定的数据包，再切换清单，避免新旧文件混用。数据发布流程不使用应用签名凭据。
+4. 发布完整数据包和版本清单。清单包含格式版本、数据修订、发布时间、包文件名、长度和 SHA-256 摘要，独立签名并由客户端内置公钥验证。先上传按修订固定的数据包，再切换清单，避免新旧文件混用。数据发布流程不使用应用签名凭据。
 
 ### 复用上游审核决定
 
@@ -267,7 +267,7 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 
 ### 下载与生效
 
-建议沿用[地理数据库的使用体验](../local-runtime.md#geoip-国家数据库)。设置中提供自动更新开关、检查间隔、当前版本、上次检查和「检查更新」。默认每 7 天检查一次，允许手动更新。客户端获取统一数据包，不按用户引用的服务逐个请求。后台检查不阻塞打开服务库或启动代理。
+[服务库更新设置](../settings-center.md#服务库更新)默认开启，客户端每 7 天检查一次，也可手动检查。客户端先验证[清单](https://raw.githubusercontent.com/Songzhizong/wayline/service-data/manifest.json)，按摘要复用已验证的完整包，或从同一分支按修订下载整包。请求不包含用户选择的服务 ID。后台检查不阻塞打开服务库或启动代理。
 
 | 状态 | 用户应看到的结果 |
 | --- | --- |
@@ -308,15 +308,15 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 
 | 关注点 | 当前可参考的实现 |
 | --- | --- |
-| 页面、规则组和入口 | [分流规则页面](../../Wayline/Features/Rules/RulesView.swift)、[规则组详情](../../Wayline/Features/Rules/RuleGroupViews.swift) |
+| 页面、规则组和入口 | [分流规则页面](../../Wayline/Features/Rules/RulesView.swift)、[服务库](../../Wayline/Features/Rules/ServiceLibrary.swift)、[服务详情](../../Wayline/Features/Rules/ServiceDetail.swift)、[规则组详情](../../Wayline/Features/Rules/RuleGroupViews.swift) |
 | 条件编辑与展示 | [规则编辑器](../../Wayline/Features/Rules/PersonalRuleEditor.swift)、[规则详情](../../Wayline/Features/Rules/RuleDetail.swift)、[现有规则模型](../../Packages/WaylineKit/Sources/WaylineDomain/PersonalRule.swift) |
 | 搜索与连接页追加 | [规则搜索](../../Wayline/Features/Rules/RuleSearch.swift)、[连接页规则弹窗](../../Wayline/Features/Connections/ConnectionRuleDialog.swift)、[追加条件与范围判断](../../Packages/WaylineKit/Sources/WaylineDomain/ConnectionRule.swift) |
 | 组合与执行 | [RulePlan](../../Packages/WaylineKit/Sources/WaylineApplication/RulePlan.swift)、[规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)、[内核集成边界](../architecture.md#内核集成边界) |
-| 本机数据更新 | [地理数据调度](../../Wayline/App/GeographyModel.swift)、[国家数据库](../../Packages/WaylineKit/Sources/WaylinePersistence/CountryDatabase.swift)。可参考后台检查、校验和回退行为，服务内容的解释与生效独立处理 |
+| 本机数据更新 | [调度与候选生效](../../Wayline/App/ServiceLibraryModel.swift)、[下载与验签](../../Packages/WaylineKit/Sources/WaylinePersistence/ServiceUpdates.swift)、[修订与恢复](../../Packages/WaylineKit/Sources/WaylineDomain/RoutingServices.swift) |
 
 ## 验收
 
-以下为功能实现后的验收依据。使用隔离样例，界面覆盖[简体中文和英文](../development.md#界面本地化)、深浅外观、键盘、窗口缩放和空状态。截图参照文中两张已采纳设计稿。
+以下是回归场景，复测入口见[服务库验收](../acceptance.md#服务库验收)。[首包验收记录](../research/service-library-validation.md)单独说明已验证的范围。使用隔离样例，界面覆盖[简体中文和英文](../development.md#界面本地化)、深浅外观、键盘、窗口缩放和空状态。截图参照文中两张已采纳设计稿。
 
 | 场景 | 可观察结果 |
 | --- | --- |
@@ -349,14 +349,31 @@ Google AI 使用稳定 ID `google-ai`，沿用 Gemini 品牌图标和搜索别�
 - [内置包](../../Wayline/Resources/Routing/services.json)的 `origins` 记录 V2Fly 发布版本、文件 SHA-256 与 Telegram 官方前缀表的 SHA-256。首版采用官方表 9 条 IPv4 和 5 条 IPv6 前缀。比对 Loyalsoldier 后未采用额外的 IPv4 范围，也未按合并后的前缀重写官方边界。
 - GitHub 单独选取常用下载主机，避免将整个用户内容父域、npm 和 Copilot 一并纳入。Grok 与 X 在 `grok.x.com` 的交集按优先级匹配。Netflix 和 Disney+ 未将动态主机正则扩大为共享云域名。各项来源及许可说明随[应用资源](../../Wayline/Resources/Routing/Routing-Notices.txt)一同分发。
 - [生成器](../../Scripts/service_library.py)按上次发布的有效包计算差异。服务条目数下降超过 25% 时冻结该项，在 `report.json` 列出对应前后内容的摘要。确认后可在该项定义里写入一次对应的 `approvedDrop`，下次内容不同需重新审核。空集合、缺失核心主机、未知条件和未批准的交集不能用这个字段放行。撤下服务时从发布定义移除，保留旧 ID，禁止复用。
-- [工作流](../../.github/workflows/service-library.yml)每天 UTC 04:24 或从 `main` 手动触发。仓库 Actions 变量 `SERVICE_LIBRARY_PUBLISH_ENABLED` 未设置或为 `false` 时只检查和生成报告，不签名、不推送。设为 `true` 后定时任务可自动发布，手动运行还需勾选 `publish` 才会发布。
-- 首次使用内置包作对照，此后先验证 `service-data` 分支中的上次清单及数据，再生成新包。下载 `service-review` 产物核对保留项、变化原因、手动项与来源。后续未改变有效内容时跳过发布。发布时签名并复验新包，先上传以修订 UUID 命名的不可变 JSON，再更新 `manifest.json`。首次上传后若清单切换中断，下次从内置包重新对照，已存在的同名包必须逐字节一致。已有清单校验失败时停止。客户端使用固定仓库的同一分支，仅请求整包。
+
+### 发布操作
+
+[工作流](../../.github/workflows/service-library.yml)计划每天 04:24 UTC（北京时间 12:24）运行。首包发布时已在 **Settings → Secrets and variables → Actions → Variables** 将仓库变量 `SERVICE_LIBRARY_PUBLISH_ENABLED` 设为 `true`。此开关只控制服务库签名和推送，不改变客户端检查频率。
+
+| 入口 | 行为 |
+| --- | --- |
+| 定时运行 | 开关为 `true` 且有效内容变化时自动发布 |
+| **Actions → Service library → Run workflow**，选择 `main` | 默认只检查。明确勾选 **Sign and publish reviewed changes**（`publish`）且开关为 `true` 才允许发布 |
+| 开关为 `false` 或未设置 | 此后定时和手动运行都只检查，不撤回已经生效的清单 |
+
+首次使用内置包作对照，即使内容一致也需要建立首份签名清单。此后先验签并校验上次发布的包，失败则停止。从运行页的 **Artifacts** 下载 `service-review`，解压后查看 `report.json`，核对 `held`（暂缓项和原因）、`changed`（内容变化、来源及补充项）和 `coveredIgnored`（仍被父域覆盖的忽略项）。工作流成功也可能有服务保留旧数据。
+
+发布时先签名并复验，再上传以修订 UUID 命名的不可变 JSON 与 `Routing-Notices.txt`，最后单独更新 `manifest.json`。若首次上传后清单切换中断，下次从内置包重新对照，已存在的同名包必须逐字节一致。
+
+### 签名与本机存储
+
 - 清单外层为 Base64 编码的原文与 Ed25519 签名。格式 1 限制清单为 16 KiB、包为 4 MiB，验签后校验修订、发布时间、文件名、字节数、SHA-256 及目录和地址。数据签名使用仓库 Secret `SERVICE_ED25519_PEM`，对应 32 字节原始公钥以 Base64 每行一把加入 [Routing-Keys.txt](../../Wayline/Resources/Routing/Routing-Keys.txt)。轮换时先发包含新旧公钥的客户端，再切换签名，确认兼容期结束后移除旧钥。禁止将私钥写入项目或改用应用签名。
-- [客户端](../../Wayline/App/ServiceLibraryModel.swift)停止时预编译并切换，运行时仅暂存，不提供强制中断连接的「立即应用」。用户数据目录的 `Services/` 下分别保存官方包、当前与上一份有效库、待生效包和检查时间。恢复时按 ID 检查地址类型与合法性，新备份另核对 ID 和有序地址文本的 SHA-256，兼容未携带单项摘要的旧版。摘要用于检测损坏，不能证明备份来自官方。混合版本与规则共同写入恢复事务。
-- 生成和复验上游 YAML 需要 PyYAML，可复用[规则校验](../development.md#规则校验)的虚拟环境。用 `python3 -B -m unittest discover -s Scripts -p test_service_library.py` 离线验证审核和签名流程。使用 `python3 Scripts/service_library.py --previous Wayline/Resources/Routing/services.json --output <空目录>` 可对比当前上游，指定 `--inputs <目录>` 可用保存的 GitHub 发布信息 `latest`、原始分类文件 `dlc` 和官方前缀文件 `cidr` 复验。不带签名参数不会创建发布清单。
-- 调试构建可用 `-MockSubscriptionCount 0 -OpenRules -PreviewServiceLibrary` 查看紧凑窗口与四个预置组，使用内存数据。用 `-OpenConnections` 替换 `-OpenRules` 可在连接样例中追加服务规则。常规模拟预览可检查空规则列表和手动添加。`./Scripts/test-menu-session.sh --local-runtime` 在一次性副本中用临时密钥验证候选预检、仅本地启动与生效，依赖支持 Ed25519 的 OpenSSL。服务库宽 800 点，列表和地址独立滚动，右侧引用最多同时显示三项。
+- [客户端](../../Wayline/App/ServiceLibraryModel.swift)在代理停止时预编译并切换，代理运行时仅暂存，不提供强制中断连接的「立即应用」。用户数据目录的 `Services/` 下分别保存官方包、当前与上一份有效库、待生效包和检查时间。恢复时按 ID 检查地址类型与合法性，新备份另核对 ID 和有序地址文本的 SHA-256，兼容未携带单项摘要的旧版。摘要用于检测损坏，不能证明备份来自官方。混合版本与规则共同写入恢复事务。
 
-## 待确认事项
+## 剩余工作
 
-- **数据和素材。** 发布前复核各品牌使用条款及 Telegram 前缀表的再分发条件。素材集合的许可不能替代品牌许可。登录、播放、动态 CDN 和不同地区游戏流量还需按[上线前的范围核对](#上线前的范围核对)进行真实场景验证。
-- **首次发布。** 首包发布前先在关闭发布开关时核对审核报告。正式签名及客户端在线验签仍需在获得发布授权后验证。
+| 范围 | 完成依据 |
+| --- | --- |
+| 定时运行与后续修订 | 在 Actions 查看首次由 `schedule` 触发的运行和审核报告。无变化时确认分支未更新。首个有实际变化的修订发布时，核对写入顺序及客户端从首包升级的结果，同时复查清单切换后能否立即下载 |
+| 实际服务覆盖 | 按[服务覆盖范围核对](#服务覆盖范围核对)用真实应用的新连接验证共享登录、API、流媒体播放与动态 CDN、Telegram 双栈及不同地区游戏流量。记录误匹配和漏匹配，保留已知重叠说明 |
+| 数据与素材 | [Telegram 前缀表](https://core.telegram.org/resources/cidr.txt)未附明确的再分发条款，仍需核实。应用分发前逐项复核品牌使用条件，保留来源与必要声明。数据分支不分发图标文件 |
+| 应用交付 | 用包含服务库的 Wayline 正式候选包核对内置公钥、离线目录、全新安装、从旧版本升级、在线更新和备份恢复。本次未发布应用 |
