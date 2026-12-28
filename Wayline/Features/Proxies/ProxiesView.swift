@@ -141,7 +141,7 @@ struct ProxiesView: View {
             Spacer(minLength: 0)
             if !configured.isEmpty {
                 WaylinePicker(title: String(localized: "代理分组", table: "Proxies"),
-                              selection: Binding(get: { active == nil ? current?.id ?? "" : "" }, set: open),
+                              selection: Binding(get: { active == nil ? current?.id ?? "" : "" }, set: { open($0) }),
                               choices: configured.map { ($0.id, $0.name) }, style: .compact,
                               fillsWidth: false, placeholder: String(localized: "当前配置"))
             }

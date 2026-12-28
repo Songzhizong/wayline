@@ -138,7 +138,7 @@ struct RecentConnections: View {
                         columns(row, width: width).frame(height: rowHeight)
                     }.buttonStyle(.waylineRow)
                         .waylineListRow(.compact, separator: row.id != rows.last?.id, radius: theme.metrics.iconRadius)
-                        .help(row.process.label + " · " + row.target + " · " + row.rule + " → " + row.exit.name)
+                        .help(String("\(row.process.label) · \(row.target) · \(row.rule) → \(row.exit.name)"))
                 }
             }.font(theme.fonts.compactBody).buttonStyle(.plain)
         }
