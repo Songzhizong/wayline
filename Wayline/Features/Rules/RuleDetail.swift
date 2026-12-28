@@ -33,6 +33,7 @@ struct RuleDetail<Actions: View>: View {
     let owner: PersonalRule?
     let showOwner: (() -> Void)?
     let warning: String?
+    let verify: () -> Void
     let edit: () -> Void
     let ports: () -> Void
     let change: (RuleCondition) -> Void
@@ -130,6 +131,7 @@ struct RuleDetail<Actions: View>: View {
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            VerificationButton(perform: verify)
             if !rule.supportsQuickBlock {
                 Button(action: edit) {
                     ViewThatFits(in: .horizontal) {

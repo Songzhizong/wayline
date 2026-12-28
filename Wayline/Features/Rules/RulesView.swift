@@ -23,7 +23,8 @@ struct RulesView: View {
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
     let compactToolbar: Bool
-    let showProxies: () -> Void
+    let navigate: (Destination) -> Void
+    @ViewState private var verification: VerificationRequest?
     @ViewState private var query = ""
     @ViewState private var filter = Filter.all
     @ViewState private var selected: UUID?
@@ -112,7 +113,7 @@ struct RulesView: View {
         case .group(let key, _, .selection):
             Button(String(localized: "重新选择成员", table: "Rules")) {
                 model.proxyJump = key
-                showProxies()
+                navigate(.proxies)
             }
         case .group(let key, _, _) where personal.value.groups.contains(where: { PersonalLibrary.key($0.id) == key }):
             Button(String(localized: "编辑策略组", table: "Rules")) {
@@ -201,6 +202,7 @@ struct RulesView: View {
             if let selected, updated.rule(id: selected) == nil { self.selected = updated.first?.id }
             jumpIfNeeded()
         }
+        .onChange(of: model.verificationJump?.id) { jumpIfNeeded() }
         .onChange(of: model.ruleJump) { jumpIfNeeded() }
         .onChange(of: query) { selectMatchingMember() }
         .onChange(of: filter) { selectMatchingMember() }
@@ -214,6 +216,23 @@ struct RulesView: View {
 
     var body: some View {
         ruleList
+        .sheet(item: $verification) { request in
+            VerificationDialog(model: model, request: request, missing: missingBundles) { action in
+                verification = nil
+                switch action {
+                case .locate(let id): reveal(id)
+                case .edit(let id):
+                    guard let row = rows.rule(id: id), !locked else { return }
+                    reveal(id)
+                    edit(row)
+                case .overview: navigate(.overview)
+                case .settings: navigate(.settings)
+                case .wait: break
+                case .connection(let id): model.connectionJump = id; navigate(.connections)
+                case .proxy(let key): model.proxyJump = key; navigate(.proxies)
+                }
+            }
+        }
         .sheet(item: $resource) { request in
             PersonalDialog(model: personal, sheet: request) { _ in }
         }
@@ -293,6 +312,12 @@ struct RulesView: View {
     }
 
     private func jumpIfNeeded() {
+        if let request = model.verificationJump, rows.rule(id: request.id) != nil {
+            model.verificationJump = nil
+            reveal(request.id)
+            verification = request
+            return
+        }
         guard let id = model.ruleJump, rows.rule(id: id) != nil else { return }
         model.ruleJump = nil
         reveal(id)
@@ -306,7 +331,7 @@ struct RulesView: View {
         error = nil
     }
 
-    nonisolated private static func unavailableBundles(in rules: [PersonalRule]) async -> Set<UUID> {
+    nonisolated static func unavailableBundles(in rules: [PersonalRule]) async -> Set<UUID> {
         var missing = Set<UUID>()
         for rule in rules {
             if Task.isCancelled { break }
@@ -398,7 +423,7 @@ struct RulesView: View {
         let row = entry.element
         if row.isGroup {
             RuleGroupDetail(model: model, group: row, priority: entry.offset, search: entry.search,
-                            edit: { edit(row) }, choose: { setExit($0, for: row) },
+                            verify: { verification = .init(id: row.id) }, edit: { edit(row) }, choose: { setExit($0, for: row) },
                             add: { edit(PersonalRule(), in: row) }, services: { libraryRequest = LibraryRequest(group: row.id) }, select: reveal) {
                 actions(entry, includeEdit: false)
             }.id(row.id).disabled(locked)
@@ -418,7 +443,7 @@ struct RulesView: View {
         let showOwner: (() -> Void)? = entry.parent.map { owner in { reveal(owner.id) } }
         return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset,
                           owner: entry.parent, showOwner: showOwner, warning: warning(row, owner: entry.parent),
-                          edit: { edit(row) }, ports: { edit(row, ports: true) },
+                          verify: { verification = .init(id: row.id) }, edit: { edit(row) }, ports: { edit(row, ports: true) },
                           change: { condition in
             do {
                 conditionSheet = try RuleConditionRequest(rule: row, revision: personal.value.ruleSet.revision,
@@ -533,6 +558,8 @@ struct RulesView: View {
 
     @ViewBuilder private func actions(_ entry: Entry, includeEdit: Bool) -> some View {
         let row = entry.element
+        Button(VerificationButton.title, systemImage: VerificationButton.symbol) { verification = .init(id: row.id) }
+        Divider()
         if row.supportsQuickBlock {
             Button(RuleCondition.address(nil).title) { edit(row) }
             Divider()

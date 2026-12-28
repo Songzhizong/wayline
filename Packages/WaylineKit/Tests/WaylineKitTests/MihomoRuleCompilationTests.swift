@@ -126,14 +126,15 @@ rules:
 }
 
 private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, payload: String, indices: [Int],
-                          chain: [String] = ["DIRECT"], specialRules: String? = "", age: TimeInterval = 0) -> Connection {
+                          chain: [String] = ["DIRECT"], proxies: [Int: String] = [:], network: String = "tcp",
+                          specialRules: String? = "", age: TimeInterval = 0) -> Connection {
     let date = Date(timeIntervalSince1970: 1_700_000_000)
-    let rules = indices.map { MihomoController.Rule(index: $0, type: type, payload: payload, proxy: "DIRECT") }
+    let rules = indices.map { MihomoController.Rule(index: $0, type: type, payload: payload, proxy: proxies[$0] ?? "DIRECT") }
     let live = MihomoBridge.Active(candidate: candidate, controller: .init(socketPath: "", pid: 0),
         status: .init(session: UUID(), revision: UUID(), mode: .rule, listeners: .init(),
                       udp: false, profile: "test", since: date, sessionStarted: date),
         grantTermination: nil, generation: 1, dnsVersion: nil, rules: [payload: rules])
-    let meta = MihomoController.Metadata(network: "tcp", type: "HTTPS", sourceIP: "", destinationIP: "",
+    let meta = MihomoController.Metadata(network: network, type: "HTTPS", sourceIP: "", destinationIP: "",
         sourcePort: "0", destinationPort: "443", inboundPort: "0", inboundName: "", host: "a.example.org",
         process: "", processPath: "", sniffHost: "", specialRules: specialRules)
     let item = MihomoController.Connection(id: UUID(), start: date.addingTimeInterval(age).ISO8601Format(), rule: type,
@@ -152,6 +153,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let payload = "((Domain,a.example.org) || (Domain,b.example.org))"
     let hit = observedRule(candidate, type: "OR", payload: payload, indices: [0])
     #expect(hit.origin == .personal && hit.ruleID == rule.id)
+    #expect(hit.outletIDs == [ProxyMember.direct.id] && !hit.protection)
     #expect(hit.rule == rule.name)
     #expect(hit.ruleTitle == rule.name && hit.ruleValue == nil)
     #expect(hit.ruleDetail == payload)
@@ -192,6 +194,48 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     }
 }
 
+@Test func udpProtectionIsDistinctFromExplicitReject() throws {
+    let doc = try compilationDocument(routingProfile)
+    var rule = PersonalRule()
+    rule.name = "示例规则"
+    rule.addresses = ["a.example.org"]
+    rule.transport = .udp
+    rule.exit = .node(source: doc.id, name: "Work")
+    let node = try compilationInput(doc, library: PersonalLibrary().replacingRules([rule]))
+    let candidate = try MihomoBridge.Candidate(node, profile: "test", labels: [:])
+    let payload = "((Domain,a.example.org) && (Network,UDP))"
+    let protected = observedRule(candidate, type: "AND", payload: payload, indices: [1],
+                                 chain: ["REJECT"], proxies: [1: "REJECT"], network: "udp")
+    #expect(protected.ruleID == rule.id && protected.protection && protected.exit.result == .reject)
+    rule.exit = .reject
+    let blocked = try compilationInput(doc, library: PersonalLibrary().replacingRules([rule]))
+    let reject = try MihomoBridge.Candidate(blocked, profile: "test", labels: [:])
+    let hit = observedRule(reject, type: "AND", payload: payload, indices: [0],
+                           chain: ["REJECT"], proxies: [0: "REJECT"], network: "udp")
+    #expect(hit.ruleID == rule.id && !hit.protection && hit.exit.result == .reject)
+}
+
+@Test func innerAdaptersCannotIdentifyTheMatchingRule() throws {
+    var rule = PersonalRule()
+    rule.name = "示例规则"
+    rule.addresses = ["a.example.org"]
+    rule.exit = .direct
+    let doc = try compilationDocument("""
+    proxy-groups:
+      - {name: Pick, type: select, proxies: [DIRECT]}
+    rules: ['DOMAIN,a.example.org,Pick', 'MATCH,REJECT']
+    """)
+    let input = try compilationInput(doc, library: PersonalLibrary().replacingRules([rule]))
+    let candidate = try MihomoBridge.Candidate(input, profile: "test", labels: [:])
+    let chain = ["DIRECT", "InnerGroup", "Pick"]
+    let hit = observedRule(candidate, type: "Domain", payload: "a.example.org", indices: [0, 1],
+                           chain: chain, proxies: [1: "Pick"])
+    #expect(hit.origin == .configuration && hit.ruleID == nil && hit.candidates.isEmpty)
+    #expect(hit.exit.result == .direct && hit.candidateRuleIDs.isEmpty)
+    let missing = observedRule(candidate, type: "Domain", payload: "a.example.org", indices: [0], chain: chain)
+    #expect(missing.origin == .unknown && missing.ruleID == nil)
+}
+
 @Test func ambiguousPersonalAndConfigurationRulesStayUnknown() throws {
     var rule = PersonalRule()
     rule.name = "示例规则"
@@ -202,6 +246,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let candidate = try MihomoBridge.Candidate(input, profile: "test", labels: [:])
     let hit = observedRule(candidate, type: "Domain", payload: "a.example.org", indices: [0, 1])
     #expect(hit.origin == .unknown && hit.ruleID == nil && hit.candidates.count == 2)
+    #expect(hit.candidateRuleIDs == [rule.id])
 }
 
 @Test func connectionResolvesReportedRuleSetFromInstalledDocument() throws {

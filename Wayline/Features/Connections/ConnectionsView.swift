@@ -20,7 +20,7 @@ struct ConnectionsView: View {
     @ViewState private var inspector = false
     @ViewState private var tableLayout = ConnectionTableLayout()
     @ViewState private var editor: ConnectionRuleRequest?
-    @ViewState private var lastChange: (id: UUID, revision: UUID, previous: [PersonalRule])?
+    @ViewState private var lastChange: (id: UUID, revision: UUID, previous: [PersonalRule], seed: Connection)?
     @ViewState private var closing = Set<UUID>()
     @ViewState private var feedback: WaylineStatus?
     @FocusState private var searching: Bool
@@ -340,6 +340,9 @@ struct ConnectionsView: View {
                     Button(String(localized: "拦截目标…", table: "Connections"), systemImage: "nosign") { openRule(.block, item: item) }
                 }
             }
+            if let id = item.ruleID, !item.isInternal, model.personal.value.rules.rule(id: id) != nil {
+                Button(VerificationButton.title, systemImage: VerificationButton.symbol) { verify(id, seed: item) }
+            }
             if let locate = locateRule(item) {
                 Button(item.origin == .preference ? String(localized: "查看代理绕过列表", table: "Connections") : String(localized: "定位分流规则"), action: locate)
             }
@@ -398,10 +401,15 @@ struct ConnectionsView: View {
         editor = ConnectionRuleRequest(action, item: item, library: model.personal.value)
     }
 
+    private func verify(_ id: UUID, seed: Connection) {
+        model.verificationJump = VerificationRequest(id: id, seed: seed)
+        navigate(.rules)
+    }
+
     private func saved(_ id: UUID, request: ConnectionRuleRequest) {
         let personal = model.personal
         guard let rule = personal.value.rules.rule(id: id) else { return }
-        lastChange = (id, personal.value.ruleSet.revision, request.rules)
+        lastChange = (id, personal.value.ruleSet.revision, request.rules, request.item)
         let original = request.rules.rule(id: id)
         let message: String
         if request.action != .create, rule.addresses.count > (original?.addresses.count ?? 0) {
@@ -434,6 +442,7 @@ struct ConnectionsView: View {
                     }.disabled(model.personal.busy)
                 }
                 if model.personal.value.rules.rule(id: change.id) != nil {
+                    Button(VerificationButton.title) { verify(change.id, seed: change.seed) }
                     Button("查看规则") { model.ruleJump = change.id; navigate(.rules) }
                 }
             }

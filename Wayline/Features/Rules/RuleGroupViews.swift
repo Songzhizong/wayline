@@ -90,6 +90,7 @@ struct RuleGroupDetail<Actions: View>: View {
     let group: PersonalRule
     let priority: Int
     let search: RuleSearch
+    let verify: () -> Void
     let edit: () -> Void
     let choose: (PersonalRule.Exit) -> Void
     let add: () -> Void
@@ -111,6 +112,7 @@ struct RuleGroupDetail<Actions: View>: View {
                         }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                     }
                     Spacer(minLength: 0)
+                    VerificationButton(perform: verify)
                     Button(action: edit) {
                         ViewThatFits(in: .horizontal) {
                             Label(String(localized: "编辑规则组", table: "Rules"), systemImage: "pencil").fixedSize()

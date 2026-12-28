@@ -120,7 +120,7 @@ public struct MihomoBridge: CoreBridge {
             default: break
             }
             guard known, let first = chain.first, let ids = output.names.reverse[first],
-                  let id = ids.first(where: { labels[$0] != nil }), let name = labels[id] else { return .unknown }
+                  let id = ids.first(where: { !$0.hasPrefix("group:") && labels[$0] != nil }), let name = labels[id] else { return .unknown }
             // An internal path and its parent group represent the same user-facing chain.
             let parent = output.names.chains[id] == nil ? nil : output.names.forward[id]
             let hops = chain.compactMap { key -> String? in
@@ -133,7 +133,7 @@ public struct MihomoBridge: CoreBridge {
             let group = chain.dropFirst().last.flatMap { output.names.reverse[$0]?.first }
                 .flatMap { $0.hasPrefix("group:") && labels[$0] != nil ? $0 : nil }
             return .init(.proxy, name, groupID: group.map { String($0.dropFirst("group:".count)) },
-                         group: group.flatMap { labels[$0] }, hops: hops, region: id.hasPrefix("group:") ? .unknown : region)
+                         group: group.flatMap { labels[$0] }, hops: hops, region: region)
         }
     }
     public struct Active: CoreState {
@@ -617,13 +617,29 @@ public struct MihomoBridge: CoreBridge {
                                       specialRules: String? = nil) -> [MihomoController.Rule] {
         // /rules indexes the main table only. An empty specialRules selects that table
         // even when the configuration also declares named sub-rules.
-        guard live.candidate.output.subrules.isEmpty || specialRules == "" else { return [] }
-        return (live.rules[payload] ?? []).filter { $0.type == type && chain.contains($0.proxy) }
+        // Inner adapters can be targets of different rules with identical payloads.
+        guard live.candidate.output.subrules.isEmpty || specialRules == "", let outer = chain.last else { return [] }
+        return (live.rules[payload] ?? []).filter { $0.type == type && $0.proxy == outer }
     }
 
     public func close(_ id: UUID, in live: Active) async throws {
         do { try await live.controller.close(id: id) }
         catch { throw RuntimeFailure.sanitized(error) }
+    }
+
+    public func ruleHits(in live: Active) async throws -> [UUID: UInt64] {
+        let rows = try await live.controller.rules()
+        let origins = live.candidate.output.rules
+        guard rows.count == origins.count, try await live.controller.configs().generation == live.generation else {
+            throw RuntimeFailure.mismatch
+        }
+        var hits = [UUID: UInt64]()
+        for (index, row) in rows.enumerated() {
+            guard row.index == index else { throw RuntimeFailure.mismatch }
+            // A protection rule has the same owner, but does not use its configured outlet.
+            if case .personal(let id) = origins[index] { hits[id] = row.extra?.hitCount }
+        }
+        return hits
     }
 
     public func snapshot(_ live: Active, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {
@@ -719,6 +735,17 @@ public struct MihomoBridge: CoreBridge {
             rule: rule, ruleID: ruleID, ruleDetail: c.ruleDetail(item, known: known),
             exit: exit, revision: known ? live.status.revision : UUID(), profile: known ? live.status.profile : "",
             relayPaths: paths)
+        row.sniffHost = meta.sniffHost.isEmpty ? nil : meta.sniffHost
+        if known, let outer = chain.last { row.outletIDs = c.output.names.reverse[outer] ?? [] }
+        if let match = matches.first, matches.count == 1, case .personalProtection = c.output.rules[match.index] {
+            row.protection = true
+        }
+        for match in matches where matches.count > 1 {
+            switch c.output.rules[match.index] {
+            case .personal(let id), .personalProtection(let id): row.candidateRuleIDs.insert(id)
+            default: break
+            }
+        }
         if matches.count > 1 { row.candidates = matches.prefix(32).map { String(localized: "运行规则 #\($0.index + 1)", table: "Connections") } }
         return row
     }

@@ -29,6 +29,10 @@ extension OverviewModel {
     }
 
     func outlet(_ exit: PersonalRule.Exit?) -> RuleOutlet {
+        func sourceLabel(_ id: UUID) -> String? {
+            guard let store = personal.sources, let item = store.items.first(where: { $0.id == id }) else { return nil }
+            return store.displayLabel(for: item)
+        }
         switch exit {
         case .unassigned:
             return RuleOutlet(title: String(localized: "跟随默认分流", table: "Rules"), symbol: "arrow.triangle.branch",
@@ -37,7 +41,13 @@ extension OverviewModel {
             let route = global
             let target = exit.flatMap(route.ruleTarget)
             let title: String
-            if case .configurationGroup(_, let name) = exit { title = name }
+            if case .configurationGroup(let source, let name) = exit {
+                guard target != nil else {
+                    return RuleOutlet(title: name, symbol: "square.3.layers.3d", invalid: true,
+                                      detail: sourceLabel(source) ?? String(localized: "来源缺失"))
+                }
+                title = name
+            }
             else { title = String(localized: "使用默认代理", table: "Rules") }
             return RuleOutlet(title: title, symbol: exit == .defaultProxy ? "globe" : "square.3.layers.3d",
                               invalid: target == nil, detail: label(profile) + " · " + route.resolve(target).label)
@@ -45,8 +55,7 @@ extension OverviewModel {
         case .direct: return RuleOutlet(title: String(localized: "直连"), symbol: "arrow.left.arrow.right")
         case .reject: return RuleOutlet(title: String(localized: "拒绝连接", table: "Rules"), symbol: "minus.circle.fill")
         case .node(let source, let name):
-            let store = personal.sources
-            let label = store?.items.first { $0.id == source }.flatMap { store?.displayLabel(for: $0) }
+            let label = sourceLabel(source)
             let key = PersonalRule.Exit.node(source: source, name: name)
             let checking = personal.checkingNodes.contains(key)
             return RuleOutlet(title: name, symbol: "network", invalid: label == nil || personal.missingNodes.contains(key),

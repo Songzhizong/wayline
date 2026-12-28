@@ -140,6 +140,8 @@ private struct MenuSessionTests {
                 try fieldFocusRing()
                 try feedbackLayout()
                 try ruleSearchChecks()
+                try await verificationShortcuts()
+                try await verificationSources()
                 try await pageHeaders()
                 try await noticeLayouts()
                 try await serverChecks()
@@ -1364,6 +1366,74 @@ private struct MenuSessionTests {
         second.exit = .reject
         second.enabled = false
         return (first, second)
+    }
+
+    static func verificationSources() async throws {
+        var environment = AppEnvironment.subscriptionPreview(2)
+        environment.repository = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        let owner = environment.subscriptions[0].id
+        var rule = ruleExamples().0
+        rule.exit = .node(source: owner, name: "示例节点 1")
+        environment.previewLibrary = { [rule] in try PersonalLibrary().replacingRules([rule]) }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("未加载同名节点示例") {
+            model.configurations.count == 2 && !model.personal.busy && !model.personal.value.rules.isEmpty
+        }
+        guard let a = model.configurations.first(where: { $0.id == owner }),
+              let b = model.configurations.first(where: { $0.id != owner }),
+              let first = a.node(named: "示例节点 1"), let second = b.node(named: first.name) else {
+            throw Failure("缺少两个独立来源的同名节点")
+        }
+        model.profile = b.key
+        let group = model.outlet(.configurationGroup(source: a.id, name: "示例策略组"))
+        guard model.current?.id == b.id, group.invalid, group.detail == a.label else {
+            throw Failure("失效策略组应保留绑定的来源")
+        }
+        model.togglePower()
+        try await waitFor("示例节点未就绪") { model.running && !model.outlet(rule.exit).checking }
+        let check = VerificationCheck(model, request: .init(id: rule.id), missing: [])
+        guard let run = VerificationRun(check, model: model, scope: .init()) else { throw Failure("无法验证跨配置节点") }
+        var row = Connection(session: run.evidence.session, started: .now, process: .init(), host: nil, ip: "192.0.2.12",
+                             port: 8443, transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil,
+                             origin: .personal, rule: "", exit: .init(.proxy, first.name),
+                             revision: run.evidence.revision, profile: b.key)
+        guard run.nodeSource(for: row) == nil else { throw Failure("不能以名称推断来源") }
+        row.outletIDs = [first.id]
+        guard run.nodeSource(for: row) == a.label else { throw Failure("跨配置节点归属错误") }
+        row.outletIDs = [second.id]
+        guard run.nodeSource(for: row) == b.label else { throw Failure("同名节点归属错误") }
+    }
+
+    static func verificationShortcuts() async throws {
+        var environment = AppEnvironment.preview
+        let rule = ruleExamples().0
+        environment.previewLibrary = { try PersonalLibrary().replacingRules([rule]) }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        model.togglePower()
+        try await waitFor("分流验证示例未就绪") { model.running && !model.personal.value.rules.isEmpty }
+        let request = VerificationRequest(id: rule.id)
+        guard VerificationCheck(model, request: request, missing: []).action == nil else {
+            throw Failure("示例规则无法开始验证")
+        }
+        let dialog = VerificationDialog(model: model, request: request, missing: []) { _ in }
+        let host = NSHostingView(rootView: dialog.waylineTheme(.standard))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 625),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func press(_ code: UInt16, _ character: String) async throws {
+            try await Task.sleep(for: .milliseconds(300))
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code),
+                host.performKeyEquivalent(with: event) else { throw Failure("分流验证快捷键未响应 \(code)") }
+        }
+        try await press(36, "\r")
+        try await press(53, "\u{1b}") // 观察中没有单独的取消按钮，Esc 仍应结束观察。
     }
 
     static func ruleSearchChecks() throws {

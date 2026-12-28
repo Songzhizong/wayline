@@ -197,6 +197,8 @@ struct MihomoController: Sendable {
     struct Rule: Decodable, Sendable {
         let index: Int
         let type, payload, proxy: String
+        struct Extra: Decodable, Sendable { let hitCount: UInt64 }
+        var extra: Extra?
     }
 
     struct Metadata: Decodable, Sendable {

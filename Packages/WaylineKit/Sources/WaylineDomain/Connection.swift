@@ -97,6 +97,11 @@ public struct Connection: Identifiable, Sendable {
     public let exit: Exit
     public let revision: UUID
     public let profile: String
+    /// Identities in the installed document, including aliases of the outermost adapter.
+    public var outletIDs = [String]()
+    public var protection = false
+    public var candidateRuleIDs = Set<UUID>()
+    public var sniffHost: String?
     public var candidates = [String]()
     public var interface: String?
     public var publicIP: String?

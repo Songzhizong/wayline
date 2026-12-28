@@ -17,6 +17,7 @@ final class OverviewModel {
     var browsing: [String: String] = [:]
     var proxyJump: String?
     var ruleJump: UUID?
+    var verificationJump: VerificationRequest?
     var connectionJump: UUID?
     let settings: SettingsStore
     struct ExitRequest: Identifiable {

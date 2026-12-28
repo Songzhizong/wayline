@@ -1,0 +1,185 @@
+import Foundation
+import Observation
+import WaylineApplication
+import WaylineDomain
+
+struct VerificationRequest: Identifiable {
+    let id: UUID
+    var seed: Connection?
+}
+
+struct VerificationCheck {
+    enum Action { case locate(UUID), edit(UUID), overview, settings, wait, connection(UUID?), proxy(String) }
+    let rule: PersonalRule
+    let outlet: RuleOutlet
+    let target: String?
+    let revision: UUID?
+    let session: Date?
+    var issue: String?
+    var action: Action?
+    var earlier: PersonalRule?
+    var overlap: String?
+    var invalidOutlet = false
+    var unavailable: PersonalRule?
+    let profile: String
+
+    @MainActor init(_ model: OverviewModel, request: VerificationRequest, missing: Set<UUID>) {
+        profile = model.label(model.profile)
+        let personal = model.personal
+        let rows = personal.value.editableRules
+        let owner = rows.parent(of: request.id)
+        let current = rows.rule(id: request.id)
+        rule = current ?? PersonalRule(id: request.id)
+        outlet = model.outlet(rule.exit)
+        let active = [rule].resolvedRules.filter(\.participatesInRouting)
+        if let local = model.local {
+            revision = local.verifiedRevision
+            session = local.status?.sessionStarted
+            let bindings = model.effective?.personal ?? []
+            let ids = Set(active.map(\.id))
+            let targets = bindings.filter { ids.contains($0.id) }
+            target = targets.count == ids.count && Set(targets.map(\.target)).count == 1 ? targets.first?.target : nil
+        } else {
+            revision = personal.snapshotRevision
+            session = model.started
+            target = "preview"
+        }
+        let exitOwner = owner?.id ?? rule.id
+        let processDisabled = model.settings.settings.kernel.processMode == .off
+        unavailable = active.first { missing.contains($0.id) }
+        if current == nil {
+            issue = String(localized: "规则已移除。", table: "Rules")
+            action = .wait
+        } else if personal.paused {
+            issue = String(localized: "分流规则已暂停，请先在规则页恢复。", table: "Rules")
+            action = .locate(rule.id)
+        } else if !rule.enabled || owner?.enabled == false {
+            issue = String(localized: "规则或所属规则组已停用，请先启用。", table: "Rules")
+            action = .locate(owner?.enabled == false ? exitOwner : rule.id)
+        } else if rule.exit == .unassigned {
+            issue = String(localized: "跟随默认分流会继续匹配后续规则。请先指定出口。", table: "Rules")
+            action = .edit(exitOwner)
+        } else if active.isEmpty {
+            issue = String(localized: "没有可验证的条件，请添加地址或启用组内规则。", table: "Rules")
+            action = .locate(rule.id)
+        } else if let failure = model.ruleFailure {
+            issue = failure.message
+            invalidOutlet = failure.isOutlet && (failure.id == exitOwner || active.contains { $0.id == failure.id })
+            action = invalidOutlet ? .edit(exitOwner) : .locate(failure.id)
+        } else if let broken = active.first(where: { $0.missingServiceData || $0.issue != nil }) {
+            issue = broken.issue ?? String(localized: "缺少服务数据，请检查服务库。", table: "Rules")
+            action = .edit(broken.id)
+        } else if outlet.checking || personal.busy || model.local?.applying == true {
+            issue = String(localized: "正在检查并应用配置，请稍候。", table: "Rules")
+            action = .wait
+        } else if outlet.invalid {
+            issue = String(localized: "请检查出口来源、代理链或策略组成员。", table: "Rules")
+            invalidOutlet = true
+            action = .edit(exitOwner)
+        } else if processDisabled && active.contains(where: { !$0.applications.isEmpty }) {
+            issue = String(localized: "应用规则需要开启进程识别。", table: "Rules")
+            action = .settings
+        } else if let unavailable, active.allSatisfy({ missing.contains($0.id) && $0.applications.count == 1 }) {
+            issue = String(localized: "应用已移动或不可用，请重新绑定。", table: "Rules")
+            action = .edit(unavailable.id)
+        } else if session == nil {
+            issue = String(localized: "本地代理未运行，请在概览检查运行状态。", table: "Rules")
+            action = .overview
+        } else if revision == nil || target == nil {
+            issue = model.local?.message ?? String(localized: "尚未确认内核已加载最新配置。", table: "Rules")
+            action = .overview
+        } else if let affected = active.first(where: { personal.coverage[$0.id] != nil }),
+                  let warning = personal.coverage[affected.id], let previous = rows.rule(id: warning.earlier) {
+            earlier = previous
+            let message = warning.complete ? String(localized: "前序规则覆盖了全部条件，仍可观察实际命中。", table: "Rules")
+                : String(localized: "与前序规则部分重叠，仍可观察实际命中。", table: "Rules")
+            overlap = rule.isGroup ? affected.name + " · " + message : message
+        }
+    }
+}
+
+@MainActor @Observable final class VerificationRun {
+    let check: VerificationCheck
+    let rules: [PersonalRule]
+    private let nodeSources: [ConfigurationCatalog]
+    private(set) var evidence: RuleVerification
+    var deadline = ContinuousClock.now.advanced(by: .seconds(60))
+    private let generation: UUID
+    private var baseline: [UUID: UInt64]?
+
+    init?(_ check: VerificationCheck, model: OverviewModel, scope: VerificationScope) {
+        guard check.issue == nil, let revision = check.revision, let session = check.session, let target = check.target else { return nil }
+        self.check = check
+        generation = model.generation
+        rules = model.personal.value.editableRules
+        // Resolve same-named nodes against the catalogs at the start, even after an interruption.
+        if case .node = check.rule.exit { nodeSources = model.configurations }
+        else { nodeSources = [] }
+        model.refreshConnections()
+        evidence = RuleVerification(rule: check.rule, target: target, revision: revision, session: session,
+                                    start: .now, scope: scope, existing: model.connections.active)
+        model.local?.verification = self
+    }
+
+    func nodeSource(for row: Connection) -> String? {
+        guard row.revision == evidence.revision, row.session == evidence.session,
+              row.exit.result == .proxy, let id = row.outletIDs.first else { return nil }
+        return nodeSources.first { $0.node(id: id) != nil }?.label
+    }
+
+    func current(_ model: OverviewModel) -> Bool {
+        guard generation == model.generation else { return false }
+        if let local = model.local { return local.verifiedRevision == evidence.revision && local.status?.sessionStarted == evidence.session }
+        return model.personal.snapshotRevision == evidence.revision && model.started == evidence.session
+    }
+
+    func earlierRule(for record: RuleVerification.Record) -> PersonalRule? {
+        guard record.finding == .otherRule, let id = record.row.ruleID else { return nil }
+        let ordered = rules.resolvedRules
+        let target = record.member ?? check.rule.members.first(where: \.enabled)?.id ?? check.rule.id
+        guard let index = ordered.firstIndex(where: { $0.id == id }),
+              let position = ordered.firstIndex(where: { $0.id == target }), index < position else { return nil }
+        return ordered[index]
+    }
+
+    func missedSample() { evidence.missedSample() }
+
+    func receive(_ rows: [Connection], model: OverviewModel, revision: UUID) {
+        guard evidence.result == .observing else { return }
+        guard current(model), ContinuousClock.now < deadline else { finish(model); return }
+        guard revision == evidence.revision else { evidence.missedSample(); return }
+        evidence.observe(rows)
+    }
+
+    func monitor(_ model: OverviewModel) async {
+        async let read: Void = readBaseline(model)
+        while !Task.isCancelled && evidence.result == .observing {
+            if !current(model) || ContinuousClock.now >= deadline { finish(model); break }
+            if model.local == nil {
+                model.refreshConnections()
+                let ended = model.connections.recent.filter { $0.started >= evidence.start }
+                receive(model.connections.active + ended, model: model, revision: model.personal.snapshotRevision)
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        await read
+    }
+
+    private func readBaseline(_ model: OverviewModel) async {
+        guard evidence.scope == .init() else { return }
+        baseline = try? await model.local?.engine.ruleHits(revision: evidence.revision)
+    }
+
+    func finish(_ model: OverviewModel) {
+        guard evidence.result == .observing else { return }
+        if model.local?.verification === self { model.local?.verification = nil }
+        evidence.finish(interrupted: !current(model))
+        guard evidence.result == .empty || evidence.result == .unknown, let baseline, let engine = model.local?.engine else { return }
+        let revision = evidence.revision
+        Task { [weak self] in
+            if let after = try? await engine.ruleHits(revision: revision), let self, current(model) {
+                evidence.compareHits(before: baseline, after: after)
+            }
+        }
+    }
+}

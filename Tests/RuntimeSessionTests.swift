@@ -24,6 +24,50 @@ import WaylineRuntime
         return (fd, Int(UInt16(bigEndian: a.sin_port)))
     }
 
+    static func verifyRouting(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
+                              _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32) async throws {
+        let baseline = try await session.ruleHits(revision: status.revision)
+        var observation = RuleVerification(rule: rule, target: target, revision: status.revision,
+                                           session: status.sessionStarted, start: .now)
+        let client = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(client) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard connected == 0 else { throw RuntimeFailure.unavailable }
+        let host = "127.0.0.1:443"
+        let request = "CONNECT \(host) HTTP/1.1\r\nHost: \(host)\r\n\r\nhello"
+        guard request.withCString({ write(client, $0, request.utf8.count) }) == request.utf8.count else {
+            throw RuntimeFailure.unavailable
+        }
+        var waiting = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+        guard poll(&waiting, 1, 5000) > 0 else { throw RuntimeFailure.unavailable }
+        let peer = accept(server, nil, nil)
+        guard peer >= 0 else { throw RuntimeFailure.unavailable }
+        defer { close(peer) }
+        let response = "HTTP/1.1 200 Connection established\r\n\r\n"
+        _ = response.withCString { write(peer, $0, response.utf8.count) }
+        for _ in 0..<30 {
+            let sample = try await session.sample()
+            observation.observe(sample.rows)
+            if observation.counts.total > 0 { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        observation.finish()
+        observation.compareHits(before: baseline, after: try await session.ruleHits(revision: status.revision))
+        guard observation.result == .confirmed, let hit = observation.records.first?.row,
+              hit.ruleID == rule.id, hit.outletIDs.contains(target), hit.exit.result == .proxy,
+              observation.hitSignal else {
+            print("FAIL routing verification", observation.result, observation.counts, observation.hitSignal)
+            throw RuntimeFailure.mismatch
+        }
+        print("PASS routing verification through a policy group to loopback and native rule counters")
+    }
+
     static func testServerProbe(_ probe: NodeMeasurement) async throws {
         let (listener, number) = try reserve()
         defer { close(listener) }
@@ -137,7 +181,8 @@ import WaylineRuntime
         let credentialID = UUID()
         func input(_ p: Int, _ mode: RoutingMode, _ member: String? = nil, lan: Bool = false, password: String? = nil,
                    chain: Bool = false, source override: SourceDocument? = nil,
-                   network: UUID? = nil, interface: String = "") throws -> RuntimeConfiguration {
+                   network: UUID? = nil, interface: String = "", rules: [PersonalRule]? = nil) throws -> RuntimeConfiguration {
+            let library = try rules.map { try library.replacingRules($0) } ?? library
             let doc = override ?? (chain ? chained : doc)
             let source = ConfigurationCatalog(doc, label: "Test")
             let preview = source.preview(in: [source], personal: nil)
@@ -236,6 +281,25 @@ import WaylineRuntime
             let delay = try await probe.latency(node)
             await probe.close()
             precondition(delay == nil)
+            // A real client, kept open through sampling, independent of the core's internal probes.
+            let (server, destination) = try reserve()
+            defer { close(server) }
+            var rule = PersonalRule()
+            rule.name = "示例规则"
+            rule.addresses = ["127.0.0.1"]
+            rule.ports = "443"
+            // The configuration repeats the predicate but targets the group's inner node.
+            let localDoc = try SourceOverrides().merge(SourceYAML.document("""
+            proxies: [{name: Sample, type: http, server: 127.0.0.1, port: \(destination)}]
+            proxy-groups: [{name: Pick, type: select, proxies: [Sample]}]
+            rules: ['AND,((IP-CIDR,127.0.0.1/32),(DST-PORT,443)),Sample', 'MATCH,DIRECT']
+            """, id: UUID(), version: UUID()))
+            rule.exit = .configurationGroup(source: localDoc.id, name: "Pick")
+            let verification = try input(port, .rule, source: localDoc, rules: [rule])
+            let nodeID = ConfigurationCatalog.identity(localDoc, localDoc[.nodes][0], .nodes)
+            let installed = try await session.apply(verification, labels: [nodeID: "Sample"])
+            try await verifyRouting(session, installed, rule, verification.configuration.personal[0].target, port, server)
+            await session.stop()
             let candidate = try input(port, .rule)
             let primary = candidate.configuration.fallback
             let labels = [primary: "Example", "builtin:DIRECT": "Unauthorized"]

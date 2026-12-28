@@ -112,6 +112,7 @@ public protocol RuntimeService: ProxyEngine {
     func close(_ ids: Set<UUID>) async throws
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
+    func ruleHits(revision: UUID) async throws -> [UUID: UInt64]
     func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample
 }
 
@@ -122,5 +123,6 @@ public extension RuntimeService {
         try await apply(input, profile: profile, labels: labels, restart: restart, isCurrent: { true })
     }
 
+    func ruleHits(revision: UUID) async throws -> [UUID: UInt64] { [:] }
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

@@ -75,6 +75,7 @@ public protocol CoreBridge: CoreDefinition {
     func close(_ id: UUID, in state: State) async throws
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply
     func checkService(_ target: ServiceTarget, in state: State) async throws -> ServiceResult
+    func ruleHits(in state: State) async throws -> [UUID: UInt64]
     func snapshot(_ state: State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot
 }
 
@@ -84,5 +85,6 @@ public extension CoreBridge {
     func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest, in state: State) async throws -> NodeMeasurement {
         throw RuntimeFailure.unavailable
     }
+    func ruleHits(in state: State) async throws -> [UUID: UInt64] { [:] }
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

@@ -108,7 +108,7 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    static func validateAddress(_ item: String) throws {
+    package static func validateAddress(_ item: String) throws {
         guard !item.contains("%") else { throw SourceIssue.invalid(String(localized: "IP 地址不能包含接口标识。", table: "Rules")) }
         if item.contains("/") {
             if let issue = MatchValidation.cidr(item) { throw SourceIssue.invalid(issue) }
@@ -295,12 +295,18 @@ public enum RuleCoverage {
     public static func subnet(_ text: String, containing ip: String) -> String? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard MatchValidation.cidr(value) == nil, includes(ip, in: [value]),
-              case .network(var bytes, let bits) = Address(value) else { return nil }
+              case .network(let address, let bits) = Address(value) else { return nil }
+        let bytes = masked(address, bits)
+        guard let base = IPv4Address(bytes)?.debugDescription ?? IPv6Address(bytes)?.debugDescription else { return nil }
+        return base + "/" + String(bits)
+    }
+
+    private static func masked(_ address: Data, _ bits: Int) -> Data {
+        var bytes = address
         for i in bytes.indices {
             bytes[i] &= UInt8.max << min(8, max(0, 8 * (i + 1) - bits))
         }
-        guard let base = IPv4Address(bytes)?.debugDescription ?? IPv6Address(bytes)?.debugDescription else { return nil }
-        return base + "/" + String(bits)
+        return bytes
     }
 
     enum Addition { case covered, uncovered, restoresExcluded }
@@ -471,11 +477,101 @@ extension RuleCoverage {
     /// Match the known values of a simulated request using the same host and port parsing as coverage.
     public static func matches(_ rule: PersonalRule, process: Connection.Process, hosts: [String],
                                port: Int, transport: String) -> Bool {
-        guard rule.participatesInRouting, rule.transport == .any || rule.transport.rawValue == transport else { return false }
+        return matches(Scope(rule), process: process, hosts: hosts, port: port, transport: transport)
+    }
+
+    package static func accepts(_ rule: PersonalRule, processes: [Connection.Process]?, host: String, port: Int?) -> Bool {
         let scope = Scope(rule)
-        guard rule.ports.isEmpty || scope.ports.contains(where: { $0.contains(port) }),
-              scope.matches(hosts)
-        else { return false }
+        if let port, !rule.ports.isEmpty && !scope.ports.contains(where: { $0.contains(port) }) { return false }
+        if let processes, !processes.contains(where: { matches(scope.apps, process: $0) }) { return false }
+        return host.isEmpty || scope.matches([host])
+    }
+
+    // Only concrete connection destinations are queried here. Keep the full Address
+    // comparisons for rule-to-rule coverage, which also accepts patterns as input.
+    private struct Destinations {
+        var exact = Set<String>()
+        var suffix = Set<String>()
+        var networks = [Int: Set<Data>]()
+
+        init(_ items: [Address]) {
+            for item in items {
+                switch item {
+                case .domain(let name):
+                    if name.hasPrefix("+.") || name.hasPrefix("*.") {
+                        let root = String(name.dropFirst(2))
+                        suffix.insert(root)
+                        if name.hasPrefix("+.") { exact.insert(root) }
+                    } else { exact.insert(name) }
+                case .network(let bytes, let bits):
+                    guard (0...bytes.count * 8).contains(bits) else { continue }
+                    networks[bits, default: []].insert(masked(bytes, bits))
+                }
+            }
+        }
+
+        func contains(_ address: Address) -> Bool {
+            switch address {
+            case .domain(let name):
+                if exact.contains(name) { return true }
+                guard !suffix.isEmpty else { return false }
+                var rest = name[...]
+                while let dot = rest.firstIndex(of: ".") {
+                    rest = rest[rest.index(after: dot)...]
+                    if suffix.contains(String(rest)) { return true }
+                }
+                return false
+            case .network(let bytes, let length):
+                return networks.contains { bits, values in bits <= length && values.contains(masked(bytes, bits)) }
+            }
+        }
+    }
+
+    package enum Relevance { case unrelated, possible, related }
+
+    /// Prepare once per observation. A later IP or incomplete process identity
+    /// can suggest a connection, but cannot establish what the rule saw.
+    package static func filter(_ rule: PersonalRule) -> (Connection) -> Relevance {
+        let scope = Scope(rule)
+        let custom = Destinations(scope.custom), services = Destinations(scope.services), excluded = Destinations(scope.excluded)
+        return { row in
+            guard accepts(scope, port: row.port, transport: row.transport), !rule.missingServiceData else { return .unrelated }
+            let app = matches(scope.apps, process: row.process)
+            if !app {
+                guard !scope.hosts.isEmpty || !scope.ports.isEmpty,
+                      scope.apps.contains(where: { condition in
+                          switch condition {
+                          case .bundle, .executable, .pathPattern: row.process.path == nil
+                          case .name, .namePattern: row.process.name == nil
+                          }
+                      }) else { return .unrelated }
+            }
+            let relevance: Relevance = app ? .related : .possible
+            if scope.hosts.isEmpty { return relevance }
+            let host = (row.sniffHost ?? row.host).map(Address.init)
+            if let host, custom.contains(host) { return relevance }
+            let service = host.map(services.contains) == true
+            let skip = host.map(excluded.contains) == true
+            let withoutIP = service && !skip
+            guard let ip = row.ip.map(Address.init) else { return withoutIP ? relevance : .unrelated }
+            let withIP = custom.contains(ip) || ((service || services.contains(ip)) && !skip && !excluded.contains(ip))
+            if case .domain = host, withIP != withoutIP { return .possible }
+            return withIP ? relevance : .unrelated
+        }
+    }
+
+    private static func matches(_ scope: Scope, process: Connection.Process, hosts: [String],
+                                port: Int, transport: String) -> Bool {
+        accepts(scope, port: port, transport: transport) && matches(scope.apps, process: process) && scope.matches(hosts)
+    }
+
+    private static func accepts(_ scope: Scope, port: Int, transport: String) -> Bool {
+        let rule = scope.rule
+        return rule.participatesInRouting && (rule.transport == .any || rule.transport.rawValue == transport)
+            && (rule.ports.isEmpty || scope.ports.contains { $0.contains(port) })
+    }
+
+    private static func matches(_ apps: [PersonalRule.Application], process: Connection.Process) -> Bool {
         func glob(_ pattern: String, _ value: String?) -> Bool {
             guard let value else { return false }
             // Routing rules support only * and ?. Treat square brackets as literals.
@@ -483,7 +579,7 @@ extension RuleCoverage {
             if pattern.hasPrefix("/") { return fnmatch(escaped, value, FNM_PATHNAME | FNM_NOESCAPE) == 0 }
             return fnmatch(escaped.lowercased(), value.lowercased(), FNM_NOESCAPE) == 0
         }
-        return scope.apps.isEmpty || scope.apps.contains { app in
+        return apps.isEmpty || apps.contains { app in
             switch app {
             case .bundle(let root): process.path?.hasPrefix(root + "/") == true
             case .name(let name): process.name?.caseInsensitiveCompare(name) == .orderedSame

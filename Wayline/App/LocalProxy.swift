@@ -39,6 +39,13 @@ final class LocalProxy {
     private(set) var message: String?
     private(set) var applying = false
     var paused = false
+    @ObservationIgnored weak var verification: VerificationRun?
+
+    var verifiedRevision: UUID? {
+        guard let model, measurementReady, !model.power.stopping,
+              model.isCurrent(model.generation, store: sources), model.effective != nil else { return nil }
+        return status?.revision
+    }
     @ObservationIgnored private var update: Task<Void, Never>?
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var revocation: Task<Void, Never>?
@@ -808,6 +815,7 @@ final class LocalProxy {
                     }
                     logs.append(text, .system, source: .core, preferences: model.settings.settings.advanced)
                 }
+                verification?.receive(sample.rows, model: model, revision: sample.status.revision)
                 if !paused { model.connections.publish(sample.rows) }
                 if message == String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime") { message = nil }
                 failures = SampleFailures()
@@ -824,6 +832,7 @@ final class LocalProxy {
                 if Task.isCancelled { return }
             } catch {
                 guard !Task.isCancelled else { return }
+                verification?.missedSample()
                 if applying || model.power.addingCapture || model.power.stopping {
                     try? await Task.sleep(for: .seconds(1))
                     continue

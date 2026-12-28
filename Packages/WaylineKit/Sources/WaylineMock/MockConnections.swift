@@ -234,6 +234,7 @@ import WaylineDomain
                              capture: context.capture?.rawValue ?? "仅本地代理", domainSource: numeric ? nil : source,
                              origin: origin, rule: rule, ruleID: ruleID, ruleDetail: detail,
                              exit: exit, revision: context.revision, profile: context.profile)
+        if origin == .personal && exit.result != .unknown { row.outletIDs = ["preview"] }
         if exit.result == .reject { row.failure = "命中拒绝规则" }
         else if origin == .personal && exit.result == .unknown { row.failure = "指定出口不可用，已阻止回退" }
         else if request.host == "offline.example.org" { row.failure = "连接超时" }

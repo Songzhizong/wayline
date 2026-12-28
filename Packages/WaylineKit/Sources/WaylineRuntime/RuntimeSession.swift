@@ -203,6 +203,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         return reply
     }
 
+    public func ruleHits(revision: UUID) async throws -> [UUID: UInt64] {
+        try await measure(revision: revision) { try await bridge.ruleHits(in: $0) }
+    }
+
     public func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
         guard target.valid, let live = active, !changing, revision == live.status.revision else {
             throw RuntimeFailure.unavailable
