@@ -38,7 +38,9 @@ struct OverviewView: View {
                             WaylineCard(height: .fill) { StatusView(model: model, compact: statusWidth < 365, paused: paused) }
                                 .frame(width: statusWidth)
                             WaylineCard(height: .fill) {
-                                TrafficView(model: model, activity: activity, paused: paused, open: { openConnections(nil) })
+                                if !activity.closed {
+                                    TrafficView(model: model, activity: activity, paused: paused, open: { openConnections(nil) })
+                                }
                             }
                         }.frame(height: activityHeight)
 
@@ -46,15 +48,19 @@ struct OverviewView: View {
                         HStack(spacing: gap) {
                             if !narrow { network(compact: false).frame(width: (width - 2 * gap) * 0.26) }
                             WaylineCard(height: .fill) {
-                                DistributionSummary(model: model, open: openConnections, openRules: openRules,
-                                                    paused: paused || activity.occluded)
+                                if !activity.closed {
+                                    DistributionSummary(model: model, open: openConnections, openRules: openRules,
+                                                        paused: paused || activity.occluded)
+                                }
                             }
                             WaylineCard(height: .fill) { OverviewProfile(model: model, store: subscriptions, open: openProfile) }
                                 .frame(width: narrow ? (width - gap) * 0.52 : rightWidth)
                         }.frame(height: middle)
 
                         HStack(spacing: gap) {
-                            WaylineCard(height: .fill) { RecentConnections(model: model, open: openConnections) }
+                            WaylineCard(height: .fill) {
+                                if !activity.closed { RecentConnections(model: model, open: openConnections) }
+                            }
                             WaylineCard(height: .fill) { ServicesView(model: model) }
                                 .frame(width: max(286, rightWidth))
                         }.frame(height: bottomHeight)

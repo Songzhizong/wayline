@@ -27,6 +27,15 @@ struct ConnectionsView: View {
     private var source: [Connection] { history ? store.recent : store.active }
 
     var body: some View {
+        // The runtime keeps publishing while the window is closed. Keep the page's
+        // selection, filters and pause state, but stop observing the live rows.
+        ZStack {
+            if !session.panel.activity.closed { content }
+        }
+        .onDisappear { model.local?.paused = false }
+    }
+
+    private var content: some View {
         let date = store.sampledAt
         let activeCount = filter.tabCount(store.active)
         let recentCount = filter.tabCount(store.recent)
@@ -120,9 +129,9 @@ struct ConnectionsView: View {
                 }.menuIndicator(.hidden).help(String(localized: "连接操作", table: "Connections"))
             }
         }
-        let refreshing = layout.task(id: !session.panel.activity.closed && !paused && model.running) {
+        let refreshing = layout.task(id: !paused && model.running) {
             // Live samples already publish the timestamp and rows together.
-            guard model.local == nil, !session.panel.activity.closed, !paused else { return }
+            guard model.local == nil, !paused else { return }
             repeat {
                 model.refreshConnections()
                 if !model.running && store.recent.isEmpty { break }
@@ -130,11 +139,16 @@ struct ConnectionsView: View {
             } while !Task.isCancelled
         }
         .onChange(of: paused) { model.local?.paused = paused }
-        .onDisappear { model.local?.paused = false }
         .onChange(of: selection) { _, ids in
             if ids.count != 1 || ids.first?.hasPrefix("app:") == true { inspector = false }
         }
-        .onChange(of: history, initial: true) {
+        .onChange(of: rows.map(\.id), initial: true) { _, ids in
+            guard !selection.isEmpty else { return }
+            let groups = grouped ? rows.map(\.groupID) : []
+            selection.formIntersection(ids + groups)
+            if selection.isEmpty { inspector = false }
+        }
+        .onChange(of: history, initial: true) { previous, current in
             if let id = model.connectionJump {
                 let recent = store.recent.first { $0.id == id }
                 guard let row = recent ?? store.active.first(where: { $0.id == id }) else {
@@ -148,16 +162,12 @@ struct ConnectionsView: View {
                 if grouped { expanded.insert("app:" + row.process.key) }
                 selection = [id.uuidString]
                 inspector = true
-            } else {
+            } else if previous != current {
                 selection = []
                 if !history { filter.failedOnly = false }
             }
         }
         .onChange(of: grouped) { selection = [] }
-        .onChange(of: rows.map(\.id)) { _, ids in
-            let groups = grouped ? rows.map(\.groupID) : []
-            selection.formIntersection(ids + groups)
-        }
         return refreshing.sheet(item: $editor) { request in
             if request.action == .create {
                 PersonalRuleEditor(model: model, request: request.editor) { saved($0, request: request) }

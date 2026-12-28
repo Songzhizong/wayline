@@ -12,6 +12,7 @@ final class ConnectionTableLayout: NSObject {
     }
     private var mode = Mode(split: false, detailed: true)
     private var overrides = [Mode: [String: CGFloat]]()
+    private var savedOrigin: CGPoint?
     private var scheduled = false
     private var applying = false
     private var scrollerObservation: NSKeyValueObservation?
@@ -31,6 +32,10 @@ final class ConnectionTableLayout: NSObject {
         }
     }
 
+    @objc private func rememberScrollPosition() {
+        savedOrigin = table?.visibleRect.origin
+    }
+
     func attach(_ table: NSTableView) {
         guard let scroll = table.enclosingScrollView else { return }
         if self.table !== table {
@@ -38,6 +43,10 @@ final class ConnectionTableLayout: NSObject {
             table.columnAutoresizingStyle = .noColumnAutoresizing
             let center = NotificationCenter.default
             center.removeObserver(self)
+            if let window = table.window {
+                center.addObserver(self, selector: #selector(rememberScrollPosition),
+                                   name: NSWindow.willCloseNotification, object: window)
+            }
             scroll.contentView.postsFrameChangedNotifications = true
             center.addObserver(self, selector: #selector(schedule), name: NSView.frameDidChangeNotification, object: scroll.contentView)
             // Selection can reset the style during a SwiftUI update. Correct it before
@@ -81,6 +90,8 @@ final class ConnectionTableLayout: NSObject {
         applying = true
         defer { applying = false }
         scroll.useWaylineScrollers()
+        // Changing gridColor can make SwiftUI query a recycled row before its cells exist.
+        if !table.gridStyleMask.isEmpty { table.gridStyleMask = [] }
         let inset = scroll.contentInsets
         let viewport = scroll.contentSize.width - inset.left - inset.right
         let visible = table.tableColumns.indices.filter { !table.tableColumns[$0].isHidden }
@@ -118,6 +129,10 @@ final class ConnectionTableLayout: NSObject {
         if let address {
             let width = max(address.minWidth, remaining)
             if address.width != width { address.width = width }
+        }
+        if let savedOrigin, table.window?.isVisible == true {
+            table.scroll(savedOrigin)
+            self.savedOrigin = nil
         }
     }
 }

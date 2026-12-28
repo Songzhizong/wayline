@@ -1259,6 +1259,53 @@ private struct MenuSessionTests {
         }
     }
 
+    static func connectionWindowChecks() async throws {
+        var environment = AppEnvironment.preview
+        environment.runtime = RuntimeSession(bridge: MockBridge())
+        let session = AppSession(environment: environment)
+        let store = session.overview.connections
+        let now = Date()
+        let rows = (0..<60).map { index in
+            Connection(session: now, started: now, process: .init(name: "App \(index)"),
+                       host: "example.org", ip: nil, port: 443, transport: "TCP", inbound: "HTTP",
+                       capture: "", domainSource: nil, origin: .configuration, rule: "MATCH",
+                       exit: .direct, revision: UUID(), profile: "")
+        }
+        store.publish(rows)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 580),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: MainWindow(session: session, initialPage: .connections))
+        window.contentView = host
+        window.orderBack(nil)
+        func table(_ view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView, table.tableColumns.count > 1 { return table }
+            for child in view.subviews {
+                if let found = table(child) { return found }
+            }
+            return nil
+        }
+        try await waitFor("连接表格未显示") { table(host)?.numberOfRows == rows.count }
+        guard let original = table(host) else { throw Failure("未找到连接表格") }
+        host.layoutSubtreeIfNeeded()
+        original.scrollRowToVisible(35)
+        original.selectRowIndexes([35], byExtendingSelection: false)
+        try await waitFor("未选中连接") { original.selectedRow == 35 && original.visibleRect.minY > 0 }
+        let offset = original.visibleRect.minY
+        window.close()
+        try await waitFor("关窗后仍保留连接表格") { session.panel.activity.closed && table(host) == nil }
+        store.publish(Array(rows.dropLast()))
+        guard store.recent.first?.id == rows.last?.id else { throw Failure("关窗后连接没有归档") }
+        session.panel.present { window.makeKeyAndOrderFront(nil) }
+        try await waitFor("重开后未恢复连接、选择和滚动位置") {
+            host.layoutSubtreeIfNeeded()
+            guard let reopened = table(host) else { return false }
+            return reopened.numberOfRows == rows.count - 1 && reopened.selectedRow == 35 &&
+                abs(reopened.visibleRect.minY - offset) < 1
+        }
+    }
+
     static func connectionGroupChecks() async throws {
         let now = Date()
         func row(_ app: String, down: Int) -> ConnectionRow {
@@ -1706,6 +1753,7 @@ private struct MenuSessionTests {
         try await serviceRetryChecks()
         try trafficChecks()
         try await connectionGroupChecks()
+        try await connectionWindowChecks()
         try connectionExitMenuChecks()
         try await componentChecks()
         try await toggleLayouts()
