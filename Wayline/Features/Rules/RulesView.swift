@@ -40,6 +40,7 @@ struct RulesView: View {
     private struct LibraryRequest: Identifiable {
         let id = UUID()
         var group: UUID?
+        var inspect: String?
     }
     @ViewState private var libraryRequest: LibraryRequest?
     @ViewState private var sheet: RuleSheet?
@@ -266,6 +267,11 @@ struct RulesView: View {
             jumpIfNeeded()
         }
         .onChange(of: model.verificationJump?.id) { jumpIfNeeded() }
+        .onChange(of: model.serviceJump, initial: true) { _, id in
+            guard let id else { return }
+            model.serviceJump = nil
+            libraryRequest = LibraryRequest(inspect: id)
+        }
         .onChange(of: model.ruleJump) { jumpIfNeeded() }
         .onChange(of: query) { selectMatchingMember() }
         .onChange(of: filter) { selectMatchingMember() }
@@ -302,7 +308,7 @@ struct RulesView: View {
             PersonalDialog(model: personal, sheet: request) { _ in }
         }
         .sheet(item: $libraryRequest) { request in
-            ServiceLibrary(model: model, group: request.group, reveal: reveal)
+            ServiceLibrary(model: model, group: request.group, inspect: request.inspect, reveal: reveal)
         }
         .sheet(item: $sheet) { request in
             if request.rule.isGroup {
@@ -567,6 +573,7 @@ struct RulesView: View {
         return ZStack(alignment: .trailing) {
             if searching {
                 WaylineSearchField(title: title, query: Binding(get: { query }, set: {
+                    guard query != $0 else { return }
                     query = $0
                     if query.isEmpty { searchFocused = true }
                 }), focus: $searchFocused)

@@ -52,9 +52,28 @@ struct MainWindow: View {
         self.init(session: AppSession(environment: environment), initialPage: initialPage)
     }
 
+    @ViewState private var search = GlobalSearch()
+
+    private func openResult(_ row: SearchResult) {
+        search.query = ""
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        switch row.id {
+        case .page: break
+        case .setting(let id): session.navigation.show(id)
+        case .subscription(let id): model.subscriptionJump = .init(id: id, token: nil)
+        case .resource(let id, let token): model.subscriptionJump = .init(id: id, token: token)
+        case .group(let id): model.proxyJump = id
+        case .node: model.nodeJump = row.node
+        case .rule(let id): model.ruleJump = id
+        case .service(let id): model.serviceJump = id
+        }
+        page = row.id.page
+    }
+
     private var navigation: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            MainSidebar(updates: session.softwareUpdate, selection: Binding(get: { page }, set: { page = $0 }))
+            MainSidebar(session: session, search: search, selection: Binding(get: { page }, set: { page = $0 }),
+                        open: openResult)
         } detail: {
             VStack(spacing: 0) {
                 Divider()
@@ -181,6 +200,11 @@ struct MainWindow: View {
             guard let target else { return }
             page = target
             session.navigation.destination = nil
+        }
+        .onChange(of: session.navigation.searchRequested, initial: true) { _, requested in
+            guard requested else { return }
+            session.navigation.searchRequested = false
+            search.focus += 1
         }
         .onChange(of: session.navigation.settingsRequested, initial: true) { _, requested in
             guard requested else { return }

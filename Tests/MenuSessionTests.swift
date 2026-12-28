@@ -144,6 +144,7 @@ private struct MenuSessionTests {
                 try await verificationShortcuts()
                 try await verificationSources()
                 try await selectionChecks()
+                try await globalSearchChecks()
                 try await pageHeaders()
                 try await noticeLayouts()
                 try await serverChecks()
@@ -210,6 +211,81 @@ private struct MenuSessionTests {
             guard ContinuousClock.now < deadline else { throw Failure(message) }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    static func globalSearchChecks() async throws {
+        var environment = AppEnvironment.subscriptionPreview(2)
+        environment.repository = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        environment.previewLibrary = {
+            var rule = PersonalRule()
+            rule.name = "示例规则"
+            rule.addresses = ["login.example.org"]
+            rule.exit = .direct
+            return try PersonalLibrary().binding(PersonalFiles.bundledServices()).replacingRules([rule])
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("全局搜索样例未加载") {
+            model.configurations.count == 2 && model.personal.document != nil
+        }
+        let profile = model.profile
+        let source = session.subscriptions.selectedID
+        func hits(_ term: String) -> [SearchResult] { SearchResult.results(term, session: session) }
+        let proxy = hits("代理")
+        guard proxy.prefix(3).map(\.id) == [.page(.proxies), .setting(.capture), .setting(.ports)],
+              hits("Proxy").first?.id == .page(.proxies),
+              hits("登录时自动启动").first?.id == .setting(.login),
+              hits("  ").isEmpty, hits("no-such-resource-000").isEmpty else {
+            throw Failure("页面、设置或空结果排序错误")
+        }
+        let search = GlobalSearch()
+        search.query = "  "
+        guard !search.searching else { throw Failure("空白输入应保留导航") }
+        search.query = "代理"
+        guard search.searching, search.selection == nil else { throw Failure("输入时应显示未选中的侧栏结果") }
+        search.move(1, in: proxy)
+        guard search.selection == .page(.proxies) else { throw Failure("首次向下应选择第一项") }
+        search.move(1, in: proxy)
+        guard search.selection == .setting(.capture) else { throw Failure("未选择第二项") }
+        search.query = "示例节点 1"
+        let nodes = hits(search.query).filter { $0.title == search.query }
+        guard search.selection == nil, nodes.count == 2, Set(nodes.map(\.id)).count == 2,
+              Set(nodes.map(\.detail)).count == 2 else { throw Failure("未区分同名节点的所属订阅") }
+        guard let rule = model.personal.value.editableRules.first(where: { $0.name == "示例规则" }),
+              hits("login.example.org").first?.id == .rule(rule.id),
+              hits("ChatGPT").contains(where: { if case .service = $0.id { true } else { false } }),
+              model.profile == profile, session.subscriptions.selectedID == source else {
+            throw Failure("规则与服务搜索失败，或输入时改变了配置选择")
+        }
+
+        let window = NSWindow(contentViewController: NSHostingController(
+            rootView: MainWindow(session: session, initialPage: .rules)))
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("规则页未显示") {
+            window.toolbar?.visibleItems?.contains { $0.itemIdentifier.rawValue.hasPrefix("pageTitle.\(Destination.rules.rawValue)") } == true
+        }
+        guard let find = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
+            window.performKeyEquivalent(with: find) else { throw Failure("规则查找快捷键不可用") }
+        func searchField(in view: NSView) -> SearchResultEditor.Field? {
+            if let field = view as? SearchResultEditor.Field { return field }
+            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+        }
+        guard let content = window.contentView, let field = searchField(in: content) else {
+            throw Failure("侧栏搜索框未显示")
+        }
+        try await waitFor("规则搜索未聚焦") { window.firstResponder is NSTextView && field.currentEditor() == nil }
+        session.navigation.searchRequested = true
+        try await waitFor("全局搜索未聚焦") { field.currentEditor() != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        guard field.currentEditor() != nil else {
+            throw Failure("空规则搜索框抢回了全局搜索焦点")
+        }
+        print("PASS global search")
     }
 
     static func pageHeaders() async throws {

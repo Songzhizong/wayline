@@ -225,7 +225,7 @@ private extension MenuSessionTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = NSHostingView(rootView: HStack {
-            MainSidebar(updates: update, selection: .constant(.settings)).frame(width: 176)
+            MainSidebar(session: session, search: GlobalSearch(), selection: .constant(.settings)) { _ in }.frame(width: 176)
             AboutSettingsView(session: session)
         }.waylineTheme(.standard))
         window.orderBack(nil)

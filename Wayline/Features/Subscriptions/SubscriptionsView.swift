@@ -10,6 +10,7 @@ struct SubscriptionsView: View {
     @Environment(\.membershipViewport) private var viewport
     @Environment(OverviewModel.self) private var model
     @Environment(\.waylineNotify) private var notify
+    @ViewState private var resourceJump: OverviewModel.SubscriptionJump?
     @ViewState private var content = SubscriptionContent()
     @ViewState private var section = SubscriptionSection.overview
     @ViewState private var kind = ResourceKind.nodes
@@ -111,6 +112,19 @@ struct SubscriptionsView: View {
                     }
                 } else { importRequest = SubscriptionImportRequest(urls: urls) }
             case .failure: store.errorMessage = Subscription.Failure.fileRead.message
+            }
+        }
+        .onChange(of: model.subscriptionJump, initial: true) { _, jump in
+            guard let jump else { return }
+            model.subscriptionJump = nil
+            store.select(jump.id)
+            nodeFilter = nil
+            resourceJump = jump.token == nil ? nil : jump
+            if let token = jump.token {
+                kind = token.hasPrefix("group:") ? .groups : .nodes
+                section = .contents
+            } else {
+                section = .overview
             }
         }
         .onChange(of: store.selected?.cacheID) { nodeFilter = nil }
@@ -262,7 +276,8 @@ struct SubscriptionsView: View {
                         } manage: { dialog = .init(item: item, action: .legacy) }
                         .id(failureFocus)
                     case .contents:
-                        SubscriptionOriginal(item: item, store: store, kind: $kind, nodeFilter: $nodeFilter, impacts: impactIndex, content: content) {
+                        SubscriptionOriginal(item: item, store: store, kind: $kind, nodeFilter: $nodeFilter,
+                                             impacts: impactIndex, content: content, resourceJump: $resourceJump) {
                             dialog = .init(item: item, action: .raw)
                         }
                     case .history:

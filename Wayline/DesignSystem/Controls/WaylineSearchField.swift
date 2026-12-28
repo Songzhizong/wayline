@@ -6,8 +6,8 @@ struct WaylineSearchField: View {
         let focusRequest: Int
         let move: (Int) -> Void
         let submit: () -> Void
-        let reopen: () -> Void
-        let dismiss: () -> Void
+        var reopen: (() -> Void)?
+        var dismiss: (() -> Void)?
     }
 
     @FocusState private var localFocus: Bool
@@ -50,17 +50,20 @@ struct WaylineSearchField: View {
 
 // Use a borderless native editor when the results need arrow keys and IME-aware commands.
 // The surrounding WaylineSearchField provides the icon, focus ring and clear action.
-private struct SearchResultEditor: NSViewRepresentable {
+struct SearchResultEditor: NSViewRepresentable {
     @Environment(\.wayline) private var theme
     let title: String
     @Binding var query: String
     @Binding var focused: Bool
     let navigation: WaylineSearchField.ResultNavigation
+    var skipInitialFocus = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> Field {
         let field = Field()
+        field.skipInitialFocus = skipInitialFocus
+        field.reopen = navigation.reopen
         field.isBezeled = false
         field.isBordered = false
         field.drawsBackground = false
@@ -91,6 +94,12 @@ private struct SearchResultEditor: NSViewRepresentable {
     }
 
     final class Field: NSTextField {
+        // Leave initial focus on the sidebar list. Once visible the field participates in Tab navigation.
+        var skipInitialFocus = false
+        override var canBecomeKeyView: Bool {
+            (!skipInitialFocus || window?.isVisible == true) && super.canBecomeKeyView
+        }
+
         var reopen: (() -> Void)?
         var onFocus: (() -> Void)?
 
@@ -118,7 +127,7 @@ private struct SearchResultEditor: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
             clickMonitor = nil
-            guard window != nil else { return }
+            guard window != nil, reopen != nil else { return }
             clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
                 if let self, event.window === self.window,
                    self.bounds.contains(self.convert(event.locationInWindow, from: nil)) {
@@ -135,7 +144,7 @@ private struct SearchResultEditor: NSViewRepresentable {
 
         func controlTextDidEndEditing(_ notification: Notification) {
             parent.focused = false
-            parent.navigation.dismiss()
+            parent.navigation.dismiss?()
         }
 
         func controlTextDidChange(_ notification: Notification) {
