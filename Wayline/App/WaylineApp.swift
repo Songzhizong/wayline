@@ -413,7 +413,7 @@ struct WaylineApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultLaunchBehavior(launchSilently ? .suppressed : .presented)
         .restorationBehavior(launchSilently ? .disabled : .automatic)
-        .defaultSize(width: compactPreview ? 900 : 1180, height: compactPreview ? 560 : 770)
+        .defaultSize(width: compactPreview ? 900 : 1140, height: compactPreview ? 560 : 740)
         .onChange(of: session.navigation.reopen, initial: true) { _, requested in
             guard requested else { return }
             session.navigation.reopen = false
