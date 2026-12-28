@@ -12,6 +12,30 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     return try YAML.parse(String(decoding: candidate.yaml, as: UTF8.self))
 }
 
+@Test func measurementSkipsInvalidNodeWithoutRelaxingRuntimeCompilation() throws {
+    let doc = try compilationDocument("""
+    proxies:
+      - {name: Good, type: socks5, server: good.example.org, port: 1080}
+      - {name: Bad, type: http, server: bad.example.org, port: 443, ca: unsupported}
+    """)
+    let catalog = ConfigurationCatalog(doc, label: "A")
+    let good = try #require(catalog.node(named: "Good")?.id)
+    let bad = try #require(catalog.node(named: "Bad")?.id)
+    let selection = ProxySelection(profile: "", groups: [], state: .init())
+    let route = GlobalRoute(selection: selection, sources: [catalog], library: nil, primary: nil, pin: nil)
+    let library = PersonalLibrary()
+    let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil, library: library,
+                                                 personal: nil, paused: true, mode: .direct, measurementNodes: [good, bad])
+    let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: doc], library: library,
+                                     settings: .init(), target: .localOnly)
+    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+    let output = try MihomoBridge.measurementPlan(input)
+    let adapters = try MeasurementAdapters(output)
+    #expect(adapters.independent(good)?.contains("good.example.org") == true)
+    #expect(output.names.forward[bad] == nil)
+    #expect(!String(decoding: output.yaml, as: UTF8.self).contains("bad.example.org"))
+}
+
 @Test func compiledAliasAndChainKeepStandaloneExit() throws {
     let source = try compilationDocument("proxies: [{name: Relay, type: socks5, server: relay.invalid, port: 1080}]")
     var library = PersonalLibrary()

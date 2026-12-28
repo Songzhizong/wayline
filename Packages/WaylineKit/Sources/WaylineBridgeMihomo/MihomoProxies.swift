@@ -49,7 +49,14 @@ struct MihomoProxies {
                 groupDefinitions[id] = node
             } else {
                 let name = try names.resolve(id)
-                proxies[name] = try proxy(node, name: name, id: id)
+                do {
+                    proxies[name] = try proxy(node, name: name, id: id)
+                } catch let issue as CompilationDiagnostic {
+                    // A measurement can omit an independent target, never a required hop.
+                    guard measurement, issue.resource == id,
+                          !plan.dependencies.values.contains(where: { $0.contains(id) }) else { throw issue }
+                    names.removeProxy(id)
+                }
             }
         }
         let chains = try personal(measurement: measurement)

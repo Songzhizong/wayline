@@ -57,6 +57,10 @@ struct RuntimeNames: Sendable {
         }
     }
 
+    mutating func removeProxy(_ id: String) {
+        if let name = forward.removeValue(forKey: id) { reverse[name] = nil }
+    }
+
     func resolve(_ id: String) throws -> String {
         guard let name = forward[id] else {
             throw CompilationDiagnostic("missing_reference", String(localized: "引用的运行资源不存在。", table: "Runtime"), resource: id)
