@@ -143,6 +143,14 @@ jobs:
           sha256sum -c Wayline-*-SHA256SUMS
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
           guide="https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/distribution.md"
+          title="Wayline ${TAG#v}"
+          if [[ -s release-notes.md ]]; then
+            first="$(head -n 1 release-notes.md)"
+            if [[ "$first" == "# $title — "?* ]]; then
+              title="${first#\# }"
+              sed -i.bak '1d' release-notes.md
+            fi
+          fi
           {
             if [[ "$ROTATE" == true ]]; then
               echo '**本版更换签名证书，旧版无法在线升级。请先用旧版恢复网络、移除已安装的系统服务并退出，再手动安装新版，按提示重新授权。**'
@@ -175,4 +183,4 @@ jobs:
           if [[ ! -s release-notes.md ]]; then
             options+=(--generate-notes)
           fi
-          gh release create "$TAG" ./Wayline-* --repo "$GITHUB_REPOSITORY" "${options[@]}" --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "Wayline ${TAG#v}"
+          gh release create "$TAG" ./Wayline-* --repo "$GITHUB_REPOSITORY" "${options[@]}" --notes-file "$RUNNER_TEMP/wayline-notes.md" --title "$title"
