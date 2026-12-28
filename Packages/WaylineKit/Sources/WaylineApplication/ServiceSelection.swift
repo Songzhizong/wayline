@@ -2,20 +2,31 @@ import Foundation
 import WaylineDomain
 
 public enum ServiceSelection {
-    // These are reviewed preset URLs. Never generate a request from service rules.
-    private static let presets = [
-        "https://github.com/": "github", "https://chatgpt.com/": "openai",
-        "https://www.youtube.com/generate_204": "youtube", "https://claude.ai/": "claude",
-        "https://gitlab.com/": "gitlab", "https://hub.docker.com/": "docker",
-        "https://www.npmjs.com/": "npm", "https://gemini.google.com/": "google-ai",
-        "https://www.netflix.com/": "netflix", "https://www.disneyplus.com/": "disney-plus",
-        "https://web.telegram.org/": "telegram", "https://x.com/": "x", "https://www.reddit.com/": "reddit"
-    ]
-
     public static func service(for target: ServiceTarget, in services: RoutingServices) -> String? {
-        guard let id = presets[target.address], let host = host(target),
+        guard let id = ServiceTarget.serviceIDs[target.address], let host = host(target),
               services.entries[id]?.contains(where: { $0.matches(host) }) == true else { return nil }
         return id
+    }
+
+    /// Only probe known URLs. A rule's addresses are match criteria, never request templates.
+    public static func target(for rule: PersonalRule, in services: RoutingServices, saved: [ServiceTarget]) -> ServiceTarget? {
+        let targets = ServiceTarget.presets.compactMap { preset -> (target: ServiceTarget, host: String)? in
+            guard let name = host(preset) else { return nil }
+            let target = saved.first { $0.address == preset.address && $0.valid } ?? preset
+            return (target, name)
+        }
+        for member in rule.isGroup ? rule.members.filter(\.enabled) : [rule] {
+            for id in member.serviceIDs ?? [] {
+                if let match = targets.first(where: {
+                    service(for: $0.target, in: services) == id &&
+                    !RuleCoverage.includes($0.host, in: member.excludedAddresses ?? [])
+                }) { return match.target }
+            }
+            if let match = targets.first(where: { RuleCoverage.includes($0.host, in: member.addresses) }) {
+                return match.target
+            }
+        }
+        return nil
     }
 
     public static func host(_ target: ServiceTarget) -> String? {

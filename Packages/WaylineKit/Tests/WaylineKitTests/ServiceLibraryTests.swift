@@ -263,3 +263,26 @@ func serviceLibraryReleaseBundle() async throws {
     #expect(try files.load().0.rules.isEmpty)
     #expect(try files.load().0.services.entries == bundled.entries)
 }
+
+@Test func serviceLibraryProbeCoverage() throws {
+    let services = try JSONDecoder().decode(RoutingServices.self, from: ServiceFixture.bytes("services.json"))
+    let targets = ServiceTarget.presets
+    #expect(Set(targets.map(\.address)).count == targets.count)
+    #expect(ServiceTarget.defaults.map(\.name) == ["Google", "GitHub", "ChatGPT", "Claude"])
+    let mapped = targets.compactMap { ServiceSelection.service(for: $0, in: services) }
+    #expect(mapped.sorted() == services.catalog.map(\.id).sorted())
+    for item in services.catalog {
+        var rule = PersonalRule()
+        rule.serviceIDs = [item.id]
+        let target = try #require(ServiceSelection.target(for: rule, in: services, saved: []))
+        #expect(target.valid && target.address.hasPrefix("https://"))
+        #expect(ServiceSelection.service(for: target, in: services) == item.id)
+        let host = try #require(ServiceSelection.host(target))
+        #expect(services.entries.filter { $0.value.contains { $0.matches(host) } }.map(\.key) == [item.id])
+    }
+    for (address, id) in [("https://www.npmjs.com/", "npm"), ("https://claude.ai/", "claude"), ("https://gitlab.com/", "gitlab")] {
+        let saved = ServiceTarget("Example", address)
+        #expect(ServiceSelection.service(for: saved, in: services) == id)
+        #expect(!targets.contains { $0.address == address })
+    }
+}

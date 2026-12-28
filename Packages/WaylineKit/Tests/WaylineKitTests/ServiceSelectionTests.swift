@@ -44,3 +44,34 @@ import WaylineApplication
     let candidates = ServiceSelection.related([sameName, specific, exact], service: "github", host: "github.com")
     #expect(candidates == [specific, exact])
 }
+
+@Test func selectionMatchesEnabledMembersAndReviewedTargetsOnly() throws {
+    let services = try RoutingServices(entries: ["github": [RoutingAddress("github.com")]])
+    var saved = ServiceTarget("Example", "https://github.com/")
+    saved.method = "HEAD"
+    saved.expected = 204
+    let custom = ServiceTarget("Example", "https://login.example.org/private")
+    func match(_ rule: PersonalRule) -> ServiceTarget? {
+        ServiceSelection.target(for: rule, in: services, saved: [custom, saved])
+    }
+    var rule = PersonalRule()
+    rule.name = "GitHub"
+    rule.addresses = ["login.example.org", "192.0.2.0/24"]
+    #expect(match(rule) == nil)
+    rule.addresses = ["*.google.com"]
+    #expect(match(rule)?.address == "https://www.google.com/generate_204")
+    rule.serviceIDs = ["github"]
+    #expect(match(rule) == saved)
+    rule.excludedAddresses = ["github.com"]
+    #expect(match(rule)?.address == "https://www.google.com/generate_204")
+    var next = PersonalRule()
+    next.addresses = ["github.com"]
+    var group = PersonalRule()
+    group.members = [rule, next]
+    #expect(match(group)?.address == "https://www.google.com/generate_204")
+    rule.enabled = false
+    group.members = [rule, next]
+    #expect(match(group) == saved)
+    group.members = [rule]
+    #expect(match(group) == nil)
+}

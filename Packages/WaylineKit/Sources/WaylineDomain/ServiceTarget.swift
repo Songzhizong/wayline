@@ -26,21 +26,70 @@ public struct ServiceTarget: Codable, Sendable, Equatable, Identifiable {
             && (200...599).contains(expected ?? 200)
     }
 
-    public static let presets = [
-        Self("Google", "https://www.google.com/generate_204"),
-        Self("GitHub", "https://github.com/"),
-        Self("ChatGPT", "https://chatgpt.com/"),
-        Self("YouTube", "https://www.youtube.com/generate_204"),
-        Self("Claude", "https://claude.ai/"),
-        Self("GitLab", "https://gitlab.com/"),
-        Self("Bing", "https://www.bing.com/"), Self("百度", "https://www.baidu.com/"),
-        Self("Docker Hub", "https://hub.docker.com/"), Self("npm", "https://www.npmjs.com/"),
-        Self("Gemini", "https://gemini.google.com/"), Self("Netflix", "https://www.netflix.com/"),
-        Self("Disney+", "https://www.disneyplus.com/"), Self("Telegram", "https://web.telegram.org/"),
-        Self("X", "https://x.com/"), Self("Reddit", "https://www.reddit.com/"),
-        Self("哔哩哔哩", "https://www.bilibili.com/"), Self("知乎", "https://www.zhihu.com/"),
-        Self("淘宝", "https://www.taobao.com/")
+    // Keep routing metadata out of saved targets. Editing a URL must drop its association.
+    private struct Preset: Sendable {
+        let target: ServiceTarget
+        let serviceID: String?
+        let previous: String?
+
+        init(_ name: String, _ address: String, _ serviceID: String? = nil, previous: String? = nil) {
+            target = ServiceTarget(name, address)
+            self.serviceID = serviceID
+            self.previous = previous
+        }
+    }
+
+    private static let definitions: [Preset] = [
+        .init("Google", "https://www.google.com/generate_204"),
+        .init("GitHub", "https://github.com/", "github"),
+        .init("ChatGPT", "https://chatgpt.com/", "openai"),
+        .init("YouTube", "https://www.youtube.com/generate_204", "youtube"),
+        .init("Claude", "https://claude.ai/robots.txt", "claude", previous: "https://claude.ai/"),
+        .init("GitLab", "https://gitlab.com/explore", "gitlab", previous: "https://gitlab.com/"),
+        .init("Bing", "https://www.bing.com/"),
+        .init("百度", "https://www.baidu.com/"),
+        .init("Docker Hub", "https://hub.docker.com/", "docker"),
+        .init("npm", "https://registry.npmjs.org/-/ping", "npm", previous: "https://www.npmjs.com/"),
+        .init("Gemini", "https://gemini.google.com/", "google-ai"),
+        .init("Netflix", "https://www.netflix.com/", "netflix"),
+        .init("Disney+", "https://www.disneyplus.com/", "disney-plus"),
+        .init("Telegram", "https://web.telegram.org/", "telegram"),
+        .init("X", "https://x.com/", "x"),
+        .init("Reddit", "https://www.reddit.com/", "reddit"),
+        .init("哔哩哔哩", "https://www.bilibili.com/"),
+        .init("知乎", "https://www.zhihu.com/"),
+        .init("淘宝", "https://www.taobao.com/"),
+        .init("Grok", "https://grok.com/", "grok"),
+        .init("Perplexity", "https://www.perplexity.ai/robots.txt", "perplexity"),
+        .init("Cursor", "https://cursor.com/", "cursor"),
+        .init("GitHub Copilot", "https://api.githubcopilot.com/_ping", "github-copilot"),
+        .init("Spotify", "https://open.spotify.com/", "spotify"),
+        .init("Prime Video", "https://www.primevideo.com/", "prime-video"),
+        .init("Twitch", "https://www.twitch.tv/", "twitch"),
+        .init("Instagram", "https://www.instagram.com/", "instagram"),
+        .init("Facebook", "https://www.facebook.com/", "facebook"),
+        .init("WhatsApp", "https://web.whatsapp.com/", "whatsapp"),
+        .init("Discord", "https://discord.com/", "discord"),
+        .init("TikTok", "https://www.tiktok.com/", "tiktok"),
+        .init("Steam", "https://store.steampowered.com/", "steam"),
+        .init("Epic Games", "https://status.epicgames.com/api/v2/status.json", "epic-games"),
+        .init("PlayStation", "https://www.playstation.com/", "playstation"),
+        .init("Xbox", "https://www.xbox.com/", "xbox"),
+        .init("Notion", "https://www.notion.com/", "notion"),
+        .init("Slack", "https://slack.com/", "slack"),
+        .init("Dropbox", "https://www.dropbox.com/", "dropbox"),
     ]
+
+    public static let presets = definitions.map(\.target)
+    package static let serviceIDs: [String: String] = {
+        var ids = [String: String]()
+        for preset in definitions {
+            guard let id = preset.serviceID else { continue }
+            ids[preset.target.address] = id
+            if let previous = preset.previous { ids[previous] = id }
+        }
+        return ids
+    }()
 
     public static let defaults = Array(presets.prefix(3)) + [presets[4]]
 }
