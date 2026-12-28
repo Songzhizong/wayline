@@ -240,6 +240,7 @@ struct RulesView: View {
                 }
                 .buttonStyle(.waylineSecondary).controlSize(.regular).help(title)
                 .disabled(locked)
+                .padding(.trailing, theme.metrics.toolbarActionSpacing)
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
@@ -248,6 +249,7 @@ struct RulesView: View {
                     group.members = []
                     edit(group)
                 }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked)
+                    .padding(.trailing, theme.metrics.toolbarActionSpacing)
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {

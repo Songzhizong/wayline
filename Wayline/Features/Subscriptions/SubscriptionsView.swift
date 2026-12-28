@@ -147,7 +147,7 @@ struct SubscriptionsView: View {
             if !store.loadFailed && !store.items.isEmpty {
                 if subscriptions.count > 1 {
                     ToolbarItem {
-                        refreshButton(subscriptions)
+                        refreshButton(subscriptions).padding(.trailing, metrics.toolbarActionSpacing)
                     }
                     .waylineIndependentToolbarItem()
                 }

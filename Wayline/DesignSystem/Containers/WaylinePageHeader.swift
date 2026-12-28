@@ -40,6 +40,15 @@ struct PageTitleLayout: Layout {
     }
 }
 
+extension WaylineTheme.Metrics {
+    /// macOS 15 already separates adjacent toolbar buttons. On macOS 26+,
+    /// items with hidden glass backgrounds need spacing between their custom faces.
+    var toolbarActionSpacing: CGFloat {
+        if #available(macOS 26.0, *) { return small }
+        return 0
+    }
+}
+
 extension ToolbarContent {
     /// Keep the system glass off composite titles and controls that draw their own background.
     @ToolbarContentBuilder
