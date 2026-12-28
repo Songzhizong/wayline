@@ -23,7 +23,7 @@ struct SelectionTarget: View {
         _expected = State(initialValue: target.expected.map(String.init) ?? "")
         _linked = State(initialValue: run.service ?? "")
         _tab = State(initialValue: run.model.targets.contains { $0.id == target.id } ? 0 :
-            ServiceTarget.presets.contains { $0.address == target.address } || target.address.isEmpty ? 1 : 2)
+            run.generalTarget?.id == target.id || ServiceTarget.presets.contains { $0.address == target.address } || target.address.isEmpty ? 1 : 2)
     }
 
     private var value: ServiceTarget {
@@ -35,9 +35,10 @@ struct SelectionTarget: View {
 
     private var choices: [ServiceTarget] {
         let saved = run.model.targets
-        let items = tab == 0 ? saved : ServiceTarget.presets.map { preset in
+        var items = tab == 0 ? saved : ServiceTarget.presets.map { preset in
             saved.first { $0.address == preset.address } ?? preset
         }
+        if tab == 1, let general = run.generalTarget { items.insert(general, at: 0) }
         let ids = Set((run.request.draft.map { [$0].resolvedRules } ?? []).flatMap { $0.serviceIDs ?? [] })
         let filtered = items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.address.localizedCaseInsensitiveContains(query) }
         return filtered.sorted { a, b in

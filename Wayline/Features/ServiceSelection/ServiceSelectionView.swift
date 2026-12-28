@@ -15,6 +15,8 @@ struct ServiceSelectionView: View {
         _run = State(initialValue: SelectionSession(model, request))
     }
 
+    private var title: String { selectionText(run.request.quick ? "查找最快节点" : "服务选线") }
+
     var body: some View {
         @Bindable var run = run
         let m = theme.metrics
@@ -22,11 +24,16 @@ struct ServiceSelectionView: View {
             let narrow = frame.size.width < 710
             let short = frame.size.height < 540
             VStack(spacing: short ? m.small : m.medium) {
-                DialogHeader(size: .editor, title: selectionText("服务选线"),
+                DialogHeader(size: .editor, title: title,
                     subtitle: run.model.local == nil ? String(localized: "模拟 · 未接管网络", table: "Overview") : "",
                     symbol: "point.topleft.down.to.point.bottomright.curvepath", helpContent: AnyView(help))
                     .padding(.horizontal, m.section)
                 targetBar(narrow).padding(.horizontal, m.section)
+                if run.request.quick, run.request.draft?.isGroup == true {
+                    Text(selectionText("仅检测当前目标，采用节点将更改整个规则组的出口。"))
+                        .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, m.section)
+                }
                 if let saved = run.saved {
                     SelectionSaved(run: run, id: saved)
                 } else {
@@ -68,6 +75,7 @@ struct ServiceSelectionView: View {
             Text(String(format: selectionText("将发起 %d 项检测，可能消耗较多流量。若全部超时，请求约需 %d 秒，另计排队、准备和清理时间。"),
                         ids.count, ((ids.count + 2) / 3) * run.target.timeout))
         }
+        .onAppear { run.startQuickSelection() }
         .onChange(of: run.sources) { run.reload() }
         .onChange(of: run.model.personal.catalog?.snapshotID) { run.reload() }
         .onChange(of: run.sourceVersions) { run.invalidate() }
@@ -83,7 +91,7 @@ struct ServiceSelectionView: View {
     }
 
     private var help: some View {
-        WaylineHelpPopover(title: selectionText("服务选线"), width: 360) {
+        WaylineHelpPopover(title: title, width: 360) {
             Text(selectionText("建议选择 3–10 个出口。每个出口将访问此网址，重定向可能访问其他主机。"))
             Text(selectionText("固定出口每次新建连接。参考路径可能复用已有连接，不参与排名。"))
             Text(selectionText("仅比较本次请求，不代表登录状态或长期表现。"))

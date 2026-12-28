@@ -54,6 +54,9 @@ struct RuleDetail<Actions: View>: View {
                         WaylineSectionIcon.groups
                         Text("流量出口", tableName: "Rules").font(theme.fonts.section)
                         RuleExitHelp()
+                        if owner == nil {
+                            RuleSelectionButton(model: model, rule: rule, choose: choose)
+                        }
                     }
                     RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, choose: choose)
                     if let failure, failure.isOutlet { WaylineNotice(failure.message, kind: .error) }

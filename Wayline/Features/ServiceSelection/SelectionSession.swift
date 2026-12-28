@@ -16,6 +16,7 @@ struct SelectionRequest: Identifiable {
     var scope: [String]?
     var selected: [String] = []
     var draft: PersonalRule?
+    var quick = false
     var fill: ((SelectionExit) -> Void)?
 }
 
@@ -89,6 +90,7 @@ private struct SelectionBasis {
 final class SelectionSession {
     let model: OverviewModel
     let request: SelectionRequest
+    let generalTarget: ServiceTarget?
     var target: ServiceTarget
     var service: String?
     var original: String
@@ -131,8 +133,9 @@ final class SelectionSession {
     var fixed: [SelectionRow] { rows.filter { !$0.choice.reference } }
     var mixed: Bool { Set(rows.compactMap { $0.result == nil ? nil : $0.batch }).count > 1 }
     var round: [SelectionRow] { fixed.filter { $0.batch == batch } }
-    var fastest: SelectionRow? {
-        guard !mixed && !running else { return nil }
+    var fastest: SelectionRow? { running ? nil : bestSoFar }
+    var bestSoFar: SelectionRow? {
+        guard !mixed else { return nil }
         return fixed.filter(\.matches).min { ($0.result?.milliseconds ?? .max) < ($1.result?.milliseconds ?? .max) }
     }
     var chosen: SelectionRow? { selection.count == 1 ? rows.first { selection.contains($0.id) } : nil }
@@ -149,12 +152,22 @@ final class SelectionSession {
         self.model = model
         self.request = request
         let services = model.personal.value.services
-        let matches = (request.draft.map { [$0].resolvedRules } ?? []).flatMap { $0.serviceIDs ?? [] }
-        let targets = model.targets + ServiceTarget.presets
-        let linked = targets.first { target in
-            ServiceSelection.service(for: target, in: services).map(matches.contains) == true
+        var initial: ServiceTarget
+        if request.quick, let rule = request.draft {
+            let speed = model.settings.settings.kernel.speedTest
+            var general = ServiceTarget(selectionText("通用测速"), speed.effectiveURL)
+            general.timeout = min(speed.timeout, 30)
+            generalTarget = general
+            initial = ServiceSelection.target(for: rule, in: services, saved: model.targets) ?? general
+        } else {
+            generalTarget = nil
+            let matches = (request.draft.map { [$0].resolvedRules } ?? []).flatMap { $0.serviceIDs ?? [] }
+            let targets = model.targets + ServiceTarget.presets
+            let linked = targets.first { target in
+                ServiceSelection.service(for: target, in: services).map(matches.contains) == true
+            }
+            initial = request.target ?? (request.draft == nil ? targets.first : matches.count == 1 ? linked : nil) ?? ServiceTarget()
         }
-        var initial = request.target ?? (request.draft == nil ? targets.first : matches.count == 1 ? linked : nil) ?? ServiceTarget()
         original = initial.outlet
         initial.outlet = ""
         target = initial
@@ -169,7 +182,20 @@ final class SelectionSession {
         let ids = request.selected.isEmpty && request.group != nil ? [currentID].compactMap { $0 } : request.selected
         let lookup = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         add(ids.compactMap { lookup[$0] })
-        if initial.address.isEmpty { editingTarget = true }
+        if request.quick {
+            let eligible = catalog.filter { !$0.reference && $0.exit != nil && $0.reason == nil }
+            let ranked = eligible.map { (choice: $0, delay: delay($0.id) ?? Int.max) }
+            add(ranked.sorted { $0.delay < $1.delay }.map(\.choice))
+        }
+        if initial.address.isEmpty || (request.quick && ServiceSelection.host(initial) == nil) { editingTarget = true }
+    }
+
+    @ObservationIgnored private var started = false
+
+    func startQuickSelection() {
+        guard request.quick, !started else { return }
+        started = true
+        requestRun(selected.map(\.id))
     }
 
     func reload() {

@@ -140,7 +140,11 @@ struct RuleGroupDetail<Actions: View>: View {
                         .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
                 }
                 theme.listDivider
-                HStack { Text("组出口", tableName: "Rules").font(theme.fonts.section); RuleExitHelp() }
+                HStack {
+                    Text("组出口", tableName: "Rules").font(theme.fonts.section)
+                    RuleExitHelp()
+                    RuleSelectionButton(model: model, rule: group, choose: choose)
+                }
                 RuleOutletCard(model: model, rule: group, search: search, choose: choose)
                 Text("组内所有规则共用此出口。", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 if let failure = model.ruleFailure(for: group) {

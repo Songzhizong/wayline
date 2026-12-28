@@ -117,6 +117,29 @@ private enum ExitKind: CaseIterable {
     }
 }
 
+struct RuleSelectionButton: View {
+    @Environment(\.waylineNotify) private var notify
+    @ViewState private var selection: SelectionRequest?
+    let model: OverviewModel
+    let rule: PersonalRule
+    let choose: (PersonalRule.Exit) -> Void
+
+    var body: some View {
+        Button(selectionText("查找最快节点"), systemImage: "speedometer") {
+            let revision = model.personal.value.ruleSet.revision
+            selection = SelectionRequest(draft: rule, quick: true, fill: { result in
+                guard model.personal.value.ruleSet.revision == revision, result.isCurrent() else {
+                    notify(selectionText("来源、依赖或运行环境已变化，请重新检测。"), .error)
+                    return
+                }
+                choose(result.exit)
+            })
+        }
+        .buttonStyle(.waylineGhost).controlSize(.small)
+        .sheet(item: $selection) { ServiceSelectionView(model: model, request: $0) }
+    }
+}
+
 struct RuleExitHelp: View {
     @ViewState private var open = false
 

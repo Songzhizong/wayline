@@ -282,10 +282,25 @@ struct SelectionActions: View {
     var body: some View {
         HStack {
             if run.running {
-                Text(selectionText("停止后将保留已完成的结果")).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(selectionText("停止并保留结果")) { run.stop() }.buttonStyle(.waylinePrimary)
-                    .disabled(run.stopping).keyboardShortcut(.cancelAction)
+                if run.request.quick, let fill = run.request.fill, let best = run.bestSoFar,
+                   let adoption = run.adoption(best.choice) {
+                    Text(selectionText("当前最快")).foregroundStyle(.secondary)
+                    Text(best.choice.name).lineLimit(1).truncationMode(.middle).help(best.choice.name)
+                    Text(best.response).monospacedDigit().fixedSize()
+                    Spacer(minLength: 0)
+                    Button(selectionText("停止")) { run.stop() }.buttonStyle(.waylineSecondary)
+                        .disabled(run.stopping).keyboardShortcut(.cancelAction)
+                    Button(selectionText("使用此节点")) {
+                        run.stop()
+                        fill(adoption)
+                        dismiss()
+                    }.buttonStyle(.waylinePrimary)
+                } else {
+                    Text(selectionText("停止后将保留已完成的结果")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(selectionText("停止并保留结果")) { run.stop() }.buttonStyle(.waylinePrimary)
+                        .disabled(run.stopping).keyboardShortcut(.cancelAction)
+                }
             } else {
                 WaylineFilterMenu(title: selectionText("重新检测"), style: .standard) {
                     retry("全部", run.rows)
@@ -324,7 +339,7 @@ struct SelectionActions: View {
                     Button(selectionText("切换此策略组…")) { run.switching = item }.buttonStyle(.waylinePrimary)
                 } else if let item, let adoption = run.adoption(item) {
                     if let fill = run.request.fill {
-                        Button(selectionText("使用此出口")) { fill(adoption); dismiss() }.buttonStyle(.waylinePrimary)
+                        Button(selectionText(run.request.quick && !item.reference && item.member != .direct ? "使用此节点" : "使用此出口")) { fill(adoption); dismiss() }.buttonStyle(.waylinePrimary)
                     } else {
                         Button(selectionText("为服务设置分流…")) { run.applying = item }.buttonStyle(.waylinePrimary)
                     }

@@ -31,6 +31,31 @@ private extension MenuSessionTests {
         guard run.service == "claude", !run.running, run.items.isEmpty, choices.count == 22 else {
             throw Failure("selection initial scope")
         }
+        let quick = SelectionSession(model, .init(draft: group, quick: true))
+        quick.startQuickSelection()
+        guard quick.target.address == target.address, !quick.editingTarget,
+              quick.confirmation?.count == quick.selected.count, quick.selected.count >= choices.count,
+              quick.selected.allSatisfy({ !$0.reference && $0.exit != nil && $0.reason == nil }),
+              !quick.running else { throw Failure("quick selection defaults") }
+        quick.confirmation = nil
+        guard let general = quick.generalTarget else { throw Failure("missing general target") }
+        quick.setTarget(general, service: nil)
+        quick.startQuickSelection()
+        guard quick.confirmation == nil, quick.target.address == model.settings.settings.kernel.speedTest.effectiveURL,
+              SelectionSession(model, .init(draft: group, quick: true)).target.address == target.address else {
+            throw Failure("temporary selection target")
+        }
+        let fallback = SelectionSession(model, .init(draft: PersonalRule(), quick: true))
+        fallback.selected = Array(choices.prefix(4))
+        fallback.startQuickSelection()
+        guard fallback.running, fallback.target.address == quick.target.address else { throw Failure("quick selection start") }
+        try await waitFor("quick selection live result") { fallback.bestSoFar != nil }
+        guard fallback.running, let best = fallback.bestSoFar, let early = fallback.adoption(best.choice) else {
+            throw Failure("quick selection early adoption")
+        }
+        fallback.stop(close: true)
+        try await waitFor("quick selection early stop") { !fallback.running }
+        guard early.isCurrent() else { throw Failure("quick selection invalid after closing") }
         run.add(choices)
         run.add(choices)
         run.requestRun(run.items.map(\.id))
