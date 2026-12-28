@@ -1111,14 +1111,16 @@ private struct MenuSessionTests {
 
     static func overviewChecks() async throws {
         let now = Date()
-        func flow(_ result: Connection.Result, personal: Bool, age: Double = 0) -> Connection {
-            Connection(session: now, started: now.addingTimeInterval(-age), process: .init(app: "Demo", name: "Demo"),
+        func flow(_ result: Connection.Result, personal: Bool, age: Double = 0, core: Bool = false) -> Connection {
+            Connection(session: now, started: now.addingTimeInterval(-age), process: .init(app: "Demo", name: "Demo", isCore: core),
                        host: "example.org", ip: nil, port: 443, transport: "TCP", inbound: "HTTPS", capture: "",
                        domainSource: nil, origin: personal ? .personal : .configuration, rule: "Match",
                        exit: .init(result, result.rawValue), revision: UUID(), profile: "fixture")
         }
         let counts = DistributionSummary.Counts([
-            flow(.proxy, personal: true), flow(.direct, personal: true), flow(.reject, personal: true),
+            flow(.proxy, personal: true), flow(.direct, personal: true), flow(.proxy, personal: true, core: true)
+        ], recent: [
+            flow(.reject, personal: true), flow(.direct, personal: false, core: true),
             flow(.unknown, personal: false, age: 300), flow(.direct, personal: false, age: 301)
         ], since: now.addingTimeInterval(-300))
         guard counts.rows == 4, counts.personal == 3, counts.hitRate == 75,

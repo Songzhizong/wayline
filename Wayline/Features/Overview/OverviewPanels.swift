@@ -15,11 +15,13 @@ struct DistributionSummary: View {
         var results: [Connection.Result: Int] = [:]
         var hitRate: Int { rows == 0 ? 0 : Int((Double(personal) / Double(rows) * 100).rounded()) }
 
-        init(_ connections: [Connection], since cutoff: Date) {
-            for row in connections where row.started >= cutoff {
-                rows += 1
-                if row.origin == .personal { personal += 1 }
-                results[row.exit.result, default: 0] += 1
+        init(_ active: [Connection], recent: [Connection] = [], since cutoff: Date) {
+            for batch in [active, recent] {
+                for row in batch where row.started >= cutoff && !row.isInternal {
+                    rows += 1
+                    if row.origin == .personal { personal += 1 }
+                    results[row.exit.result, default: 0] += 1
+                }
             }
         }
     }
@@ -47,7 +49,8 @@ struct DistributionSummary: View {
             Spacer(minLength: 0)
             Divider()
             TimelineView(.animation(minimumInterval: 5, paused: paused)) { context in
-                statistics(Counts(model.connections.overviewConnections, since: context.date.addingTimeInterval(-300)))
+                statistics(Counts(model.connections.active, recent: model.connections.recent,
+                                  since: context.date.addingTimeInterval(-300)))
             }
         }
         .font(theme.fonts.compactBody).lineLimit(1)
@@ -122,7 +125,7 @@ struct RecentConnections: View {
             let available = max(height, geo.size.height - titleHeight - height)
             let count = max(1, Int(available / height))
             let rowHeight = min(32, available / CGFloat(count))
-            let rows = model.connections.overviewConnections.sorted { $0.started > $1.started }.prefix(count)
+            let rows = model.connections.latestConnections(limit: count)
             VStack(spacing: 0) {
                 WaylineCardHeader(String(localized: "最近连接", table: "Overview"), size: .compact) {
                     Button(String(localized: "全部 ›", table: "Overview")) { open(nil) }.buttonStyle(.waylineGhost).controlSize(.small)

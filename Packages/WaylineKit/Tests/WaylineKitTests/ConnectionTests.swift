@@ -176,6 +176,35 @@ import WaylinePersistence
         #expect(filter.tabCount(store.recent) == 2 && filter.matches(old))
     }
 
+    @Test func recentPreviewKeepsStableOrderAcrossBothKindsOfClosure() {
+        let store = ConnectionStore()
+        func flow(_ offset: Double, core: Bool = false) -> Connection {
+            Connection(session: start, started: start.addingTimeInterval(offset), process: .init(isCore: core),
+                       host: "example.org", ip: nil, port: 443, transport: "TCP", inbound: "HTTP",
+                       capture: "", domainSource: nil, origin: .configuration, rule: "MATCH",
+                       exit: .direct, revision: UUID(), profile: "test")
+        }
+        let older = flow(0), stillActive = flow(1), hidden = flow(4, core: true)
+        var ended = flow(1), missing = flow(3)
+        missing.down = 100
+        store.publish([missing, ended, older], at: start.addingTimeInterval(5))
+        ended.ended = start.addingTimeInterval(6)
+        ended.up = 200
+        let now = start.addingTimeInterval(7)
+        store.publish([older, ended, hidden, stillActive], at: now)
+        #expect(store.active.map(\.id) == [older.id, hidden.id, stillActive.id])
+        #expect(store.recent.map(\.id) == [ended.id, missing.id])
+        #expect(store.recent.map(\.ended) == [ended.ended, now])
+        #expect(store.recent.allSatisfy { $0.up == 0 && $0.down == 0 })
+        let expected = store.overviewConnections.sorted { $0.started > $1.started }
+        for limit in 0...6 {
+            #expect(store.latestConnections(limit: limit).map(\.id) == expected.prefix(limit).map(\.id))
+        }
+        let current = store.active
+        store.publish(current, at: now.addingTimeInterval(1800))
+        #expect(store.recent.map(\.id) == [missing.id])
+    }
+
     @Test func closeAndExpire() throws {
         let store = ConnectionStore(feed: MockConnections())
         let config = context()
@@ -196,6 +225,25 @@ import WaylinePersistence
         #expect(store.active.isEmpty && store.recent.count == count)
         store.update(nil, at: start.addingTimeInterval(1812))
         #expect(store.recent.isEmpty)
+    }
+
+    @Test func largeClosureBatchPreservesHistoryPriorityAndActiveTail() {
+        let store = ConnectionStore()
+        let rows = (0..<503).map { _ in
+            Connection(session: start, started: start, process: .init(), host: "example.org", ip: nil,
+                       port: 443, transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil,
+                       origin: .configuration, rule: "MATCH", exit: .direct, revision: UUID(), profile: "test")
+        }
+        store.publish(rows, at: start)
+        var explicit = rows[501]
+        explicit.ended = start
+        store.publish([explicit, rows[502]], at: start)
+        #expect(store.recent.map(\.id) == [explicit.id] + rows.prefix(499).map(\.id))
+        var burst = rows
+        for index in 0..<502 { burst[index].ended = start }
+        store.publish(burst, at: start)
+        #expect(store.recent.map(\.id) == rows.prefix(500).map(\.id))
+        #expect(store.active.map(\.id) == [rows[502].id])
     }
 
     @Test func listenersAndLimits() {

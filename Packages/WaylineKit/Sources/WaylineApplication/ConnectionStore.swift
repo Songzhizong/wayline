@@ -153,11 +153,29 @@ public struct ConnectionContext {
 }
 
 @Observable @MainActor public final class ConnectionStore {
+    private static let historyLimit = 500
     public private(set) var sampledAt = Date()
     public private(set) var active = [Connection]()
     public private(set) var recent = [Connection]()
     public var overviewConnections: [Connection] {
         (active + recent).filter { !$0.isInternal }
+    }
+
+    /// Only the few visible rows need ordering. Equal start times keep snapshot order.
+    public func latestConnections(limit: Int) -> [Connection] {
+        guard limit > 0 else { return [] }
+        var latest = [Connection]()
+        for batch in [active, recent] {
+            for row in batch where !row.isInternal {
+                if latest.count == limit {
+                    guard row.started > latest[limit - 1].started else { continue }
+                    latest.removeLast()
+                }
+                let index = latest.firstIndex { $0.started < row.started } ?? latest.endIndex
+                latest.insert(row, at: index)
+            }
+        }
+        return latest
     }
 
     private let feed: (any ConnectionFeed)?
@@ -173,10 +191,20 @@ public struct ConnectionContext {
 
     public func publish(_ snapshot: [Connection], at date: Date = .now) {
         sampledAt = date
-        let remaining = Set(snapshot.map(\.id))
-        archive(active.filter { !remaining.contains($0.id) }, at: date)
-        active = snapshot.filter { $0.ended == nil }
-        archive(snapshot.filter { $0.ended != nil }, at: date)
+        let remaining = Set(snapshot.lazy.map(\.id))
+        var ended = [Connection]()
+        for row in snapshot where row.ended != nil {
+            ended.append(row)
+            if ended.count == Self.historyLimit { break }
+        }
+        // Live samples normally contain only active connections. Share their storage.
+        let current = ended.isEmpty ? snapshot : snapshot.filter { $0.ended == nil }
+        for row in active where !remaining.contains(row.id) {
+            if ended.count == Self.historyLimit { break }
+            ended.append(row)
+        }
+        archive(ended, at: date)
+        active = current
     }
 
     /// Only close captured IDs. A refreshed list must never expand a pending confirmation.
@@ -190,16 +218,20 @@ public struct ConnectionContext {
     }
 
     private func archive(_ rows: [Connection], at date: Date) {
-        recent.removeAll { date.timeIntervalSince($0.ended ?? date) > 1800 }
+        let cutoff = date.addingTimeInterval(-1800)
+        func expired(_ row: Connection) -> Bool { (row.ended ?? date) < cutoff }
+        if recent.contains(where: expired) { recent.removeAll(where: expired) }
         guard !rows.isEmpty else { return }
-        recent.insert(contentsOf: rows.map { row in
+        let incoming = rows.prefix(Self.historyLimit)
+        let overflow = recent.count + incoming.count - Self.historyLimit
+        if overflow > 0 { recent.removeLast(overflow) }
+        recent.insert(contentsOf: incoming.map { row in
             var item = row
             item.ended = item.ended ?? date
             item.up = 0
             item.down = 0
             return item
         }, at: 0)
-        recent = Array(recent.prefix(500))
     }
 
     public func clear() { recent.removeAll() }
