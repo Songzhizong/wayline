@@ -49,6 +49,7 @@
 - [字段校验气泡](design/field-validation.jpg)仅用于输入错误的定位和浮层形式。实际错误外环与气泡用色按[反馈规范](wayline-ui.md#布局与交互)收敛。
 - [全局搜索框](design/global-search.jpg)保留玻璃胶囊外观。[早期结果稿](design/global-search-results.jpg)仅供图标和内容参考，焦点外环和侧栏内列表见[搜索框](wayline-ui.md#搜索框)。
 - [主侧边栏图标](design/sidebar-icons.jpg)仅采用 C 方案的彩色圆角底板，选中时保留图标原色。
+- [侧栏更新按钮](design/sidebar-update.jpg)在设置行右侧依次显示下载、进度和重启安装。
 - [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
 - [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
 - 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。

@@ -106,7 +106,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             let title = update.status
             updateRow?.title = title ?? ""
             updateRow?.isHidden = title == nil
-            updateRow?.isEnabled = (update.phase == .ready || update.phase == .failed) && session.panel.canNavigateFromMenu
+            updateRow?.isEnabled = update.canCheck && session.panel.canNavigateFromMenu
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeUpdate() }
         }
@@ -256,7 +256,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         menu.command(String(localized: "查看连接"), enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.connections) }
         menu.command(String(localized: "设置…"), key: ",", enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.settings) }
         let update = session.softwareUpdate
-        updateRow = menu.command(update.status ?? "", enabled: (update.phase == .ready || update.phase == .failed) && panel.canNavigateFromMenu) {
+        updateRow = menu.command(update.status ?? "", enabled: update.canCheck && panel.canNavigateFromMenu) {
             update.activate()
         }
         updateRow?.isHidden = update.status == nil

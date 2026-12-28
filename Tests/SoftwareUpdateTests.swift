@@ -26,6 +26,8 @@ private extension MenuSessionTests {
     actor TransferFixture {
         var requests = 0
         var proceed = false
+        var release = ReleaseInfo(.failed)
+        func publish(_ value: ReleaseInfo) { release = value }
 
         func fetch(_ directory: URL, progress: @Sendable (Int?) -> Void) async throws {
             requests += 1
@@ -208,14 +210,20 @@ private extension MenuSessionTests {
         }
         let fixture = TransferFixture()
         let image = "Wayline-9.0.0-1-" + WaylineReleases.chip + ".dmg"
-        let update = SoftwareUpdate(check: { _ in ReleaseInfo(.installable(tag: "v9.0.0", image: image)) },
+        let earlier = image.replacingOccurrences(of: "9.0.0", with: "8.0.0")
+        await fixture.publish(ReleaseInfo(.installable(tag: "v8.0.0", image: earlier)))
+        let update = SoftwareUpdate(check: { _ in await fixture.release },
                                     cache: cache, defaults: defaults, version: "1.0.0",
-                                    fetch: { _, _, directory, progress in try await fixture.fetch(directory, progress: progress) },
+                                    fetch: { tag, asset, directory, progress in
+                                        guard tag == "v9.0.0", asset == image else { throw Failure("下载了中间版本") }
+                                        try await fixture.fetch(directory, progress: progress)
+                                    },
                                     verify: { _, _, disk, _ in
                                         guard try Data(contentsOf: disk) == Data("fixture".utf8) else { throw Failure("安装包内容有误") }
                                         return disk
                                     })
         var environment = AppEnvironment.preview
+        environment.installation = AppInstallation(preview: true)
         environment.makeSoftwareUpdate = { _ in update }
         let session = AppSession(environment: environment)
         let bar = WaylineMenu(session: session)
@@ -224,15 +232,33 @@ private extension MenuSessionTests {
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
+        var selections = [Destination]()
+        let selection = Binding<Destination>(get: { .overview }, set: { selections.append($0) })
         window.contentView = NSHostingView(rootView: HStack {
-            MainSidebar(session: session, search: GlobalSearch(), selection: .constant(.settings)) { _ in }.frame(width: 176)
+            MainSidebar(session: session, search: GlobalSearch(), selection: selection) { _ in }.frame(width: 176)
             AboutSettingsView(session: session)
-        }.waylineTheme(.standard))
-        window.orderBack(nil)
+        }.waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor)))
+        window.makeKeyAndOrderFront(nil)
+        func clickFooter(_ x: CGFloat) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 29), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                NSApp.sendEvent(event)
+            }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        var alertText = ""
         func cancelOffer() {
+            alertText = ""
             let timer = Timer(timeInterval: 0.05, repeats: true) { timer in
                 let dismissed = MainActor.assumeIsolated {
-                    guard NSApp.modalWindow != nil else { return false }
+                    guard let content = NSApp.modalWindow?.contentView else { return false }
+                    var views = [content]
+                    while let view = views.popLast() {
+                        if let field = view as? NSTextField { alertText += field.stringValue }
+                        views += view.subviews
+                    }
                     NSApp.stopModal(withCode: .alertSecondButtonReturn)
                     return true
                 }
@@ -243,28 +269,71 @@ private extension MenuSessionTests {
         cancelOffer()
         update.checkNow()
         try await waitFor("手动检查未完成") { !update.checking }
-        guard update.result == .installable(tag: "v9.0.0", image: image), update.phase == .idle,
+        guard update.result == .installable(tag: "v8.0.0", image: earlier), update.phase == .idle,
               await fixture.requests == 0 else { throw Failure("取消提示后不应下载") }
 
         update.setAutomatic(true)
+        try await waitFor("后台检查没有显示可用更新") {
+            !update.checking && row.isEnabled && !row.isHidden && row.title.contains("v8.0.0")
+        }
+        guard update.phase == .idle, await fixture.requests == 0 else { throw Failure("后台检查不应下载") }
+        func inspectSidebar(_ state: String) async throws {
+            guard let host = window.contentView else { throw Failure("侧栏窗口缺失") }
+            for (appearance, width) in [(NSAppearance.Name.aqua, 890.0), (.darkAqua, 720.0)] {
+                window.appearance = NSAppearance(named: appearance)
+                window.setContentSize(.init(width: width, height: 640))
+                try await Task.sleep(for: .milliseconds(250))
+                host.layoutSubtreeIfNeeded()
+                guard host.bounds.width <= width + 1 else { throw Failure("更新界面超出窗口") }
+                if let folder = ProcessInfo.processInfo.environment["WAYLINE_UPDATE_PREVIEW"],
+                   let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    let language = Bundle.main.preferredLocalizations.first ?? "unknown"
+                    try rep.representation(using: .png, properties: [:])?.write(
+                        to: URL(fileURLWithPath: folder).appendingPathComponent("update-\(state)-\(language)-\(Int(width)).png"))
+                }
+            }
+        }
+        try await inspectSidebar("available")
+        try await clickFooter(60)
+        guard selections == [.settings], update.phase == .idle else { throw Failure("设置区域误触更新") }
+        await fixture.publish(ReleaseInfo(.installable(tag: "v9.0.0", image: image)))
+        try await clickFooter(147)
         try await waitFor("下载进度没有同步到菜单") {
             update.phase == .downloading(64) && row.title == update.status && !row.isHidden
         }
         guard row.title.contains("64%"), !row.isEnabled else { throw Failure("下载行百分比或可用状态有误") }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            window.appearance = NSAppearance(named: appearance)
-            window.contentView?.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-        }
+        try await inspectSidebar("download")
         update.setAutomatic(false)
-        try await waitFor("取消后菜单行没有隐藏") { update.phase == .idle && row.isHidden }
+        guard update.phase == .downloading(64) else { throw Failure("关闭自动检查中断了用户下载") }
+        try await clickFooter(147)
+        try await waitFor("取消后未恢复更新入口") { update.phase == .idle && row.isEnabled && row.title.contains("v9.0.0") }
         await fixture.finish()
-        update.download()
+        update.activate()
         try await waitFor("下载失败没有可重试状态") { update.phase == .failed && row.isEnabled }
         update.activate()
         try await waitFor("验证完成后未等待手动重启") { update.phase == .ready && row.title == update.status && row.isEnabled }
+        try await inspectSidebar("ready")
+        cancelOffer()
+        try await clickFooter(147)
+        try await waitFor("侧栏安装按钮未弹出重启确认") { alertText.contains("v9.0.0") }
+        guard selections == [.settings], update.showsInstallAction else { throw Failure("侧栏更新误触设置或丢失安装入口") }
+        let latest = image.replacingOccurrences(of: "9.0.0", with: "10.0.0")
+        await fixture.publish(ReleaseInfo(.installable(tag: "v10.0.0", image: latest)))
+        update.setAutomatic(true)
+        try await waitFor("已下载时没有继续检查") { !update.checking && !update.showsInstallAction && row.title.contains("v10.0.0") }
+        cancelOffer()
+        update.activate()
+        try await waitFor("复查新版未完成") { !update.checking }
+        guard alertText.contains("v10.0.0"), update.phase == .ready, update.tag == "v9.0.0" else { throw Failure("取消新版后丢失原缓存") }
+        await fixture.publish(ReleaseInfo(.failed))
+        cancelOffer()
+        update.activate()
+        try await waitFor("离线复查未完成") { !update.checking }
+        guard alertText.contains("v9.0.0"), alertText.contains(String(localized: "无法确认最新版本。仍要安装已下载的版本吗？", table: "Settings")),
+              update.phase == .ready else { throw Failure("离线应提示确认安装缓存版本") }
         let restored = SoftwareUpdate(cache: cache, defaults: defaults, version: "1.0.0")
-        guard await fixture.requests == 3, restored.phase == .ready, !restored.automatic else {
+        guard await fixture.requests == 3, restored.phase == .ready, restored.automatic else {
             throw Failure("跨启动状态或重试次数有误")
         }
         let upgraded = SoftwareUpdate(cache: cache, defaults: defaults, version: "9.0.0")

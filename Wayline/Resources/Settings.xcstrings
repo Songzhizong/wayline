@@ -3458,13 +3458,98 @@
         }
       }
     },
+    "自动检查更新" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically check for updates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动检查更新"
+          }
+        }
+      }
+    },
+    "正在检查更新…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking for updates…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查更新…"
+          }
+        }
+      }
+    },
+    "更新至 %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update to %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新至 %@…"
+          }
+        }
+      }
+    },
+    "无法确认最新版本。仍要安装已下载的版本吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t check for a newer version. Install the downloaded version anyway?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认最新版本。仍要安装已下载的版本吗？"
+          }
+        }
+      }
+    },
+    "取消下载" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下载"
+          }
+        }
+      }
+    },
     "发现新版本 %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discover the new version of %@"
+            "value" : "Version %@ available"
           }
         },
         "zh-Hans" : {
@@ -3662,19 +3747,19 @@
         }
       }
     },
-    "后台检查并下载更新，重启时间由你决定。" : {
+    "每天检查一次新版本。点击更新后下载，重启时间由你决定。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check for updates and download them in the background. You choose when to restart."
+            "value" : "Check daily for new versions. Click Update to download, then restart when ready."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台检查并下载更新，重启时间由你决定。"
+            "value" : "每天检查一次新版本。点击更新后下载，重启时间由你决定。"
           }
         }
       }
@@ -4495,19 +4580,19 @@
         }
       }
     },
-    "安装到“应用程序”的正式版支持自动更新。" : {
+    "安装到“应用程序”的正式版支持自动检查更新。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatic updates are available in the release version installed in Applications."
+            "value" : "Automatic checks are available for release builds installed in Applications."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安装到“应用程序”的正式版支持自动更新。"
+            "value" : "安装到“应用程序”的正式版支持自动检查更新。"
           }
         }
       }
@@ -8140,19 +8225,19 @@
         }
       }
     },
-    "更新下载失败，重试" : {
+    "更新失败，重试" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update failed · Retry"
+            "value" : "Update failed. Retry"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新下载失败，重试"
+            "value" : "更新失败，重试"
           }
         }
       }

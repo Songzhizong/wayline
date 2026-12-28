@@ -86,7 +86,7 @@ Use the menu bar to switch profiles and nodes or toggle individual rules. When m
 3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, enter `127.0.0.1` and the HTTP, SOCKS5, or mixed port shown in Wayline’s settings. You can skip helper installation for this setup.
 4. Visit a site in that app and check its route in **Connections**. To include apps that follow macOS proxy settings, install and authorize WaylineHelper, then enable the [system proxy](docs/system-proxy.md).
 
-Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable automatic updates. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
+Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable daily checks. Updates download only when you request them. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
 
 Once the installed helper supports independent core updates, in-app updates and local installs with `--install` retain authorization when only the core changes.
 

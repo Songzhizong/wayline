@@ -33,7 +33,7 @@ final class SoftwareUpdate {
     private var nextCheck: Date
     private var transfer: Task<Void, Never>?
     private var transferID: UUID?
-    private var manualCheck = false
+    private enum Intent { case background, manual, download, install }
     private var stopped = false
 
     init(check: @escaping @Sendable (String) async -> ReleaseInfo = { _ in .init(.unavailable) },
@@ -61,15 +61,35 @@ final class SoftwareUpdate {
     func attach(_ session: AppSession) { self.session = session }
 
     var canDownload: Bool { cache != nil }
+    var canCheck: Bool {
+        !stopped && !checking && (phase == .idle || phase == .failed || phase == .ready)
+    }
+
+    private var available: String? {
+        guard canDownload else { return nil }
+        switch result {
+        case let .installable(version, asset):
+            if phase == .ready && version == tag && asset == image { return nil }
+            return String(localized: "更新至 \(version)…", table: "Settings")
+        case .newer(let version): return String(localized: "发现新版本 \(version)", table: "Settings")
+        default: return nil
+        }
+    }
+
+    var showsInstallAction: Bool { phase == .ready && available == nil }
+
     var status: String? {
-        switch phase {
-        case .idle: nil
+        if checking && (phase != .idle || available != nil) {
+            return String(localized: "正在检查更新…", table: "Settings")
+        }
+        return switch phase {
+        case .idle: available
         case .downloading(let percent):
             if let percent { String(localized: "正在下载 \(tag) · \(percent)%", table: "Settings") }
             else { String(localized: "正在下载 \(tag)…", table: "Settings") }
         case .verifying: String(localized: "正在验证 \(tag)…", table: "Settings")
-        case .ready: String(localized: "重启并更新至 \(tag)…", table: "Settings")
-        case .failed: String(localized: "更新下载失败，重试", table: "Settings")
+        case .ready: available ?? String(localized: "重启并更新至 \(tag)…", table: "Settings")
+        case .failed: String(localized: "更新失败，重试", table: "Settings")
         case .installing: String(localized: "正在安装 \(tag)…", table: "Settings")
         }
     }
@@ -79,49 +99,74 @@ final class SoftwareUpdate {
         automatic = enabled
         defaults?.set(enabled, forKey: "Wayline.automaticSoftwareUpdate")
         if enabled { nextCheck = .distantPast; checkIfDue() }
-        else if automaticTransfer { cancel() }
     }
 
     func checkIfDue() {
-        guard automatic, phase == .idle || phase == .failed, !checking, Date() >= nextCheck,
+        guard automatic, canCheck, Date() >= nextCheck,
               session != nil, session?.installation?.removed != true, session?.installation?.busy != true else { return }
-        checkNow(manual: false)
+        refresh(.background)
     }
 
-    func checkNow(manual: Bool = true) {
-        guard !stopped, phase == .idle || phase == .failed else { return }
-        manualCheck = manualCheck || manual
-        guard !checking else { return }
+    func checkNow() { refresh(.manual) }
+
+    func activate() {
+        guard canCheck else { return }
+        if !canDownload { offer() }
+        else if phase == .ready { refresh(.install) }
+        else if case .newer = result { offer() }
+        else { refresh(.download) }
+    }
+
+    private func refresh(_ intent: Intent) {
+        guard canCheck else { return }
         checking = true
         Task {
             let release = await check(version)
             guard !stopped else { return }
-            notes = release.notes
             let outcome = release.result
-            result = outcome
-            phase = .idle
-            let requested = manualCheck
-            manualCheck = false
+            let cached = phase == .ready
             checking = false
             let interval: TimeInterval = outcome == .failed ? 3600 : 86400
             nextCheck = Date().addingTimeInterval(interval)
             defaults?.set(nextCheck, forKey: "Wayline.nextSoftwareCheck")
             guard let session, session.installation?.removed != true else { return }
             switch outcome {
-            case .current: session.log(.releaseCurrent)
+            case .current:
+                session.log(.releaseCurrent)
+                if cached, let cache { try? FileManager.default.removeItem(at: cache) }
+                phase = .idle
+                result = outcome
+                return
             case .newer, .installable:
                 session.log(.releaseAvailable)
-                if requested { offer() }
-                else if automatic { download(automatically: true) }
+                notes = release.notes
+                result = outcome
+                if !cached { phase = .idle }
+                guard intent != .background else { return }
+                if cached && outcome == .installable(tag: tag, image: image) {
+                    confirmInstall()
+                } else if intent == .download, case .installable = outcome {
+                    download()
+                } else {
+                    offer()
+                }
+                return
             case .rateLimited: session.log(.releaseFailed, reason: .rateLimited)
             case .invalidVersion: session.log(.releaseFailed, reason: .invalid)
             case .unavailable: session.log(.releaseFailed, reason: .unavailable)
             case .failed: session.log(.releaseFailed, reason: .network)
             }
+            if cached && (intent == .install || intent == .download) {
+                confirmInstall(offline: true)
+                return
+            }
+            if intent == .background && (cached || available != nil) { return }
+            if intent == .download { phase = .failed }
+            result = outcome
         }
     }
 
-    func offer() {
+    private func offer() {
         let release: String
         let downloadable: Bool
         switch result {
@@ -137,24 +182,22 @@ final class SoftwareUpdate {
         alert.addButton(withTitle: downloadable ? String(localized: "更新", table: "Settings") : String(localized: "发布页 ↗", table: "Settings"))
         alert.addButton(withTitle: String(localized: "取消")).keyEquivalent = "\u{1b}"
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        if downloadable { download() }
+        if downloadable { refresh(.download) }
         else { NSWorkspace.shared.open(WaylineReleases.page) }
     }
 
-    private var automaticTransfer = false
-
-    func download(automatically: Bool = false) {
-        guard !stopped, !checking, transfer == nil, phase == .idle || phase == .failed, let cache,
+    private func download() {
+        guard !stopped, !checking, transfer == nil, let cache,
               case let .installable(tag, image) = result else { return }
+        let previous = phase == .ready ? (self.tag, self.image) : nil
         self.tag = tag
         self.image = image
-        automaticTransfer = automatically
         phase = .downloading(nil)
         let id = UUID()
         transferID = id
         transfer = Task { [self] in
             let fm = FileManager.default
-            defer { transfer = nil; transferID = nil; automaticTransfer = false }
+            defer { transfer = nil; transferID = nil }
             do {
                 try Task.checkCancellation()
                 try fm.createDirectory(at: cache, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -180,7 +223,14 @@ final class SoftwareUpdate {
                 try fm.moveItem(at: disk, to: target)
                 try receipt.write(to: cache.appending(path: "release.json"), options: .atomic)
                 phase = .ready
-            } catch { phase = Task.isCancelled ? .idle : .failed }
+            } catch {
+                if let previous, Task.isCancelled {
+                    (self.tag, self.image) = previous
+                    phase = .ready
+                } else {
+                    phase = Task.isCancelled ? .idle : .failed
+                }
+            }
         }
     }
 
@@ -198,13 +248,15 @@ final class SoftwareUpdate {
         phase = .failed
     }
 
-    func activate() {
-        if phase == .failed { download(); return }
+    private func confirmInstall(offline: Bool = false) {
         guard phase == .ready, let cache, let session, let installation = session.installation,
               !installation.busy, !installation.removed else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "重启并更新至 \(tag)…", table: "Settings")
         alert.informativeText = String(localized: "Wayline 将备份当前版本并重启，正在使用的代理连接会短暂中断。", table: "Settings")
+        if offline {
+            alert.informativeText = String(localized: "无法确认最新版本。仍要安装已下载的版本吗？", table: "Settings") + "\n\n" + alert.informativeText
+        }
         alert.addButton(withTitle: String(localized: "重启并更新", table: "Settings"))
         alert.addButton(withTitle: String(localized: "取消")).keyEquivalent = "\u{1b}"
         guard alert.runModal() == .alertFirstButtonReturn else { return }

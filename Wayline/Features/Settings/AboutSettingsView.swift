@@ -115,10 +115,10 @@ struct AboutSettingsView: View {
                     Button(String(localized: "检查更新", table: "Settings"), systemImage: "arrow.triangle.2.circlepath") {
                         updates.checkNow()
                     }.buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(updates.checking)
-                        .disabled(updates.checking || (updates.phase != .idle && updates.phase != .failed)).fixedSize()
+                        .disabled(!updates.canCheck).fixedSize()
                     if !updates.checking {
                         if canOffer {
-                            Button(status) { updates.offer() }.buttonStyle(.waylineGhost).controlSize(.regular)
+                            Button(status) { updates.activate() }.buttonStyle(.waylineGhost).controlSize(.regular)
                         } else {
                             Text(status).foregroundStyle(theme.colors.muted)
                         }
@@ -126,12 +126,12 @@ struct AboutSettingsView: View {
                     Spacer(minLength: 0)
                 }.setting(.update)
                 Divider()
-                WaylineSettingsRow(title: String(localized: "自动更新")) {
-                    Toggle(String(localized: "自动更新"), isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) }))
+                WaylineSettingsRow(title: String(localized: "自动检查更新", table: "Settings")) {
+                    Toggle(String(localized: "自动检查更新", table: "Settings"), isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) }))
                         .labelsHidden().toggleStyle(.switch).disabled(!updates.canDownload)
                 }
-                Text(updates.canDownload ? String(localized: "后台检查并下载更新，重启时间由你决定。", table: "Settings") :
-                    String(localized: "安装到“应用程序”的正式版支持自动更新。", table: "Settings"))
+                Text(updates.canDownload ? String(localized: "每天检查一次新版本。点击更新后下载，重启时间由你决定。", table: "Settings") :
+                    String(localized: "安装到“应用程序”的正式版支持自动检查更新。", table: "Settings"))
                     .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
 
             }
@@ -139,7 +139,8 @@ struct AboutSettingsView: View {
     }
 
     private var canOffer: Bool {
-        guard updates.phase == .idle || updates.phase == .failed else { return false }
+        guard updates.canCheck else { return false }
+        if updates.phase == .failed { return true }
         switch updates.result {
         case .newer, .installable: return true
         default: return false
@@ -147,7 +148,8 @@ struct AboutSettingsView: View {
     }
 
     private var status: String {
-        switch updates.result {
+        if (canOffer || !updates.canCheck), let status = updates.status { return status }
+        return switch updates.result {
         case nil: String(localized: "手动查询 GitHub 正式版本", table: "Settings")
         case .current: String(localized: "当前版本已是最新或高于公开版本。", table: "Settings")
         case .newer(let version), .installable(let version, _): String(localized: "发现新版本 \(version)", table: "Settings")

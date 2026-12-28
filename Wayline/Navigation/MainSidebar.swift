@@ -59,27 +59,7 @@ struct MainSidebar: View {
             } else {
                 navigation
             }
-            if let status = updates.status {
-                VStack(alignment: .leading, spacing: 6) {
-                    switch updates.phase {
-                    case .ready, .failed:
-                        Button(status) { updates.activate() }.buttonStyle(.waylineSecondary)
-                    case .downloading(let percent):
-                        HStack {
-                            Text(status).monospacedDigit()
-                            Spacer(minLength: 0)
-                            Button { updates.cancel() } label: {
-                                Image(systemName: "xmark.circle")
-                            }.buttonStyle(.plain).accessibilityLabel(String(localized: "取消"))
-                        }
-                        ProgressView(value: percent.map(Double.init), total: 100).progressViewStyle(.linear)
-                    default:
-                        Text(status)
-                        ProgressView().progressViewStyle(.linear)
-                    }
-                }.font(theme.fonts.compactBody).padding(.horizontal, 15).padding(.vertical, 10)
-            }
-            if !search.searching { settings }
+            if !search.searching || updates.status != nil { settings }
         }
         .background { SidebarConfiguration().allowsHitTesting(false).accessibilityHidden(true) }
         .toolbar(removing: .sidebarToggle)
@@ -101,14 +81,22 @@ struct MainSidebar: View {
 
     @ViewBuilder private var settings: some View {
         Divider().padding(.horizontal, 15)
-        Button { selection = .settings } label: {
-            navigationLabel(.settings)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(9)
-                .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
-                .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            Button {
+                if search.searching { search.query = "" }
+                selection = .settings
+            } label: {
+                navigationLabel(.settings)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection == .settings ? .isSelected : [])
+            if let status = updates.status {
+                SidebarUpdateButton(updates: updates, status: status)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selection == .settings ? .isSelected : [])
+        .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
         .padding(10)
     }
 
@@ -128,6 +116,77 @@ struct MainSidebar: View {
                 .padding(.vertical, 5)
                 .waylineScrollContent()
                 .tag(page)
+        }
+    }
+}
+
+private struct SidebarUpdateButton: View {
+    let updates: SoftwareUpdate
+    let status: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var showCancel = false
+
+    private var downloading: Bool {
+        if case .downloading = updates.phase { return true }
+        return false
+    }
+
+    var body: some View {
+        let label = downloading ? String(localized: "取消下载", table: "Settings") : status
+        Button {
+            if downloading { updates.cancel() } else { updates.activate() }
+        } label: {
+            ZStack { icon }
+                .frame(width: 22, height: 22)
+                .foregroundStyle(.blue)
+                .font(.system(size: 12, weight: .semibold))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: updates.showsInstallAction)
+                .frame(width: 38, height: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!updates.canCheck && !downloading)
+        .onHover { showCancel = $0 && downloading }
+        .onChange(of: downloading) { showCancel = false }
+        .accessibilityLabel(label)
+        .accessibilityValue(downloading ? status : "")
+        .help(downloading ? status + "\n" + label : status)
+    }
+
+    @ViewBuilder private var icon: some View {
+        if updates.checking {
+            ProgressView().controlSize(.small)
+        } else if updates.showsInstallAction {
+            Circle().fill(.blue)
+            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.white)
+                .transition(.scale.combined(with: .opacity))
+        } else {
+            switch updates.phase {
+            case .idle, .ready:
+                Circle().strokeBorder(lineWidth: 1.25)
+                Image(systemName: "arrow.down.to.line")
+            case .downloading(let percent):
+                if let percent {
+                    let stroke: CGFloat = 1.75
+                    Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: stroke)
+                    Circle().inset(by: stroke / 2).trim(from: 0, to: CGFloat(percent) / 100)
+                        .stroke(style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : .linear(duration: 0.15), value: percent)
+                    if !showCancel {
+                        Text(verbatim: "\(percent)%")
+                            .font(.system(size: 8, weight: .semibold).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 2.5)
+                    }
+                } else if !showCancel {
+                    ProgressView().controlSize(.small)
+                }
+                if showCancel { Image(systemName: "xmark").font(.caption.bold()) }
+            case .verifying, .installing:
+                ProgressView().controlSize(.small)
+            case .failed:
+                Image(systemName: "arrow.clockwise.circle").resizable().foregroundStyle(.orange)
+            }
         }
     }
 }
