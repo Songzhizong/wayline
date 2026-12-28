@@ -18,6 +18,13 @@ public struct SettingItem: Identifiable, Sendable {
 
     public var localizedGroup: String { Bundle.main.localizedLabel(group, table: "Settings") }
 
+    private let englishTitle: String
+    private static let english = Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:))
+
+    public func globalMatch(_ query: GlobalSearchQuery) -> GlobalSearchQuery.Match? {
+        ([englishTitle] + words).compactMap(query.match).min { $0.rawValue < $1.rawValue }
+    }
+
     private init(_ id: SettingID, _ category: SettingsCategory, _ group: String, _ title: String, _ aliases: String = "") {
         self.id = id
         self.category = category
@@ -25,6 +32,7 @@ public struct SettingItem: Identifiable, Sendable {
         self.title = Bundle.main.localizedLabel(title, table: "Settings")
         let localizedGroup = Bundle.main.localizedLabel(group, table: "Settings")
         let localizedCategory = NSLocalizedString(category.rawValue, comment: "")
+        englishTitle = Self.english?.localizedLabel(title, table: "Settings") ?? title
         words = ([self.title, title] + aliases.split(separator: " ").map(String.init)).map(normalize)
         context = normalize(category.rawValue + group + localizedCategory + localizedGroup)
     }

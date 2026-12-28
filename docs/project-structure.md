@@ -13,7 +13,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline.xcodeproj | macOS 应用 target、Wayline 共享 Scheme、本地包引用。Wayline 文件夹由 Xcode 同步 |
 | Wayline/App | 应用入口和依赖组装。AppInstallation 管理首次设置和卸载，ServiceInstaller 执行前台授权的系统服务安装与移除，AppPaths 区分开发和正式数据，Preview 使用内存 |
 | Wayline/Platform | macOS 登录项服务、只读网络服务及网卡列表、GitHub 发布版本查询，由 AppEnvironment 注入 |
-| Wayline/Navigation | 主窗口、侧边栏、窗口级选择状态 |
+| Wayline/Navigation | 主窗口、侧边栏、[全局搜索](wayline-ui.md#搜索框)、窗口级选择状态 |
 | Wayline/Features/MenuBar | 原生 NSStatusItem 和 NSMenu，使用矢量模板图标，与主窗口共享 AppSession |
 | [Wayline/Features/ServiceSelection](../Wayline/Features/ServiceSelection/) | 概览、代理、订阅与规则编辑器共用的选线工作区。SelectionSession 管理内存批次、复测与失效，SelectionAdoption 复用规则草稿、手选和验证入口 |
 | Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览中排随窗口宽度重排，订阅与配置卡片按来源数量显示详情或列表 |

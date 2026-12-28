@@ -21,6 +21,7 @@ struct ProxiesView: View {
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
     let layout: ProxyLayout
+    @ViewState private var nodeDetail: ProxyMember?
     @ViewState private var members: SourceEditorRequest?
 
     @ViewState private var page: PersonalPage?
@@ -126,6 +127,19 @@ struct ProxiesView: View {
         }
         .font(theme.fonts.body)
         .foregroundStyle(theme.colors.ink)
+        .sheet(item: $nodeDetail) { member in
+            MemberDetails(model: model, member: member) { id in
+                nodeDetail = nil
+                open(id)
+            }
+        }
+        .onChange(of: model.nodeJump, initial: true) { _, node in
+            guard let node else { return }
+            model.nodeJump = nil
+            if personal.catalog?.servers.contains(where: { $0.id == node.id }) == true { page = .servers }
+            else if personal.catalog?.chains.contains(where: { $0.id == node.id }) == true { page = .chains }
+            nodeDetail = .node(node)
+        }
         .onChange(of: model.proxyJump, initial: true) { _, jump in
             guard let jump else { return }
             open(jump)

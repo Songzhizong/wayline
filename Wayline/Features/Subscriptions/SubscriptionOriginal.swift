@@ -25,6 +25,7 @@ struct SubscriptionOriginal: View {
     var nodeFilter: Binding<SubscriptionNodeFilter?> = .constant(nil)
     var impacts: SubscriptionImpactIndex?
     var content: SubscriptionContent?
+    var resourceJump: Binding<OverviewModel.SubscriptionJump?> = .constant(nil)
     var yaml = false
     var showYAML: (() -> Void)?
     @ViewState private var document: SourceDocument?
@@ -101,6 +102,16 @@ struct SubscriptionOriginal: View {
             }
             catch { if !Task.isCancelled { self.error = sourceMessage(error) } }
         }
+        .onChange(of: pendingResource, initial: true) { _, token in
+            guard let token, let resources else { return }
+            resourceJump.wrappedValue = nil
+            guard let target = resources.resource(token: token) else {
+                error = sourceMessage(SourceIssue.stale)
+                document = nil
+                return
+            }
+            detail = SubscriptionPage(kind: target.kind, row: target.index, order: resources.document[target.kind].map(\.id))
+        }
         .sheet(item: $detail) { page in
             if let resources {
                 SubscriptionResourceDialog(resources: resources, source: item, store: store, catalog: catalog,
@@ -125,6 +136,12 @@ struct SubscriptionOriginal: View {
                 }.keyboardShortcut(.cancelAction).hidden()
             }
         }
+    }
+
+    private var pendingResource: String? {
+        guard let jump = resourceJump.wrappedValue, jump.id == item.id,
+              document?.version == item.cacheID, document?.id == item.id else { return nil }
+        return jump.token
     }
 
     private var catalog: ConfigurationCatalog? {

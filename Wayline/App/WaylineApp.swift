@@ -419,6 +419,9 @@ struct WaylineApp: App {
             session.navigation.reopen = false
             session.panel.present { openWindow(id: "main") }
         }
-        .commands { AboutCommands(navigation: session.navigation, panel: session.panel) }
+        .commands {
+            AboutCommands(navigation: session.navigation, panel: session.panel)
+            GlobalSearchCommands(session: session)
+        }
     }
 }

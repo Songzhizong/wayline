@@ -16,6 +16,13 @@ final class OverviewModel {
     let nodes: NodesViewModel
     var browsing: [String: String] = [:]
     var proxyJump: String?
+    var nodeJump: ProxyNode?
+    var serviceJump: String?
+    struct SubscriptionJump: Equatable {
+        let id: UUID
+        let token: String?
+    }
+    var subscriptionJump: SubscriptionJump?
     var ruleJump: UUID?
     var verificationJump: VerificationRequest?
     var connectionJump: UUID?

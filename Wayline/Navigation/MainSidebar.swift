@@ -28,7 +28,7 @@ enum Destination: String, CaseIterable, Identifiable {
         }
     }
 
-    fileprivate var sidebarColor: Color {
+    var sidebarColor: Color {
         switch self {
         case .overview: .blue
         case .proxies: .indigo
@@ -44,26 +44,21 @@ enum Destination: String, CaseIterable, Identifiable {
 
 struct MainSidebar: View {
     @Environment(\.wayline) private var theme
-    let updates: SoftwareUpdate
+    let session: AppSession
+    let search: GlobalSearch
+    private var updates: SoftwareUpdate { session.softwareUpdate }
     @Binding var selection: Destination
+    let open: (SearchResult) -> Void
 
     var body: some View {
+        let rows = search.searching ? SearchResult.results(search.query, session: session) : []
         VStack(spacing: 0) {
-            HStack(spacing: 11) {
-                WaylineBrandLogo(size: 36)
-                Text("Wayline").font(theme.fonts.itemTitle).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 16).padding(.vertical, 14)
-            List(selection: $selection) {
-                Section(String(localized: "navigation.general", defaultValue: "General", table: "Navigation")) {
-                    entries([.overview, .proxies])
-                }
-                Section("管理") { entries([.subscriptions, .rules, .dns]) }
-                Section(String(localized: "监测", table: "Navigation")) { entries([.connections, .logs]) }
+            GlobalSearchField(search: search, rows: rows, open: open)
+            if search.searching {
+                GlobalSearchResults(search: search, rows: rows, open: open)
+            } else {
+                navigation
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 32)
             if let status = updates.status {
                 VStack(alignment: .leading, spacing: 6) {
                     switch updates.phase {
@@ -84,20 +79,37 @@ struct MainSidebar: View {
                     }
                 }.font(theme.fonts.compactBody).padding(.horizontal, 15).padding(.vertical, 10)
             }
-            Divider().padding(.horizontal, 15)
-            Button { selection = .settings } label: {
-                navigationLabel(.settings)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(9)
-                    .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selection == .settings ? .isSelected : [])
-            .padding(10)
+            if !search.searching { settings }
         }
         .background { SidebarConfiguration().allowsHitTesting(false).accessibilityHidden(true) }
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 245)
+    }
+
+    @ViewBuilder private var navigation: some View {
+        List(selection: $selection) {
+            Section(String(localized: "navigation.general", defaultValue: "General", table: "Navigation")) {
+                entries([.overview, .proxies])
+            }
+            Section("管理") { entries([.subscriptions, .rules, .dns]) }
+            Section(String(localized: "监测", table: "Navigation")) { entries([.connections, .logs]) }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 32)
+    }
+
+    @ViewBuilder private var settings: some View {
+        Divider().padding(.horizontal, 15)
+        Button { selection = .settings } label: {
+            navigationLabel(.settings)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                .background(.tint.opacity(selection == .settings ? 0.16 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selection == .settings ? .isSelected : [])
+        .padding(10)
     }
 
     private func navigationLabel(_ page: Destination) -> some View {

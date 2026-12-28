@@ -86,6 +86,7 @@ final class SettingsNavigation {
     var category = SettingsCategory.proxy
     var destination: Destination?
     var settingsRequested = false
+    var searchRequested = false
     var reopen = false
     var request: SettingLocation?
     var openPanel: (() -> Void)?
