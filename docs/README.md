@@ -10,6 +10,7 @@
 | 查看开发顺序、优先级和需求状态 | [Wayline 后续开发计划](requirements/README.md) | [近期开发顺序](requirements/README.md#近期开发顺序) · [需求专题](requirements/README.md#需求专题) |
 | 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
+| 核对原应用新连接命中的规则和实际出口 | [分流验证](configuration-and-proxies.md#分流验证) | [判断依据](requirements/routing-verification.md#三类证据) · [版本集成验收](requirements/routing-verification.md#版本集成验收) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
@@ -65,6 +66,10 @@
 - 分流规则包括[分流规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[流量出口菜单与搜索](design/rules-exit.jpg)、[其他流量与选项说明](design/rules-other-traffic.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。
   - [服务库](design/rules-service-library.jpg)采用双栏弹窗。左侧用品牌图标区分服务，勾选与浏览分开。[右栏详情](design/rules-service-detail.jpg)用「目标地址 / 引用规则」分段切换，默认按匹配类型分组展示地址。
   - [关联多个服务的规则编辑器](design/rules-service-editor.jpg)在「目标地址」中显示服务标签、自定义地址和可折叠的排除项。交互见[服务库需求与设计](requirements/service-library.md#编辑关联服务的规则)。
+  - [分流验证](requirements/routing-verification.md)设计已采纳。两轮稿件中相同场景以第二轮为准，通用标题图标、状态提示和底栏操作沿用第二轮样式。
+    - 从[规则详情入口](design/rules-verify-entry.jpg)打开[准备验证](design/rules-verify-ready.jpg)，可[缩小范围](design/rules-verify-scope.jpg)。开始前区分[前序重叠](design/rules-verify-overlap.jpg)、[规则未应用](design/rules-verify-unapplied.jpg)和[出口失效](design/rules-verify-outlet.jpg)。
+    - [观察新连接](design/rules-verify-observing.jpg)后，查看[符合预期与展开明细](design/rules-verify-success.jpg)、[部分符合](design/rules-verify-partial.jpg)或[未符合预期](design/rules-verify-mismatch.jpg)。可在弹窗内[查看前序规则并返回结果](design/rules-verify-earlier.jpg)。[规则组验证](design/rules-verify-group.jpg)按成员汇总。
+    - 分别展示[未观察到连接](design/rules-verify-empty.jpg)、[无法确认命中规则](design/rules-verify-unknown.jpg)和[运行配置变化导致验证中断](design/rules-verify-interrupted.jpg)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。
   - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口](design/dns-outlet-picker.jpg)。
