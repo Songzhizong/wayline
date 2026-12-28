@@ -131,13 +131,16 @@ struct MainWindow: View {
             }.padding(.horizontal, 20).padding(.top, 10)
         }
         // The rules and proxy pages already show the library failure with a reload action.
-        if let issue = model.compositionIssue, page == .overview || page == .proxies || page == .rules,
+        if let issue = model.compositionIssue, page != .rules || model.ruleFailure == nil,
+           page == .overview || page == .proxies || page == .rules,
            page == .overview || issue != .library || model.personal.failure == nil {
             HStack {
                 WaylineNotice(issue.message, kind: .error)
                 Spacer()
                 switch issue {
-                case .personal, .library:
+                case .personal(let failure):
+                    Button("定位分流规则") { model.ruleJump = failure.id; page = .rules }
+                case .library:
                     if page != .rules { Button("查看分流规则") { page = .rules } }
                 case .global:
                     Button("选择出口") { model.requestExit(model.global) }
@@ -332,7 +335,7 @@ struct MainWindow: View {
         case .dns:
             DNSPage(model: session.dns, compact: detailWidth < 820)
         case .rules:
-            RulesView(model: model)
+            RulesView(model: model, showProxies: { page = .proxies })
         case .settings:
             SettingsPage(session: session)
         case .logs:

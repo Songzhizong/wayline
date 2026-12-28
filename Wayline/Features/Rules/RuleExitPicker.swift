@@ -58,7 +58,7 @@ extension OverviewModel {
     }
 }
 
-private struct RuleExitChoices: View {
+struct RuleExitChoices: View {
     @Environment(\.wayline) private var theme
     @Environment(\.dismiss) private var dismiss
     let model: OverviewModel
@@ -212,8 +212,10 @@ struct RuleOutletCard: View {
     var body: some View {
         let outlet = model.outlet(rule.exit)
         let display = presentation
-        let invalid = rule.exit != nil && outlet.invalid
-        let color = invalid ? theme.colors.warning : theme.colors.accent
+        let failure = compact ? nil : model.ruleFailure(for: rule, owner: owner)
+        let blocked = failure?.isOutlet == true
+        let invalid = blocked || (rule.exit != nil && outlet.invalid)
+        let color = blocked ? theme.colors.error : (invalid ? theme.colors.warning : theme.colors.accent)
         HStack(spacing: theme.metrics.medium) {
             if let region = display.region {
                 ServerRegionIcon(region: region, size: compact ? 26 : 30)
@@ -228,7 +230,7 @@ struct RuleOutletCard: View {
                 if let owner {
                     Text("跟随规则组「\(owner.name)」", tableName: "Rules")
                         .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                } else if !display.detail.isEmpty {
+                } else if !blocked && !display.detail.isEmpty {
                     (search?.text(display.detail) ?? Text(verbatim: display.detail)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                         .help(display.detail)
                 }

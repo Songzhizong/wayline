@@ -39,10 +39,9 @@ extension AppSession {
             case .fallback: event = .fallbackMissing
             case .cycle: event = .referenceCycle
             case .global, .group: event = .invalidExit; link = .proxies
-            case .personal(let position):
+            case .personal(let failure):
                 event = .invalidRule
-                let rules = overview.personal.value.editableRules
-                link = rules.indices.contains(position) ? .rule(rules[position].id) : nil
+                link = .rule(failure.id)
             case .configuration, .missing, .library: event = .compositionFailed
             case nil: event = nil
             }

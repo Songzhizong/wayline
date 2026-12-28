@@ -45,13 +45,15 @@ struct RuleDetail<Actions: View>: View {
             VStack(alignment: .leading, spacing: theme.metrics.medium) {
                 header
                 theme.listDivider
-                if let warning { WaylineNotice(warning) }
+                let failure = model.ruleFailure(for: rule, owner: owner)
+                if failure == nil, let warning { WaylineNotice(warning) }
                 if !rule.supportsQuickBlock {
                     HStack(spacing: theme.metrics.small) {
                         WaylineSectionIcon.groups
                         Text("流量出口", tableName: "Rules").font(theme.fonts.section)
                     }
                     RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, choose: choose)
+                    if let failure, failure.isOutlet { WaylineNotice(failure.message, kind: .error) }
                     HStack {
                         Text("匹配条件").font(theme.fonts.section).fixedSize()
                         Spacer()
@@ -59,6 +61,11 @@ struct RuleDetail<Actions: View>: View {
                             .foregroundStyle(theme.colors.muted).multilineTextAlignment(.trailing)
                     }
                     .padding(.top, theme.metrics.small)
+                }
+                if let failure, !failure.isOutlet {
+                    WaylineNotice(failure.message, kind: .error) {
+                        Button(String(localized: "编辑规则", table: "Rules"), action: edit)
+                    }
                 }
                 VStack(spacing: 0) {
                     if !rule.supportsQuickBlock {

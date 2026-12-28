@@ -11495,23 +11495,6 @@
         }
       }
     },
-    "第 %lld 条分流规则的出口或条件失效，请前往「分流规则」检查。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rule %lld has an invalid outbound or condition. Check it in Routing Rules."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第 %lld 条分流规则的出口或条件失效，请前往「分流规则」检查。"
-          }
-        }
-      }
-    },
     "第 %lld 条名称替换的正则表达式无效。" : {
       "extractionState" : "manual",
       "localizations" : {

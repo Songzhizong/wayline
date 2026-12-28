@@ -121,6 +121,13 @@ struct RuleGroupDetail<Actions: View>: View {
                 Text("组出口", tableName: "Rules").font(theme.fonts.section)
                 RuleOutletCard(model: model, rule: group, search: search, choose: choose)
                 Text("组内所有规则共用此出口。", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                if let failure = model.ruleFailure(for: group) {
+                    WaylineNotice(failure.message, kind: .error) {
+                        if failure.id != group.id {
+                            Button("定位分流规则") { select(failure.id) }
+                        }
+                    }
+                }
                 HStack {
                     Text("组内规则", tableName: "Rules").font(theme.fonts.section)
                     WaylineCountBadge(group.memberCount, inline: true)

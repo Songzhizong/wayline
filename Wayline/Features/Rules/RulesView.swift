@@ -2,9 +2,28 @@ import SwiftUI
 import WaylineDomain
 import WaylineApplication
 
+extension OverviewModel {
+    var ruleFailure: ConfigurationComposer.RuleFailure? {
+        guard case .personal(let failure) = compositionIssue else { return nil }
+        return failure
+    }
+
+    func ruleFailure(for row: PersonalRule, owner: PersonalRule? = nil) -> ConfigurationComposer.RuleFailure? {
+        guard let failure = ruleFailure else { return nil }
+        if failure.id == row.id || row.isGroup && row.members.contains(where: { $0.id == failure.id }) {
+            return failure
+        }
+        if failure.isOutlet, owner?.id == failure.id { return failure }
+        return nil
+    }
+}
+
 struct RulesView: View {
+    @ViewState private var resource: PersonalSheet?
+    @ViewState private var choosingExit = false
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
+    let showProxies: () -> Void
     @ViewState private var query = ""
     @ViewState private var filter = Filter.all
     @ViewState private var selected: UUID?
@@ -38,7 +57,8 @@ struct RulesView: View {
     private var sortable: Bool { query.isEmpty && filter == .all && !locked }
     private var locked: Bool { personal.busy || personal.failure != nil || personal.document == nil }
 
-    private func warning(_ rule: PersonalRule) -> String? {
+    private func warning(_ rule: PersonalRule, owner: PersonalRule? = nil) -> String? {
+        if let failure = model.ruleFailure(for: rule, owner: owner) { return failure.message }
         if model.outlet(rule.exit).invalid { return String(localized: "出口失效。请核对来源、代理链和策略组选择。不能自动改走默认分流。", table: "Rules") }
         if rule.missingServiceData {
             let ids = (rule.serviceIDs ?? []).filter { !personal.value.services.contains($0) }
@@ -57,7 +77,7 @@ struct RulesView: View {
         let enabled = rule.enabled && parent?.enabled != false
         switch filter {
         case .enabled where !enabled, .disabled where enabled: return nil
-        case .issues where warning(rule) == nil: return nil
+        case .issues where warning(rule, owner: parent) == nil: return nil
         default: break
         }
         return RuleSearch(rule: rule, query: query, services: personal.value.services, outlet: model.outlet(rule.exit))
@@ -87,6 +107,41 @@ struct RulesView: View {
         return result
     }
 
+    @ViewBuilder private func repair(_ failure: ConfigurationComposer.RuleFailure, row: PersonalRule) -> some View {
+        switch failure.reason {
+        case .group(let key, _, .selection):
+            Button(String(localized: "重新选择成员", table: "Rules")) {
+                model.proxyJump = key
+                showProxies()
+            }
+        case .group(let key, _, _) where personal.value.groups.contains(where: { PersonalLibrary.key($0.id) == key }):
+            Button(String(localized: "编辑策略组", table: "Rules")) {
+                guard let index = personal.value.groups.firstIndex(where: { PersonalLibrary.key($0.id) == key }) else { return }
+                reveal(row.id)
+                resource = PersonalSheet(action: .edit(.groups, index), revision: personal.value.revision)
+            }
+        case .chain(let id, _, _):
+            Button(String(localized: "编辑代理链", table: "Rules")) {
+                guard let chain = personal.value.chains.first(where: { $0.id == id }) else { return }
+                reveal(row.id)
+                resource = PersonalSheet(action: .chain(chain), revision: personal.value.revision)
+            }
+        case .condition, .services:
+            Button(String(localized: "编辑规则", table: "Rules")) { reveal(row.id); edit(row) }
+        default:
+            Button(String(localized: "更换出口", table: "Rules")) {
+                reveal(row.id)
+                choosingExit = true
+            }
+            .popover(isPresented: $choosingExit) {
+                RuleExitChoices(model: model, selection: row.exit, context: row.name) { next in
+                    choosingExit = false
+                    if next != row.exit { setExit(next, for: row) }
+                }
+            }
+        }
+    }
+
     private var ruleList: some View {
         let matches = entries
         let active = matches.first { $0.element.id == selected } ?? matches.first { !$0.contextOnly }
@@ -94,6 +149,16 @@ struct RulesView: View {
             if let failure = personal.failure, rows.isEmpty {
                 WaylineErrorState(String(localized: "无法读取分流规则", table: "Rules"), detail: failure) { reloadButton }
             } else {
+                if let failure = model.ruleFailure, let row = rows.rule(id: failure.id) {
+                    WaylineNotice(failure.message, kind: .error) {
+                        HStack(spacing: theme.metrics.small) {
+                            Button("定位分流规则") { reveal(row.id) }
+                            repair(failure, row: row).disabled(locked)
+                        }
+                    }
+                    .buttonStyle(.waylineGhost).controlSize(.small)
+                    .padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.small)
+                }
                 if let failure = personal.failure ?? error {
                     WaylineNotice(failure, kind: .error) { reloadButton }.padding(theme.metrics.large)
                 }
@@ -146,6 +211,9 @@ struct RulesView: View {
 
     var body: some View {
         ruleList
+        .sheet(item: $resource) { request in
+            PersonalDialog(model: personal, sheet: request) { _ in }
+        }
         .sheet(item: $libraryRequest) { request in
             ServiceLibrary(model: model, group: request.group, reveal: reveal)
         }
@@ -346,7 +414,7 @@ struct RulesView: View {
         let row = entry.element
         let showOwner: (() -> Void)? = entry.parent.map { owner in { reveal(owner.id) } }
         return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset,
-                          owner: entry.parent, showOwner: showOwner, warning: warning(row),
+                          owner: entry.parent, showOwner: showOwner, warning: warning(row, owner: entry.parent),
                           edit: { edit(row) }, ports: { edit(row, ports: true) },
                           change: { condition in
             do {
@@ -512,7 +580,7 @@ struct RulesView: View {
 
     @ViewBuilder private func record(_ entry: Entry, chosen: Bool, compact: Bool) -> some View {
         let row = entry.element
-        let issue = warning(row)
+        let issue = warning(row, owner: entry.parent)
         let below = drop == row.id && droppingBelow(entry)
         let content = HStack(spacing: 5) {
             HStack(spacing: 5) {
@@ -534,7 +602,9 @@ struct RulesView: View {
                 title(entry)
                 Spacer(minLength: 0)
                 if let issue {
-                    Image(systemName: "exclamationmark.triangle.fill").font(theme.fonts.caption).foregroundStyle(theme.colors.warning)
+                    let blocked = model.ruleFailure(for: row, owner: entry.parent) != nil
+                    Image(systemName: "exclamationmark.triangle.fill").font(theme.fonts.caption)
+                        .foregroundStyle(blocked ? theme.colors.error : theme.colors.warning)
                         .help(issue).accessibilityLabel(issue)
                 }
             }
@@ -599,7 +669,10 @@ struct RulesView: View {
                         .accessibilityLabel(open ? String(localized: "收起规则组", table: "Rules") : String(localized: "展开规则组", table: "Rules"))
                 }
             }
-            if let subtitle = entry.search.subtitle {
+            if let failure = model.ruleFailure(for: row, owner: entry.parent) {
+                Text(verbatim: failure.detail).font(theme.fonts.caption).foregroundStyle(theme.colors.error)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true).help(failure.message)
+            } else if let subtitle = entry.search.subtitle {
                 Text(subtitle).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
             } else if row.hasServices {
                 HStack(spacing: 4) {

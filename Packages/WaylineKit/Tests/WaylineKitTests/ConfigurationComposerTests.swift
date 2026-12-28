@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import WaylineDomain
-import WaylineApplication
+@testable import WaylineApplication
 @testable import WaylinePersistence
 
 func compilationDocument(_ yaml: String, links: ConfigurationLinks = .init()) throws -> SourceDocument {
@@ -88,11 +88,21 @@ proxies:
             #expect(plan.members[plan.fallback]?.contains(other.nodes[0].id) == false)
         } else { #expect(plan.versions[doc.id] == nil) }
     }
-    #expect(throws: ConfigurationComposer.Issue.personal(1)) { try combine(library: library, mode: .direct) }
+    let missing = ConfigurationComposer.Issue.personal(.init(id: one.id, name: one.name, reason: .node("US")))
+    #expect(throws: missing) { try combine(library: library, mode: .direct) }
     var preset = PersonalRule.blocklist(named: "示例名单")
     preset.addresses = ["login.example.org"]
     let withPreset = try library.replacingRules([off, preset, one, two])
-    #expect(throws: ConfigurationComposer.Issue.personal(2)) { try combine(library: withPreset, mode: .direct) }
+    #expect(throws: missing) { try combine(library: withPreset, mode: .direct) }
+    var group = PersonalRule()
+    group.name = "Example group"
+    group.exit = one.exit
+    group.members = [one]
+    let grouped = try library.replacingRules([group])
+    #expect(throws: ConfigurationComposer.Issue.personal(.init(id: group.id, name: group.name, reason: .node("US")))) {
+        try combine(library: grouped, mode: .direct)
+    }
+    #expect(try combine(others: [other], library: grouped, mode: .direct).personal.first?.id == one.id)
     let paused = try combine(library: library, mode: .direct, paused: true)
     #expect(paused.personal.isEmpty && paused.dependencies.isEmpty && paused.fallback == "builtin:DIRECT")
     #expect(throws: ConfigurationComposer.Issue.global) { try combine(doc, mode: .global, pin: "missing") }
@@ -256,7 +266,13 @@ proxies:
     rule.addresses = ["test.example"]
     rule.exit = .personal(lib.groups[0].id)
     let active = try lib.replacingRules([rule])
-    #expect(throws: ConfigurationComposer.Issue.personal(1)) { try combine(library: active, mode: .direct) }
+    #expect {
+        try combine(library: active, mode: .direct)
+    } throws: { error in
+        guard case ConfigurationComposer.Issue.personal(let failure) = error,
+              case .group(let id, _, _) = failure.reason else { return false }
+        return failure.id == rule.id && id == PersonalLibrary.key(lib.groups[0].id)
+    }
     #expect(try combine(library: active, mode: .direct, paused: true).personal.isEmpty)
 }
 
@@ -270,4 +286,56 @@ proxies:
     let global = try combine(damaged, others: [foreign], mode: .global, pin: selected)
     #expect(global.fallback == selected && global.versions[damaged.id] == nil)
     #expect(throws: SourceIssue.stale) { try combine(damaged) }
+}
+
+@Test func ruleFailureIdentifiesBrokenChainHop() throws {
+    let source = ConfigurationCatalog(try compilationDocument(nodes), label: "A")
+    for entry in [true, false] {
+        let chain = PersonalLibrary.Chain(name: "Example chain",
+            relay: .node(source.id, entry ? "Absent" : "US"),
+            exit: .node(source.id, entry ? "JP" : "Absent"))
+        var library = PersonalLibrary()
+        library.chains = [chain]
+        var rule = PersonalRule()
+        rule.name = "Example rule"
+        rule.addresses = ["login.example.org"]
+        rule.exit = .personal(chain.id)
+        library = try library.replacingRules([rule])
+        let reason = ConfigurationComposer.RuleFailure.Reason.chain(chain.id, chain.name, entry: entry)
+        #expect(throws: ConfigurationComposer.Issue.personal(.init(id: rule.id, name: rule.name, reason: reason))) {
+            try combine(others: [source], library: library, mode: .direct)
+        }
+    }
+}
+
+@Test func ruleFailureTargetsMemberForMissingServices() throws {
+    var member = PersonalRule()
+    member.name = "Example member"
+    member.serviceIDs = ["example"]
+    var group = PersonalRule()
+    group.name = "Example group"
+    group.exit = .direct
+    group.members = [member]
+    let library = try PersonalLibrary().replacingRules([group])
+    #expect(throws: ConfigurationComposer.Issue.personal(.init(id: member.id, name: member.name, reason: .services(["example"])))) {
+        try combine(library: library, mode: .direct)
+    }
+}
+
+@Test func ruleFailureDistinguishesLostSelectionFromEmptyGroup() throws {
+    let source = ConfigurationCatalog(try compilationDocument(nodes), label: "A")
+    let library = try PersonalEditor.applying(.resource(.fragment(.groups, nil,
+        "{name: Example, type: select, include-all-proxies: true, filter: US}"), sources: [source.id]), to: PersonalLibrary())
+    let id = library.groups[0].id
+    let key = PersonalLibrary.key(id)
+    var rule = PersonalRule()
+    rule.name = "Example rule"
+    rule.addresses = ["login.example.org"]
+    rule.exit = .personal(id)
+    let active = try library.replacingRules([rule])
+    let reason = ConfigurationComposer.RuleFailure.Reason.group(key, "Example", .selection)
+    #expect(throws: ConfigurationComposer.Issue.personal(.init(id: rule.id, name: rule.name, reason: reason))) {
+        try combine(others: [source], library: active, mode: .direct, selections: [key: "removed"])
+    }
+    #expect(try combine(others: [source], library: active, mode: .direct).personal.first?.id == rule.id)
 }

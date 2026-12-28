@@ -152,6 +152,9 @@ struct AppEnvironment: Sendable {
                 exception.ports = "443"
                 exception.transport = .tcp
                 exception.exit = .personal(library.chains[0].id)
+                if CommandLine.arguments.contains("-PreviewRuleFailure") {
+                    local.exit = .node(source: UUID(), name: "示例节点 01")
+                }
                 if CommandLine.arguments.contains("-PreviewRuleGroups") {
                     var group = PersonalRule()
                     group.name = "示例规则组"

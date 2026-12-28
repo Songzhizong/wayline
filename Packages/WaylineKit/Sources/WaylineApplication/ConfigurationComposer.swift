@@ -160,14 +160,57 @@ public struct EffectiveConfiguration: Sendable {
 }
 
 public enum ConfigurationComposer {
+    public struct RuleFailure: Equatable, Sendable {
+        public enum Reason: Equatable, Sendable {
+            case node(String), missingExit, dependency, cycle
+            case chain(UUID, String, entry: Bool)
+            case group(String, String, GroupProblem)
+            case services([String]), condition(String)
+
+            fileprivate var isOutlet: Bool {
+                switch self {
+                case .services, .condition: false
+                default: true
+                }
+            }
+        }
+        public enum GroupProblem: Sendable { case empty, selection, members }
+
+        public let id: UUID
+        public let name: String
+        public let reason: Reason
+
+        public var isOutlet: Bool { reason.isOutlet }
+
+        public var detail: String {
+            switch reason {
+            case .node(let node): String(localized: "找不到配置节点「\(node)」。", table: "Rules")
+            case .missingExit: String(localized: "找不到指定的流量出口。", table: "Rules")
+            case .dependency: String(localized: "出口依赖的代理资源不可用。", table: "Rules")
+            case .cycle: Issue.cycle.message
+            case .chain(_, let chain, true): String(localized: "代理链「\(chain)」的第一跳没有可用入口。", table: "Rules")
+            case .chain(_, let chain, false): String(localized: "代理链「\(chain)」的第二跳出口不可用。", table: "Rules")
+            case .group(_, let group, .empty): String(localized: "策略组「\(group)」没有成员。", table: "Rules")
+            case .group(_, let group, .selection): String(localized: "策略组「\(group)」原选中的成员不可用。", table: "Rules")
+            case .group(_, let group, .members): String(localized: "策略组「\(group)」的成员引用失效。", table: "Rules")
+            case .services(let ids): String(localized: "缺少服务数据 · \(ids.joined(separator: "、"))", table: "Rules")
+            case .condition(let message): message
+            }
+        }
+
+        public var message: String {
+            String(localized: "分流规则「\(name)」未能应用。\(detail)", table: "Rules")
+        }
+    }
+
     public enum Issue: Error, Equatable, Sendable {
-        case configuration, fallback, personal(Int), global, group(String), missing, cycle, library
+        case configuration, fallback, personal(RuleFailure), global, group(String), missing, cycle, library
         public var message: String {
             switch self {
             case .library: String(localized: "个人代理和规则读取失败，请重新读取。", table: "Subscriptions")
             case .configuration: String(localized: "当前配置不可用，请检查「配置来源」。", table: "Subscriptions")
             case .fallback: String(localized: "缺少默认出口，请在配置规则中添加兜底规则。", table: "Subscriptions")
-            case .personal(let n): String(localized: "第 \(n) 条分流规则的出口或条件失效，请前往「分流规则」检查。", table: "Subscriptions")
+            case .personal(let failure): failure.message
             case .global: String(localized: "全局出口不可用，请重新选择。", table: "Subscriptions")
             case .group(let name): String(localized: "「\(name)」的成员不可用，请检查来源和选择。", table: "Subscriptions")
             case .missing: String(localized: "分流所需的资源失效，请检查配置引用。", table: "Subscriptions")
@@ -215,6 +258,7 @@ public enum ConfigurationComposer {
         var pending = Set<String>()
         var unresolved = Set<String>()
         var invalid = Set<String>()
+        var brokenChains = [String: RuleFailure.Reason]()
         var membership = [String: [String]]()
         var pinnedGroups = Set<String>()
         var selections = [String: String]()
@@ -255,6 +299,7 @@ public enum ConfigurationComposer {
                 let relays = chain.relays.compactMap(token)
                 guard !relays.isEmpty, let exit = token(chain.exit) else {
                     invalid.insert(id)
+                    brokenChains[id] = .chain(chain.id, chain.name, entry: relays.isEmpty)
                     continue
                 }
                 edges[id] = relays + [exit]
@@ -313,7 +358,14 @@ public enum ConfigurationComposer {
         var prefix = [EffectiveConfiguration.Personal]()
         var selected = [String: [String]]()
         var visiting = Set<String>()
-        func collect(_ root: String) throws {
+        func failure(_ rule: PersonalRule, _ reason: RuleFailure.Reason) -> Issue {
+            guard rule.id != PersonalRule.blocklistID else { return .library }
+            // A member owns its conditions, but only its group can change the shared outbound.
+            let row = reason.isOutlet ? (library.rules.parent(of: rule.id) ?? rule) : rule
+            return .personal(.init(id: row.id, name: row.name, reason: reason))
+        }
+
+        func collect(_ root: String, rule: PersonalRule? = nil) throws {
             var stack = [(root, false)]
             while let (id, closing) = stack.popLast() {
                 if closing {
@@ -322,7 +374,7 @@ public enum ConfigurationComposer {
                     continue
                 }
                 if id.hasPrefix("builtin:") || selected[id] != nil { continue }
-                guard visiting.insert(id).inserted else { throw Issue.cycle }
+                guard visiting.insert(id).inserted else { throw rule.map { failure($0, .cycle) } ?? Issue.cycle }
                 if let group = groupInfo[id] {
                     let chosen = route.selection.selected(group)
                     if group.mode == .select, let chosen, let i = group.members.firstIndex(where: { $0.id == chosen.id }),
@@ -332,10 +384,20 @@ public enum ConfigurationComposer {
                     }
                     let unresolved = group.mode == .select && chosen == nil
                     if invalid.contains(id) || route.selection.lostPin(group) || (!pending.contains(id) && (group.members.isEmpty || unresolved)) {
+                        if let rule {
+                            let problem: RuleFailure.GroupProblem
+                            if invalid.contains(id) { problem = .members }
+                            else if group.members.isEmpty { problem = .empty }
+                            else { problem = .selection }
+                            throw failure(rule, .group(group.id, group.name, problem))
+                        }
                         throw Issue.group(group.name)
                     }
                 }
-                guard available.contains(id), !invalid.contains(id) else { throw Issue.missing }
+                guard available.contains(id), !invalid.contains(id) else {
+                    guard let rule else { throw Issue.missing }
+                    throw failure(rule, brokenChains[id] ?? (id == root && !available.contains(id) ? .missingExit : .dependency))
+                }
                 stack.append((id, true))
                 for child in edges[id] ?? [] { stack.append((child, false)) }
                 for child in health[id] ?? [] { stack.append((child, false)) }
@@ -352,17 +414,17 @@ public enum ConfigurationComposer {
             case .node(let owner, let name): target = external(owner, name)
             case .unassigned, nil: target = nil
             }
-            do {
-                guard let target, !rule.missingServiceData, rule.issue == nil else { throw Issue.missing }
-                try collect(target)
-                prefix.append(.init(id: rule.id, target: target))
-            } catch {
-                // The pinned preset occupies index zero and has no ordinary rule number.
-                guard let number = library.editableRules.topLevelIndex(of: rule.id), number > 0 else {
-                    throw Issue.library
-                }
-                throw Issue.personal(number)
+            guard let target else {
+                if case .node(_, let name) = rule.exit { throw failure(rule, .node(name)) }
+                throw failure(rule, .missingExit)
             }
+            if rule.missingServiceData {
+                let missing = (rule.serviceIDs ?? []).filter { !library.services.contains($0) }
+                throw failure(rule, .services(missing))
+            }
+            if let message = rule.issue { throw failure(rule, .condition(message)) }
+            try collect(target, rule: rule)
+            prefix.append(.init(id: rule.id, target: target))
         }
         for id in required.sorted() { try Task.checkCancellation(); try collect(id) }
         // The health graph can reach nodes (including dialers) that were
