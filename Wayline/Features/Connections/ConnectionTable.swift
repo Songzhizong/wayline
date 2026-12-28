@@ -352,7 +352,7 @@ struct ConnectionTable: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .tableStyle(.inset(alternatesRowBackgrounds: true))
+        .tableStyle(.inset(alternatesRowBackgrounds: false))
         // The native disclosure button uses the table's minimum row height, including cell padding.
         .environment(\.defaultMinListRowHeight, detailed ? (grouped ? 44 : 50) : 30)
         .font(theme.fonts.compactBody.monospacedDigit()).lineLimit(1)

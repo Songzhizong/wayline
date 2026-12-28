@@ -47,7 +47,6 @@ struct WaylineRowSelection: ViewModifier {
 
         final class Anchor: NSView {
             let target = MenuTarget()
-            private var backgroundObservation: NSKeyValueObservation?
             private var fill: WaylineNativeRowFill?
 
             func updateBackground(_ theme: WaylineTheme.Resolved?) {
@@ -60,7 +59,6 @@ struct WaylineRowSelection: ViewModifier {
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
                 target.removeFromSuperview()
-                backgroundObservation = nil
                 fill?.removeFromSuperview()
                 guard window != nil, let table = enclosingScrollView?.documentView as? NSTableView else { return }
                 if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
@@ -68,12 +66,6 @@ struct WaylineRowSelection: ViewModifier {
                 while let view = parent, !(view is NSTableRowView) { parent = view.superview }
                 guard let row = parent as? NSTableRowView else { return }
                 if let fill {
-                    // Keep Table's alternating layout (no separators) but replace
-                    // the opaque backgrounds AppKit reapplies when rows move.
-                    backgroundObservation = row.observe(\.backgroundColor, options: [.initial, .new]) { row, change in
-                        guard change.newValue != .clear else { return }
-                        MainActor.assumeIsolated { row.backgroundColor = .clear }
-                    }
                     fill.frame = row.bounds
                     fill.autoresizingMask = [.width, .height]
                     row.addSubview(fill, positioned: .below, relativeTo: nil)
