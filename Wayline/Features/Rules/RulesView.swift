@@ -26,6 +26,7 @@ struct RulesView: View {
     let navigate: (Destination) -> Void
     @ViewState private var verification: VerificationRequest?
     @ViewState private var query = ""
+    @ViewState private var searching = false
     @ViewState private var filter = Filter.all
     @ViewState private var selected: UUID?
     @ViewState private var hovered: UUID?
@@ -406,7 +407,11 @@ struct RulesView: View {
         return missing
     }
 
-    private func clearFilter() { query = ""; filter = .all }
+    private func clearFilter() {
+        searching = false
+        query = ""
+        filter = .all
+    }
     private func edit(_ rule: PersonalRule, after: UUID? = nil, ports: Bool = false, in group: PersonalRule? = nil) {
         let revision = personal.value.ruleSet.revision
         if rule.supportsQuickBlock {
@@ -521,12 +526,15 @@ struct RulesView: View {
         }.id(row.id).disabled(locked)
     }
 
+    private func startSearch() {
+        showDetail = false
+        searching = true
+        Task { @MainActor in searchFocused = true }
+    }
+
     private func shortcuts(_ active: Entry?) -> some View {
         ZStack {
-            Button(String(localized: "搜索规则", table: "Rules")) {
-                showDetail = false
-                Task { @MainActor in searchFocused = true }
-            }.keyboardShortcut("f")
+            Button(String(localized: "搜索规则", table: "Rules"), action: startSearch).keyboardShortcut("f")
             if let active, !active.element.supportsQuickBlock, !searchFocused, !locked {
                 let row = active.element
                 Button(String(localized: "上移规则", table: "Rules")) { move(selected ?? row.id, .previous) }.keyboardShortcut(.upArrow, modifiers: .option)
@@ -540,32 +548,69 @@ struct RulesView: View {
         }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
 
+    // Keep the native field editor at its final size while the search bar opens.
+    private struct SearchReveal: ViewModifier {
+        @Environment(\.wayline) private var theme
+        let width: CGFloat
+
+        func body(content: Content) -> some View {
+            content.mask {
+                Rectangle()
+                    .padding(-theme.metrics.fieldRingWidth)
+                    .scaleEffect(x: width, y: 1, anchor: .trailing)
+            }
+        }
+    }
+
+    private func ruleToolbar(count: Int, active: Entry?, compact: Bool) -> some View {
+        let title = String(localized: "搜索规则", table: "Rules")
+        return ZStack(alignment: .trailing) {
+            if searching {
+                WaylineSearchField(title: title, query: Binding(get: { query }, set: {
+                    query = $0
+                    if query.isEmpty { searchFocused = true }
+                }), focus: $searchFocused)
+                .onSubmit {
+                    if let active { select(active.element.id, compact: compact) }
+                }
+                .onChange(of: searchFocused) {
+                    if !searchFocused && query.isEmpty { searching = false }
+                }
+                .transition(.modifier(active: SearchReveal(width: 0), identity: SearchReveal(width: 1)))
+            } else {
+                HStack(spacing: theme.metrics.small) {
+                    WaylineCountBadge(count, inline: true, suffix: count == 1
+                                      ? String(localized: " 条规则", table: "Rules") : String(localized: " 条", table: "Rules"))
+                    Spacer()
+                    Button(action: startSearch) { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.waylineIcon).help(title).accessibilityLabel(title)
+                    Menu {
+                        Picker(String(localized: "规则状态", table: "Rules"), selection: $filter) {
+                            ForEach(Filter.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+                        }.pickerStyle(.inline)
+                    } label: {
+                        Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                            .foregroundStyle(filter == .all ? theme.colors.ink : theme.colors.accent)
+                    }.menuStyle(.button).buttonStyle(.waylineIcon).menuIndicator(.hidden)
+                        .accessibilityLabel(String(localized: "规则状态 · ", table: "Rules") + filter.localizedTitle).help(filter.localizedTitle)
+                    Button { refreshID = UUID() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.waylineIcon).disabled(hitRevision == nil)
+                        .help(String(localized: "刷新命中统计", table: "Rules"))
+                        .accessibilityLabel(String(localized: "刷新命中统计", table: "Rules"))
+                }
+            }
+        }
+        .frame(height: theme.metrics.fieldHeight)
+        .animation(.easeInOut(duration: 0.16), value: searching)
+        .padding(.top, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
+    }
+
     private func navigator(_ matches: [Entry], active: Entry?, compact: Bool) -> some View {
         let ids = matches.map(\.element.id)
         let hitFilter = filter == .hit || filter == .missed
         let count = filtering ? matches.count { !$0.contextOnly } : rows.count
         return VStack(spacing: theme.metrics.small) {
-            HStack(spacing: theme.metrics.small) {
-                WaylineSearchField(title: String(localized: "搜索规则", table: "Rules"), query: $query, focus: $searchFocused)
-                    .onSubmit {
-                        if let active { select(active.element.id, compact: compact) }
-                    }
-                WaylineCountBadge(count, inline: true, suffix: count == 1
-                                  ? String(localized: " 条规则", table: "Rules") : String(localized: " 条", table: "Rules"))
-                Menu {
-                    Picker(String(localized: "规则状态", table: "Rules"), selection: $filter) {
-                        ForEach(Filter.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-                    }.pickerStyle(.inline)
-                } label: {
-                    Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                        .foregroundStyle(filter == .all ? theme.colors.ink : theme.colors.accent)
-                }.menuStyle(.button).buttonStyle(.waylineIcon).menuIndicator(.hidden)
-                    .accessibilityLabel(String(localized: "规则状态 · ", table: "Rules") + filter.localizedTitle).help(filter.localizedTitle)
-                Button { refreshID = UUID() } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.waylineIcon).disabled(hitRevision == nil)
-                    .help(String(localized: "刷新命中统计", table: "Rules"))
-                    .accessibilityLabel(String(localized: "刷新命中统计", table: "Rules"))
-            }.padding(.top, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
+            ruleToolbar(count: count, active: active, compact: compact)
             if !matches.isEmpty && filter != .all {
                 HStack {
                     Text(filter.localizedTitle)
@@ -610,6 +655,10 @@ struct RulesView: View {
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onExitCommand(perform: searching ? {
+            searching = false
+            query = ""
+        } : nil)
     }
 
     private func select(_ id: UUID, compact: Bool) {

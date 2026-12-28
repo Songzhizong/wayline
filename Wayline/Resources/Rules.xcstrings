@@ -1781,7 +1781,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " 条"
+            "value" : " 条规则"
           }
         }
       }
@@ -1798,7 +1798,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " 条"
+            "value" : " 条规则"
           }
         }
       }
