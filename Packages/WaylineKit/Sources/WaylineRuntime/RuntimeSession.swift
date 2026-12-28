@@ -12,7 +12,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     private var installing = false
     private var grantConsumed = false
     private var draining: Task<Void, Never>?
-    private var connections = [UUID: Connection]()
+    private var connections = LiveConnections()
     private var sampling = false
     private var lastSample = Date.distantPast
     public var status: RuntimeStatus? { active?.status }
@@ -56,7 +56,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             if let old = active, !old.sameAuthentication(input) {
                 // Revoke the old listener even if compilation or validation fails.
                 active = nil
-                connections.removeAll()
+                connections = LiveConnections()
                 await bridge.stop()
                 try Task.checkCancellation()
             }
@@ -102,7 +102,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                       verified.grantTermination != nil, await isCurrent(), !Task.isCancelled,
                       operation == token else { throw RuntimeFailure.mismatch }
             }
-            if verified.status.session != old?.status.session { connections.removeAll() }
+            if verified.status.session != old?.status.session { connections = LiveConnections() }
             activate(verified)
             return verified.status
         } catch let rejection as CoreRejection {
@@ -111,7 +111,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             // A write with unknown outcome invalidates the child. Authentication
             // changes already discarded the old state before preparation.
             active = nil
-            connections.removeAll()
+            connections = LiveConnections()
             await bridge.stop()
             if old == nil, let conflict = error as? ListenerConflict { throw conflict }
             if old == nil, let failure = error as? RuntimeFailure, failure.isStartupFailure { throw failure }
@@ -143,7 +143,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         // itself be replacing the child, so settle that write before final teardown.
         let stopBeforeDrain = active != nil && !installing
         active = nil
-        connections.removeAll()
+        connections = LiveConnections()
         let stop = Task {
             if stopBeforeDrain { await bridge.stop() }
             _ = await previous?.result
@@ -239,7 +239,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
 
     public func close(_ ids: Set<UUID>) async throws {
         guard let live = active, !changing else { throw RuntimeFailure.unavailable }
-        for id in ids where connections[id] != nil {
+        for id in ids where connections.positions[id] != nil {
             guard active?.status.session == live.status.session else { throw CancellationError() }
             do { try await bridge.close(id, in: live) }
             catch { throw RuntimeFailure.sanitized(error) }
@@ -264,22 +264,46 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         let snapshot = try await bridge.snapshot(live, eventsAfter: id)
         let date = Date()
         guard active?.status.revision == live.status.revision, !changing else { throw CancellationError() }
-        var next = [UUID: Connection]()
         let elapsed = max(0.001, date.timeIntervalSince(lastSample))
-        for item in snapshot.rows {
-            let previous = connections[item.id]
-            var row = previous ?? item.resolve()
-            if previous != nil {
-                row.up = Int(Double(max(0, item.uploaded - row.uploaded)) / elapsed)
-                row.down = Int(Double(max(0, item.downloaded - row.downloaded)) / elapsed)
-            }
-            row.uploaded = item.uploaded
-            row.downloaded = item.downloaded
-            next[item.id] = row
-        }
-        connections = next
+        connections.update(snapshot.rows, elapsed: elapsed)
         lastSample = date
-        return RuntimeSample(status: live.status, rows: next.values.sorted { $0.started > $1.started },
-                      events: snapshot.events, upload: snapshot.upload, download: snapshot.download)
+        return RuntimeSample(status: live.status, rows: connections.rows,
+                             events: snapshot.events, upload: snapshot.upload, download: snapshot.download)
+    }
+}
+
+/// The controller can enumerate stable flows in a different order on every poll.
+/// Share the ordered array with consumers until the next counter update.
+private struct LiveConnections {
+    private(set) var rows = [Connection]()
+    private(set) var positions = [UUID: Int]()
+
+    mutating func update(_ observations: [CoreObservation], elapsed: TimeInterval) {
+        guard !observations.isEmpty else {
+            self = LiveConnections()
+            return
+        }
+        var seen = Set<UUID>(minimumCapacity: observations.count)
+        let previousCount = rows.count
+        // As with a dictionary assignment, the last observation of an ID wins.
+        for item in observations.reversed() where seen.insert(item.id).inserted {
+            if let index = positions[item.id] {
+                rows[index].up = Int(Double(max(0, item.uploaded - rows[index].uploaded)) / elapsed)
+                rows[index].down = Int(Double(max(0, item.downloaded - rows[index].downloaded)) / elapsed)
+                rows[index].uploaded = item.uploaded
+                rows[index].downloaded = item.downloaded
+            } else {
+                var row = item.resolve()
+                row.uploaded = item.uploaded
+                row.downloaded = item.downloaded
+                rows.append(row)
+            }
+        }
+        let added = rows.count != previousCount
+        guard added || seen.count != previousCount else { return }
+        if rows.count != seen.count { rows.removeAll { !seen.contains($0.id) } }
+        if added { rows.sort { $0.started > $1.started } }
+        positions = Dictionary(minimumCapacity: rows.count)
+        for index in rows.indices { positions[rows[index].id] = index }
     }
 }

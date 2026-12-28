@@ -122,7 +122,11 @@ private actor ProbeBridge: CoreBridge {
 
     func checkService(_ target: ServiceTarget, in state: MockBridge.State) async throws -> ServiceResult { throw VendorError.unexpected }
 
+    private var observations: [CoreObservation]?
+    func publish(_ rows: [CoreObservation]) { observations = rows }
+
     func snapshot(_ state: MockBridge.State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {
+        if let observations { return CoreSnapshot(rows: observations, events: [], upload: 0, download: 0) }
         samples += 1
         let row = CoreObservation(id: id, uploaded: samples, downloaded: samples * 2) { [self] in
             resolutions.withLock { $0 += 1 }
@@ -154,6 +158,50 @@ private actor ProbeBridge: CoreBridge {
     let third = try await session.sample()
     #expect(third.rows.first?.revision == restarted.revision)
     #expect(await bridge.resolutionCount() == 2)
+    await session.stop()
+}
+
+@Test func runtimeTracksReorderedAndReplacedConnectionsByID() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    let state = try await session.apply(input)
+    let a = UUID(), b = UUID(), c = UUID()
+    func flow(_ id: UUID, _ offset: Int, _ bytes: Int) -> CoreObservation {
+        CoreObservation(id: id, uploaded: bytes, downloaded: bytes * 2) {
+            Connection(id: id, session: state.sessionStarted, started: state.since.addingTimeInterval(Double(offset)),
+                       process: .init(), host: nil, ip: nil, port: 80, transport: "TCP", inbound: "HTTP",
+                       capture: "", domainSource: nil, origin: .personal, rule: "", exit: .direct,
+                       revision: state.revision, profile: "")
+        }
+    }
+    await bridge.publish([flow(a, 1, 100), flow(b, 3, 200)])
+    let first = try await session.sample()
+    #expect(first.rows.map(\.id) == [b, a])
+    await bridge.publish([flow(b, 3, 10), flow(a, 1, 500), flow(a, 1, 100_000)])
+    let second = try await session.sample()
+    #expect(first.rows.map(\.uploaded) == [200, 100])
+    #expect(second.rows.map(\.id) == [b, a])
+    #expect(second.rows.map(\.uploaded) == [10, 100_000])
+    #expect(second.rows.map(\.downloaded) == [20, 200_000])
+    #expect(second.rows[0].up == 0 && second.rows[0].down == 0)
+    #expect(second.rows[1].up > 0 && second.rows[1].down >= 2 * second.rows[1].up)
+
+    await bridge.publish([flow(c, 2, 100), flow(b, 3, 20)])
+    let replaced = try await session.sample()
+    #expect(replaced.rows.map(\.id) == [b, c])
+    #expect(replaced.rows.last?.down == 0)
+    try await session.close([a])
+    await #expect(throws: RuntimeFailure.communication) { try await session.close([c]) }
+    await bridge.publish([flow(c, 2, 101)])
+    #expect(try await session.sample().rows.map(\.id) == [c])
+    await bridge.publish([])
+    #expect(try await session.sample().rows.isEmpty)
+    await bridge.publish([flow(c, 4, 200)])
+    let reopened = try await session.sample()
+    #expect(reopened.rows.first?.started == state.since.addingTimeInterval(4))
+    #expect(reopened.rows.first?.up == 0)
     await session.stop()
 }
 
