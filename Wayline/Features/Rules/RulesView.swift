@@ -22,6 +22,7 @@ struct RulesView: View {
     @ViewState private var resource: PersonalSheet?
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
+    let compactToolbar: Bool
     let showProxies: () -> Void
     @ViewState private var query = ""
     @ViewState private var filter = Filter.all
@@ -166,9 +167,18 @@ struct RulesView: View {
         .toolbar {
             WaylinePageHeader(page: .rules) { heading }
             ToolbarItem(placement: .primaryAction) {
-                Button(String(localized: "服务库", table: "Rules"), systemImage: "square.stack.3d.up") {
+                let title = String(localized: "服务库", table: "Rules")
+                Button {
                     libraryRequest = LibraryRequest()
-                }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked).padding(.trailing, 6)
+                } label: {
+                    if compactToolbar {
+                        Label(title, systemImage: "square.stack.3d.up").labelStyle(.iconOnly)
+                    } else {
+                        Label(title, systemImage: "square.stack.3d.up")
+                    }
+                }
+                .buttonStyle(.waylineSecondary).controlSize(.regular).help(title)
+                .disabled(locked).padding(.trailing, 6)
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
@@ -180,7 +190,7 @@ struct RulesView: View {
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
-                Button("添加规则", systemImage: "plus") { edit(PersonalRule()) }
+                Button(String(localized: "新建独立规则", table: "Rules"), systemImage: "plus") { edit(PersonalRule()) }
                     .buttonStyle(.waylinePrimary).controlSize(.regular)
                     .keyboardShortcut("n").disabled(locked)
                     .padding(.trailing, 4)
@@ -531,7 +541,7 @@ struct RulesView: View {
         } else {
             if row.isGroup {
                 if includeEdit { Button(String(localized: "编辑规则组", table: "Rules")) { edit(row) } }
-                Button(String(localized: "添加到组", table: "Rules")) { edit(PersonalRule(), in: row) }
+                Button(String(localized: "新建组内规则", table: "Rules")) { edit(PersonalRule(), in: row) }
                 Button(String(localized: "解散规则组…", table: "Rules")) { dissolving = row }
             } else {
                 if includeEdit { Button(String(localized: "编辑规则…", table: "Rules")) { edit(row) } }

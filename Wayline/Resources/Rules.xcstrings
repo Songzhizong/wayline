@@ -647,19 +647,19 @@
         }
       }
     },
-    "添加服务" : {
+    "从服务库添加" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Services"
+            "value" : "Add from Service Library"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加服务"
+            "value" : "从服务库添加"
           }
         }
       }
@@ -4574,19 +4574,53 @@
         }
       }
     },
-    "添加到组" : {
+    "新建规则" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Rule to Group"
+            "value" : "New Rule"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加到组"
+            "value" : "新建规则"
+          }
+        }
+      }
+    },
+    "新建组内规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Rule in Group"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建组内规则"
+          }
+        }
+      }
+    },
+    "在「%@」中新建规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Rule in “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「%@」中新建规则"
           }
         }
       }

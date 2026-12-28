@@ -335,7 +335,7 @@ struct MainWindow: View {
         case .dns:
             DNSPage(model: session.dns, compact: detailWidth < 820)
         case .rules:
-            RulesView(model: model, showProxies: { page = .proxies })
+            RulesView(model: model, compactToolbar: detailWidth < 780, showProxies: { page = .proxies })
         case .settings:
             SettingsPage(session: session)
         case .logs:

@@ -174,8 +174,13 @@ struct PersonalRuleEditor: View {
 
     private var editorTitle: String {
         if request.fromConnection { return String(localized: "创建分流规则", table: "Connections") }
-        return personal.value.editableRules.rule(id: draft.id) != nil
-            ? String(localized: "编辑分流规则", table: "Rules") : String(localized: "添加分流规则", table: "Rules")
+        if personal.value.editableRules.rule(id: draft.id) != nil {
+            return String(localized: "编辑分流规则", table: "Rules")
+        }
+        if let group = request.parent {
+            return String(localized: "在「\(group.name)」中新建规则", table: "Rules")
+        }
+        return String(localized: "添加分流规则", table: "Rules")
     }
 
     private func selectRange(_ choice: RuleAddressRange) {

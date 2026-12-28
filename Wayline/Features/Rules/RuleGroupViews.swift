@@ -132,14 +132,12 @@ struct RuleGroupDetail<Actions: View>: View {
                         }
                     }
                 }
-                HStack {
-                    Text("组内规则", tableName: "Rules").font(theme.fonts.section)
-                    WaylineCountBadge(group.memberCount, inline: true)
-                    Spacer()
-                    Button(String(localized: "添加服务", table: "Rules"), systemImage: "square.stack.3d.up", action: services)
-                        .buttonStyle(.waylineGhost)
-                    Button(String(localized: "添加到组", table: "Rules"), systemImage: "plus", action: add)
-                        .buttonStyle(.waylineGhost)
+                ViewThatFits(in: .horizontal) {
+                    HStack { memberHeading.fixedSize(); Spacer(minLength: 0); memberActions.fixedSize() }
+                    VStack(alignment: .leading, spacing: theme.metrics.small) {
+                        memberHeading
+                        memberActions.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }.padding(.top, theme.metrics.small)
                 if group.memberCount == 0 {
                     WaylineEmptyState(title: String(localized: "暂无组内规则", table: "Rules"), symbol: "folder",
@@ -165,6 +163,22 @@ struct RuleGroupDetail<Actions: View>: View {
                     }.padding(.horizontal, theme.metrics.large).waylineCardSurface(.compact)
                 }
             }.padding(theme.metrics.large)
+        }
+    }
+
+    private var memberHeading: some View {
+        HStack {
+            Text("组内规则", tableName: "Rules").font(theme.fonts.section)
+            WaylineCountBadge(group.memberCount, inline: true)
+        }
+    }
+
+    private var memberActions: some View {
+        HStack {
+            Button(String(localized: "从服务库添加", table: "Rules"), systemImage: "square.stack.3d.up", action: services)
+                .buttonStyle(.waylineGhost)
+            Button(String(localized: "新建规则", table: "Rules"), systemImage: "plus", action: add)
+                .buttonStyle(.waylinePrimary)
         }
     }
 
