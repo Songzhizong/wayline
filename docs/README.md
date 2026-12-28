@@ -45,6 +45,7 @@
 
 [设计稿目录](design/)按[设计稿管理约定](../AGENTS.md#设计稿管理)维护。采纳设计稿不代表功能已上线。
 
+- [README 首图](design/readme-hero.png)采用 MacBook 内左侧概览与右侧展开的快捷菜单，正文截图沿用同一套壁纸。
 - 公共控件以[基础组件规范](design/basic-components.jpg)为准，所有协议的服务器表单沿用[添加代理服务器](design/proxy-server-editor.jpg)的层级和布局。
 - [字段校验气泡](design/field-validation.jpg)仅用于输入错误的定位和浮层形式。实际错误外环与气泡用色按[反馈规范](wayline-ui.md#布局与交互)收敛。
 - [全局搜索框](design/global-search.jpg)保留玻璃胶囊外观。[早期结果稿](design/global-search-results.jpg)仅供图标和内容参考，焦点外环和侧栏内列表见[搜索框](wayline-ui.md#搜索框)。

@@ -5,8 +5,8 @@
 <h1 align="center">Wayline</h1>
 
 <p align="center">
-  <strong>Keep your subscription’s routing rules. Choose your own proxies for the apps and sites that need them.</strong><br>
-  A native macOS proxy client powered by <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a>
+  <strong>Keep your subscription’s routing rules. Choose the right proxy for each app and service.</strong><br>
+  A native macOS proxy and routing client powered by <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a>
 </p>
 
 <p align="center">
@@ -21,51 +21,57 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-![Wayline on a MacBook showing live traffic, a routing summary, recent connections, and service checks](docs/screenshots/en/hero.webp)
+![Wayline on a MacBook with live traffic and service checks in Overview and proxy groups in Wayline’s drop-down menu](docs/screenshots/en/hero.webp)
 
-*Screenshots show Wayline running in an isolated preview with sample profiles and simulated traffic. Network settings are unchanged.*
+*Screenshots use sample profiles and simulated traffic in an isolated preview. No network settings were changed. The MacBook image combines the overview and menu in a desktop mockup.*
 
-## Why Wayline?
+## Route an app or service through a specific proxy
 
-Your Clash profile already handles most of your traffic. What if you want to send one app through your own server, or add a few nodes to an existing proxy group? **Wayline lets you manage routing rules, servers, and two-hop chains without editing subscription YAML or writing scripts.**
+Want several AI services to share one proxy? Open **Routing Rules**, expand **AI Services**, choose an outbound for the group, and enable it. The built-in service library supplies the destination addresses. You can turn individual services on or off and exclude specific addresses.
 
-### Route one app’s requests to a specific site
+![The ChatGPT rule in AI Services, with hit counts on the left and the group’s outbound and linked service on the right](docs/screenshots/en/rules.webp)
 
-Suppose you want VS Code to use a two-hop chain for TCP connections to `login.example.org` on port `443`. Your browser should still follow your subscription’s rules for the same site. In **Routing Rules**, drag in VS Code, enter the domain, port, and protocol, then choose the chain. One rule covers it.
+For finer control, combine an app with a domain or IP address, a port, and a protocol in one rule. For example, send VS Code through a two-hop chain only when it connects to `login.example.org` on TCP port 443. Your browser can still follow your subscription’s rules for the same site.
 
-![A routing rule routes VS Code through a two-hop chain only for the specified domain and TCP port 443](docs/screenshots/en/rules.webp)
+Wayline checks enabled rules in order. Rule, Global, and Direct modes determine what happens to the remaining traffic. Your rules stay in place when you switch subscriptions, without edits to the subscription YAML.
 
-- **Combine only the conditions you need.** Match an app alone, or narrow the rule by domain, IP address, network, or port range. Drag rules to reorder them. Wayline flags overlaps and rules fully covered by an earlier one.
-- **Share an exit across rules.** Put rules in a group to move them together or change their exit in one place. Each member keeps its own conditions and switch.
-- **Keep your rules when you switch profiles.** Wayline stores routing rules separately and checks them first for traffic it receives. Rule, Global, and Direct modes determine what happens to everything else. You can pause all routing rules from the menu bar.
+## Compare proxies against the service you use
 
-### Build a two-hop chain across profiles
+Click **Compare Routes** in Overview or in a proxy group. Choose a service, select nodes across subscriptions, and include the current route for comparison. **Testing leaves your routing in place.**
 
-Under **Proxies → My Proxies**, add your own servers or reference individual nodes from subscriptions and local profiles. Pick a relay and a final exit, then save the chain for reuse.
+![Seven candidates from two subscriptions compared by latency, service response time, and HTTP result](docs/screenshots/en/selection.webp)
 
-<p align="center">
-  <img src="docs/screenshots/en/chain.webp" width="680" alt="The chain editor uses a relay from Example Profile A and an exit from Example Profile B">
-</p>
+In this example, a node with just 28 ms of latency timed out when contacting the service. Another returned the expected response in 320 ms. From a manual group, choose **Switch Group** to use the selected node. From Overview, choose **Route Service** to route just that service. [A single test](docs/local-runtime.md#服务选线) can’t confirm whether you can sign in or how the route will perform over time.
 
-The two hops can come from different subscriptions. You can also use a subscription node as the relay and your own server as the exit. Choose a test URL for each chain to measure end-to-end response time. When available, Wayline also shows how long it took to establish each hop. With a fixed exit, you can choose several relays across profiles and switch between them by priority or end-to-end latency.
+## Combine subscription nodes with your own proxies
 
-### Add your proxies to an existing subscription group
+Open **Proxies** to switch groups, test multiple nodes, or sort by latency. Pick a node in a manual group and the rules that point to that group will use your selection.
 
-Want a whole category of traffic to use that chain? Open **Profiles → Proxy Groups** and manage the group’s members. Under **My Proxies**, click **+** next to the chain and save. Select it in the original manual group to use it for the rules that already point there.
+![Proxy groups and a grid of nodes showing the current selection, latency measurements, and timeouts](docs/screenshots/en/proxies.webp)
 
-<p align="center">
-  <img src="docs/screenshots/en/members.webp" width="740" alt="The group keeps its six subscription nodes on the left, with personal servers and a two-hop chain available to add on the right">
-</p>
+Under **My Proxies**, add your own servers, including SSH proxies, or reference nodes from other subscriptions and local profiles. Choose a relay and a final exit to build a two-hop chain. Add that chain to an existing subscription group, or create a personal group with nodes from multiple sources.
 
-You can also add individual nodes from another subscription, exclude specific members, or define the entire list yourself. Your changes survive subscription updates. If a referenced node disappears, Wayline flags the broken reference instead of silently sending traffic directly.
+## Check subscription health and review changes
 
-## Check where your traffic goes
+Browsing another profile in **Subscriptions** keeps your active profile in use. Check the remaining data, expiration date, and available nodes by region before switching.
 
-- **Trace a connection.** Group connections by app and inspect the matched rule and the actual outbound route reported by Mihomo. Create a routing rule, add an app or destination to an existing rule, or block a destination. Choose an exact domain, a wildcard at any supported level, or the domain and all its subdomains. You can clear the built-in blocklist at any time. An empty list blocks nothing.
-- **Test a service.** Check a site from the overview to see which stage of a request took the most time or where it failed.
-- **Manage DNS independently.** Apply DNS settings to Wayline alone or to the whole Mac. Route queries by domain, use encrypted DNS, manage host mappings, and compare results in the query log and diagnostics. Switching profiles leaves your DNS policy intact.
+![Subscription overview showing data allowance, time remaining, node availability, and regions](docs/screenshots/en/subscriptions.webp)
 
-Use the menu bar to switch profiles and nodes or toggle individual rules. When moving to a new Mac, export your profiles, proxies, and rules together in a ZIP backup with an optional password.
+**Update History** shows what changed and which of your settings are affected. If an update removes a node used by a chain, you can find the reference that needs fixing. Wayline won’t silently send traffic directly when a specified exit becomes unavailable. If a previous version is available, you can preview it before restoring it.
+
+## See where a connection went
+
+In **Connections**, expand an app and select a connection to see the rule it matched and the outbound reported by Mihomo. You can create a rule or block a destination from the same view.
+
+![A Chrome connection traced from the TUN inbound through a matching profile rule to its proxy outbound](docs/screenshots/en/connections.webp)
+
+After changing a rule, click **Verify Routing** in **Routing Rules**, then make a new connection from the original app. Wayline checks the new connection against the rule and marks the result as unknown if there isn’t enough evidence. [How routing verification works](docs/configuration-and-proxies.md#分流验证)
+
+## Everyday use on macOS
+
+- **Menu bar and search.** Switch subscriptions or nodes, toggle rules, and check transfer rates from the menu bar. Press **⌘K** in the main window to find features and resources.
+- **DNS.** Apply DNS settings to Wayline alone or to the whole Mac. Domain-specific policies and host mappings persist across subscription changes.
+- **Backup and restore.** Export subscriptions, proxies, rules, and settings in a ZIP archive with an optional password. Merge or replace data when moving to another Mac.
 
 ## Install and get started
 
@@ -82,15 +88,20 @@ Use the menu bar to switch profiles and nodes or toggle individual rules. When m
 
    </details>
 
-2. Open **Profiles**. Choose **Add Subscription** to paste a subscription URL or press **⌘O** to import a local YAML file. Select the profile and choose **Use This Profile**.
+2. Open **Subscriptions**. Choose **Add Subscription** to paste a subscription URL or press **⌘O** to import a local YAML file. Check that the profile is marked **In use**. To switch, hover over another subscription and click **Use**.
 3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, enter `127.0.0.1` and the HTTP, SOCKS5, or mixed port shown in Wayline’s settings. You can skip helper installation for this setup.
 4. Visit a site in that app and check its route in **Connections**. To include apps that follow macOS proxy settings, install and authorize WaylineHelper, then enable the [system proxy](docs/system-proxy.md).
 
 Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable daily checks. Updates download only when you request them. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
 
+<details>
+<summary>When do I need to authorize the system service again?</summary>
+
 Once the installed helper supports independent core updates, in-app updates and local installs with `--install` retain authorization when only the core changes.
 
 **If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app. In earlier versions, choose **Prepare to update…** under **Application management**.
+
+</details>
 
 ## Scope and privacy
 
