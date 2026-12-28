@@ -39,6 +39,8 @@ public struct SettingItem: Identifiable, Sendable {
 
         .init(.startup, .general, "代理运行", "启动时的代理状态", "启动策略 启动时自动运行代理 自动启动代理 保持停止 仅运行本地代理 恢复上次状态"),
 
+        .init(.confirmQuit, .general, "代理运行", "退出前确认", "退出确认 不再询问 ⌘Q Quit"),
+
         .init(.appearanceDefaults, .appearance, "外观", "恢复外观默认设置", "恢复默认设置 重置外观"),
         .init(.scheme, .appearance, "界面与流量", "外观模式", "跟随系统 浅色 深色 主题"),
         .init(.transparency, .appearance, "界面与流量", "降低透明度"),

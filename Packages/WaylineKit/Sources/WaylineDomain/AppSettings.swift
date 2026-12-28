@@ -63,6 +63,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public struct General: Codable, Equatable, Sendable {
         public var launchAtLogin = false
         public var silentLaunch = false
+        public var confirmQuit = true
         public enum DockIcon: String, Codable, CaseIterable, Sendable {
             case always, whenWindowOpen, never
         }
@@ -88,6 +89,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             launchAtLogin = try fields.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
             silentLaunch = try fields.decodeIfPresent(Bool.self, forKey: .silentLaunch) ?? false
+            confirmQuit = try fields.decodeIfPresent(Bool.self, forKey: .confirmQuit) ?? true
             if fields.contains(.dockIcon) {
                 dockIcon = (try? fields.decode(DockIcon.self, forKey: .dockIcon)) ?? .always
             }

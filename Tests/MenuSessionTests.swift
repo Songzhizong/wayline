@@ -1677,6 +1677,18 @@ private struct MenuSessionTests {
                 model.power.phase == phase && model.capture == mode &&
                     model.settings.activeCapture == (phase == .running ? mode : nil)
             }
+            let warning = session.quitWarning(reason: nil)
+            guard (warning != nil) == (phase != .stopped),
+                  [kAEShutDown, kAERestart, kAEReallyLogOut, kAEQuitAll].allSatisfy({ session.quitWarning(reason: $0) == nil })
+            else { throw Failure("退出提醒未跟随代理状态或阻碍系统退出") }
+            session.dns.simulateIndependent(true)
+            guard let withDNS = session.quitWarning(reason: nil), withDNS != warning else {
+                throw Failure("退出提醒未包含独立 DNS 保护")
+            }
+            model.settings.update { $0.general.confirmQuit = false }
+            guard session.quitWarning(reason: nil) == nil else { throw Failure("关闭退出确认后仍有提醒") }
+            model.settings.update { $0.general.confirmQuit = true }
+            session.dns.simulateIndependent(false)
             if phase == .running && mode == .system {
                 try await waitFor("网速采样未启动") { session.menuStatus.sample != nil }
                 for name in [NSAppearance.Name.aqua, .darkAqua] {

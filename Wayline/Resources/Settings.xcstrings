@@ -1,6 +1,142 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "退出前确认" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm before quitting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出前确认"
+          }
+        }
+      }
+    },
+    "代理服务或独立 DNS 保护运行时，退出 Wayline 前询问。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask before quitting Wayline while the proxy or independent DNS protection is running."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理服务或独立 DNS 保护运行时，退出 Wayline 前询问。"
+          }
+        }
+      }
+    },
+    "退出将停止代理服务和 DNS 保护，可能中断现有连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitting will stop the proxy and DNS protection and may interrupt active connections."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出将停止代理服务和 DNS 保护，可能中断现有连接。"
+          }
+        }
+      }
+    },
+    "退出将停止代理服务，可能中断现有连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitting will stop the proxy and may interrupt active connections."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出将停止代理服务，可能中断现有连接。"
+          }
+        }
+      }
+    },
+    "退出将停止独立 DNS 保护。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitting will stop independent DNS protection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出将停止独立 DNS 保护。"
+          }
+        }
+      }
+    },
+    "确定退出 Wayline 吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Wayline?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定退出 Wayline 吗？"
+          }
+        }
+      }
+    },
+    "只想关闭窗口？请按 ⌘W，Wayline 会继续在后台运行。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press ⌘W to close the window and keep Wayline running in the background."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只想关闭窗口？请按 ⌘W，Wayline 会继续在后台运行。"
+          }
+        }
+      }
+    },
+    "不再询问" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t ask again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再询问"
+          }
+        }
+      }
+    },
     "备份缺少部分服务数据。使用本机数据补齐时，匹配范围可能变化。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1937,7 +2073,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy Startup"
+            "value" : "Proxy Behavior"
           }
         },
         "zh-Hans" : {

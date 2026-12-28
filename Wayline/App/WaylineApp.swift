@@ -141,6 +141,19 @@ final class AppSession {
         }
     }
 
+    func quitWarning(reason: AEEventID?) -> String? {
+        guard overview.settings.settings.general.confirmQuit, installation?.proxyStateBeforeUpdate == nil else { return nil }
+        // The system sends a quit Apple event when ending the login session.
+        if let reason, [kAEQuitAll, kAEShutDown, kAERestart, kAEReallyLogOut, kAELogOut].contains(reason) { return nil }
+        let power = overview.power
+        switch (power.capturing || power.retainingLocal, dns.running) {
+        case (true, true): return String(localized: "退出将停止代理服务和 DNS 保护，可能中断现有连接。", table: "Settings")
+        case (true, false): return String(localized: "退出将停止代理服务，可能中断现有连接。", table: "Settings")
+        case (false, true): return String(localized: "退出将停止独立 DNS 保护。", table: "Settings")
+        case (false, false): return nil
+        }
+    }
+
     func pauseUpdates() { updateTask?.cancel() }
 
     deinit {
@@ -175,30 +188,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard let session else { return .terminateNow }
         if session.installation?.busy == true { return .terminateCancel }
         if session.installation?.removed == true { return .terminateNow }
-        guard session.hasChanges else { return finish(sender, session) }
+        let reason = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.typeCodeValue
+        let warning = session.quitWarning(reason: reason)
+        let changes = session.hasChanges
+        guard changes || warning != nil else { return finish(sender, session) }
         confirming = true
 
         sender.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = String(localized: "退出 Wayline 前要保存更改吗？")
-        let names = session.drafts.changed.map(\.localizedTitle).formatted(.list(type: .and))
-        alert.informativeText = String(localized: "\(names)有未保存的更改。如果不保存，这些更改将会丢失。")
-        alert.addButton(withTitle: String(localized: "保存并退出"))
+        if changes {
+            alert.messageText = String(localized: "退出 Wayline 前要保存更改吗？")
+            let names = session.drafts.changed.map(\.localizedTitle).formatted(.list(type: .and))
+            alert.informativeText = String(localized: "\(names)有未保存的更改。如果不保存，这些更改将会丢失。")
+            alert.addButton(withTitle: String(localized: "保存并退出"))
+        } else {
+            alert.messageText = String(localized: "确定退出 Wayline 吗？", table: "Settings")
+            alert.addButton(withTitle: String(localized: "退出"))
+        }
         alert.addButton(withTitle: String(localized: "取消")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: String(localized: "不保存")).hasDestructiveAction = true
-        switch alert.runModal() {
+        if changes { alert.addButton(withTitle: String(localized: "不保存")).hasDestructiveAction = true }
+        if let warning {
+            let hint = changes ? alert.informativeText : String(localized: "只想关闭窗口？请按 ⌘W，Wayline 会继续在后台运行。", table: "Settings")
+            alert.informativeText = warning + "\n\n" + hint
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = String(localized: "不再询问", table: "Settings")
+        }
+        let response = alert.runModal()
+        let suppress = warning != nil && alert.suppressionButton?.state == .on
+        func proceed() -> NSApplication.TerminateReply {
+            if suppress { session.overview.settings.update { $0.general.confirmQuit = false } }
+            return finish(sender, session)
+        }
+        switch response {
         case .alertFirstButtonReturn:
+            guard changes else { return proceed() }
             Task { @MainActor in
                 let approved = await session.feedback.saveAll(exiting: true)
                 confirming = false
-                if approved, finish(sender, session) == .terminateLater { return }
+                if approved, proceed() == .terminateLater { return }
                 sender.reply(toApplicationShouldTerminate: approved)
             }
             return .terminateLater
         case .alertThirdButtonReturn:
             confirming = false
             session.drafts.discard()
-            return finish(sender, session)
+            return proceed()
         default:
             confirming = false
             return .terminateCancel

@@ -82,6 +82,10 @@ struct GeneralSettingsView: View {
                     if policy == .automatic && startup.store.settings.captureMode == CaptureMode.system.rawValue {
                         InlineCheck(.listeners, link: .ports)
                     }
+                    Divider()
+                    row(String(localized: "退出前确认", table: "Settings"),
+                        String(localized: "代理服务或独立 DNS 保护运行时，退出 Wayline 前询问。", table: "Settings"),
+                        binding(\.confirmQuit)).setting(.confirmQuit)
                 }
                 Text("更改自动保存。静默启动和代理启动策略在下次启动时生效。\(SimulationNotice.network)", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary)

@@ -27,6 +27,17 @@ private struct RepairFixture {
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
+@Test @MainActor func quitConfirmationDefaultsOnAndPersistsOptOut() throws {
+    let legacy = try JSONDecoder().decode(AppSettings.General.self, from: Data("{}".utf8))
+    #expect(legacy.confirmQuit)
+    let disk = try RepairFixture { _ in }
+    defer { disk.remove() }
+    let store = SettingsStore(repository: disk.files)
+    #expect(store.settings.general.confirmQuit)
+    #expect(store.update { $0.general.confirmQuit = false })
+    #expect(!SettingsStore(repository: disk.files).settings.general.confirmQuit)
+}
+
 @Test @MainActor func protectedRepairSurvivesReopen() throws {
     let disk = try RepairFixture {
         $0.tun.mtu = 1
