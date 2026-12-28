@@ -1427,8 +1427,8 @@ private struct MenuSessionTests {
               join.warning(for: change.rule) == nil else { throw Failure("连接范围与服务排除不一致") }
         var unassigned = change.rule
         unassigned.exit = .unassigned
-        guard join.warning(for: unassigned) == String(localized: "尚未指定出口，保存后暂不参与分流。", table: "Connections")
-        else { throw Failure("未指定出口时需说明规则尚未参与分流") }
+        guard join.warning(for: unassigned) == String(localized: "此项跟随默认分流，保存后将继续匹配后续规则。", table: "Connections")
+        else { throw Failure("跟随默认分流时需说明会继续匹配后续规则") }
         let original = try PersonalLibrary().replacingRules([linked])
         let request = RuleConditionRequest(rule: linked, revision: original.ruleSet.revision,
                                            condition: .exclusion(0), draft: PersonalRule())

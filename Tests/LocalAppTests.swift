@@ -112,7 +112,8 @@ private extension MenuSessionTests {
         do {
             try await local.preflight(user.binding(missing), generation: stamp, using: bridge)
             throw Failure("缺失服务的候选通过了预检")
-        } catch ConfigurationComposer.Issue.personal(1) {}
+        } catch ConfigurationComposer.Issue.personal(let failure)
+            where failure.id == row.id && failure.reason == .services(["openai"]) {}
         guard model.personal.value.services.official == user.services.official,
               model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预检失败后有效版本已变化") }
         model.settings.startLocal()
