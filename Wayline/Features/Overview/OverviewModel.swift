@@ -24,6 +24,8 @@ final class OverviewModel {
         let profile: String
         let origin: String
         let route: GlobalRoute
+        enum Scope { case current, all, nodes }
+        var scope: Scope = .current
     }
     var exitRequest: ExitRequest?
     var mode: RoutingMode {
@@ -188,8 +190,8 @@ final class OverviewModel {
         return member.id
     }
 
-    func requestExit(_ route: GlobalRoute) {
-        exitRequest = ExitRequest(profile: route.profile, origin: profile, route: route)
+    func requestExit(_ route: GlobalRoute, scope: ExitRequest.Scope = .current) {
+        exitRequest = ExitRequest(profile: route.profile, origin: profile, route: route, scope: scope)
     }
 
     private func switchGlobal(to key: String) {

@@ -20,7 +20,6 @@ extension OverviewModel {
 
 struct RulesView: View {
     @ViewState private var resource: PersonalSheet?
-    @ViewState private var choosingExit = false
     @Environment(\.wayline) private var theme
     @Bindable var model: OverviewModel
     let showProxies: () -> Void
@@ -129,15 +128,9 @@ struct RulesView: View {
         case .condition, .services:
             Button(String(localized: "编辑规则", table: "Rules")) { reveal(row.id); edit(row) }
         default:
-            Button(String(localized: "更换出口", table: "Rules")) {
+            RuleExitMenu(model: model, rule: row) { next in
                 reveal(row.id)
-                choosingExit = true
-            }
-            .popover(isPresented: $choosingExit) {
-                RuleExitChoices(model: model, selection: row.exit, context: row.name) { next in
-                    choosingExit = false
-                    if next != row.exit { setExit(next, for: row) }
-                }
+                setExit(next, for: row)
             }
         }
     }
@@ -165,7 +158,7 @@ struct RulesView: View {
                 GeometryReader { frame in
                     workspace(matches, active: active, width: frame.size.width)
                 }
-                footer.padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.large)
+                OtherTrafficMenu(model: model).padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.large)
             }
         }
         .font(theme.fonts.body)
@@ -723,56 +716,6 @@ struct RulesView: View {
         save(next)
     }
 
-    private var footer: some View {
-        Menu {
-            Picker("默认代理模式", selection: $model.mode) {
-                ForEach(RoutingMode.allCases, id: \.self) { mode in
-                    Text(mode.localizedTitle).tag(mode).disabled(mode == .rule && model.profile.isEmpty)
-                }
-            }.pickerStyle(.inline)
-            Divider()
-            ConfigurationOptions(title: String(localized: "当前配置"), choices: model.choices, selection: $model.profile,
-                                 reset: "", label: { model.label($0) })
-            if model.mode == .global { GlobalExitMenu(model: model) }
-        } label: {
-            HStack(spacing: theme.metrics.medium) {
-                WaylineSectionIcon.groups
-                Text("其他流量").font(theme.fonts.section).fixedSize()
-                if !personal.paused && !rows.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        Text("未命中分流规则时使用", tableName: "Rules")
-                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
-                    }.layoutPriority(-1)
-                }
-                Spacer(minLength: 0)
-                WaylinePickerLabel(style: .inline) {
-                    if model.mode == .global {
-                        let route = model.global
-                        let label = route.result.memberLabel(personal: model.personal, title: String(localized: "全局 · ", table: "Rules") + route.label)
-                        if label.region == nil {
-                            Image(systemName: route.result.usable ? "square.3.layers.3d" : "exclamationmark.triangle")
-                                .foregroundStyle(route.result.usable ? theme.colors.accent : theme.colors.warning)
-                        }
-                        label.font(theme.fonts.label)
-                    } else {
-                        Image(systemName: "square.3.layers.3d").foregroundStyle(theme.colors.accent)
-                        Text(fallback).font(theme.fonts.label)
-                    }
-                }
-            }.padding(.horizontal, theme.metrics.large).frame(height: theme.metrics.rowHeight)
-                .waylineCardSurface(.compact)
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel(String(localized: "其他流量 · ", table: "Rules") + fallback)
-    }
-
-    private var fallback: String {
-        switch model.rulePlan.tail {
-        case .configuration: String(localized: "规则 · ", table: "Rules") + model.label(model.profile)
-        case .global: String(localized: "全局 · ", table: "Rules") + model.global.label
-        case .direct: String(localized: "直连")
-        }
-    }
-
     private func replace(_ row: PersonalRule, old: PersonalRule, selectAfterSave: Bool = true) {
         guard rows.rule(id: old.id) == personal.value.services.resolving(old) else { return }
         if row.enabled && model.outlet(row.exit).invalid { notify(String(localized: "请先修复失效出口。", table: "Rules"), .error); return }
@@ -796,6 +739,130 @@ struct RulesView: View {
                 error = nil
                 if let id { reveal(id) }
             } catch { self.error = sourceMessage(error) }
+        }
+    }
+}
+
+private struct OtherTrafficMenu: View {
+    @Environment(\.wayline) private var theme
+    @Bindable var model: OverviewModel
+    @ViewState private var showHelp = false
+
+    private var rules: String { String(localized: "按配置规则分流", table: "Rules") }
+    private var follow: String { String(localized: "统一走默认代理", table: "Rules") }
+    private var direct: String { String(localized: "全部直连", table: "Rules") }
+    private var custom: String { String(localized: "指定其他出口", table: "Rules") }
+
+    var body: some View {
+        let route = model.global
+        let label = summary(route)
+        HStack(spacing: theme.metrics.small) {
+            WaylineSectionIcon.groups
+            Text("其他流量").font(theme.fonts.section).fixedSize()
+            Button { showHelp.toggle() } label: {
+                Image(systemName: "questionmark.circle")
+            }
+            .buttonStyle(.waylineIcon)
+            .accessibilityLabel(String(localized: "其他流量帮助", table: "Rules"))
+            .help(String(localized: "其他流量帮助", table: "Rules"))
+            .popover(isPresented: $showHelp) { helpContent }
+            Menu {
+                option(String(localized: "按配置规则分流（推荐）", table: "Rules"), selected: model.mode == .rule) {
+                    model.mode = .rule
+                }.disabled(model.profile.isEmpty)
+                option(follow, selected: model.mode == .global && route.pin == nil) {
+                    choose(nil, route)
+                }.disabled(!route.resolve(route.automatic).usable)
+                option(direct, selected: model.mode == .direct) { model.mode = .direct }
+                Divider()
+                Menu(custom) { outlets(route) }
+                Divider()
+                Menu("当前配置") {
+                    ConfigurationOptions(title: String(localized: "当前配置"), choices: model.choices,
+                                         selection: $model.profile, reset: "", label: model.label)
+                }
+            } label: {
+                WaylinePickerLabel(style: .inline) {
+                    Spacer(minLength: 0)
+                    if model.mode == .global && !route.result.usable {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(theme.colors.warning)
+                    }
+                    label.font(theme.fonts.label)
+                }
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .accessibilityLabel(String(localized: "其他流量 · ", table: "Rules") + label.title)
+            .help(label.title)
+        }
+        .padding(.horizontal, theme.metrics.large).frame(height: theme.metrics.rowHeight)
+        .waylineCardSurface(.compact)
+    }
+
+    private func summary(_ route: GlobalRoute) -> MemberLabel {
+        switch model.mode {
+        case .rule: MemberLabel(rules + " · " + model.label(model.profile))
+        case .direct: MemberLabel(direct)
+        case .global:
+            route.result.memberLabel(personal: model.personal,
+                title: (route.pin == nil ? follow : custom) + " · " + route.label)
+        }
+    }
+
+    private func option(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { selected }, set: { if $0 { action() } }))
+    }
+
+    private func choose(_ id: String?, _ route: GlobalRoute) {
+        if !model.chooseExit(id, for: route.profile, from: route.profile) {
+            model.settings.errorMessage = String(localized: "配置或出口已变化，请重新打开选择器。", table: "Proxies")
+        }
+    }
+
+    @ViewBuilder private func outlets(_ route: GlobalRoute) -> some View {
+        let chains = Set(model.personal.value.chains.map { PersonalLibrary.key($0.id) })
+        choices(String(localized: "当前配置策略组", table: "Proxies"), route.groups, route)
+        Button(String(localized: "代理节点…", table: "Rules")) { model.requestExit(route, scope: .nodes) }
+            .disabled(route.sources.allSatisfy { $0.nodes.isEmpty })
+        Section(String(localized: "我的代理")) {
+            choices(String(localized: "代理服务器"), route.personal.filter { $0.node != nil && !chains.contains($0.id) }, route)
+            choices(String(localized: "代理链"), route.personal.filter { chains.contains($0.id) }, route)
+            choices(String(localized: "个人策略组"), route.personal.filter { $0.node == nil }, route)
+        }
+        Divider()
+        Button(String(localized: "搜索全部出口…", table: "Rules")) { model.requestExit(route, scope: .all) }
+    }
+
+    private func choices(_ title: String, _ entries: [ProxyMember], _ route: GlobalRoute) -> some View {
+        Menu(title) {
+            ForEach(entries) { entry in
+                Toggle(isOn: Binding(get: { model.mode == .global && route.pin == entry.id },
+                                     set: { if $0 { choose(entry.id, route) } })) {
+                    MemberIdentity(entry, personal: model.personal).label().menuItem
+                }.disabled(!route.resolve(entry.id).usable)
+            }
+        }.disabled(entries.isEmpty)
+    }
+
+    private var helpContent: some View {
+        WaylineHelpPopover(title: String(localized: "未命中分流规则时，流量怎么走？", table: "Rules"), width: 480) {
+            Grid(alignment: .leading, horizontalSpacing: theme.metrics.large, verticalSpacing: theme.metrics.medium) {
+                explanation(rules, String(localized: "由当前配置决定哪些走代理、哪些直连。", table: "Rules"))
+                Divider()
+                explanation(follow, String(localized: "都走当前配置的默认代理，跟随默认组的节点选择。", table: "Rules"))
+                Divider()
+                explanation(direct, String(localized: "都不经过代理。", table: "Rules"))
+                Divider()
+                explanation(custom, String(localized: "都走指定的节点、策略组、代理服务器或代理链。", table: "Rules"))
+            }
+            Text("已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。", tableName: "Rules")
+                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+        }
+    }
+
+    private func explanation(_ title: String, _ detail: String) -> some View {
+        GridRow {
+            Text(title).fontWeight(.medium).fixedSize()
+            Text(detail).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

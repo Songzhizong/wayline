@@ -339,3 +339,40 @@ proxies:
     }
     #expect(try combine(others: [source], library: active, mode: .direct).personal.first?.id == rule.id)
 }
+
+@Test func ruleExitsFollowDefaultIndependentlyOfGlobalPinAndBindGroupToSource() throws {
+    let yaml = nodes + """
+
+    proxy-groups:
+      - {name: Main, type: select, proxies: [US, JP]}
+      - {name: Other, type: select, proxies: [JP, US]}
+    rules: ['MATCH,Main']
+    """
+    let doc = try compilationDocument(yaml)
+    let source = ConfigurationCatalog(doc, label: "A")
+    let other = try compilationDocument(yaml)
+    var first = PersonalRule()
+    first.name = "Example"
+    first.addresses = ["one.example.org"]
+    first.exit = .defaultProxy
+    var second = first.copy()
+    second.addresses = ["two.example.org"]
+    second.exit = .configurationGroup(source: doc.id, name: "Other")
+    var skip = first.copy()
+    skip.exit = .unassigned
+    let library = try PersonalLibrary().replacingRules([skip, first, second])
+    let data = try JSONEncoder().encode(RoutingRuleDocument(library.ruleSet, id: UUID()))
+    let restored = try JSONDecoder().decode(RoutingRuleDocument.self, from: data)
+    #expect(restored.set.rules.map(\.exit) == library.rules.map(\.exit))
+    for mode in RoutingMode.allCases {
+        let plan = try combine(doc, library: library, mode: mode, pin: source.nodes[1].id)
+        #expect(plan.personal.map(\.id) == [first.id, second.id])
+        #expect(plan.personal.first?.target == source.defaultOutlet)
+        #expect(plan.personal.last?.target != source.defaultOutlet)
+        #expect(plan.personal.allSatisfy { plan.members[$0.target] != nil })
+    }
+    let missing = ConfigurationComposer.Issue.personal(.init(id: second.id, name: second.name, reason: .missingExit))
+    #expect(throws: missing) { try combine(other, others: [source], library: library, mode: .direct) }
+    #expect(throws: ConfigurationComposer.Issue.self) { try combine(library: library, mode: .direct) }
+    #expect(try combine(library: library, mode: .direct, paused: true).personal.isEmpty)
+}

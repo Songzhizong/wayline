@@ -10,6 +10,13 @@ struct RuleSheet: Identifiable {
     var ranges: [RuleAddressRange] = []
     var editingPorts = false
     var parent: PersonalRule?
+
+    @MainActor func initialRule(in model: OverviewModel) -> PersonalRule {
+        guard rule.exit == nil, parent == nil, model.global.ruleTarget(.defaultProxy) != nil else { return rule }
+        var initial = rule
+        initial.exit = .defaultProxy
+        return initial
+    }
 }
 
 struct PersonalRuleEditor: View {
@@ -38,7 +45,7 @@ struct PersonalRuleEditor: View {
         self.model = model
         self.request = request
         self.completed = completed
-        _draft = State(initialValue: request.rule)
+        _draft = State(initialValue: request.initialRule(in: model))
         _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.rule)))
         if request.fromConnection {
             _includeApp = State(initialValue: !request.rule.applications.isEmpty)
@@ -275,7 +282,7 @@ struct PersonalRuleEditor: View {
 
     private var exitField: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
-            Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
+            HStack { Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle); RuleExitHelp() }
             RuleOutletCard(model: model, rule: draft, compact: true, owner: request.parent,
                            showOwner: request.parent.map { _ in { viewingGroup = true } }) { draft.exit = $0 }
                 .popover(isPresented: $viewingGroup) {

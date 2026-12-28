@@ -52,6 +52,7 @@ extension SettingsArchive {
             if case .node(let id, let name) = hop { try check(id, name) }
         }
         for rule in personal.rules {
+            if case .configurationGroup(let id, _) = rule.exit, !ids.contains(id) { throw SourceIssue.stale }
             if case .node(let id, let name) = rule.exit { try check(id, name) }
         }
         for group in personal.groups {

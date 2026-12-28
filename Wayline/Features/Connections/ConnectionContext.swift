@@ -33,6 +33,10 @@ extension OverviewModel {
 
     private func resolveConnection(_ target: PersonalRule.Exit) -> Connection.Exit {
         switch target {
+        case .defaultProxy, .configurationGroup:
+            let route = global
+            guard let token = route.ruleTarget(target), case .available(let member) = route.resolve(token) else { return .unknown }
+            return connectionExit(member, group: token.hasPrefix("group:") ? String(token.dropFirst(6)) : nil)
         case .direct: return .direct
         case .reject: return .reject
         default: break

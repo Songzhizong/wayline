@@ -144,6 +144,7 @@ final class PersonalModel {
             guard let self else { return nil }
             guard !busy, document != nil, failure == nil else { return String(localized: "请先完成个人代理的读取或保存，再删除配置。", table: "Proxies") }
             guard !value.rules.contains(where: {
+                if case .configurationGroup(let source, _) = $0.exit { return source == id }
                 if case .node(let source, _) = $0.exit { return source == id }
                 return false
             }) else { return String(localized: "分流规则仍在引用此配置，请先更换出口或删除相关规则。", table: "Proxies") }

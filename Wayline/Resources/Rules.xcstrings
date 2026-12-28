@@ -1259,23 +1259,6 @@
         }
       }
     },
-    "未指定出口" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No outbound assigned"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未指定出口"
-          }
-        }
-      }
-    },
     "1 个地址匹配" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1367,7 +1350,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Block connections"
+            "value" : "Reject Connection"
           }
         },
         "zh-Hans" : {
@@ -2007,23 +1990,6 @@
         }
       }
     },
-    "全局 · " : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Global · "
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全局 · "
-          }
-        }
-      }
-    },
     "其他流量 · " : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2466,22 +2432,6 @@
         }
       }
     },
-    "我的代理与内置出口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My proxies and built-in outbounds"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我的代理与内置出口"
-          }
-        }
-      }
-    },
     "拖动排序，或按 ⌥↑ / ⌥↓" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2546,23 +2496,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拦截名单可以清空，但不能删除。"
-          }
-        }
-      }
-    },
-    "搜索出口" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search for outbound"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索出口"
           }
         }
       }
@@ -2635,23 +2568,6 @@
         }
       }
     },
-    "暂无独立节点" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There is no independent node "
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无独立节点"
-          }
-        }
-      }
-    },
     "更多规则操作" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2682,23 +2598,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更换出口"
-          }
-        }
-      }
-    },
-    "更换出口 · " : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replace the outlet · "
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更换出口 · "
           }
         }
       }
@@ -2754,23 +2653,6 @@
         }
       }
     },
-    "未命中分流规则时使用" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used when no routing rule matches"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未命中分流规则时使用"
-          }
-        }
-      }
-    },
     "条件不能只含分隔符。如需匹配任意值，请清空整栏。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2784,23 +2666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "条件不能只含分隔符。如需匹配任意值，请清空整栏。"
-          }
-        }
-      }
-    },
-    "来源不可用，请切换到其他来源。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The source is not available. Please switch to another source."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "来源不可用，请切换到其他来源。"
           }
         }
       }
@@ -2869,23 +2734,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在读取分流规则…"
-          }
-        }
-      }
-    },
-    "正在读取出口…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading the output…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在读取出口…"
           }
         }
       }
@@ -3638,23 +3486,6 @@
         }
       }
     },
-    "规则 · " : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rules · "
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则 · "
-          }
-        }
-      }
-    },
     "规则字段不完整。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3736,23 +3567,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请先修复失效出口或停用规则。"
-          }
-        }
-      }
-    },
-    "请先修复此配置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please fix this configuration first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先修复此配置。"
           }
         }
       }
@@ -5096,6 +4910,482 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "· 1 条规则"
+          }
+        }
+      }
+    },
+    "按配置规则分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Configuration Rules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按配置规则分流"
+          }
+        }
+      }
+    },
+    "统一走默认代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Default Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统一走默认代理"
+          }
+        }
+      }
+    },
+    "全部直连" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect Directly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部直连"
+          }
+        }
+      }
+    },
+    "指定其他出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Another Exit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定其他出口"
+          }
+        }
+      }
+    },
+    "其他流量帮助" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other Traffic Help"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他流量帮助"
+          }
+        }
+      }
+    },
+    "按配置规则分流（推荐）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Configuration Rules (Recommended)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按配置规则分流（推荐）"
+          }
+        }
+      }
+    },
+    "代理节点…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy Nodes…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理节点…"
+          }
+        }
+      }
+    },
+    "搜索全部出口…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search All Exits…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索全部出口…"
+          }
+        }
+      }
+    },
+    "搜索代理节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search proxy nodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索代理节点"
+          }
+        }
+      }
+    },
+    "未命中分流规则时，流量怎么走？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where does unmatched traffic go?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命中分流规则时，流量怎么走？"
+          }
+        }
+      }
+    },
+    "由当前配置决定哪些走代理、哪些直连。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The current configuration decides which connections use a proxy or go directly."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由当前配置决定哪些走代理、哪些直连。"
+          }
+        }
+      }
+    },
+    "都走当前配置的默认代理，跟随默认组的节点选择。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the current configuration’s default proxy and follow the selection in its default group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都走当前配置的默认代理，跟随默认组的节点选择。"
+          }
+        }
+      }
+    },
+    "都不经过代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect without a proxy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都不经过代理。"
+          }
+        }
+      }
+    },
+    "都走指定的节点、策略组、代理服务器或代理链。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the node, group, proxy server or chain you select."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都走指定的节点、策略组、代理服务器或代理链。"
+          }
+        }
+      }
+    },
+    "已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matching traffic still follows its routing rule. When rules are paused, this setting applies to all traffic handled by Wayline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。"
+          }
+        }
+      }
+    },
+    "跟随默认分流" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Default Routing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随默认分流"
+          }
+        }
+      }
+    },
+    "继续匹配后续规则" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue to the next rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续匹配后续规则"
+          }
+        }
+      }
+    },
+    "使用默认代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Default Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用默认代理"
+          }
+        }
+      }
+    },
+    "流量出口帮助" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traffic Exit Help"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流量出口帮助"
+          }
+        }
+      }
+    },
+    "跟随默认分流：跳过此项，继续匹配后续规则。都未命中时使用「其他流量」。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Default Routing skips this entry and checks later rules. If none match, Other Traffic applies."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随默认分流：跳过此项，继续匹配后续规则。都未命中时使用「其他流量」。"
+          }
+        }
+      }
+    },
+    "使用默认代理：命中后使用当前配置的默认代理，随配置和节点选择变化。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Default Proxy follows the active profile’s default proxy and its node selection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用默认代理：命中后使用当前配置的默认代理，随配置和节点选择变化。"
+          }
+        }
+      }
+    },
+    "直连会绕过代理，拒绝连接会阻断流量。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct bypasses the proxy. Reject blocks the connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直连会绕过代理，拒绝连接会阻断流量。"
+          }
+        }
+      }
+    },
+    "选择节点会固定到该节点。策略组跟随组内选择，配置策略组仅在原配置下可用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A node stays fixed. A group follows its selection. A profile group requires its original profile to be active."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择节点会固定到该节点。策略组跟随组内选择，配置策略组仅在原配置下可用。"
+          }
+        }
+      }
+    },
+    "代理节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy Nodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理节点"
+          }
+        }
+      }
+    },
+    "指定代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Specific Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定代理"
+          }
+        }
+      }
+    },
+    "全部来源" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Sources"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部来源"
+          }
+        }
+      }
+    },
+    "选择流量出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Traffic Exit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择流量出口"
+          }
+        }
+      }
+    },
+    "全部类型" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Types"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部类型"
           }
         }
       }

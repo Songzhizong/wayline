@@ -162,7 +162,7 @@ package struct RoutingRuleDocument: Codable, Sendable {
     }
 
     private struct Outbound: Codable {
-        enum Kind: String, Codable { case direct, reject, unassigned, personal, sourceNode }
+        enum Kind: String, Codable { case defaultProxy, configurationGroup, direct, reject, unassigned, personal, sourceNode }
         let type: Kind
         var id: UUID?
         var sourceID: UUID?
@@ -178,6 +178,8 @@ package struct RoutingRuleDocument: Codable, Sendable {
 
         init(_ exit: PersonalRule.Exit) {
             switch exit {
+            case .defaultProxy: type = .defaultProxy
+            case .configurationGroup(let source, let value): type = .configurationGroup; sourceID = source; name = value
             case .direct: type = .direct
             case .reject: type = .reject
             case .unassigned: type = .unassigned
@@ -188,6 +190,8 @@ package struct RoutingRuleDocument: Codable, Sendable {
 
         func exit() throws -> PersonalRule.Exit {
             switch (type, id, sourceID, name) {
+            case (.defaultProxy, nil, nil, nil): .defaultProxy
+            case (.configurationGroup, nil, let source?, let name?): .configurationGroup(source: source, name: name)
             case (.direct, nil, nil, nil): .direct
             case (.reject, nil, nil, nil): .reject
             case (.unassigned, nil, nil, nil): .unassigned

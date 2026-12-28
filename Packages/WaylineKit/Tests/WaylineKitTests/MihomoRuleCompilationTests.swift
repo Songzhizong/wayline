@@ -354,3 +354,29 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     #expect(rows.lastIndex(where: { $0.contains("IN-TYPE,TUN") })! < rows.firstIndex(where: { $0.contains("example.invalid") })!)
     #expect(tree["sniffer"]?["skip-src-address"]?.array(of: String.self) == ["127.0.0.0/8", "::1/128"])
 }
+
+@Test func ruleProxyTargetsSurviveDirectFallbackInMihomo() throws {
+    let doc = try compilationDocument("""
+    proxies: [{name: Work, type: http, server: proxy.example.org, port: 8080}]
+    proxy-groups: [{name: Office, type: select, proxies: [Work]}]
+    rules: ['MATCH,Work']
+    """)
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.transport = .tcp
+    rule.addresses = ["login.example.org"]
+    rule.exit = .defaultProxy
+    var specific = rule.copy()
+    specific.addresses = ["api.example.org"]
+    specific.exit = .configurationGroup(source: doc.id, name: "Office")
+    let library = try PersonalLibrary().replacingRules([rule, specific])
+    let input = try compilationInput(doc, library: library, mode: .direct)
+    let output = try MihomoCompiler.compile(input)
+    let yaml = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    let rows = try #require(yaml["rules"]?.array(of: String.self))
+    let source = ConfigurationCatalog(doc, label: "A")
+    let group = try #require(source.preview(in: [source], personal: nil).groups.first)
+    let expected = try [rule.expression(target: output.names.resolve(source.nodes[0].id)),
+                        specific.expression(target: output.names.resolve("group:" + group.id)), "MATCH,DIRECT"]
+    #expect(rows == expected)
+}

@@ -127,3 +127,32 @@ private func ruleGroup(_ members: [PersonalRule]) -> PersonalRule {
     #expect(changed.map(\.0) == [.ruleExit])
     #expect(changed.first?.1 == group.id)
 }
+
+@Test @MainActor func ruleProxyExitsRestoreWithProfile() throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let data = root.appending(path: "Data")
+    let sources = SubscriptionFiles(data: data, subscriptions: root.appending(path: "Subscriptions"))
+    var feed = Subscription(name: "示例订阅 A", host: "example.org")
+    try sources.register(feed.id, url: URL(string: "https://example.org/feed")!)
+    let version = UUID()
+    let yaml = """
+    proxies: [{name: Work, type: http, server: proxy.example.org, port: 8080}]
+    proxy-groups: [{name: Office, type: select, proxies: [Work]}]
+    rules: ['MATCH,Office']
+    """
+    try sources.writeCache(Data(yaml.utf8), for: feed.id, version: version)
+    feed.cacheID = version
+    try sources.save([feed])
+    var group = ruleGroup([addressRule("login.example.org")])
+    group.exit = .configurationGroup(source: feed.id, name: "Office")
+    var rule = addressRule("api.example.org")
+    rule.exit = .defaultProxy
+    let library = try PersonalLibrary().replacingRules([group, rule])
+    _ = try PersonalFiles(directory: data).save(library, expected: nil)
+    let snapshot = try MaintenanceFiles(root: root).dataBackup(settings: nil, state: nil, login: nil, includeSources: true)
+    let archive = try SettingsArchive.readBackup(snapshot.backup(password: nil))
+    let target = root.appending(path: "restore")
+    _ = try MaintenanceFiles(root: target).restore(archive, store: SettingsStore(repository: SettingsFiles(directory: target)))
+    #expect(try PersonalFiles(directory: target.appending(path: "Data")).load().0.rules == [group, rule])
+}

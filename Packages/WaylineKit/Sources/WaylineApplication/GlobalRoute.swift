@@ -71,6 +71,19 @@ public struct GlobalRoute: Sendable {
         return value.node == nil ? .missing : .available(value)
     }
 
+    /// Rule targets are independent of the global pin. Keep the group token for Mihomo.
+    public func ruleTarget(_ exit: PersonalRule.Exit) -> String? {
+        guard let active = sources.first(where: { $0.key == profile }) else { return nil }
+        let token: String?
+        switch exit {
+        case .defaultProxy: token = automatic
+        case .configurationGroup(let source, let name) where source == active.id:
+            token = groups.first { $0.name.utf8.elementsEqual(name.utf8) }?.id
+        default: return nil
+        }
+        return resolve(token).usable ? token : nil
+    }
+
     public var result: Result { resolve(target) }
 
     public var label: String {

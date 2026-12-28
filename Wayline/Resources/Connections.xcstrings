@@ -1,23 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "尚未指定出口，保存后暂不参与分流。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No outbound is assigned. This rule will stay inactive after saving."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未指定出口，保存后暂不参与分流。"
-          }
-        }
-      }
-    },
     "请输入包含当前目标 IP 的有效网段。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2471,6 +2454,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏内部连接"
+          }
+        }
+      }
+    },
+    "此项跟随默认分流，保存后将继续匹配后续规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This entry follows default routing. Later rules will still be checked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此项跟随默认分流，保存后将继续匹配后续规则。"
           }
         }
       }

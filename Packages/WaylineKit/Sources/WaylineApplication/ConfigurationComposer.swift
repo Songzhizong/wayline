@@ -406,6 +406,8 @@ public enum ConfigurationComposer {
         for rule in plan.personal {
             let target: String?
             switch rule.exit {
+            case .defaultProxy?, .configurationGroup?:
+                target = rule.exit.flatMap(route.ruleTarget)
             case .direct: target = ProxyMember.direct.id
             case .reject: target = ProxyMember.reject.id
             case .personal(let id):

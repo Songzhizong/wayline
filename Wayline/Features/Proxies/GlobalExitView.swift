@@ -62,25 +62,29 @@ struct GlobalExitDialog: View {
                     cancel: { dismiss() }, primary: String(localized: "使用"), submit: apply) {
             WaylinePicker(title: String(localized: "节点来源", table: "Proxies"), selection: $source,
                           choices: [("", String(localized: "全部配置"))] + route.sources.map { ($0.key, $0.label) }, showsTitle: true)
-            WaylineSearchField(title: String(localized: "搜索策略组、节点或个人代理", table: "Proxies"), query: $search)
+            WaylineSearchField(title: request.scope == .nodes ? String(localized: "搜索代理节点", table: "Rules")
+                               : String(localized: "搜索策略组、节点或个人代理", table: "Proxies"), query: $search)
             WaylineScrollView(parentInset: theme.metrics.section) {
                 LazyVStack(alignment: .leading, spacing: 5) {
-                    section(String(localized: "当前配置策略组", table: "Proxies"), route.groups)
-                    section(String(localized: "我的代理"), route.personal)
+                    if request.scope != .nodes {
+                        section(String(localized: "当前配置策略组", table: "Proxies"), route.groups)
+                        section(String(localized: "我的代理"), route.personal)
+                    }
                     ForEach(route.sources) { item in
                         if source.isEmpty || source == item.key {
                             section(item.label, item.nodes.map(ProxyMember.node))
                         }
                     }
-                    if !search.isEmpty && !hasMatches {
+                    if !hasMatches && !search.isEmpty {
                         Text("没有匹配的出口").foregroundStyle(.secondary)
-                    } else if route.groups.isEmpty && route.personal.isEmpty && route.sources.allSatisfy({ $0.nodes.isEmpty }) {
+                    } else if search.isEmpty && !hasMatches {
                         Text("请先添加代理服务器或配置节点。", tableName: "Proxies").foregroundStyle(.secondary)
                     }
                 }
             }.frame(height: 245)
         }
         .onAppear {
+            guard request.scope == .current else { return }
             if let pin = route.pin, let item = route.sources.first(where: { pin.hasPrefix($0.key + ":") }) {
                 source = item.key
             } else if route.sources.contains(where: { $0.key == request.profile && !$0.nodes.isEmpty }) {
@@ -102,9 +106,10 @@ struct GlobalExitDialog: View {
     }
 
     private var hasMatches: Bool {
-        (route.groups + route.personal).contains { $0.name.localizedCaseInsensitiveContains(search) } ||
+        func matches(_ name: String) -> Bool { search.isEmpty || name.localizedCaseInsensitiveContains(search) }
+        return (request.scope != .nodes && (route.groups + route.personal).contains { matches($0.name) }) ||
             route.sources.contains { item in
-                (source.isEmpty || source == item.key) && item.nodes.contains { $0.name.localizedCaseInsensitiveContains(search) }
+                (source.isEmpty || source == item.key) && item.nodes.contains { matches($0.name) }
             }
     }
 

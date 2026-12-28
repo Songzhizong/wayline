@@ -11,12 +11,13 @@ struct RuleGroupEditor: View {
     @ViewState private var group: PersonalRule
     @ViewState private var error: String?
     @ViewState private var saving = false
+    @ViewState private var choseExit = false
 
     init(model: OverviewModel, request: RuleSheet, completed: @escaping (UUID) -> Void) {
         self.model = model
         self.request = request
         self.completed = completed
-        _group = State(initialValue: request.rule)
+        _group = State(initialValue: request.initialRule(in: model))
     }
 
     var body: some View {
@@ -33,7 +34,7 @@ struct RuleGroupEditor: View {
                             do {
                                 var next = group
                                 next.name = preset.title
-                                next.exit = next.exit ?? .unassigned
+                                if !choseExit { next.exit = .unassigned }
                                 next.members = []
                                 try next.appendServices(preset.services.map(\.id), from: model.personal.value.services)
                                 group = next
@@ -49,8 +50,11 @@ struct RuleGroupEditor: View {
                 WaylineTextField(title: String(localized: "名称"), text: $group.name, prompt: String(localized: "规则组名称", table: "Rules"))
             }
             VStack(alignment: .leading, spacing: theme.metrics.small) {
-                Text("组出口", tableName: "Rules").font(theme.fonts.section)
-                RuleOutletCard(model: model, rule: group, compact: true) { group.exit = $0 }
+                HStack { Text("组出口", tableName: "Rules").font(theme.fonts.section); RuleExitHelp() }
+                RuleOutletCard(model: model, rule: group, compact: true) {
+                    choseExit = true
+                    group.exit = $0
+                }
                 Text("组内所有规则共用此出口。", tableName: "Rules").foregroundStyle(theme.colors.muted)
             }
         }
@@ -118,7 +122,7 @@ struct RuleGroupDetail<Actions: View>: View {
                         .accessibilityLabel(String(localized: "更多规则操作", table: "Rules"))
                 }
                 theme.listDivider
-                Text("组出口", tableName: "Rules").font(theme.fonts.section)
+                HStack { Text("组出口", tableName: "Rules").font(theme.fonts.section); RuleExitHelp() }
                 RuleOutletCard(model: model, rule: group, search: search, choose: choose)
                 Text("组内所有规则共用此出口。", tableName: "Rules").font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 if let failure = model.ruleFailure(for: group) {

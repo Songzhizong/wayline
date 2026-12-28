@@ -3,6 +3,7 @@ import Network
 
 public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     public enum Exit: Hashable, Codable, Sendable {
+        case defaultProxy, configurationGroup(source: UUID, name: String)
         case direct, reject, unassigned, personal(UUID), node(source: UUID, name: String)
     }
     public enum Transport: String, Codable, CaseIterable, Sendable {
@@ -145,8 +146,12 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !SourcePrivacy.sensitive(name), !name.contains(where: \.isNewline) else { return String(localized: "请填写不含敏感信息的规则名称。", table: "Rules") }
         guard let exit else { return String(localized: "请选择出口。", table: "Rules") }
-        if case .node(_, let name) = exit, !GroupSettings.validName(name) || SourcePrivacy.sensitive(name) {
-            return String(localized: "请重新选择配置节点。", table: "Rules")
+        switch exit {
+        case .configurationGroup(_, let name), .node(_, let name):
+            if !GroupSettings.validName(name) || SourcePrivacy.sensitive(name) {
+                return String(localized: "请重新选择配置节点。", table: "Rules")
+            }
+        default: break
         }
         if let groupedRules {
             guard id != Self.blocklistID, !hasServices, excludedAddresses == nil, applications.isEmpty, addresses.isEmpty, ports.isEmpty, transport == .any,
