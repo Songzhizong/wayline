@@ -25,17 +25,6 @@ struct DNSQueryTable: NSViewRepresentable {
         }
     }
 
-    private final class Row: NSTableRowView {
-        var accent = NSColor.controlAccentColor
-        override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
-        override func drawSelection(in dirtyRect: NSRect) {
-            accent.withAlphaComponent(0.15).setFill()
-            bounds.fill()
-            accent.setFill()
-            NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
-        }
-    }
-
     private final class Cell: NSTableCellView {
         let label = NSTextField(labelWithString: "")
 
@@ -102,11 +91,7 @@ struct DNSQueryTable: NSViewRepresentable {
         func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let id = NSUserInterfaceItemIdentifier("Query")
-            let view = tableView.makeView(withIdentifier: id, owner: self) as? Row ?? Row()
-            view.identifier = id
-            view.accent = NSColor(model.theme.colors.accent)
-            return view
+            WaylineTableRowView.make(in: tableView, theme: model.theme)
         }
 
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
@@ -146,7 +131,6 @@ struct DNSQueryTable: NSViewRepresentable {
         table.backgroundColor = .clear
         table.intercellSpacing = .zero
         table.rowHeight = theme.metrics.list.compact + 4
-        table.gridStyleMask = .solidHorizontalGridLineMask
         table.allowsEmptySelection = false
         table.allowsColumnReordering = false
         table.allowsColumnResizing = false
@@ -208,7 +192,6 @@ struct DNSQueryTable: NSViewRepresentable {
         defer { coordinator.updating = false }
         coordinator.model = self
         sizeColumns(table)
-        table.gridColor = NSColor(rows.isEmpty ? .clear : theme.colors.line.opacity(0.55))
         let changed = old.rows.first?.id != rows.first?.id || old.rows.count != rows.count
         let reset = jump != old.jump
         // Queries arrive in completion order but expire by start time. An expiry
@@ -227,6 +210,7 @@ struct DNSQueryTable: NSViewRepresentable {
                     table.insertRows(at: IndexSet(integersIn: 0..<(index - rows.startIndex)), withAnimation: [])
                 }
                 table.endUpdates()
+                WaylineTableRowView.refresh(table)
             } else {
                 table.reloadData()
             }

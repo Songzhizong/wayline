@@ -23,6 +23,7 @@ struct SubscriptionNodeList: View {
     @ViewState private var types = [String]()
     @ViewState private var loaded: Key?
     @FocusState private var searching: Bool
+    @FocusState private var listFocused: Bool
 
     private struct Key: Equatable {
         let version: UUID
@@ -138,7 +139,24 @@ struct SubscriptionNodeList: View {
             SubscriptionFilterChoices(choices: types, selected: $criteria.types) { $0 }
             if filtered { Divider(); Button(String(localized: "清除筛选")) { clear() } }
         }
-        Toggle(String(localized: "按地区分组", table: "Subscriptions"), isOn: $grouped).toggleStyle(.button)
+        Toggle(isOn: $grouped) {
+            Label {
+                Text("按地区分组", tableName: "Subscriptions")
+            } icon: {
+                Image(systemName: grouped ? "checkmark" : "list.bullet")
+                    .frame(width: 16)
+                    .foregroundStyle(grouped ? theme.colors.accent : theme.colors.ink)
+            }
+        }
+        .toggleStyle(.button)
+        .buttonStyle(.waylineSecondary)
+        .overlay {
+            if grouped {
+                RoundedRectangle(cornerRadius: theme.metrics.buttonRadius)
+                    .fill(theme.colors.accent.opacity(0.12))
+                    .allowsHitTesting(false)
+            }
+        }
         if !running {
             let title = selected ? String(localized: "检测所选 \(targets.count)", table: "Subscriptions") :
                 filtered ? String(localized: "检测筛选结果 \(targets.count)", table: "Subscriptions") :
@@ -204,6 +222,16 @@ struct SubscriptionNodeList: View {
         open(row, order)
     }
 
+    @ViewBuilder private func rowMenu(_ ids: Set<Int>, in rows: [Entry]) -> some View {
+        if ids.count == 1, let entry = rows.first(where: { ids.contains($0.id) }) {
+            Button(String(localized: "查看详情")) { show(entry.row, in: rows) }
+        }
+        let targets = rows.compactMap { ids.contains($0.id) ? $0.node : nil }
+        Button(String(localized: "检测所选 \(targets.count)", table: "Subscriptions")) {
+            model.checkSubscriptionNodes(targets) { notify($0, .error) }
+        }.disabled(targets.isEmpty || model.nodes.measuring)
+    }
+
     private func table(_ rows: [Entry], wide: Bool) -> some View {
         let groups = Dictionary(grouping: rows) { grouped ? $0.region.regionLabel : "" }
         return List(selection: $selected) {
@@ -221,25 +249,30 @@ struct SubscriptionNodeList: View {
                             WaylineCountBadge(members.count)
                             Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).waylineScrollContent(parentInset: 16).selectionDisabled()
+                    }.buttonStyle(.plain).waylineScrollContent().selectionDisabled().listRowSeparator(.hidden)
                 }
                 if !folded.contains(name) {
-                    ForEach(members) { entry in
-                        row(entry, wide).waylineScrollContent(parentInset: 16).tag(entry.id)
+                    ForEach(Array(members.enumerated()), id: \.element.id) { index, entry in
+                        let chosen = selected.contains(entry.id)
+                        row(entry, wide)
+                            .modifier(WaylineRowSelection(
+                                stripedRowIndex: index, selected: chosen,
+                                joinsAbove: chosen && index > 0 && selected.contains(members[index - 1].id),
+                                joinsBelow: chosen && index + 1 < members.count && selected.contains(members[index + 1].id),
+                                focused: listFocused
+                            ) {
+                                let ids = selected.contains(entry.id) ? selected : [entry.id]
+                                return NSHostingMenu(rootView: rowMenu(ids, in: rows))
+                            })
+                            .tag(entry.id)
                     }
                 }
             }
         }
+        .focused($listFocused)
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .padding(.horizontal, -16)
         .contextMenu(forSelectionType: Int.self) { ids in
-            if ids.count == 1, let entry = rows.first(where: { ids.contains($0.id) }) {
-                Button("查看详情") { show(entry.row, in: rows) }
-            }
-            let targets = rows.compactMap { ids.contains($0.id) ? $0.node : nil }
-            Button(String(localized: "检测所选 \(targets.count)", table: "Subscriptions")) {
-                model.checkSubscriptionNodes(targets) { notify($0, .error) }
-            }.disabled(targets.isEmpty || model.nodes.measuring)
+            rowMenu(ids, in: rows)
         } primaryAction: { ids in
             if ids.count == 1, let first = rows.first(where: { ids.contains($0.id) }) { show(first.row, in: rows) }
         }

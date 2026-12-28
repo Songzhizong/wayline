@@ -141,10 +141,10 @@ struct NodesView: View {
             WaylineScrollView {
                 LazyVGrid(columns: [list ? GridItem(.flexible()) :
                     GridItem(.adaptive(minimum: 218), spacing: theme.metrics.small)], spacing: list ? 0 : theme.metrics.small) {
-                    ForEach(members) { member in
+                    ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
                         MemberCell(identity: MemberIdentity(member, personal: model.personal),
                                    added: group.addedIDs.contains(member.id), showSource: group.duplicateNames.contains(member.name),
-                                   list: list, separator: member.id != members.last?.id, selected: member.id == selected,
+                                   list: list, index: index, selected: member.id == selected,
                                    manual: group.mode == .select, nodes: model.nodes,
                                    speed: speed,
                                    choose: { model.select(member, in: group, using: snapshot) },

@@ -42,7 +42,7 @@ struct WaylinePickerButtonStyle: ButtonStyle {
         configuration.label
             .background {
                 if style != .inline {
-                    shape.fill(theme.materials.dialogField).strokeBorder(theme.materials.dialogBorder)
+                    shape.fill(theme.materials.control).strokeBorder(theme.materials.controlBorder)
                 }
             }
             .overlay {
@@ -52,6 +52,7 @@ struct WaylinePickerButtonStyle: ButtonStyle {
             .overlay {
                 if focused && enabled {
                     shape.stroke(accent).allowsHitTesting(false)
+                    shape.inset(by: -1.5).stroke(accent.opacity(0.32), lineWidth: 3).allowsHitTesting(false)
                 }
             }
             .opacity(enabled ? 1 : theme.increasedContrast ? 0.65 : 0.48)

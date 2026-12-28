@@ -80,7 +80,7 @@ struct WaylineButtonStyle: ButtonStyle {
             if prominent {
                 shape.fill(kind == .danger ? c.error : c.action)
             } else if kind == .secondary {
-                shape.fill(theme.materials.dialogField).strokeBorder(theme.materials.dialogBorder)
+                shape.fill(theme.materials.control).strokeBorder(theme.materials.controlBorder)
             } else if kind == .ghost {
                 let opacity = !active ? 0.0 : pressed ? 0.14 : 0.08
                 shape.fill(highlight.opacity(opacity))
@@ -94,7 +94,8 @@ struct WaylineButtonStyle: ButtonStyle {
                     .allowsHitTesting(false)
             }
             if focused && enabled {
-                shape.inset(by: -1.5).stroke(c.accent, lineWidth: theme.increasedContrast ? 2 : 1).allowsHitTesting(false)
+                shape.stroke(c.accent, lineWidth: theme.increasedContrast ? 2 : 1).allowsHitTesting(false)
+                shape.inset(by: -1.5).stroke(c.accent.opacity(0.32), lineWidth: 3).allowsHitTesting(false)
             }
             if busy {
                 ProgressView().controlSize(.small).tint(foreground)

@@ -37,7 +37,7 @@ struct MemberCell<Actions: View>: View {
     let added: Bool
     let showSource: Bool
     let list: Bool
-    let separator: Bool
+    let index: Int
     let selected: Bool
     let manual: Bool
     let nodes: NodesViewModel
@@ -95,7 +95,9 @@ struct MemberCell<Actions: View>: View {
         // Keep one grid item regardless of the presentation and selection state.
         ZStack {
             if list {
-                memberControl.waylineListRow(selected: selected, separator: separator, radius: theme.metrics.iconRadius)
+                memberControl.waylineListRow(radius: WaylineRowSelection.radius, interactive: !selected)
+                    .background(WaylineRowFill(index: index, selected: selected))
+                    .overlay(WaylineRowMenu(accent: theme.colors.accent) { NSHostingMenu(rootView: actions()) })
             } else {
                 memberControl.waylineCardSurface(.compact, selected: selected)
                     .overlay(alignment: .topTrailing) {

@@ -20,9 +20,7 @@ struct LogTable: NSViewRepresentable {
         weak var owner: Coordinator?
         override func menu(for event: NSEvent) -> NSMenu? {
             let index = row(at: convert(event.locationInWindow, from: nil))
-            guard let model = owner?.model, model.rows.indices.contains(index) else { return nil }
-            let id = model.rows[index].id
-            return model.menu(model.selection.contains(id) ? model.selection : [id])
+            return owner?.menu(at: index)
         }
 
         @objc func copy(_ sender: Any?) {
@@ -34,6 +32,7 @@ struct LogTable: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var model: LogTable
         var updating = false
+        var stripePhase = 0
         init(_ model: LogTable) { self.model = model }
         // The inspector changes the clip height after SwiftUI's update pass.
         @objc func viewportChanged(_ notification: Notification) {
@@ -46,7 +45,22 @@ struct LogTable: NSViewRepresentable {
             }
         }
 
+        func menu(at index: Int) -> NSMenu? {
+            guard model.rows.indices.contains(index) else { return nil }
+            let id = model.rows[index].id
+            return model.menu(model.selection.contains(id) ? model.selection : [id])
+        }
+
         func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let view = WaylineTableRowView.make(in: tableView, theme: model.theme, phase: stripePhase)
+            view.installMenu { [weak self, weak view, weak tableView] in
+                guard let self, let view, let tableView else { return nil }
+                return menu(at: tableView.row(for: view))
+            }
+            return view
+        }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard model.rows.indices.contains(row) else { return nil }
@@ -64,6 +78,7 @@ struct LogTable: NSViewRepresentable {
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !updating, let table = notification.object as? NSTableView else { return }
             let ids = Set(table.selectedRowIndexes.compactMap { model.rows.indices.contains($0) ? model.rows[$0].id : nil })
+            WaylineTableRowView.refresh(table, phase: stripePhase)
             if !ids.isEmpty { model.following = false }
             model.selection = ids
         }
@@ -101,17 +116,18 @@ struct LogTable: NSViewRepresentable {
         guard let table = scroll.documentView as? Table else { return }
         let coordinator = context.coordinator
         let old = coordinator.model
-        let changed = old.version != version || old.wrap != wrap || table.numberOfRows != rows.count
+        let changed = old.theme !== theme || old.version != version || old.wrap != wrap || table.numberOfRows != rows.count
         coordinator.updating = true
         defer { coordinator.updating = false }
         coordinator.model = self
         if changed {
             // A live delta can evict a prefix and append a suffix. Only the last
             // surviving group can gain repeats. A filter or page change replaces all.
-            if old.replacement == replacement, old.wrap == wrap,
+            if old.theme === theme, old.replacement == replacement, old.wrap == wrap,
                let first = rows.first, let drop = old.rows.firstIndex(where: { $0.id == first.id }),
                old.rows.count - drop <= rows.count {
                 let kept = old.rows.count - drop
+                coordinator.stripePhase = (coordinator.stripePhase + drop) % 2
                 table.beginUpdates()
                 if drop > 0 { table.removeRows(at: IndexSet(integersIn: 0..<drop), withAnimation: []) }
                 if kept < rows.count {
@@ -122,6 +138,7 @@ struct LogTable: NSViewRepresentable {
                     table.reloadData(forRowIndexes: IndexSet(integer: kept - 1), columnIndexes: IndexSet(integer: 0))
                 }
             } else {
+                coordinator.stripePhase = 0
                 table.usesAutomaticRowHeights = wrap
                 table.reloadData()
             }
@@ -136,6 +153,7 @@ struct LogTable: NSViewRepresentable {
             }
             if indexes != table.selectedRowIndexes { table.selectRowIndexes(indexes, byExtendingSelection: false) }
         }
+        if changed || old.selection != selection { WaylineTableRowView.refresh(table, phase: coordinator.stripePhase) }
         if old.focusRequest != focusRequest { table.window?.makeFirstResponder(table) }
         if following && (changed || old.scrollRequest != scrollRequest), !rows.isEmpty {
             table.scrollRowToVisible(rows.count - 1)

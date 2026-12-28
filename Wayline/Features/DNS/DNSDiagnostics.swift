@@ -72,12 +72,10 @@ struct DNSDiagnostics: View {
                     Spacer()
                     Button { dismiss() } label: { Text("关闭").frame(minWidth: 56) }
                         .keyboardShortcut(.cancelAction)
-                        .background(controlBackground)
                     Button(action: newRule) {
                         Label(String(localized: "创建分域规则", table: "DNS"), systemImage: "plus")
                             .foregroundStyle(theme.colors.accent)
                     }
-                    .background(controlBackground)
                     .disabled(model.readOnly || testing || local || !DNSSettings.domain(name) || !name.contains("."))
                 }
                 .buttonStyle(.waylineSecondary).controlSize(.large)
@@ -92,10 +90,6 @@ struct DNSDiagnostics: View {
         .onAppear { model.refresh() }
     }
 
-    private var controlBackground: some View {
-        RoundedRectangle(cornerRadius: theme.metrics.buttonRadius).fill(theme.materials.dialogField)
-    }
-
     private var query: some View {
         HStack(spacing: theme.metrics.medium) {
             WaylineField(symbol: "globe", focused: editingDomain) {
@@ -105,7 +99,7 @@ struct DNSDiagnostics: View {
             }
             WaylinePicker(title: String(localized: "类型"), selection: $kind,
                           choices: [("A", "A · IPv4"), ("AAAA", "AAAA · IPv6")])
-                .frame(width: 152).background(controlBackground)
+                .frame(width: 152)
             Button(action: run) {
                 Label(rows.isEmpty ? String(localized: "开始诊断", table: "DNS") : String(localized: "重新诊断", table: "DNS"),
                       systemImage: "arrow.clockwise").frame(minWidth: 100)

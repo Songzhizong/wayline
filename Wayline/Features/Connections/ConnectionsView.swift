@@ -50,14 +50,10 @@ struct ConnectionsView: View {
                     if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else {
                         ConnectionTable(rows: rows, grouped: grouped, detailed: detailed, history: history, layout: tableLayout,
-                                        split: wide && inspector && current != nil, selection: $selection, order: $order, expanded: $expanded)
+                                        split: wide && inspector && current != nil, selection: $selection, order: $order, expanded: $expanded,
+                                        rowMenu: { ids in NSHostingMenu(rootView: connectionMenu(ids, rows: rows)) })
                             .contextMenu(forSelectionType: String.self) { ids in
-                                let targets = rows.filter { ids.contains($0.id) || ids.contains($0.groupID) }
-                                if ids.count == 1, let row = targets.first, ids.contains(row.groupID) {
-                                    groupMenu(row, rows: targets)
-                                } else {
-                                    menu(targets)
-                                }
+                                connectionMenu(ids, rows: rows)
                             } primaryAction: { ids in
                                 guard ids.count == 1, let id = ids.first else { return }
                                 selection = ids
@@ -304,6 +300,15 @@ struct ConnectionsView: View {
 
     private var overviewButton: some View {
         Button(String(localized: "前往概览", table: "Connections")) { navigate(.overview) }.buttonStyle(.waylineSecondary).controlSize(.regular)
+    }
+
+    @ViewBuilder private func connectionMenu(_ ids: Set<String>, rows: [ConnectionRow]) -> some View {
+        let targets = rows.filter { ids.contains($0.id) || ids.contains($0.groupID) }
+        if ids.count == 1, let row = targets.first, ids.contains(row.groupID) {
+            groupMenu(row, rows: targets)
+        } else {
+            menu(targets)
+        }
     }
 
     @ViewBuilder private func groupMenu(_ row: ConnectionRow, rows: [ConnectionRow]) -> some View {

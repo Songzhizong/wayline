@@ -143,11 +143,10 @@ struct ConnectionTable: View {
     @Binding var expanded: Set<String>
     private typealias Row = ConnectionRow
 
-    // The native table changes the selection background as keyboard focus moves.
-    // Inherit its text color for selected cells in both active and inactive windows.
-    @ViewBuilder private func tinted<Cell: View>(_ row: Row, _ color: Color, @ViewBuilder cell: () -> Cell) -> some View {
-        if selection.contains(row.id) { cell() }
-        else { cell().foregroundStyle(color) }
+    var rowMenu: ((Set<String>) -> NSMenu)?
+
+    private func tinted<Cell: View>(_ color: Color, @ViewBuilder cell: () -> Cell) -> some View {
+        cell().foregroundStyle(color)
     }
 
     private var trafficTitle: String {
@@ -155,8 +154,8 @@ struct ConnectionTable: View {
         return history ? String(localized: "流量", table: "Connections") : String(localized: "速率", table: "Connections")
     }
 
-    private func caption(_ row: Row, _ text: String) -> some View {
-        tinted(row, theme.colors.muted) {
+    private func caption(_ text: String) -> some View {
+        tinted(theme.colors.muted) {
             Text(verbatim: text).font(theme.fonts.caption).truncationMode(.middle)
         }
     }
@@ -172,18 +171,18 @@ struct ConnectionTable: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         name
-                        caption(row, count)
+                        caption(count)
                     }
                     HStack(spacing: 5) {
                         name
-                        caption(row, String(children.count)).fixedSize().accessibilityLabel(count)
+                        caption(String(children.count)).fixedSize().accessibilityLabel(count)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: row.app).fontWeight(.medium).truncationMode(.middle)
                     if detailed, let name = row.item.process.name, !name.isEmpty, name != row.app {
-                        caption(row, name)
+                        caption(name)
                     }
                 }
             }
@@ -191,14 +190,19 @@ struct ConnectionTable: View {
         // AppKit adds 4 pt above and below the cell in the inset table.
         .frame(minHeight: detailed && grouped && !group ? 42 : nil)
         .help(row.item.process.path ?? row.app)
-        .background { ConnectionTableAnchor(layout: layout) }
+        .background {
+            ConnectionTableAnchor(layout: layout)
+            WaylineRowSelection.SelectionAnchor(accent: theme.colors.accent, joinsAbove: false, joinsBelow: false,
+                menu: rowMenu.map { make in { make(selection.contains(row.id) ? selection : [row.id]) } },
+                nativeBackground: theme)
+        }
     }
 
     @ViewBuilder private func target(_ row: Row) -> some View {
         if row.children == nil {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.item.target).truncationMode(.middle)
-                if detailed { caption(row, row.item.inbound + " · " + row.item.transport) }
+                if detailed { caption(row.item.inbound + " · " + row.item.transport) }
             }.help(row.item.target)
         }
     }
@@ -213,7 +217,7 @@ struct ConnectionTable: View {
             let item = row.item
             let personal = item.origin == .personal
             VStack(alignment: .leading, spacing: 2) {
-                tinted(row, personal ? theme.colors.indigo : theme.colors.ink) {
+                tinted(personal ? theme.colors.indigo : theme.colors.ink) {
                     HStack(spacing: 4) {
                         if personal { Image(systemName: "person").accessibilityHidden(true) }
                         Text(verbatim: detailed ? item.ruleTitle : item.rule).truncationMode(.middle)
@@ -221,7 +225,7 @@ struct ConnectionTable: View {
                 }
                 if detailed {
                     let detail = item.ruleValue ?? item.origin.localizedTitle
-                    if detail != item.ruleTitle { caption(row, detail) }
+                    if detail != item.ruleTitle { caption(detail) }
                 }
             }.help([item.origin.localizedTitle, item.rule, item.ruleValue].compactMap { $0 }.joined(separator: " · "))
         }
@@ -239,7 +243,7 @@ struct ConnectionTable: View {
                     Text(summary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(parts.first ?? "")
-                        if parts.count > 1 { caption(row, parts.dropFirst().joined(separator: " · ")) }
+                        if parts.count > 1 { caption(parts.dropFirst().joined(separator: " · ")) }
                     }
                 }.help(summary)
             }
@@ -251,14 +255,14 @@ struct ConnectionTable: View {
                 ?? (item.origin == .personal ? String(localized: "指定出口", table: "Connections") : nil)
             HStack(spacing: 5) {
                 if detailed {
-                    WaylineStatusDot(exit.result.routeTone, size: .compact, selected: selection.contains(row.id))
+                    WaylineStatusDot(exit.result.routeTone, size: .compact)
                         .accessibilityHidden(true)
                 }
                 if detailed && exit.result != .proxy {
                     Text(exit.result.localizedTitle)
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
-                        let member = tinted(row, exit.result.color(theme)) {
+                        let member = tinted(exit.result.color(theme)) {
                             MemberLabel(label, region: exit.region)
                         }
                         if detailed {
@@ -269,7 +273,7 @@ struct ConnectionTable: View {
                                 }
                                 member
                             }
-                            if let subtitle, subtitle != label { caption(row, subtitle) }
+                            if let subtitle, subtitle != label { caption(subtitle) }
                         } else {
                             member
                         }
@@ -286,11 +290,11 @@ struct ConnectionTable: View {
             let up = row.uploadValue
             let upload = history ? Row.bytes(up) : Row.rate(up)
             VStack(alignment: .trailing, spacing: 2) {
-                tinted(row, down == 0 ? theme.colors.muted : theme.colors.accent) { Text("↓ " + download) }
-                tinted(row, up == 0 ? theme.colors.muted : theme.colors.success) { Text("↑ " + upload) }
+                tinted(down == 0 ? theme.colors.muted : theme.colors.accent) { Text("↓ " + download) }
+                tinted(up == 0 ? theme.colors.muted : theme.colors.success) { Text("↑ " + upload) }
             }.waylineNumberColumn()
         } else {
-            tinted(row, down == 0 ? theme.colors.muted : theme.colors.ink) { Text(download) }.waylineNumberColumn()
+            tinted(down == 0 ? theme.colors.muted : theme.colors.ink) { Text(download) }.waylineNumberColumn()
         }
     }
 
@@ -317,7 +321,7 @@ struct ConnectionTable: View {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(row.duration)
                         if detailed {
-                            caption(row, row.item.started.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
+                            caption(row.item.started.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
                         }
                     }.waylineNumberColumn()
                 }
@@ -348,7 +352,7 @@ struct ConnectionTable: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .tableStyle(.inset(alternatesRowBackgrounds: false))
+        .tableStyle(.inset(alternatesRowBackgrounds: true))
         // The native disclosure button uses the table's minimum row height, including cell padding.
         .environment(\.defaultMinListRowHeight, detailed ? (grouped ? 44 : 50) : 30)
         .font(theme.fonts.compactBody.monospacedDigit()).lineLimit(1)
@@ -358,7 +362,7 @@ struct ConnectionTable: View {
     private var extra: some TableColumnContent<Row, KeyPathComparator<Row>> {
         TableColumn("上传", value: \.uploadValue) { row in
             let up = row.uploadValue
-            tinted(row, up == 0 ? theme.colors.muted : theme.colors.ink) {
+            tinted(up == 0 ? theme.colors.muted : theme.colors.ink) {
                 Text(history ? Row.bytes(up) : Row.rate(up))
             }.waylineNumberColumn()
         }.customizationID("up").defaultVisibility(.hidden)
@@ -380,8 +384,7 @@ struct ConnectionTable: View {
         TableColumn(String(localized: "出站接口", table: "Connections")) { if $0.children == nil { Text($0.item.interface ?? String(localized: "未知")) } }.customizationID("interface").defaultVisibility(.hidden)
         TableColumn("状态", value: \.item.status) { row in
             if row.children == nil {
-                if selection.contains(row.id) { Text(row.item.status) }
-                else { WaylineStatusBadge(row.item.statusBadge, style: .text) }
+                WaylineStatusBadge(row.item.statusBadge, style: .text)
             }
         }.customizationID("status").defaultVisibility(.hidden)
     }

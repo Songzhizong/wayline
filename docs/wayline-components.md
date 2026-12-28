@@ -48,7 +48,7 @@
 
 - 功能页面可以直接使用 DesignSystem，也可以组合 SharedUI。SharedUI 可使用 DesignSystem，不引用 Features 的页面类型、整页模型或 AppSession。依赖整页模型的组件留在所属功能。
 - 新的 DesignSystem 组件只依赖展示值、系统框架和通用 UI 能力，不导入 Wayline 业务模块，不从环境绕道取得业务服务。主题与系统环境可以读取，外观设置到主题的转换留在应用边界。
-- 例如[用量条](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)知道订阅已用量、总量和单位，属于业务展示。进度条样式只关心进度和颜色。只有进度条外观需要跨场景复用时才提取样式。
+- 例如[用量圆环](../Wayline/Features/Subscriptions/SubscriptionSummary.swift)知道订阅已用量、总量和单位，属于业务展示。进度条样式只关心进度和颜色。只有进度条外观需要跨场景复用时才提取样式。
 - 这些目录共用一个应用 target，边界靠接口和代码审查维护。已有 [HeaderFields](../Wayline/DesignSystem/Dialogs/HeaderFields.swift) 等实现仍带领域依赖。修改时避免扩大依赖，按本次需求分离相关职责，无需先迁移存量代码。
 
 ## 如何设计接口
@@ -126,6 +126,7 @@ WaylineCard(height: .fill) {
 | --- | --- | --- |
 | 主题、材质、滚动 | [WaylineTheme](../Wayline/DesignSystem/WaylineTheme.swift)、[WaylineMaterials](../Wayline/DesignSystem/WaylineMaterials.swift)、[WaylineScrollView](../Wayline/DesignSystem/WaylineScrollView.swift) | 系统列表、表格和文本编辑器保留自己的滚动视口 |
 | 按钮 | [WaylineButtonStyle](../Wayline/DesignSystem/Controls/WaylineButtonStyle.swift) | 原生 Button 配合公共样式，按场景指定 controlSize。用 waylineLoading 表达不可重复提交的忙碌状态。见[按钮验收](wayline-ui.md#按钮) |
+| 数据表格斑马纹与圆角选区 | [WaylineRowSelection](../Wayline/DesignSystem/Containers/WaylineRowSelection.swift) | 订阅内容和服务选线的 List 传入组内显示序号 `stripedRowIndex` 和相邻选中状态，行标识使用稳定 ID。代理成员使用 `WaylineRowFill` 和 `WaylineRowMenu`。连接在原生 Table 行挂载 `SelectionAnchor`，日志和 DNS 查询复用 `WaylineTableRowView`。共用颜色、圆角和菜单描边，页面保留原有选择与业务操作 |
 | 列表、行与更多菜单 | [WaylineListStyle](../Wayline/DesignSystem/Containers/WaylineListStyle.swift) | `waylineListContainer` 只提供外观，`waylineListRow` 管理密度和反馈，按钮使用 `.waylineRow`，更多菜单使用 WaylineRowActions。系统选项列表用 `waylineNativeList`。选择和排序由调用方持有 |
 | 表头、列 | [WaylineTable](../Wayline/DesignSystem/Containers/WaylineTable.swift) | WaylineTableHeader、WaylineTableColumn、`waylineColumn` 和 `waylineNumberColumn` 共享列布局。保留原生 Table、NSTableView 的视口与交互。见[列表与表格](wayline-ui.md#列表与表格) |
 | 状态标签 | [WaylineStatusBadge](../Wayline/DesignSystem/Feedback/WaylineStatusBadge.swift) | 运行、检测、操作结果，按信息密度选胶囊、行内或纯文字。见[状态标签与徽章](wayline-ui.md#状态标签与徽章) |

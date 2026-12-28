@@ -121,7 +121,7 @@ struct WaylineSegments<Value: Hashable, Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: theme.metrics.iconRadius)
         return ZStack(alignment: .topLeading) {
             track(in: size, selection: shape.path(in: rect))
-            shape.fill(subdued ? Color.clear : theme.materials.dialogField).strokeBorder(theme.materials.controlBorder)
+            shape.strokeBorder(theme.materials.controlBorder)
                 .frame(width: rect.width, height: rect.height)
                 .offset(x: rect.minX)
             labels(position: position)

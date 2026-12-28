@@ -70,6 +70,7 @@ struct SubscriptionResourceList: View {
     @ViewState private var loaded: Request?
     @ViewState private var types = [String]()
     @FocusState private var searching: Bool
+    @FocusState private var listFocused: Bool
 
     private struct Request: Equatable {
         let version: UUID
@@ -187,16 +188,23 @@ struct SubscriptionResourceList: View {
         }
     }
 
+    private func rowMenu(_ id: Int) -> some View {
+        Button(String(localized: "查看详情")) { open(id, order) }
+    }
+
     private func table(wide: Bool) -> some View {
         let ids = rules ? Array(order.dropFirst(page * size).prefix(size)) : order
         return ScrollViewReader { proxy in
-            List(ids, id: \.self, selection: $selected) { id in
+            List(Array(ids.enumerated()), id: \.element, selection: $selected) { index, id in
                 columns(rows[id], wide: wide).frame(minHeight: 28).contentShape(Rectangle())
-                    .waylineScrollContent(parentInset: 16).tag(id)
+                    .modifier(WaylineRowSelection(stripedRowIndex: index, selected: selected == id, focused: listFocused) {
+                        NSHostingMenu(rootView: rowMenu(id))
+                    }).tag(id)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).padding(.horizontal, -16)
+            .focused($listFocused)
+            .listStyle(.plain).scrollContentBackground(.hidden)
             .contextMenu(forSelectionType: Int.self) { ids in
-                if let row = ids.first { Button("查看详情") { open(row, order) } }
+                if let row = ids.first { rowMenu(row) }
             } primaryAction: { ids in
                 if let row = ids.first { open(row, order) }
             }

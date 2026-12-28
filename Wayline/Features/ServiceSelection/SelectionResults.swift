@@ -51,6 +51,7 @@ struct SelectionResults: View {
     @Bindable var run: SelectionSession
     let narrow: Bool
     let short: Bool
+    @FocusState private var listFocused: Bool
     @ViewState private var column = 5
     @ViewState private var descending = false
 
@@ -136,6 +137,7 @@ struct SelectionResults: View {
                     .background(matches == 0 ? theme.colors.warning.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
             }
             let refs = run.rows.filter { $0.choice.reference && !$0.id.isEmpty }
+            let displayed = refs + sorted
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     heading(0).frame(maxWidth: .infinity, alignment: .leading)
@@ -150,15 +152,27 @@ struct SelectionResults: View {
                 List(selection: Binding(get: { run.selection.subtracting([""]) }, set: { keys in
                     if !keys.isEmpty || !run.selection.contains("") { run.selection = keys }
                 })) {
-                    ForEach(refs + sorted) { row in
+                    ForEach(Array(displayed.enumerated()), id: \.element.id) { index, row in
+                        let selected = run.selection.contains(row.id)
                         resultRow(row)
+                            .modifier(WaylineRowSelection(
+                                stripedRowIndex: index, selected: selected,
+                                joinsAbove: selected && index > 0 && run.selection.contains(displayed[index - 1].id),
+                                joinsBelow: selected && index + 1 < displayed.count && run.selection.contains(displayed[index + 1].id),
+                                focused: listFocused
+                            ))
                             .tag(row.id)
-                            .listRowBackground(row.choice.reference ? theme.colors.accent.opacity(0.08) : Color.clear)
                     }
                 }
                 // Switch between queue order and ranked rows outside the active
                 // NSTableView update. Selection stays in the session by resource ID.
                 .id(run.running)
+                .focused($listFocused)
+                .contextMenu(forSelectionType: String.self) { _ in EmptyView() } primaryAction: { ids in
+                    guard ids.count == 1, let row = displayed.first(where: { ids.contains($0.id) }) else { return }
+                    run.selection = ids
+                    run.detail = row.choice
+                }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .onKeyPress(.return) {
                     guard let choice = run.chosen?.choice else { return .ignored }
@@ -228,7 +242,7 @@ struct SelectionResults: View {
         let executing = row.state == .testing || row.state == .preparing
         return HStack(spacing: 6) {
             if row.choice.reference {
-                Image(systemName: "arrow.triangle.branch")
+                Image(systemName: "arrow.triangle.branch").foregroundStyle(theme.colors.accent)
                 let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
                 layout {
                     Text(row.choice.name).fontWeight(.medium)
@@ -256,7 +270,7 @@ struct SelectionResults: View {
                 .frame(width: narrow ? 115 : 145, alignment: .leading)
         }.lineLimit(1).monospacedDigit().font(theme.fonts.compactBody)
             .frame(minHeight: narrow ? 40 : 32).contentShape(Rectangle())
-            .help(row.reason ?? row.status).onTapGesture(count: 2) { run.selection = [row.id]; run.detail = row.choice }
+            .help(row.reason ?? row.status)
     }
 }
 
@@ -305,7 +319,7 @@ struct SelectionActions: View {
                         }
                     }
                 } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary).help("更多操作")
+                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon).accessibilityLabel("更多操作").help("更多操作")
                 if let item, run.canSwitchOrigin(to: item) {
                     Button(selectionText("切换此策略组…")) { run.switching = item }.buttonStyle(.waylinePrimary)
                 } else if let item, let adoption = run.adoption(item) {
