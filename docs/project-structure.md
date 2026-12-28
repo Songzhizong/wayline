@@ -15,6 +15,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Platform | macOS 登录项服务、只读网络服务及网卡列表、GitHub 发布版本查询，由 AppEnvironment 注入 |
 | Wayline/Navigation | 主窗口、侧边栏、窗口级选择状态 |
 | Wayline/Features/MenuBar | 原生 NSStatusItem 和 NSMenu，使用矢量模板图标，与主窗口共享 AppSession |
+| [Wayline/Features/ServiceSelection](../Wayline/Features/ServiceSelection/) | 概览、代理、订阅与规则编辑器共用的选线工作区。SelectionSession 管理内存批次、复测与失效，SelectionAdoption 复用规则草稿、手选和验证入口 |
 | Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览中排随窗口宽度重排，订阅与配置卡片按来源数量显示详情或列表 |
 | Wayline/Features/Connections | 原生连接表格、筛选与分流详情。OverviewModel 共享 ConnectionStore，正式运行从 RuntimeSession 发布连接快照，预览注入 WaylineMock 的 MockConnections，模拟记录仅存于内存 |
 | Wayline/Features/Logs | 会话日志、筛选工具栏和底部详情。AppSession 接收本地事件，正式会话接入内核状态事件和经过凭据过滤的 Mihomo 日志，预览注入模拟连接，WaylineApplication 的 LogJournal 维护有界缓冲和筛选分组，ApplicationLog、LogChanges 和 LogRecord 定义事件、变更分类和历史游标。LogDisk 合并写入并串行调度，WaylinePersistence 的 ApplicationLogs 实现匿名化、轮换和分页回读 |

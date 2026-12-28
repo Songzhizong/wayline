@@ -376,9 +376,19 @@ struct MihomoController: Sendable {
         let timeout, generation: Int
         let follow: Bool
         var exitLookup = false
+        var reference: Bool?
         var adapters: String?
     }
     struct Report: Decodable {
+        struct Hop: Decodable {
+            let code: Int
+            let chain: [String]?
+            let rule, payload: String
+            enum CodingKeys: String, CodingKey {
+                case code = "Code", chain = "Chain", rule = "Rule", payload = "Payload"
+            }
+        }
+        let hops: [Hop]?
         let body: Data?
         let code, milliseconds: Int
         let relayMS, exitMS: Int?
@@ -386,12 +396,18 @@ struct MihomoController: Sendable {
         let exit, rule, payload, failure: String
         let chain: [String]?
         enum CodingKeys: String, CodingKey {
-            case samples = "Samples"
+            case samples = "Samples", hops = "Hops"
             case body = "Body", relayMS = "RelayMS", exitMS = "ExitMS"
             case code = "Code", milliseconds = "Milliseconds", exit = "Exit", rule = "Rule"
             case payload = "Payload", failure = "Failure", chain = "Chain"
         }
     }
+    func compare(_ check: Check) async throws -> Report {
+        let data = try await request("/wayline/compare", method: "POST", body: JSONEncoder().encode(check),
+                                     timeout: check.timeout * 1000 + 3000)
+        return try JSONDecoder().decode(Report.self, from: data)
+    }
+
     func check(_ check: Check, measurement: Bool = false) async throws -> Report {
         let data = try await request(measurement ? "/wayline/probe" : "/wayline/check", method: "POST", body: JSONEncoder().encode(check),
                                      timeout: check.timeout * 1000 + 1500)
@@ -444,7 +460,7 @@ struct MihomoController: Sendable {
     private func request(_ path: String, method: String = "GET", body: Data = Data(),
                          timeout: Int = 3000) async throws -> Data {
         try Task.checkCancellation()
-        let transfer = Transfer()
+        let transfer = Transfer(drain: path == "/wayline/compare")
         let result: (Int, Data) = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 let queue: OperationQueue
@@ -452,7 +468,7 @@ struct MihomoController: Sendable {
                 else if path == "/wayline/tun/dns/probe" { queue = Self.dnsProbeQueue }
                 else if method == "POST" { queue = Self.serviceQueue }
                 else { queue = Self.queue }
-                queue.addOperation {
+                transfer.enqueue(on: queue) {
                     guard !transfer.cancelled else { continuation.resume(returning: (0, Data())); return }
                     let status = body.withUnsafeBytes { bytes in
                         wayline_http(pid, socketPath, "http://localhost" + path, method, bytes.baseAddress,
@@ -464,9 +480,9 @@ struct MihomoController: Sendable {
                             guard n <= (32 << 20) - transfer.data.count else { return 0 }
                             transfer.data.append(UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self), count: n)
                             return n
-                        }, { context in
+                        }, { context, socket in
                             guard let context else { return 1 }
-                            return Unmanaged<Transfer>.fromOpaque(context).takeUnretainedValue().cancelled ? 1 : 0
+                            return Unmanaged<Transfer>.fromOpaque(context).takeUnretainedValue().abort(socket) ? 1 : 0
                         })
                     }
                     continuation.resume(returning: (status, transfer.data))
@@ -485,12 +501,54 @@ struct MihomoController: Sendable {
     }
 }
 
-// One worker exclusively owns the response buffer. Cancellation is the only
-// shared mutation, synchronized with the libcurl progress callback.
+// A queued operation and cancellation compete for one continuation. Once
+// started, only the curl worker can finish it or access the response data.
 private final class Transfer: @unchecked Sendable {
     var data = Data()
     private let lock = NSLock()
     private var stopped = false
+    private var queued: (@Sendable () -> Void)?
+    private let drain: Bool
+    private var upload: Int32 = -1
+
+    init(drain: Bool) { self.drain = drain }
+    deinit { if upload >= 0 { close(upload) } }
+
     var cancelled: Bool { lock.withLock { stopped } }
-    func cancel() { lock.withLock { stopped = true } }
+
+    func enqueue(on queue: OperationQueue, _ work: @escaping @Sendable () -> Void) {
+        let cancelled = lock.withLock {
+            if !stopped { queued = work }
+            return stopped
+        }
+        if cancelled { work() }
+        else { queue.addOperation { self.take()?() } }
+    }
+
+    private func take() -> (@Sendable () -> Void)? {
+        lock.withLock {
+            defer { queued = nil }
+            return queued
+        }
+    }
+
+    // After upload, a half-close cancels Go's request context while curl
+    // still waits for the handler to release its tunnel, path and slot.
+    func abort(_ socket: Int32) -> Bool {
+        lock.withLock {
+            if drain && socket >= 0 {
+                upload = fcntl(socket, F_DUPFD_CLOEXEC, 0)
+                if stopped && upload >= 0 { shutdown(upload, SHUT_WR) }
+            }
+            return stopped && upload < 0
+        }
+    }
+
+    func cancel() {
+        lock.withLock {
+            stopped = true
+            if upload >= 0 { shutdown(upload, SHUT_WR) }
+        }
+        take()?()
+    }
 }

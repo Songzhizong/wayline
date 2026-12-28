@@ -13,6 +13,7 @@ struct SubscriptionNodeList: View {
     @Binding var criteria: SubscriptionResources.Filter
     @Binding var favoritesOnly: Bool
     let open: (SourceRow, [Int]) -> Void
+    @ViewState private var selection: SelectionRequest?
     @ViewState private var grouped = false
     @ViewState private var folded = Set<String>()
     @ViewState private var selected = Set<Int>()
@@ -95,6 +96,9 @@ struct SubscriptionNodeList: View {
             } else {
                 HStack {
                     Text("筛选结果 \(rows.count) · 已选 \(chosen.count)", tableName: "Subscriptions")
+                    Button(selectionText("服务选线"), systemImage: "arrow.triangle.branch") {
+                        selection = .init(source: document.id.uuidString, scope: rows.map(\.token), selected: chosen.map(\.token))
+                    }.buttonStyle(.waylineGhost).controlSize(.small)
                     Spacer()
                     Text(model.settings.settings.kernel.speedTest.effectiveURL).lineLimit(1).truncationMode(.middle)
                 }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
@@ -111,6 +115,7 @@ struct SubscriptionNodeList: View {
                 }
             }
         }
+        .sheet(item: $selection) { ServiceSelectionView(model: model, request: $0) }
         .task(id: key) { await load(key) }
         .onChange(of: favoritesOnly) { selected.removeAll() }
         .onChange(of: filter?.title) { selected.removeAll() }

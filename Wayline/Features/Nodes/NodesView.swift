@@ -15,6 +15,7 @@ struct NodesView: View {
     @FocusState private var searchFocused: Bool
     @ViewState private var filter = MemberFilter()
     @ViewState private var status: NodesViewModel.MeasurementStatus?
+    @ViewState private var selection: SelectionRequest?
     @ViewState private var detail: ProxyMember?
     @ViewState private var locateSelection = false
     @ViewState private var filteredRows: FilteredRows?
@@ -77,7 +78,7 @@ struct NodesView: View {
         let count = result?.nodeCount ?? group.nodeCount
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
-                header(choice, hidden: hidden, loading: loading).padding([.top, .horizontal], theme.metrics.large)
+                header(choice, hidden: hidden, loading: loading, members: members).padding([.top, .horizontal], theme.metrics.large)
                 tools(members, count: count, loading: loading).padding(theme.metrics.large)
                 MemberMeasurements(nodes: model.nodes, members: result?.scope ?? group.displayMembers, speed: speed,
                                    measure: measure, controls: .init(status: $status, order: $filter.order))
@@ -116,6 +117,7 @@ struct NodesView: View {
             let rows = try? await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
             if !Task.isCancelled { filteredRows = rows }
         }
+        .sheet(item: $selection) { ServiceSelectionView(model: model, request: $0) }
         .sheet(item: $detail) { member in
             MemberDetails(model: model, member: member) { id in
                 detail = nil
@@ -164,6 +166,10 @@ struct NodesView: View {
             Button("查看策略组") { browse(child) }
         }
         if let node = member.node {
+            Button(selectionText("比较服务响应")) {
+                selection = .init(group: group.id, scope: (filteredRows?.members ?? group.displayMembers).compactMap { model.globalID(for: $0) },
+                                  selected: [model.globalID(for: member) ?? node.id])
+            }
             Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
         }
         if member != .direct && member != .reject, let id = model.globalID(for: member) {
@@ -174,7 +180,7 @@ struct NodesView: View {
         Button("查看详情") { detail = member }
     }
 
-    private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool) -> some View {
+    private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool, members: [ProxyMember]) -> some View {
         HStack(alignment: .top) {
             if let backToGroups {
                 let title = String(localized: "返回策略组列表", table: "Proxies")
@@ -201,6 +207,9 @@ struct NodesView: View {
                 } else { info }
             }.lineLimit(1)
             Spacer()
+            Button(selectionText("服务选线"), systemImage: "arrow.triangle.branch") {
+                selection = .init(group: group.id, scope: members.compactMap { model.globalID(for: $0) })
+            }.buttonStyle(.waylineGhost).disabled(loading)
             if group.mode == .select {
                 RecentMembersButton(model: model, group: group, snapshot: snapshot)
                     .id(group.id)

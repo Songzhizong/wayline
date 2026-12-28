@@ -62,3 +62,18 @@ public struct MockBridge: CoreBridge {
         CoreSnapshot(rows: [], events: [], upload: 0, download: 0)
     }
 }
+
+extension MockBridge {
+    public func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, in state: State) async throws -> ServiceProbe {
+        return { [self] path in
+            try await Task.sleep(for: .milliseconds(350))
+            let ids: [String]
+            switch path {
+            case .current: ids = []
+            case .direct: ids = ["builtin:DIRECT"]
+            case .fixed(let id), .group(let id): ids = [id]
+            }
+            return ServiceComparison(try await checkService(target, in: state), hops: [.init(code: 200, identities: ids)])
+        }
+    }
+}

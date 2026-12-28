@@ -11,27 +11,30 @@ import tarfile
 import tempfile
 
 
-PATCHES = {
-    "adapter/outbound/util.go": ("c42807c260a16bacc2cce5d9a1195cb38f76d8b6791a7c5c5c4fd9bfbf0a7d4b",
-                                 Path(__file__).resolve().with_name("mihomo-udp-resolver.patch")),
-    "adapter/outbound/shadowsocks.go": ("6ed8703378c3e3ac6f924ce9e36210c85883cb5457b42185f45701ffe066b267",
-                                       Path(__file__).resolve().with_name("mihomo-ss-dns.patch")),
-    "adapter/outbound/base.go": ("3fa3ca60847a87c524e300e182ef54d8bd8a8e0c949ff0aae784412704604bb0",
-                                 Path(__file__).resolve().with_name("mihomo-node-dns.patch")),
-    "common/queue/queue.go": ("dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de",
-                              Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
-    "adapter/outboundgroup/selector.go": ("db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",
-                                         Path(__file__).resolve().with_name("mihomo-selector.patch")),
-    "tunnel/tunnel.go": ("9248f1e12b2db0abd17babcaf82a0b8333d76f44021ecabc62a41bd3c0b87771",
-                         Path(__file__).resolve().with_name("mihomo-tcp-timeout.patch")),
-}
+# Each digest pins the input to that step, including prior patches to the same file.
+PATCHES = [
+    ("adapter/outbound/util.go", "c42807c260a16bacc2cce5d9a1195cb38f76d8b6791a7c5c5c4fd9bfbf0a7d4b",
+     Path(__file__).resolve().with_name("mihomo-udp-resolver.patch")),
+    ("adapter/outbound/shadowsocks.go", "6ed8703378c3e3ac6f924ce9e36210c85883cb5457b42185f45701ffe066b267",
+     Path(__file__).resolve().with_name("mihomo-ss-dns.patch")),
+    ("adapter/outbound/base.go", "3fa3ca60847a87c524e300e182ef54d8bd8a8e0c949ff0aae784412704604bb0",
+     Path(__file__).resolve().with_name("mihomo-node-dns.patch")),
+    ("common/queue/queue.go", "dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de",
+     Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
+    ("adapter/outboundgroup/selector.go", "db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",
+     Path(__file__).resolve().with_name("mihomo-selector.patch")),
+    ("tunnel/tunnel.go", "9248f1e12b2db0abd17babcaf82a0b8333d76f44021ecabc62a41bd3c0b87771",
+     Path(__file__).resolve().with_name("mihomo-tcp-timeout.patch")),
+    ("tunnel/tunnel.go", "5ea1fd5320749be788ddc4b970befe393f7f9c93387470f87c90ec9b88b0c5d3",
+     Path(__file__).resolve().with_name("mihomo-service.patch")),
+]
 
 
 def vendor(root, dest):
     subprocess.run(["go", "mod", "verify"], cwd=root, check=True)
     subprocess.run(["go", "mod", "vendor", "-o", dest], cwd=root, check=True)
     upstream = dest / "github.com/metacubex/mihomo"
-    for name, (digest, patch) in PATCHES.items():
+    for name, digest, patch in PATCHES:
         if hashlib.sha256((upstream / name).read_bytes()).hexdigest() != digest:
             sys.exit(f"Mihomo {name} changed. Review {patch.name}.")
         subprocess.run(["/usr/bin/patch", "-p1", "-i", patch], cwd=upstream, check=True)
@@ -42,7 +45,7 @@ def development_vendor():
     cache = root / ".build" / "dependencies"
     cache.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(subprocess.check_output(["go", "env", "GOVERSION"], cwd=root))
-    patches = [path for _, path in PATCHES.values()]
+    patches = [path for _, _, path in PATCHES]
     for path in [root / "go.mod", root / "go.sum", *patches, Path(__file__), *sorted(root.glob("*.go"))]:
         key.update(hashlib.sha256(path.read_bytes()).digest())
     target = cache / key.hexdigest()

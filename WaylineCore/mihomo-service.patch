@@ -1,0 +1,42 @@
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -327 +327,5 @@
+-func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err error) {
++func resolveMetadata(metadata *C.Metadata) (C.Proxy, C.Rule, error) {
++	return resolveMetadataContext(context.Background(), metadata)
++}
++
++func resolveMetadataContext(parent context.Context, metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err error) {
+@@ -349 +353 @@
+-				ctx, cancel := context.WithTimeout(context.Background(), resolver.DefaultDNSTimeout)
++				ctx, cancel := context.WithTimeout(parent, resolver.DefaultDNSTimeout)
+@@ -564 +568,19 @@
+-	proxy, rule, err := resolveMetadata(metadata)
++	// Wayline (2026-12-28): a private path belongs to one INNER TCP request.
++	parent := context.Background()
++	proxy, rule, err := func() (C.Proxy, C.Rule, error) {
++		if src, ok := metadata.RawSrcAddr.(interface {
++			WaylineServicePath() (C.Proxy, context.Context)
++		}); ok && metadata.Type == C.INNER && metadata.NetWork == C.TCP {
++			p, ctx := src.WaylineServicePath()
++			if ctx != nil {
++				parent = ctx
++				if metadata.SpecialProxy == "@wayline:service" && p != nil {
++					return p, nil, nil
++				}
++			}
++		}
++		if metadata.SpecialProxy == "@wayline:service" {
++			return nil, nil, fmt.Errorf("missing private service path")
++		}
++		return resolveMetadataContext(parent, metadata)
++	}()
+@@ -584 +606 @@
+-	ctx, cancel := context.WithTimeout(context.Background(), WaylineTCPDialTimeout)
++	ctx, cancel := context.WithTimeout(parent, WaylineTCPDialTimeout)
+@@ -607,0 +630,5 @@
++			// Only interrupt the comparison's deferred handshake, never its relay.
++			if parent.Done() != nil {
++				pending := remoteConn
++				defer context.AfterFunc(ctx, func() { _ = pending.Close() })()
++			}

@@ -46,7 +46,7 @@ Wayline 使用[本地代码签名](development.md#本地代码签名)，不依�
 
 **Swift 内核边界。** AppEnvironment 将 MihomoBridge 注入 RuntimeSession。应用通过 [RuntimeService](../Packages/WaylineKit/Sources/WaylineRuntimeAPI/RuntimeService.swift) 提交 RuntimeConfiguration，沿用版本绑定的组合结果和原始来源文档。订阅编辑保留 Clash/Mihomo 格式语义。分流规则在领域层校验条件，由 [内核适配器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift) 统一生成预览和运行表达式。运行时通过 [CoreBridge](../Packages/WaylineKit/Sources/WaylineCoreSPI/CoreBridge.swift) 操作候选和已验证状态，仅具体实现解释编译产物、控制句柄及事件码。RuntimeSession 只在首次观察连接时解析归属，同一会话的后续采样更新流量计数和速率。应用只接收固定运行错误、编译诊断和取消信号。RuntimeSession 串行应用变更，认证变化时先撤销旧监听。只有确认旧状态完整才能报告拒绝，写入结果不明时停止实例，再由会话决定是否恢复上次有效配置。
 
-**上游与增强边界。** 代理协议、分流、策略组与连接统计交给 Mihomo。上游类型与 Go 接口集中在 WaylineCore，不修改上游源码，不依赖未导出的符号或内部数据布局。对需要额外适配的场景，[原生能力集成](mihomo-native-integration.md)说明行为差异、保留理由与回归方法。
+**上游与增强边界。** 代理协议、分流、策略组与连接统计交给 Mihomo。上游类型与 Go 接口集中在 WaylineCore。构建时由 [source.py](../WaylineCore/source.py) 核对固定版本的源码摘要并应用仓库内补丁，适配层不依赖未导出的符号或内部数据布局。对需要额外适配的场景，[原生能力集成](mihomo-native-integration.md)说明行为差异、保留理由与回归方法。
 
 - [独立 DNS](dns.md)处理系统分域、上游策略和出口失效，代理拨号交给内核。不能从 Mihomo 支持 Fake-IP 推断 Wayline 已启用 TUN。
 - [连接诊断](configuration-and-proxies.md#连接诊断)保留实际进程和内核提供的路径。进程身份、解析来源或实际出口缺少证据时标为未知。

@@ -333,6 +333,27 @@ func TestDNSSubscriptionNode(t *testing.T) {
 			t.Fatal("measurement crossed resolver scopes")
 		}
 	}
+	t.Run("service selection keeps each source resolver", func(t *testing.T) {
+		peer := mockConnect(t, "wl_node", 204, "")
+		peer.def["server"] = "entry.example.org"
+		runtime := selectionRuntime(t)
+		spec := selectionSpec("wl_node", "http://127.0.0.1:9/")
+		for _, server := range []string{good, empty, good} {
+			first, second := calls.Load(), other.Load()
+			peer.def["wayline-node-dns"] = map[string]any{"host": "entry.example.org", "servers": []string{"tcp://" + server}}
+			answer := runtime.runComparison(t.Context(), spec, rows(peer.def), nil)
+			if server == good {
+				if answer.Code != 204 || calls.Load() <= first || other.Load() != second {
+					t.Fatal("missing source DNS or unexpected fallback")
+				}
+			} else if answer.Code != 0 || other.Load() <= second || calls.Load() != first {
+				t.Fatal("cross-source DNS fallback")
+			}
+		}
+		if peer.hits.Load() != 2 {
+			t.Fatal("incorrect service request count")
+		}
+	})
 	ss := strings.Replace(item(good), "type: http", "type: ss, cipher: aes-128-gcm, password: fixture, udp: true", 1)
 	path, err := rt.parsePath(t.Context(), "wl_node", []byte(ss))
 	if err != nil {

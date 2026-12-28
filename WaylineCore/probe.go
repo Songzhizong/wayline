@@ -20,6 +20,10 @@ func (p serviceObserver) DialContext(ctx context.Context, m *C.Metadata) (C.Conn
 	if !ok || m.Type != C.INNER {
 		return p.Proxy.DialContext(ctx, m)
 	}
+	if !p.allowsReference(m) {
+		trace.comparison.unsafe.Store(true)
+		return nil, resolver.ErrIPNotFound
+	}
 	if trace.selected != nil {
 		trace.selected()
 	}

@@ -8,13 +8,21 @@ static CURLcode ready;
 static void initialize(void) { ready = curl_global_init(CURL_GLOBAL_DEFAULT); }
 
 struct progress {
+    int *socket;
+    size_t length;
     void *context;
-    int (*cancelled)(void *);
+    int (*cancelled)(void *, int uploaded_socket);
 };
 
 static int check(void *arg, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d) {
     struct progress *p = arg;
-    return p->cancelled(p->context);
+    // Publish a borrowed descriptor once, only after a complete request body.
+    int fd = -1;
+    if (p->length && d == (curl_off_t)p->length) {
+        fd = *p->socket;
+        p->length = 0;
+    }
+    return p->cancelled(p->context, fd);
 }
 
 // Check the actual connected peer before libcurl sends any bytes. A stale or
@@ -43,16 +51,16 @@ static int verify(void *context, char *a, char *b, int c, int d) {
 long wayline_http(int pid, const char *socket_path, const char *url, const char *method,
                   const void *body, size_t length, long timeout_ms, void *context,
                   size_t (*receive)(char *, size_t, size_t, void *),
-                  int (*cancelled)(void *)) {
+                  int (*cancelled)(void *, int uploaded_socket)) {
     if (pthread_once(&once, initialize) || ready != CURLE_OK) return 0;
     CURL *handle = curl_easy_init();
     if (!handle) return 0;
     long status = 0;
-    struct progress progress = { context, cancelled };
     struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
     if (!headers) goto end;
     SET(CURLOPT_UNIX_SOCKET_PATH, socket_path);
     struct peer peer = { pid, -1 };
+    struct progress progress = { &peer.fd, length, context, cancelled };
     SET(CURLOPT_OPENSOCKETDATA, &peer);
     SET(CURLOPT_OPENSOCKETFUNCTION, open_local);
     SET(CURLOPT_PREREQDATA, &peer);
@@ -72,7 +80,7 @@ long wayline_http(int pid, const char *socket_path, const char *url, const char 
         SET(CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)length);
         SET(CURLOPT_POSTFIELDS, body);
     }
-    if (!cancelled(context) && curl_easy_perform(handle) == CURLE_OK)
+    if (!cancelled(context, -1) && curl_easy_perform(handle) == CURLE_OK)
         curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
 end:
     curl_easy_cleanup(handle);

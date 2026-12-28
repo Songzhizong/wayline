@@ -13,6 +13,7 @@
 | 核对原应用新连接命中的规则和实际出口 | [分流验证](configuration-and-proxies.md#分流验证) | [判断依据](requirements/routing-verification.md#三类证据) · [版本集成验收](requirements/routing-verification.md#版本集成验收) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
+| 比较同一服务在不同订阅中的出口，选择分流范围 | [服务选线需求与验收](requirements/service-selection.md)（0.3.0 候选） | [临时出口回环原型](research/service-selection-prototype.md) · [分流验证](requirements/routing-verification.md) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
@@ -60,6 +61,10 @@
   - 集合与规则包括[代理集合列表](design/subscriptions-proxy-providers.jpg)、[集合详情](design/subscriptions-proxy-provider-detail.jpg)、[集合引用](design/subscriptions-proxy-provider-references.jpg)、[规则列表](design/subscriptions-rules.jpg)、[规则详情](design/subscriptions-rule-detail.jpg)、[规则集列表](design/subscriptions-rule-providers.jpg)、[规则集详情](design/subscriptions-rule-provider-detail.jpg)和[规则集引用](design/subscriptions-rule-provider-references.jpg)。另见[资源 YAML](design/subscriptions-resource-yaml.jpg)和[原始 YAML](design/subscriptions-yaml.jpg)。
   - 更新记录包括[列表](design/subscriptions-history.jpg)、[原位展开](design/subscriptions-history-expanded.jpg)、[资源变更](design/subscriptions-changes.jpg)、[字段对比](design/subscriptions-change-detail.jpg)和[脱敏配置差异](design/subscriptions-change-yaml.jpg)。
   - 影响与恢复包括[个人影响列表](design/subscriptions-impacts.jpg)、[引用路径与修复](design/subscriptions-impact-detail.jpg)、[恢复上一版本](design/subscriptions-restore.jpg)和[恢复受阻](design/subscriptions-restore-blocked.jpg)。
+- [服务选线](requirements/service-selection.md)已采纳十个场景，运行边界见[服务选线](local-runtime.md#服务选线)。
+  - 核心流程包括[候选出口选择](design/service-selection.jpg)、[检测结果对比](design/service-selection-results.jpg)和[为服务设置分流](design/service-selection-apply.jpg)。最快响应只在符合预期的候选中比较。
+  - 检测状态包括[检测进行中](design/service-selection-running.jpg)、[检测详情](design/service-selection-detail.jpg)和[全部检测异常](design/service-selection-failed.jpg)。
+  - 选择与适配包括[检测目标设置](design/service-selection-target.jpg)（可搜索、单选）、[批量加入与筛选](design/service-selection-batch.jpg)、[切换策略组确认](design/service-selection-switch.jpg)和[窄窗口](design/service-selection-compact.jpg)。
 - 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
   - [服务器地区图标](design/proxy-server-regions.jpg)仅采用 B 方案的局域网服务器和未知地区地球，减弱阴影。
   - 代理链包括[列表](design/proxy-chains.jpg)、[编辑与中转排序](design/proxy-chain.jpg)、[中转图标叠放](design/proxy-chain-relays.jpg)、[本机图标](design/proxy-chain-local.jpg)（仅采用 C2 白猫）和[测速目标图标](design/proxy-chain-target.jpg)（仅采用 A 品牌图标和 C 彩色速度表）。

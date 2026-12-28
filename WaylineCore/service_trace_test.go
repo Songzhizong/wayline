@@ -124,9 +124,9 @@ func TestServiceNativeRetry(t *testing.T) {
 // Each ephemeral SSH server accepts only direct-tcpip channels for one loopback
 // destination. Counting both hops detects a successful request that skipped one.
 type sshFixture struct {
-	address            string
-	proxy              map[string]any
-	sessions, channels atomic.Int32
+	address                    string
+	proxy                      map[string]any
+	sessions, channels, active atomic.Int32
 }
 
 func testSSHServer(t *testing.T, name, destination, auth string) *sshFixture {
@@ -189,6 +189,8 @@ func testSSHServer(t *testing.T, name, destination, auth string) *sshFixture {
 			}
 			go func() {
 				defer c.Close()
+				h.active.Add(1)
+				defer h.active.Add(-1)
 				server, chs, requests, err := ssh.NewServerConn(c, cfg)
 				if err != nil {
 					return

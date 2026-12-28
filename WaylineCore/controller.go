@@ -339,7 +339,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		_ = json.NewEncoder(w).Encode(data)
 		return
 	}
-	if path == "/wayline/check" && r.Method == http.MethodPost {
+	if (path == "/wayline/check" || path == "/wayline/compare") && r.Method == http.MethodPost {
 		rt.checkService(w, r)
 		return
 	}

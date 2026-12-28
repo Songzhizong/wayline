@@ -61,6 +61,7 @@ struct MainWindow: View {
                 notices
                 // Keep scrolled rows below the transparent window toolbar.
                 content.clipped().environment(\.membershipViewport, detailSize)
+                    .environment(\.openSelectionRules, { page = .rules })
                 if model.local == nil {
                     Label(model.runtimeNotice, systemImage: "flask")
                         .font(theme.fonts.caption)

@@ -89,7 +89,7 @@ SWIFT
         Wayline/App/WaylineApp.swift)
             sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
         Wayline/Features/MenuBar/WaylineMenu.swift)
-            cat "$file" Tests/MenuSessionTests.swift Tests/DNSHandoffTests.swift Tests/SoftwareUpdateTests.swift Tests/ServerSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
+            cat "$file" Tests/MenuSessionTests.swift Tests/DNSHandoffTests.swift Tests/SoftwareUpdateTests.swift Tests/ServerSessionTests.swift Tests/ServiceSelectionSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
         Wayline/Features/Overview/OverviewModel.swift)
             sed '/let rules = ruleCache/i\
             Self.testCompositionCount += 1

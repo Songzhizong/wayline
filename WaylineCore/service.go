@@ -20,14 +20,21 @@ import (
 )
 
 type serviceRequest struct {
-	Address, Method, Proxy string
-	Adapters               *string `json:",omitempty"`
-	Timeout                int
-	Generation             uint64
-	Follow, ExitLookup     bool
+	Address, Method, Proxy        string
+	Adapters                      *string `json:",omitempty"`
+	Timeout                       int
+	Generation                    uint64
+	Follow, ExitLookup, Reference bool
+}
+
+type serviceHop struct {
+	Code          int
+	Chain         []string
+	Rule, Payload string
 }
 
 type serviceResponse struct {
+	Hops                         []serviceHop    `json:",omitempty"`
 	Samples                      []serviceSample `json:",omitempty"`
 	Code                         int
 	Milliseconds                 int64
@@ -148,9 +155,10 @@ func validExitLookup(u *url.URL, spec serviceRequest) bool {
 
 func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	var spec serviceRequest
+	compare := r.URL.Path == "/wayline/compare"
 	probe := r.URL.Path == "/wayline/probe"
 	limit := int64(16384)
-	if probe && !rt.delayOnly {
+	if (probe || compare) && !rt.delayOnly {
 		limit += 2 * maxConfig
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
@@ -160,13 +168,18 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 		maxTimeout = maxNodeTimeoutSeconds
 	}
 	if d.Decode(&spec) != nil || d.Decode(&struct{}{}) != io.EOF ||
-		(spec.Adapters != nil && (!probe || rt.delayOnly)) || spec.Timeout < 1 || spec.Timeout > maxTimeout || (spec.Method != "GET" && spec.Method != "HEAD") ||
+		(spec.Adapters != nil && (!(probe || compare) || rt.delayOnly)) || spec.Timeout < 1 || spec.Timeout > maxTimeout || (spec.Method != "GET" && spec.Method != "HEAD") ||
 		len(spec.Address) > 4096 || (spec.Proxy != "" && spec.Proxy != "DIRECT" && !strings.HasPrefix(spec.Proxy, "wl_")) {
 		w.WriteHeader(400)
 		return
 	}
+	if (!compare && spec.Reference) || (compare && (rt.delayOnly || spec.ExitLookup ||
+		spec.Reference == (spec.Adapters != nil) || (!spec.Reference && !strings.HasPrefix(spec.Proxy, "wl_")))) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	u, err := url.Parse(spec.Address)
-	if err != nil || !validServiceURL(u) || (spec.ExitLookup && !validExitLookup(u, spec)) {
+	if err != nil || !validServiceURL(u) || (compare && !validComparisonURL(u, spec.Address)) || (spec.ExitLookup && !validExitLookup(u, spec)) {
 		w.WriteHeader(400)
 		return
 	}
@@ -186,7 +199,7 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	if probe && !rt.delayOnly {
+	if (probe || compare) && !rt.delayOnly {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		var path *measurementPath
@@ -197,6 +210,19 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer path.close()
+		}
+		if compare {
+			if path != nil && !fixedPath(path) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			result, status := rt.compare(ctx, spec, path)
+			if status != http.StatusOK {
+				w.WriteHeader(status)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(result)
+			return
 		}
 		proxy, status := rt.beginMeasurement(ctx, cancel, spec.Generation, spec.Proxy, path)
 		if status != http.StatusOK {
@@ -243,7 +269,25 @@ func (rt *localRuntime) serviceDial(ctx context.Context, spec serviceRequest, ad
 		}
 		client, server := net.Pipe()
 		conn := &serviceConn{Conn: server, metadata: m, route: route}
-		if spec.Proxy != "" {
+		if job, ok := ctx.Value(comparisonKey{}).(*comparison); ok {
+			if trace == nil || (spec.Proxy == "") != (job.exit == nil) || !job.acquire() {
+				rt.gate.RUnlock()
+				client.Close()
+				server.Close()
+				return nil, unavailable
+			}
+			trace.comparison = job
+			trace.reference = spec.Reference
+			if job.exit != nil {
+				m.SpecialProxy = "@wayline:service"
+			}
+			rt.gate.RUnlock()
+			go func() {
+				defer job.tunnels.Done()
+				defer context.AfterFunc(ctx, func() { client.Close() })()
+				rt.HandleTCPConn(conn, m)
+			}()
+		} else if spec.Proxy != "" {
 			// v1.19.36 reads SpecialProxy from the global map without its
 			// config lock. Protect lookup only, releasing before any dial.
 			if trace == nil || rt.active.Proxies[spec.Proxy] == nil {
@@ -301,8 +345,10 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 	start := time.Now()
 	address := spec.Address
 	var samples []serviceSample
+	var hops []serviceHop
+	job, _ := ctx.Value(comparisonKey{}).(*comparison)
 	redirectFailure := func() serviceResponse {
-		return serviceResponse{Failure: "redirect", Samples: samples, Milliseconds: max(1, time.Since(start).Milliseconds())}
+		return serviceResponse{Failure: "redirect", Hops: hops, Samples: samples, Milliseconds: max(1, time.Since(start).Milliseconds())}
 	}
 	sampleStart := start
 	for hop := 0; hop <= 5; hop++ {
@@ -348,6 +394,14 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		case result = <-route:
 		default:
 		}
+		if job != nil {
+			h := serviceHop{Chain: result.Chain, Rule: result.Rule, Payload: result.Payload}
+			if res != nil {
+				h.Code = res.StatusCode
+			}
+			hops = append(hops, h)
+			result.Hops = hops
+		}
 		if timing != nil {
 			timing.report(&result)
 		}
@@ -387,7 +441,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		case 301, 302, 303, 307, 308:
 			if spec.Follow {
 				next, e := res.Location()
-				if e != nil || !validServiceURL(next) || (req.URL.Scheme == "https" && next.Scheme != "https") {
+				if e != nil || !validServiceURL(next) || (job != nil && !validComparisonURL(next, res.Header.Get("Location"))) || (req.URL.Scheme == "https" && next.Scheme != "https") {
 					return redirectFailure()
 				}
 				address = next.String()

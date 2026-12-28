@@ -30,12 +30,14 @@ type serviceSample struct {
 // would include both. Observe the adapter's socket and return separately.
 // Detached dials may outlive RoundTrip, so snapshot under the same lock.
 type serviceTrace struct {
-	ctx      context.Context
-	cfg      *runtimePlan
-	selected func()
-	target   netip.Addr
-	start    time.Time
-	secure   bool
+	comparison *comparison
+	reference  bool
+	ctx        context.Context
+	cfg        *runtimePlan
+	selected   func()
+	target     netip.Addr
+	start      time.Time
+	secure     bool
 
 	mu                         sync.Mutex
 	dials                      []*serviceDialTrace

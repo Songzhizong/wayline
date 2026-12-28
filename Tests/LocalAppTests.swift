@@ -356,6 +356,7 @@ private extension MenuSessionTests {
                   local.outlets[unloaded.id] == nil, local.outlets[extra.id] == nil else {
                 throw Failure("隔离代理链加载范围不符")
             }
+            try await selectionPreparation(model, runtime: runtime, chain: chain, extra: extra)
             let batch = [unloaded, chain, server, extra]
             let speed = model.settings.settings.kernel.speedTest
             // The offline factory must never be called during a live batch.
@@ -404,7 +405,21 @@ private extension MenuSessionTests {
                 throw Failure("主内核未区分草稿、个人测速地址和代理链独立地址")
             }
             runtime.measured.removeAll()
+            let comparison = SelectionSession(model, .init(target: ServiceTarget("Sample", "http://127.0.0.1:34567/chain-test"),
+                                                            selected: [chain.id, extra.id]))
+            comparison.target.method = "HEAD"
+            comparison.requestRun(comparison.items.map(\.id))
+            try await waitFor("simulated TUN comparison") { !comparison.running }
+            guard comparison.rows.map({ $0.result?.code }) == [200, 204],
+                  let adoption = comparison.adoption(comparison.rows[0].choice), adoption.isCurrent(),
+                  runtime.measured.isEmpty, DNSChannel.snapshot() == routes else {
+                throw Failure("comparison changed measurement data or routes under simulated TUN")
+            }
             local.networkChanged()
+            comparison.invalidate()
+            guard comparison.rows.allSatisfy({ $0.state == .stale }), !adoption.isCurrent(), comparison.fastest == nil else {
+                throw Failure("comparison survived network change")
+            }
             try await waitFor("TUN 下网络变化未触发自动测速") {
                 !model.nodes.measuring && !runtime.measured.isEmpty
             }

@@ -62,8 +62,12 @@ extension OverviewModel {
                               detail: label ?? String(localized: "来源缺失"), checking: checking, region: .identify(name: name))
         case .personal(let id):
             if let server = personal.catalog?.byID[id] {
+                let source: String
+                if personal.value.servers.contains(where: { $0.id == id }) { source = String(localized: "我的代理") }
+                else if personal.value.chains.contains(where: { $0.id == id }) { source = String(localized: "代理链") }
+                else { source = server.source }
                 return RuleOutlet(title: server.name, symbol: server.transport == "代理链" ? "point.3.connected.trianglepath.dotted" : "network",
-                                  invalid: personal.catalog?.missing.contains(id) == true, detail: server.source,
+                                  invalid: personal.catalog?.missing.contains(id) == true, detail: source,
                                   region: personal.memberRegion(server))
             }
             if let group = personal.groups.first(where: { $0.id == PersonalLibrary.key(id) }) {
@@ -300,7 +304,7 @@ struct RuleOutletCard: View {
         case .node: return (outlet.visibleRegion, outlet.detail + String(localized: " · 独立节点", table: "Rules"))
         case .personal(let id):
             if let node = model.personal.catalog?.byID[id] {
-                let detail = node.transport == "代理链" ? String(localized: "我的代理 · 代理链", table: "Rules") : node.source + String(localized: " · 代理服务器", table: "Rules")
+                let detail = node.transport == "代理链" ? String(localized: "我的代理 · 代理链", table: "Rules") : outlet.detail + String(localized: " · 代理服务器", table: "Rules")
                 return (outlet.visibleRegion, detail)
             }
             let key = PersonalLibrary.key(id)

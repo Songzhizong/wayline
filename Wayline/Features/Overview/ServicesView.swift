@@ -4,6 +4,7 @@ import WaylineDomain
 struct ServicesView: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
+    @ViewState private var selection: SelectionRequest?
     @ViewState private var editing: ServiceTarget?
     @ViewState private var removing: ServiceTarget?
     @ViewState private var dragged: UUID?
@@ -12,6 +13,8 @@ struct ServicesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             WaylineCardHeader(String(localized: "服务可用性", table: "Overview"), size: .compact) {
+                Button(selectionText("服务选线")) { selection = .init() }
+                    .buttonStyle(.waylineGhost).controlSize(.small)
                 Button("全部检测") { checks.run(model, targets: model.targets) }
                     .buttonStyle(.waylineGhost).controlSize(.small)
                     .disabled(!model.canCheck || !checks.pending.isEmpty || model.targets.isEmpty)
@@ -36,7 +39,7 @@ struct ServicesView: View {
                 WaylineScrollView(parentInset: theme.metrics.cardInset) {
                     LazyVStack(spacing: 0) {
                         ForEach(model.targets) { target in
-                            ServiceTile(model: model, target: target)
+                            ServiceTile(model: model, target: target) { selection = .init(target: target) }
                                 .waylineListRow(.compact, separator: target.id != model.targets.last?.id, radius: theme.metrics.iconRadius)
                                 .contextMenu { actions(target) }
                                 .onDrag {
@@ -56,6 +59,7 @@ struct ServicesView: View {
                 .scrollIndicators(.never)
             }
         }
+        .sheet(item: $selection) { ServiceSelectionView(model: model, request: $0) }
         .sheet(item: $editing) { item in ServiceEditor(model: model, draft: item) }
         .alert(String(localized: "移除检测服务？", table: "Overview"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                presenting: removing) { item in
@@ -96,6 +100,7 @@ struct ServicesView: View {
     }
 
     @ViewBuilder private func actions(_ target: ServiceTarget) -> some View {
+        Button(selectionText("为此服务选线")) { selection = .init(target: target) }
         Button("检测") { checks.run(model, targets: [target]) }.disabled(!model.canCheck || !checks.pending.isEmpty)
         Button("编辑…") { editing = target }
         if let index = model.targets.firstIndex(of: target) {
@@ -119,6 +124,7 @@ private struct ServiceTile: View {
     @ViewState private var detail = false
     let model: OverviewModel
     let target: ServiceTarget
+    let compare: () -> Void
     private var pending: Bool { model.checks.pending.contains(target.id) }
     private var result: ServiceResult? {
         guard model.canCheck, !model.checks.stale.contains(target.id), !pending else { return nil }
@@ -176,6 +182,10 @@ private struct ServiceTile: View {
                     .buttonStyle(.waylineSecondary).controlSize(.small).fixedSize()
                     .disabled(!model.canCheck || !model.checks.pending.isEmpty)
                 }
+                Button(selectionText("比较其他出口"), systemImage: "arrow.triangle.branch") {
+                    detail = false
+                    compare()
+                }.buttonStyle(.waylineGhost)
                 Text(target.address).textSelection(.enabled).foregroundStyle(theme.colors.muted).lineLimit(3)
                 WaylineInfoRow(String(localized: "检测路径", table: "Overview")) {
                     MemberLabel.loadedOutlet(target.outlet, name: model.pathName(target), local: model.local)
@@ -255,7 +265,7 @@ private struct ServiceTimings: View {
     }
 }
 
-private extension ServiceSample.Phase {
+extension ServiceSample.Phase {
     var title: String {
         switch self {
         case .prepare: String(localized: "分流与解析", table: "Overview")

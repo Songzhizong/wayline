@@ -142,6 +142,7 @@ private struct MenuSessionTests {
                 try ruleSearchChecks()
                 try await verificationShortcuts()
                 try await verificationSources()
+                try await selectionChecks()
                 try await pageHeaders()
                 try await noticeLayouts()
                 try await serverChecks()

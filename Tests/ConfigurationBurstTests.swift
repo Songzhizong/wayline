@@ -3,7 +3,7 @@ import WaylinePersistence
 // Pause a real signed session at precise boundaries. The app and its observer
 // keep running while the test delivers independent edits on the main actor.
 @MainActor private final class BurstRuntime: RuntimeService {
-    enum Boundary { case beforeInstall, afterInstall }
+    enum Boundary { case beforeInstall, afterInstall, comparison }
     nonisolated let base: any RuntimeService
     nonisolated var core: any CoreDefinition.Type { base.core }
     var status: RuntimeStatus? { get async { await base.status } }
@@ -71,6 +71,11 @@ import WaylinePersistence
             await self.record(node)
             return try await chain(node, address, kind)
         }, close: probe.close)
+    }
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe {
+        let probe = try await base.prepareComparison(target, input: input, revision: revision)
+        await pause(.comparison)
+        return probe
     }
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {
         try await base.checkService(target, revision: revision)

@@ -111,12 +111,16 @@ public protocol RuntimeService: ProxyEngine {
     func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest, revision: UUID) async throws -> NodeMeasurement
     func close(_ ids: Set<UUID>) async throws
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64]
     func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample
 }
 
 public extension RuntimeService {
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe {
+        throw RuntimeFailure.unavailable
+    }
     func sample() async throws -> RuntimeSample { try await sample(eventsAfter: 0, session: nil) }
     var tunGrant: TUNGrant? { nil }
     func apply(_ input: RuntimeConfiguration, profile: String, labels: [String:String], restart: Bool) async throws -> RuntimeStatus {

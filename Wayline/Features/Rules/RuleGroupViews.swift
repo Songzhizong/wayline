@@ -6,7 +6,7 @@ struct RuleGroupEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.wayline) private var theme
     let model: OverviewModel
-    let request: RuleSheet
+    @ViewState private var request: RuleSheet
     let completed: (UUID) -> Void
     @ViewState private var group: PersonalRule
     @ViewState private var error: String?
@@ -15,7 +15,7 @@ struct RuleGroupEditor: View {
 
     init(model: OverviewModel, request: RuleSheet, completed: @escaping (UUID) -> Void) {
         self.model = model
-        self.request = request
+        _request = State(initialValue: request)
         self.completed = completed
         _group = State(initialValue: request.initialRule(in: model))
     }
@@ -50,9 +50,18 @@ struct RuleGroupEditor: View {
                 WaylineTextField(title: String(localized: "名称"), text: $group.name, prompt: String(localized: "规则组名称", table: "Rules"))
             }
             VStack(alignment: .leading, spacing: theme.metrics.small) {
-                HStack { Text("组出口", tableName: "Rules").font(theme.fonts.section); RuleExitHelp() }
+                HStack {
+                    Text("组出口", tableName: "Rules").font(theme.fonts.section)
+                    RuleExitHelp()
+                    Spacer()
+                    CompareRuleButton(model: model, rule: $group) {
+                        request.checkSelection = $0.isCurrent
+                        choseExit = true
+                    }
+                }
                 RuleOutletCard(model: model, rule: group, compact: true) {
                     choseExit = true
+                    request.checkSelection = nil
                     group.exit = $0
                 }
                 Text("组内所有规则共用此出口。", tableName: "Rules").foregroundStyle(theme.colors.muted)
@@ -75,11 +84,14 @@ struct RuleGroupEditor: View {
             defer { saving = false }
             do {
                 var rows = model.personal.value.editableRules
-                try rows.storeRule(draft, after: request.after)
+                try request.store(draft, in: &rows)
                 try await model.personal.saveRules(rows, revision: request.revision)
                 completed(draft.id)
                 dismiss()
-            } catch { self.error = sourceMessage(error) }
+            } catch {
+                self.error = request.checkSelection?() == false
+                    ? selectionText("来源、依赖或运行环境已变化，请重新检测。") : sourceMessage(error)
+            }
         }
     }
 }

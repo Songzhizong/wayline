@@ -84,6 +84,7 @@ private actor ProbeBridge: CoreBridge {
     func prepare(_ input: RuntimeConfiguration, profile: String, labels: [String:String],
                  reusing old: MockBridge.State?) async throws -> Preparation<MockBridge.Candidate, MockBridge.State> {
         if profile == "invalid" { throw VendorError.unexpected }
+        if profile == "unchanged", let old { return .verified(old) }
         return try await mock.prepare(input, profile: profile, labels: labels, reusing: old)
     }
 
@@ -109,6 +110,14 @@ private actor ProbeBridge: CoreBridge {
             for await _ in gate {}
         }
         throw VendorError.unexpected
+    }
+
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, in state: MockBridge.State) async throws -> ServiceProbe {
+        { [entered, gate] _ in
+            entered.finish()
+            for await _ in gate {}
+            return ServiceComparison(ServiceResult(.normal, milliseconds: 120, code: 200), hops: [])
+        }
     }
 
     func checkService(_ target: ServiceTarget, in state: MockBridge.State) async throws -> ServiceResult { throw VendorError.unexpected }
@@ -254,4 +263,28 @@ func replacementFailureCannotRestoreAfterAuthorizationChanges(validChecks: Int) 
     }
     #expect(await session.status == nil)
     await session.stop()
+}
+
+@Test func selectionProbeRetainsOnlyTheVerifiedGraph() async throws {
+    for change in ["unchanged", "changed", "restart", "stop"] {
+        let bridge = ProbeBridge()
+        let session = RuntimeSession(bridge: bridge)
+        let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                             library: .init(), settings: .init(), target: .localOnly)
+        let state = try await session.apply(input)
+        let target = ServiceTarget("Test", "https://example.org/")
+        let probe = try await session.prepareComparison(target, input: nil, revision: state.revision)
+        let running = Task { try await probe(.current) }
+        for await _ in bridge.waiting {}
+        if change == "stop" { await session.stop() }
+        else { _ = try await session.apply(input, profile: change, restart: change == "restart") }
+        bridge.release.finish()
+        if change == "unchanged" {
+            let answer = try await running.value
+            #expect(answer.result?.code == 200)
+        } else {
+            await #expect(throws: CancellationError.self) { try await running.value }
+            await #expect(throws: RuntimeFailure.unavailable) { try await probe(.current) }
+        }
+    }
 }

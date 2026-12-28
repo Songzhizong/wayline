@@ -60,8 +60,10 @@ struct MeasurementAdapters: Sendable {
     func path(_ name: String) throws -> String {
         var next: String? = name
         var yaml = ""
+        var visited = Set<String>()
         while let key = next, key != "DIRECT" {
-            guard let row = rows[key] else { throw RuntimeFailure.unavailable }
+            try Task.checkCancellation()
+            guard visited.insert(key).inserted, let row = rows[key] else { throw RuntimeFailure.unavailable }
             yaml += row.yaml
             next = row.via
         }

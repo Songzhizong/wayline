@@ -1,0 +1,402 @@
+import SwiftUI
+import WaylineApplication
+import WaylineDomain
+import WaylineRuntimeAPI
+
+extension SelectionRow {
+    var response: String {
+        guard let result, result.code > 0 else { return "—" }
+        return "\(result.milliseconds) ms"
+    }
+    var status: String {
+        switch state {
+        case .waiting: return selectionText("等待中")
+        case .preparing: return selectionText("准备中")
+        case .testing: return selectionText("检测中")
+        case .cancelled: return selectionText("已取消")
+        case .skipped: return selectionText("未执行")
+        case .stale: return selectionText("原环境已失效")
+        case .completed: break
+        }
+        guard let result else { return "—" }
+        if matches { return selectionText("符合预期") }
+        switch result.code {
+        case 300...399: return selectionText("重定向")
+        case 401: return selectionText("需要认证")
+        case 403, 451: return selectionText("访问受限")
+        case 429: return selectionText("请求过多")
+        case 500...599: return selectionText("服务端错误")
+        default: return result.accessTitle
+        }
+    }
+    var reason: String? {
+        if state == .stale { return selectionText("来源、依赖或运行环境已变化，请重新检测。") }
+        if let issue { return issue }
+        switch report?.issue {
+        case .busy: return selectionText("本地检测名额已满，请稍后重试。")
+        case .unsupported: return selectionText("动态路径可能改变选路，请选择固定成员")
+        case .invalidPath: return selectionText("依赖缺失或无法独立构建")
+        case .interrupted: return selectionText("检测中断")
+        case nil: return nil
+        }
+    }
+    var actual: String {
+        if let last = evidence.last, !last.isEmpty { return last }
+        return report?.result?.exit ?? selectionText("未能确认")
+    }
+}
+
+struct SelectionResults: View {
+    @Environment(\.wayline) private var theme
+    @Bindable var run: SelectionSession
+    let narrow: Bool
+    let short: Bool
+    @ViewState private var column = 5
+    @ViewState private var descending = false
+
+    private var sorted: [SelectionRow] {
+        if run.running { return run.fixed }
+        return run.fixed.sorted { left, right in
+            let a = descending ? right : left
+            let b = descending ? left : right
+            switch column {
+            case 0: return a.choice.name.localizedStandardCompare(b.choice.name) == .orderedAscending
+            case 1: return a.choice.source < b.choice.source
+            case 2: return (run.delay(a.id) ?? .max) < (run.delay(b.id) ?? .max)
+            case 3: return (a.result?.code ?? 0 > 0 ? a.result?.milliseconds ?? .max : .max) <
+                (b.result?.code ?? 0 > 0 ? b.result?.milliseconds ?? .max : .max)
+            case 4: return (a.result?.code ?? 0) < (b.result?.code ?? 0)
+            default: return ServiceSelection.rank(a.result) < ServiceSelection.rank(b.result)
+            }
+        }
+    }
+
+    private var summary: String {
+        let mixed = selectionText("结果来自不同批次，重新检测全部后可比较最快响应。")
+        if run.mixed && run.fixed.contains(where: \.matches) { return mixed }
+        if let best = run.fastest, let ms = best.result?.milliseconds {
+            var text = String(format: selectionText("符合预期的出口中，%@ 本次响应最快。"), best.choice.name)
+            if let baseline = run.rows.first(where: { $0.id.isEmpty && $0.matches && $0.batch == best.batch })?.result {
+                let difference = baseline.milliseconds - ms
+                if difference == 0 { text += selectionText("与当前路径耗时相同。") }
+                else {
+                    text += String(format: selectionText(difference > 0 ? "比当前路径少用 %d ms。" : "比当前路径多用 %d ms。"), abs(difference))
+                }
+            }
+            return text
+        }
+        let groups = Dictionary(grouping: run.fixed) { row in
+            [row.status, row.result?.failedPhase?.title].compactMap { $0 }.joined(separator: " · ")
+        }
+        var text = groups.keys.sorted().map { "\($0) × \(groups[$0]?.count ?? 0)" }.joined(separator: "  ")
+        if run.fixed.contains(where: { $0.result?.code == 429 }) { text += " " + selectionText("请稍后重试。") }
+        return run.mixed ? text + " " + mixed : text
+    }
+
+    var body: some View {
+        let fixed = run.fixed
+        let matches = fixed.filter(\.matches).count
+        let round = run.round
+        let queued = round.filter { $0.state == .waiting }.count
+        let active = round.filter { $0.state == .preparing || $0.state == .testing }.count
+        let completed = round.count - active - queued
+        let message = summary
+        VStack(alignment: .leading, spacing: short ? 5 : 10) {
+            HStack {
+                Text(selectionText(run.running ? "正在检测" : "检测结果")).font(theme.fonts.cardTitle)
+                if run.running && !round.isEmpty {
+                    Text(verbatim: "\(completed) / \(round.count)")
+                    Spacer()
+                    Text(String(format: selectionText("%d 个活动 · %d 个等待中"), active, queued))
+                } else if !run.running {
+                    Text(String(format: selectionText("%d 个候选 · %d 个符合预期"), fixed.count, matches))
+                    Spacer(minLength: 0)
+                    if !narrow, let date = run.rows.compactMap(\.date).max() { Text(date, style: .time) }
+                    Button(selectionText("调整候选"), systemImage: "slider.horizontal.3") {
+                        run.showingResults = false
+                        run.message = nil
+                    }.buttonStyle(.waylineGhost)
+                }
+            }.lineLimit(1)
+            if run.running && !round.isEmpty { ProgressView(value: Double(completed), total: Double(round.count)) }
+            if let current = run.rows.first(where: { $0.id.isEmpty }) {
+                currentPath(current)
+            }
+            if !run.running && !fixed.isEmpty {
+                HStack {
+                    if matches == 0 { Image(systemName: "exclamationmark.triangle") }
+                    VStack(alignment: .leading, spacing: 2) {
+                        if matches == 0 {
+                            Text(selectionText(fixed.allSatisfy { $0.result == nil } ? "全部未执行或已失效" : "没有出口符合预期")).fontWeight(.semibold)
+                        }
+                        Text(message).font(theme.fonts.compactBody).lineLimit(2).help(message)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(matches == 0 ? 7 : 0)
+                    .background(matches == 0 ? theme.colors.warning.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            }
+            let refs = run.rows.filter { $0.choice.reference && !$0.id.isEmpty }
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    heading(0).frame(maxWidth: .infinity, alignment: .leading)
+                    if !narrow {
+                        heading(1).frame(width: 122, alignment: .leading)
+                        heading(2).frame(width: 88)
+                    }
+                    heading(3).frame(width: narrow ? 84 : 105)
+                    heading(4).frame(width: 48)
+                    heading(5).frame(width: narrow ? 115 : 145, alignment: .leading)
+                }.padding(.horizontal, 14).frame(height: 30).background(theme.colors.muted.opacity(0.08))
+                List(selection: Binding(get: { run.selection.subtracting([""]) }, set: { keys in
+                    if !keys.isEmpty || !run.selection.contains("") { run.selection = keys }
+                })) {
+                    ForEach(refs + sorted) { row in
+                        resultRow(row)
+                            .tag(row.id)
+                            .listRowBackground(row.choice.reference ? theme.colors.accent.opacity(0.08) : Color.clear)
+                    }
+                }
+                // Switch between queue order and ranked rows outside the active
+                // NSTableView update. Selection stays in the session by resource ID.
+                .id(run.running)
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .onKeyPress(.return) {
+                    guard let choice = run.chosen?.choice else { return .ignored }
+                    run.detail = choice
+                    return .handled
+                }
+            }.waylineCardSurface(.dialogList)
+            HStack {
+                if run.running, run.chosen == nil, let completed = run.rows.first(where: { $0.result != nil }) {
+                    Button(selectionText("查看已完成项"), systemImage: "chevron.right") {
+                        run.selection = [completed.id]
+                        run.detail = completed.choice
+                    }.buttonStyle(.waylineGhost)
+                }
+                if let row = run.chosen {
+                    if !run.running, !row.choice.reference, let node = row.choice.member.node, run.valid(row.choice) {
+                        let favorite = run.model.nodes.favorites.contains(node.id)
+                        Button(selectionText(favorite ? "取消收藏" : "收藏节点"), systemImage: favorite ? "star.fill" : "star") {
+                            Task { await run.model.nodes.toggle(node) }
+                        }.buttonStyle(.waylineGhost)
+                    }
+                    Button(selectionText("查看详情"), systemImage: "chevron.right") { run.detail = row.choice }
+                        .buttonStyle(.waylineGhost).keyboardShortcut(.return, modifiers: [])
+                }
+                Spacer()
+                if !narrow { Text(selectionText("仅比较本次请求，不代表登录状态或长期表现。")).font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
+            }.lineLimit(1)
+        }
+        .task(id: run.fastest?.id) {
+            guard let best = run.fastest, run.selection.isEmpty else { return }
+            await Task.yield()
+            if !Task.isCancelled && run.selection.isEmpty { run.selection = [best.id] }
+        }
+    }
+
+    private func currentPath(_ row: SelectionRow) -> some View {
+        Button {
+            run.selection = [row.id]
+        } label: {
+            HStack {
+                Label(row.choice.name, systemImage: "arrow.triangle.branch").fontWeight(.semibold)
+                if row.report != nil {
+                    Text(row.actual).foregroundStyle(theme.colors.muted).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                if let result = row.result, result.code > 0 {
+                    Text(row.response).fontWeight(.medium)
+                    Text(verbatim: "HTTP \(result.code)")
+                } else { Text(row.status) }
+            }.font(theme.fonts.compactBody).monospacedDigit().lineLimit(1)
+                .padding(.horizontal, 12).frame(height: short ? 28 : 38)
+                .background(theme.colors.accent.opacity(run.selection.contains(row.id) ? 0.18 : 0.06))
+                .waylineCardSurface(.compact).contentShape(Rectangle())
+        }.buttonStyle(.waylineRow).help(row.reason ?? row.actual)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { run.detail = row.choice })
+    }
+
+    private func heading(_ i: Int) -> some View {
+        let labels = ["出口", "来源", "常规延迟", "服务响应", "HTTP", "结果"]
+        return Button((i == 4 ? "HTTP" : selectionText(labels[i])) + (column == i && !run.running ? (descending ? " ↓" : " ↑") : "")) {
+            descending = column == i ? !descending : false
+            column = i
+        }.buttonStyle(.plain).font(theme.fonts.caption.weight(.medium)).lineLimit(1).disabled(run.running)
+    }
+
+    private func resultRow(_ row: SelectionRow) -> some View {
+        let executing = row.state == .testing || row.state == .preparing
+        return HStack(spacing: 6) {
+            if row.choice.reference {
+                Image(systemName: "arrow.triangle.branch")
+                let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+                layout {
+                    Text(row.choice.name).fontWeight(.medium)
+                    if row.report != nil { Text(row.actual).foregroundStyle(.secondary).font(theme.fonts.caption) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ChoiceLabel(item: row.choice, model: run.model, subtitle: narrow).frame(maxWidth: .infinity, alignment: .leading)
+                if !narrow {
+                    Text(row.choice.source).frame(width: 122, alignment: .leading).truncationMode(.middle)
+                    Text(run.delayLabel(row.id)).frame(width: 88)
+                }
+            }
+            Text(row.response).fontWeight(.medium).frame(width: narrow ? 84 : 105)
+            Text(row.result.flatMap { $0.code == 0 ? nil : String($0.code) } ?? "—").frame(width: 48)
+            HStack(spacing: 5) {
+                if executing { ProgressView().controlSize(.small) }
+                else { Image(systemName: row.matches ? "checkmark.circle.fill" : row.result == nil ? "clock" : "exclamationmark.circle") }
+                Text(row.status)
+                Spacer(minLength: 0)
+                if !executing && row.state != .waiting {
+                    Button(selectionText("查看详情"), systemImage: "chevron.right") { run.detail = row.choice }
+                        .buttonStyle(.borderless).labelStyle(.iconOnly)
+                }
+            }.foregroundStyle(row.matches ? theme.colors.success : row.result == nil ? theme.colors.muted : theme.colors.warning)
+                .frame(width: narrow ? 115 : 145, alignment: .leading)
+        }.lineLimit(1).monospacedDigit().font(theme.fonts.compactBody)
+            .frame(minHeight: narrow ? 40 : 32).contentShape(Rectangle())
+            .help(row.reason ?? row.status).onTapGesture(count: 2) { run.selection = [row.id]; run.detail = row.choice }
+    }
+}
+
+struct SelectionActions: View {
+    @Environment(\.dismiss) private var dismiss
+    let run: SelectionSession
+    let narrow: Bool
+
+    var body: some View {
+        HStack {
+            if run.running {
+                Text(selectionText("停止后将保留已完成的结果")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(selectionText("停止并保留结果")) { run.stop() }.buttonStyle(.waylinePrimary)
+                    .disabled(run.stopping).keyboardShortcut(.cancelAction)
+            } else {
+                WaylineFilterMenu(title: selectionText("重新检测"), style: .standard) {
+                    retry("全部", run.rows)
+                    retry("异常", run.rows.filter { $0.result != nil && !$0.matches })
+                    retry("选中项", run.rows.filter { run.selection.contains($0.id) })
+                    retry("继续未完成项", run.rows.filter(\.pending))
+                }.fixedSize().disabled(!run.ready)
+                Spacer(minLength: 0)
+                Button("完成") { dismiss() }.buttonStyle(.waylineSecondary).keyboardShortcut(.cancelAction)
+                let item = run.chosen.flatMap { $0.result != nil && run.valid($0.choice) && run.ready ? $0.choice : nil }
+                Menu {
+                    Button(selectionText("添加到服务可用性")) {
+                        var draft = run.target
+                        draft.id = UUID()
+                        run.editingService = draft
+                    }
+                    if let item {
+                        if run.request.fill == nil {
+                            if item.exit != nil {
+                                Button(selectionText("为服务设置分流…")) { run.applying = item }
+                            }
+                            if !run.groups(for: item).isEmpty {
+                                Button(selectionText("切换策略组节点")) { run.switching = item }
+                            }
+                        }
+                        if let actual = run.actualNode, let adoption = run.adoption(actual) {
+                            Button(selectionText("使用本次节点")) {
+                                if let fill = run.request.fill { fill(adoption); dismiss() }
+                                else { run.applying = actual }
+                            }
+                        }
+                    }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary).help("更多操作")
+                if let item, run.canSwitchOrigin(to: item) {
+                    Button(selectionText("切换此策略组…")) { run.switching = item }.buttonStyle(.waylinePrimary)
+                } else if let item, let adoption = run.adoption(item) {
+                    if let fill = run.request.fill {
+                        Button(selectionText("使用此出口")) { fill(adoption); dismiss() }.buttonStyle(.waylinePrimary)
+                    } else {
+                        Button(selectionText("为服务设置分流…")) { run.applying = item }.buttonStyle(.waylinePrimary)
+                    }
+                } else if run.fastest == nil && run.selection.isEmpty {
+                    Button(selectionText("更换目标…")) { run.editingTarget = true }.buttonStyle(.waylinePrimary)
+                }
+            }
+        }.controlSize(.large).lineLimit(1)
+    }
+
+    private func retry(_ title: String, _ items: [SelectionRow]) -> some View {
+        Button(selectionText(title) + " (\(items.count))") { run.requestRun(items.map(\.id)) }.disabled(items.isEmpty)
+    }
+}
+
+struct SelectionDetail: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.wayline) private var theme
+    let run: SelectionSession
+    let item: SelectionChoice
+    let finish: () -> Void
+    @ViewState private var expanded = true
+
+    var body: some View {
+        let row = run.rows.first { $0.id == item.id }
+        let result = row?.report?.result
+        FrostDialog(size: .standard, title: selectionText("检测详情"), subtitle: run.target.name + " · " + run.target.address,
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                    leadingAction: AnyView(HStack {
+                        Button(selectionText("返回检测结果"), systemImage: "arrow.left") { dismiss() }
+                            .buttonStyle(.waylineGhost)
+                        Spacer()
+                        Button("完成") { dismiss(); finish() }.buttonStyle(.waylineSecondary).controlSize(.large)
+                    }),
+                    enabled: !run.running && run.ready,
+                    cancelTitle: nil, cancel: { dismiss() },
+                    primary: selectionText("复测此出口"), submit: {
+            dismiss()
+            run.requestRun([item.id])
+        }) {
+            if let row {
+                let hint = row.reason ?? result?.httpStatus ?? result?.failedPhase?.title ?? selectionText("未能确认")
+                WaylineNotice(hint, kind: row.matches ? .success : .warning, title: row.status)
+                WaylineInfoRow(selectionText("指定出口")) { ChoiceLabel(item: item, model: run.model, subtitle: true) }
+                WaylineInfoRow(selectionText("实际出口"), value: row.actual)
+                WaylineInfoRow(selectionText("请求条件"), value: run.target.selectionSummary + " · " +
+                    selectionText(run.target.follow ? "跟随重定向" : "不跟随重定向"))
+                if let date = row.date { WaylineInfoRow(selectionText("检测时间"), value: date.formatted()) }
+                if !item.reference {
+                    WaylineInfoRow(selectionText("常规延迟"), value: run.normalDelay(item.id) ?
+                        run.model.nodes.delayText(item.id, untested: "—") : selectionText("入口或其他目标，不计入排序"))
+                }
+                if let result {
+                    if result.state == .reachable { Text(result.accessTitle) }
+                    if result.code == 429 { Text(selectionText("请稍后重试。")) }
+                    if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
+                    if result.code == 0 { ServiceFailureDetails(result: result) }
+                    else { WaylineInfoRow(selectionText("服务响应"), value: "\(result.milliseconds) ms") }
+                    if let hops = row.report?.hops, hops.count > 1 {
+                        ForEach(hops.indices, id: \.self) { i in
+                            let hop = hops[i]
+                            let label = hop.code > 0 ? "HTTP \(hop.code)" : "—"
+                            let evidence = row.evidence[i].isEmpty ? selectionText("未能确认") : row.evidence[i]
+                            WaylineInfoRow("#\(i + 1) · " + label, value: [evidence, hop.rule].compactMap { $0 }.joined(separator: " · "))
+                        }
+                    }
+                    DisclosureGroup(selectionText("分段耗时"), isExpanded: $expanded) {
+                        ForEach(result.samples.indices, id: \.self) { i in
+                            let sample = result.samples[i]
+                            Text(sample.retry ? String(localized: "内核重试", table: "Overview") :
+                                sample.hop == 0 ? String(localized: "首次请求", table: "Overview") :
+                                String(localized: "第 \(sample.hop) 次重定向", table: "Overview")).fontWeight(.medium)
+                            ForEach(sample.steps.indices, id: \.self) { j in
+                                let step = sample.steps[j]
+                                HStack {
+                                    Text(step.phase.title).frame(width: 155, alignment: .leading)
+                                    ProgressView(value: Double(step.ms), total: Double(max(result.milliseconds, step.ms, 1)))
+                                        .tint(step.phase == sample.failedPhase ? theme.colors.warning : theme.colors.accent)
+                                    Text(verbatim: "\(step.ms) ms").monospacedDigit().frame(width: 75, alignment: .trailing)
+                                }
+                            }
+                        }
+                    }.disclosureGroupStyle(WaylineDisclosureStyle())
+                    Text(selectionText("等待阶段不能单独确定故障原因。")).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                }
+            }
+        }
+    }
+}

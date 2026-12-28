@@ -74,12 +74,16 @@ public protocol CoreBridge: CoreDefinition {
     func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest, in state: State) async throws -> NodeMeasurement
     func close(_ id: UUID, in state: State) async throws
     func exitLookup(_ query: ExitQuery, in state: State) async throws -> ExitReply
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, in state: State) async throws -> ServiceProbe
     func checkService(_ target: ServiceTarget, in state: State) async throws -> ServiceResult
     func ruleHits(in state: State) async throws -> [UUID: UInt64]
     func snapshot(_ state: State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot
 }
 
 public extension CoreBridge {
+    func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, in state: State) async throws -> ServiceProbe {
+        throw RuntimeFailure.unavailable
+    }
     var tunGrant: TUNGrant? { nil }
     func didActivate(_ state: State) {}
     func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest, in state: State) async throws -> NodeMeasurement {

@@ -17,7 +17,7 @@ import WaylineRuntime
         var size = socklen_t(MemoryLayout.size(ofValue: a))
         let bound = withUnsafeMutablePointer(to: &a) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0 && listen(fd, 1) == 0
+                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0 && listen(fd, 16) == 0
             }
         }
         guard bound else { throw RuntimeFailure.unavailable }
@@ -66,6 +66,135 @@ import WaylineRuntime
             throw RuntimeFailure.mismatch
         }
         print("PASS routing verification through a policy group to loopback and native rule counters")
+    }
+
+    // Two independent catalogs deliberately use the same display name.
+    static func comparePaths(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
+                             _ loaded: SourceDocument, _ listener: Int32) async throws {
+        let (other, port) = try reserve()
+        defer { close(other) }
+        let second = try SourceOverrides().merge(SourceYAML.document("""
+        proxies: [{name: Sample, type: http, server: 127.0.0.1, port: \(port)}]
+        """, id: UUID(), version: UUID()))
+        let a = ConfigurationCatalog(loaded, label: "A"), b = ConfigurationCatalog(second, label: "B")
+        var library = PersonalLibrary()
+        let chain = PersonalLibrary.Chain(name: "Sample chain", relay: .node(a.id, "Sample"), exit: .node(b.id, "Sample"))
+        library.chains = [chain]
+        let catalog = try PersonalCatalog(library, document: PersonalEditor.document(library),
+            external: [a.id: a.personalEndpoints, b.id: b.personalEndpoints])
+        let ids = [a.nodes[0].id, b.nodes[0].id, PersonalLibrary.key(chain.id)]
+        let route = GlobalRoute(selection: ProxySelection(profile: a.key, groups: [], state: SessionState()),
+                                sources: [a, b], library: catalog, primary: nil, pin: nil)
+        let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil,
+            library: library, personal: catalog, paused: true, mode: .direct, measurementNodes: Set(ids))
+        let input = RuntimeConfiguration(configuration: plan, documents: [a.id: loaded, b.id: second],
+                                         library: library, settings: AppSettings(), target: .localOnly)
+        let snapshot = DNSChannel.snapshot()
+        let target = ServiceTarget("Sample", "http://127.0.0.1:9/")
+        let compare = try await session.prepareComparison(target, input: input, revision: status.revision)
+        // The two paths entering A share a listener. Identify the second CONNECT
+        // on the wire instead of assuming which concurrent request arrived first.
+        @Sendable func connection(_ fd: Int32) throws -> Int32 {
+            var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            guard poll(&waiting, 1, 4000) > 0 else { throw RuntimeFailure.unavailable }
+            let peer = accept(fd, nil, nil)
+            guard peer >= 0 else { throw RuntimeFailure.unavailable }
+            return peer
+        }
+        @Sendable func request(_ peer: Int32) throws -> String {
+            var bytes = [UInt8]()
+            while bytes.count < 4096 {
+                var ready = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+                var byte: UInt8 = 0
+                guard poll(&ready, 1, 3000) > 0, read(peer, &byte, 1) == 1 else { throw RuntimeFailure.mismatch }
+                bytes.append(byte)
+                if bytes.suffix(4).elementsEqual([13, 10, 13, 10]) { return String(decoding: bytes, as: UTF8.self) }
+            }
+            throw RuntimeFailure.invalid
+        }
+        @Sendable func respond(_ fd: Int32) throws -> Int {
+            let peer = try connection(fd)
+            defer { close(peer) }
+            func send(_ response: String) throws {
+                guard response.withCString({ write(peer, $0, response.utf8.count) }) == response.utf8.count else {
+                    throw RuntimeFailure.mismatch
+                }
+            }
+            let connected = "HTTP/1.1 200 Connection established\r\n\r\n"
+            var first = try request(peer)
+            let twoHops = first.hasPrefix("CONNECT 127.0.0.1:\(port) ")
+            if twoHops {
+                guard fd == listener else { throw RuntimeFailure.mismatch }
+                try send(connected)
+                first = try request(peer)
+            }
+            guard first.hasPrefix("CONNECT 127.0.0.1:9 ") else { throw RuntimeFailure.mismatch }
+            try send(connected)
+            let get = try request(peer)
+            guard get.hasPrefix("GET / HTTP"), get.contains("Wayline/1.0"), !get.contains("Cookie:") else {
+                throw RuntimeFailure.mismatch
+            }
+            let code = twoHops ? 204 : fd == listener ? 202 : 200
+            try send("HTTP/1.1 \(code) Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return code
+        }
+
+        // A single acceptor per listener keeps poll's timeout effective even
+        // if one of the expected requests never arrives.
+        let firstServer = Task.detached { for _ in 0..<3 { _ = try respond(listener) } }
+        let secondServer = Task.detached { try respond(other) }
+        let requests = ids.map { id in Task { try await compare(.fixed(id)) } }
+        var ordinary = target
+        ordinary.outlet = ids[0]
+        let check = try await session.checkService(ordinary, revision: status.revision)
+        guard check.code == 202 else { throw RuntimeFailure.mismatch }
+        for (i, task) in requests.enumerated() {
+            let answer = try await task.value
+            guard answer.result?.code == [202, 200, 204][i], answer.hops.map(\.identities) == [[ids[i]]],
+                  await session.status?.revision == status.revision, DNSChannel.snapshot() == snapshot else {
+                throw RuntimeFailure.mismatch
+            }
+        }
+        try await firstServer.value
+        _ = try await secondServer.value
+        print("PASS concurrent loaded, unloaded, two-hop and ordinary requests with separate identities")
+
+        // Occupy all shared service workers. A queued cancellation must finish
+        // without waiting for, or sending anything after, the six CONNECTs.
+        let pending = (0..<6).map { _ in Task { try await compare(.fixed(ids[1])) } }
+        defer { for task in pending { task.cancel() } }
+        var peers = [Int32]()
+        defer { for peer in peers { close(peer) } }
+        for _ in pending {
+            let peer = try connection(other)
+            peers.append(peer)
+            guard try request(peer).hasPrefix("CONNECT 127.0.0.1:9 ") else { throw RuntimeFailure.mismatch }
+        }
+        let queued = Task { try await compare(.fixed(ids[1])) }
+        try await Task.sleep(for: .milliseconds(80))
+        let start = ContinuousClock.now
+        queued.cancel()
+        do { _ = try await queued.value; throw RuntimeFailure.mismatch } catch is CancellationError {}
+        guard start.duration(to: .now) < .milliseconds(500) else { throw RuntimeFailure.mismatch }
+        for task in pending { task.cancel() }
+        for task in pending {
+            do { _ = try await task.value; throw RuntimeFailure.mismatch } catch is CancellationError {}
+        }
+        let elapsed = start.duration(to: .now)
+        let retries = pending.map { _ in Task { try await compare(.fixed(ids[1])) } }
+        for peer in peers {
+            var readable = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+            var byte: UInt8 = 0
+            guard poll(&readable, 1, 500) > 0, read(peer, &byte, 1) == 0 else { throw RuntimeFailure.mismatch }
+        }
+        for _ in retries { _ = try respond(other) }
+        for task in retries {
+            guard try await task.value.result?.code == 200 else { throw RuntimeFailure.mismatch }
+        }
+        var extra = pollfd(fd: other, events: Int16(POLLIN), revents: 0)
+        guard elapsed < .seconds(2), poll(&extra, 1, 100) == 0, DNSChannel.snapshot() == snapshot,
+              await session.status?.revision == status.revision else { throw RuntimeFailure.mismatch }
+        print("PASS queued cancellation, six disconnected CONNECTs and immediate six-slot reuse in \(elapsed)")
     }
 
     static func testServerProbe(_ probe: NodeMeasurement) async throws {
@@ -298,6 +427,7 @@ import WaylineRuntime
             let verification = try input(port, .rule, source: localDoc, rules: [rule])
             let nodeID = ConfigurationCatalog.identity(localDoc, localDoc[.nodes][0], .nodes)
             let installed = try await session.apply(verification, labels: [nodeID: "Sample"])
+            try await comparePaths(session, installed, localDoc, server)
             try await verifyRouting(session, installed, rule, verification.configuration.personal[0].target, port, server)
             await session.stop()
             let candidate = try input(port, .rule)

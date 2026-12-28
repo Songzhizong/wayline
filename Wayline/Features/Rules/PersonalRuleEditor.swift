@@ -10,6 +10,21 @@ struct RuleSheet: Identifiable {
     var ranges: [RuleAddressRange] = []
     var editingPorts = false
     var parent: PersonalRule?
+    var detachFrom: UUID?
+    var checkSelection: (@MainActor () -> Bool)?
+
+    @MainActor func store(_ rule: PersonalRule, in rows: inout [PersonalRule]) throws {
+        guard checkSelection?() != false else { throw SourceIssue.stale }
+        if let group = detachFrom {
+            guard rows.parent(of: rule.id)?.id == group else { throw SourceIssue.stale }
+            try rows.moveRule(rule.id, to: nil)
+        }
+        try rows.storeRule(rule, in: parent?.id, after: after)
+        if let parent, rule.exit != parent.exit,
+           let i = rows.firstIndex(where: { $0.id == parent.id }) {
+            rows[i].exit = rule.exit
+        }
+    }
 
     @MainActor func initialRule(in model: OverviewModel) -> PersonalRule {
         guard rule.exit == nil, parent == nil, model.global.ruleTarget(.defaultProxy) != nil else { return rule }
@@ -22,7 +37,7 @@ struct RuleSheet: Identifiable {
 struct PersonalRuleEditor: View {
     @Environment(\.dismiss) private var dismiss
     let model: OverviewModel
-    let request: RuleSheet
+    @ViewState private var request: RuleSheet
     let completed: (UUID) -> Void
     @ViewState private var draft: PersonalRule
     @ViewState private var entry = ApplicationEntry()
@@ -43,7 +58,7 @@ struct PersonalRuleEditor: View {
 
     init(model: OverviewModel, request: RuleSheet, completed: @escaping (UUID) -> Void) {
         self.model = model
-        self.request = request
+        _request = State(initialValue: request)
         self.completed = completed
         _draft = State(initialValue: request.initialRule(in: model))
         _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.rule)))
@@ -287,14 +302,19 @@ struct PersonalRuleEditor: View {
 
     private var exitField: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
-            HStack { Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle); RuleExitHelp() }
+            HStack {
+                Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
+                RuleExitHelp()
+                Spacer()
+                CompareRuleButton(model: model, rule: $draft) { request.checkSelection = $0.isCurrent }
+            }
             RuleOutletCard(model: model, rule: draft, compact: true, owner: request.parent,
-                           showOwner: request.parent.map { _ in { viewingGroup = true } }) { draft.exit = $0 }
+                           showOwner: request.parent.map { _ in { viewingGroup = true } }) { request.checkSelection = nil; draft.exit = $0 }
                 .popover(isPresented: $viewingGroup) {
                     if let group = editedGroup {
                         WaylineHelpPopover(title: group.name, width: 380) {
                             Text("组内所有规则共用此出口。", tableName: "Rules")
-                            RuleOutletCard(model: model, rule: group, compact: true) { draft.exit = $0 }
+                            RuleOutletCard(model: model, rule: group, compact: true) { request.checkSelection = nil; draft.exit = $0 }
                         }
                     }
                 }
@@ -400,23 +420,19 @@ struct PersonalRuleEditor: View {
     }
 
     private func persist(_ rule: PersonalRule) {
-        var rows = personal.value.editableRules
-        do {
-            try rows.storeRule(rule, in: request.parent?.id, after: request.after)
-            if let parent = request.parent, rule.exit != parent.exit,
-               let i = rows.firstIndex(where: { $0.id == parent.id }) {
-                rows[i].exit = rule.exit
-            }
-        }
-        catch { self.error = sourceMessage(error); return }
         saving = true
         Task {
             defer { saving = false }
             do {
+                var rows = personal.value.editableRules
+                try request.store(rule, in: &rows)
                 try await personal.saveRules(rows, revision: request.revision)
                 completed(rule.id)
                 dismiss()
-            } catch { self.error = sourceMessage(error) }
+            } catch {
+                self.error = request.checkSelection?() == false
+                    ? selectionText("来源、依赖或运行环境已变化，请重新检测。") : sourceMessage(error)
+            }
         }
     }
 }

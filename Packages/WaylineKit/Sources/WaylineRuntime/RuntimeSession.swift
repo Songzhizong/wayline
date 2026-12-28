@@ -178,7 +178,8 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         })
     }
 
-    private func measure<T: Sendable>(revision: UUID? = nil, _ run: (Bridge.State) async throws -> T) async throws -> T {
+    private func measure<T: Sendable>(revision: UUID? = nil, allowReverification: Bool = false,
+                                      _ run: (Bridge.State) async throws -> T) async throws -> T {
         guard let live = active, !changing, revision == nil || live.status.revision == revision else { throw RuntimeFailure.unavailable }
         let stamp = operation
         try Task.checkCancellation()
@@ -187,7 +188,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         catch { result = .failure(RuntimeFailure.sanitized(error)) }
         // A late rejection or timeout is no more current than a late success.
         try Task.checkCancellation()
-        guard !changing, operation == stamp, active?.status.revision == live.status.revision else {
+        // A comparison may finish while an unrelated source is checked.
+        // A new install, shutdown or revision still invalidates its result.
+        let stable = allowReverification ? !installing && draining == nil : !changing && operation == stamp
+        guard stable, active?.status.session == live.status.session, active?.status.revision == live.status.revision else {
             throw CancellationError()
         }
         return try result.get()
@@ -205,6 +209,14 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
 
     public func ruleHits(revision: UUID) async throws -> [UUID: UInt64] {
         try await measure(revision: revision) { try await bridge.ruleHits(in: $0) }
+    }
+
+    public func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe {
+        guard target.valid, target.outlet.isEmpty else { throw RuntimeFailure.invalid }
+        let probe = try await measure(revision: revision) { try await bridge.prepareComparison(target, input: input, in: $0) }
+        return { path in
+            try await self.measure(revision: revision, allowReverification: true) { _ in try await probe(path) }
+        }
     }
 
     public func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult {

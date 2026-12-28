@@ -467,7 +467,7 @@ public struct MihomoBridge: CoreBridge {
         }
     }
 
-    private static func measurementPlan(_ input: RuntimeConfiguration) throws -> MihomoCompilation {
+    static func measurementPlan(_ input: RuntimeConfiguration) throws -> MihomoCompilation {
         guard input.target == .localOnly, input.configuration.mode == .direct,
               input.configuration.personal.isEmpty, input.settings.proxy.credentialID == nil else {
             throw RuntimeFailure.invalid
@@ -588,6 +588,11 @@ public struct MihomoBridge: CoreBridge {
         let report = try await live.controller.check(.init(address: target.address, method: target.method,
             proxy: proxy, timeout: target.timeout, generation: live.generation, follow: target.follow))
         let outlet = live.candidate.connectionExit([report.exit], known: true)
+        return Self.serviceResult(report, target: target, outlet: outlet, rule: Self.checkedRule(report.rule, report.payload, report.chain, live))
+    }
+
+    static func serviceResult(_ report: MihomoController.Report, target: ServiceTarget,
+                              outlet: Connection.Exit, rule: String?) -> ServiceResult {
         let state: ServiceResult.State = switch report.failure {
         case "timeout": .timeout
         case "tls": .tls
@@ -596,20 +601,20 @@ public struct MihomoBridge: CoreBridge {
         default: .connection
         }
         return ServiceResult(state, milliseconds: report.milliseconds, code: report.code,
-                             outlet: outlet, rule: Self.checkedRule(report, live), samples: report.samples ?? [])
+                             outlet: outlet, rule: rule, samples: report.samples ?? [])
     }
 
-    private static func checkedRule(_ report: MihomoController.Report, _ live: Active) -> String? {
-        guard !report.rule.isEmpty else { return nil }
-        let matches = matchingRules(live, type: report.rule, payload: report.payload, chain: report.chain ?? [])
-        guard matches.count == 1, let index = matches.first?.index else { return report.rule }
+    static func checkedRule(_ rule: String, _ payload: String, _ chain: [String]?, _ live: Active) -> String? {
+        guard !rule.isEmpty else { return nil }
+        let matches = matchingRules(live, type: rule, payload: payload, chain: chain ?? [])
+        guard matches.count == 1, let index = matches.first?.index else { return rule }
         switch live.candidate.output.rules[index] {
         case .personal(let id), .personalProtection(let id):
             let name = live.candidate.personalNames[id] ?? ""
             return name.isEmpty ? String(localized: "分流规则") : String(localized: "分流规则 · ", table: "Runtime") + name
-        case .configuration, .configurationProtection: return String(localized: "配置规则 · ", table: "Runtime") + report.rule
+        case .configuration, .configurationProtection: return String(localized: "配置规则 · ", table: "Runtime") + rule
         case .fallback, .fallbackProtection: return String(localized: "默认分流", table: "Runtime")
-        default: return report.rule
+        default: return rule
         }
     }
 
