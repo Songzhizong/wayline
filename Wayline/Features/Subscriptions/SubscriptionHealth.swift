@@ -2,6 +2,17 @@ import SwiftUI
 import WaylineApplication
 import WaylineDomain
 
+extension NodesViewModel {
+    // Trial measurements use unsaved settings. Subscription health describes the saved target.
+    func subscriptionSummary(for nodes: [ProxyNode], speed: KernelSettings.SpeedTest) -> MeasurementSummary {
+        summary(for: nodes.lazy.filter { !self.customMeasurements.contains($0.id) }, speed: speed)
+    }
+
+    func subscriptionStatus(_ id: String, speed: KernelSettings.SpeedTest) -> MeasurementStatus? {
+        customMeasurements.contains(id) ? nil : measurementStatus(id, speed: speed)
+    }
+}
+
 extension NodesViewModel.MeasurementSummary {
     func coverage(total: Int) -> String {
         if count > 0 && count < total { return String(localized: "已检测 \(count) 个", table: "Subscriptions") }
@@ -35,7 +46,7 @@ struct SubscriptionHealth: View {
 
     var body: some View {
         let nodes = catalog.subscriptionNodes
-        let summary = model.nodes.summary(for: nodes, speed: speed)
+        let summary = model.nodes.subscriptionSummary(for: nodes, speed: speed)
         let snapshot = store.lastChecks[catalog.id].flatMap { $0.matches(catalog) ? $0 : nil }
         let partial = summary.count > 0 && summary.count < catalog.summary.nodes
         let historical = snapshot != nil && (summary.count < catalog.summary.nodes ||
@@ -130,7 +141,7 @@ struct SubscriptionHealth: View {
                     Button {
                         let ids = targets.compactMap { node -> String? in
                             let level: Int
-                            switch model.nodes.measurementStatus(node.id, speed: speed) {
+                            switch model.nodes.subscriptionStatus(node.id, speed: speed) {
                             case .normal: level = 0
                             case .slow: level = 1
                             case .timeout, .failure: level = 2
@@ -230,7 +241,7 @@ struct SubscriptionHealth: View {
 
     @ViewBuilder private func regionRow(_ key: String, _ members: [ProxyNode], _ maxCount: Int, coverage: Bool) -> some View {
         if let first = members.first {
-            let summary = model.nodes.summary(for: members, speed: speed)
+            let summary = model.nodes.subscriptionSummary(for: members, speed: speed)
             let value = coverage ? String(summary.count) : summary.count == 0 ? "—" : String(summary.normal + summary.slow)
             Button {
                 showingRegions = false

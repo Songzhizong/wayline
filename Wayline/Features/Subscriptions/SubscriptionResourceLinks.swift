@@ -5,7 +5,7 @@ import WaylineDomain
 extension SubscriptionResourceDialog {
     @ViewBuilder var nodeSections: some View {
         if let node {
-            let summary = model.nodes.summary(for: [node], speed: model.settings.settings.kernel.speedTest)
+            let summary = model.nodes.subscriptionSummary(for: [node], speed: model.settings.settings.kernel.speedTest)
             WaylineCard {
                 HStack {
                     SubscriptionLatency(node: node)

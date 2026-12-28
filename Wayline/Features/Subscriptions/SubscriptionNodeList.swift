@@ -50,6 +50,7 @@ struct SubscriptionNodeList: View {
         }
         guard let order else { return list }
         let delays = order == .delay ? model.nodes.sortingDelays : [:]
+        let trials = model.nodes.customMeasurements
         list.sort { left, right in
             let a = descending ? right : left
             let b = descending ? left : right
@@ -58,8 +59,8 @@ struct SubscriptionNodeList: View {
             case .type: return a.row.protocolName < b.row.protocolName
             case .endpoint: return a.endpoint.localizedStandardCompare(b.endpoint) == .orderedAscending
             case .delay:
-                guard let x = delays[left.token] else { return false }
-                guard let y = delays[right.token] else { return true }
+                guard !trials.contains(left.token), let x = delays[left.token] else { return false }
+                guard !trials.contains(right.token), let y = delays[right.token] else { return true }
                 return descending ? x > y : x < y
             }
         }
@@ -323,14 +324,18 @@ struct SubscriptionLatency: View {
     var body: some View {
         if let node {
             let nodes = model.nodes
-            let status = nodes.measurementStatus(node.id, speed: model.settings.settings.kernel.speedTest)
+            let status = nodes.subscriptionStatus(node.id, speed: model.settings.settings.kernel.speedTest)
             HStack(spacing: 4) {
                 if nodes.active.contains(node.id) { ProgressView().controlSize(.mini) }
                 else if let status {
                     Circle().fill(status == .normal ? theme.colors.success : status == .slow ? theme.colors.warning : theme.colors.error)
                         .frame(width: 7, height: 7)
                 }
-                Text(nodes.delayText(node.id, untested: String(localized: "未检测"))).monospacedDigit()
+                if nodes.customMeasurements.contains(node.id) && !nodes.pending.contains(node.id) {
+                    Text("未检测")
+                } else {
+                    Text(nodes.delayText(node.id, untested: String(localized: "未检测"))).monospacedDigit()
+                }
             }
         } else { Text("未执行").foregroundStyle(theme.colors.muted) }
     }

@@ -1907,6 +1907,22 @@ private extension MenuSessionTests {
         let nodes = model.nodes, speed = model.settings.settings.kernel.speedTest
         let first = all[0].id, custom = all[1].id, last = all[3].id
         let calls = ServerCalls()
+        let sample = ProxyNode(id: "sample", name: "Sample", region: "", source: "A", transport: "http")
+        nodes.prepare = { _, test in NodeMeasurement(latency: { _ in test == nil ? 42 : nil }) }
+        var draft = speed
+        draft.url = "https://test.example.org/"
+        _ = try await nodes.measure([sample], concurrency: 1, test: draft)
+        let health = nodes.subscriptionSummary(for: [sample], speed: speed)
+        guard nodes.summary(for: [sample], speed: draft).timeouts == 1,
+              health.count == 0, health.latest == nil, health.retry.isEmpty,
+              nodes.subscriptionStatus(sample.id, speed: speed) == nil else {
+            throw Failure("设置草稿试测混入订阅健康度")
+        }
+        _ = try await nodes.measure([sample], concurrency: 1)
+        guard nodes.subscriptionSummary(for: [sample], speed: speed).count == 1,
+              nodes.subscriptionStatus(sample.id, speed: speed) != nil else {
+            throw Failure("常规测速未恢复订阅健康度")
+        }
         nodes.prepare = { _, _ in
             NodeMeasurement(latency: { _ in throw RuntimeFailure.communication },
                             custom: { _, _ in nil })

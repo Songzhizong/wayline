@@ -65,7 +65,7 @@ struct SubscriptionRow: View {
     @FocusState private var useFocused: Bool
 
     var body: some View {
-        let summary = model.nodes.summary(for: catalog?.subscriptionNodes ?? [], speed: model.settings.settings.kernel.speedTest)
+        let summary = model.nodes.subscriptionSummary(for: catalog?.subscriptionNodes ?? [], speed: model.settings.settings.kernel.speedTest)
         let title = store.displayLabel(for: item)
         let selected = item.id == store.selectedID
         let active = model.profile == item.id.uuidString
