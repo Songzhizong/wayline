@@ -2458,19 +2458,19 @@
         }
       }
     },
-    "此项跟随默认分流，保存后将继续匹配后续规则。" : {
+    "命中此项后将按「其他流量」分流，跳过后续个人规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This entry follows default routing. Later rules will still be checked."
+            "value" : "Matches use Other Traffic and skip later personal rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此项跟随默认分流，保存后将继续匹配后续规则。"
+            "value" : "命中此项后将按「其他流量」分流，跳过后续个人规则。"
           }
         }
       }

@@ -205,6 +205,7 @@ struct MihomoController: Sendable {
         let network, type, sourceIP, destinationIP, sourcePort, destinationPort: String
         let inboundPort, inboundName, host, process, processPath, sniffHost: String
         var specialRules: String?
+        var rematchName: String?
     }
 
     struct Connection: Decodable, Sendable {

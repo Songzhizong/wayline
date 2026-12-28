@@ -54,7 +54,7 @@ private extension MihomoCompilation {
             }
             return .init(kind, source: id, version: stamp.version, revision: stamp.revision,
                          index: position.offset, protection: origin == .configurationProtection(id, row))
-        case .personal(let id), .personalProtection(let id):
+        case .personal(let id), .otherTraffic(let id), .personalProtection(let id):
             return .init(.personal(id), version: revision.rules, protection: origin == .personalProtection(id))
         case .tunPreference(let setting, let row):
             return .init(.preference(setting), index: row)

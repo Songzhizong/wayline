@@ -110,7 +110,7 @@ struct RuleDetail<Actions: View>: View {
     }
 
     private var header: some View {
-        HStack(spacing: theme.metrics.medium) {
+        HStack(spacing: theme.metrics.small) {
             RuleGlyph(rule).icon(size: theme.metrics.detailIcon)
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 search.text(rule.name).font(theme.fonts.contentTitle)
@@ -144,7 +144,7 @@ struct RuleDetail<Actions: View>: View {
                 .help(String(localized: "编辑规则", table: "Rules"))
             }
             Menu(content: actions) { Image(systemName: "ellipsis") }
-                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary).controlSize(.regular)
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon).controlSize(.small)
                 .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
         }
     }

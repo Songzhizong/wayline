@@ -74,7 +74,7 @@ extension PersonalRule {
 
     public var isEmptyBlocklist: Bool { id == Self.blocklistID && addresses.isEmpty }
 
-    public var participatesInRouting: Bool { enabled && exit != .unassigned && !isGroup && !isEmptyBlocklist }
+    public var participatesInRouting: Bool { enabled && !isGroup && !isEmptyBlocklist }
 
     public enum Addition: Sendable {
         case application(Application, identifier: String?)

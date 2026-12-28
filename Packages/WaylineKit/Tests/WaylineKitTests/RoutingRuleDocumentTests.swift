@@ -180,6 +180,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     list.addresses = ["blocked.example.org"]
     var group = PersonalRule()
     group.name = "示例规则组"
+    group.enabled = false
     group.exit = .unassigned
     group.members = [serviceRule(["alpha", "missing"])]
     var disabled = serviceRule(["alpha", "missing"])
@@ -214,11 +215,11 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
         #expect(!restored.isInitialRuleSet && restored.rules == [list, group, disabled])
         #expect(restored.services.entries == archive.referencedServices?.services.entries)
         _ = try compilationInput(library: restored, mode: .direct)
-        group.exit = .reject
+        group.enabled = true
         let missing = try restored.replacingRules([list, group, disabled])
         #expect(throws: (any Error).self) { try compilationInput(library: missing, mode: .direct) }
         _ = try compilationInput(library: missing, mode: .direct, paused: true)
-        group.exit = .unassigned
+        group.enabled = false
         _ = try target.maintenance.restore(decoded, store: store)
         #expect(try target.files.load().0.rules == restored.rules)
     }
@@ -324,6 +325,9 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     #expect(matches("login.example.org"))
     #expect(RuleCoverage.warnings([rule, next])[next.id]?.complete == true)
     rule.exit = .unassigned
+    #expect(matches("login.example.org"))
+    #expect(RuleCoverage.warnings([rule, next])[next.id]?.complete == true)
+    rule.enabled = false
     #expect(!matches("login.example.org"))
     let ip = try RoutingServices(entries: ["alpha": [RoutingAddress("192.0.2.12")]])
     #expect(try ip.resolving(serviceRule()).expression(target: "REJECT") == "IP-CIDR,192.0.2.12/32,REJECT,no-resolve")

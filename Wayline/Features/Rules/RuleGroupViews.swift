@@ -34,6 +34,7 @@ struct RuleGroupEditor: View {
                             do {
                                 var next = group
                                 next.name = preset.title
+                                next.enabled = false
                                 if !choseExit { next.exit = .unassigned }
                                 next.members = []
                                 try next.appendServices(preset.services.map(\.id), from: model.personal.value.services)
@@ -132,8 +133,8 @@ struct RuleGroupDetail<Actions: View>: View {
                         }
                     }.buttonStyle(.waylineSecondary).layoutPriority(-1).help(String(localized: "编辑规则组", table: "Rules"))
                     Menu(content: actions) { Image(systemName: "ellipsis") }
-                        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineSecondary)
-                        .accessibilityLabel(String(localized: "更多规则操作", table: "Rules"))
+                        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon).controlSize(.small)
+                        .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
                 }
                 theme.listDivider
                 HStack { Text("组出口", tableName: "Rules").font(theme.fonts.section); RuleExitHelp() }

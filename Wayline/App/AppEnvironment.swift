@@ -171,6 +171,7 @@ struct AppEnvironment: Sendable {
                 let groups = try PersonalFiles.presets().map { preset in
                     var group = PersonalRule()
                     group.name = preset.title
+                    group.enabled = false
                     group.exit = .unassigned
                     group.members = []
                     try group.appendServices(preset.services.map(\.id), from: catalog)

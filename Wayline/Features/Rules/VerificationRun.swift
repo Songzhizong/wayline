@@ -56,9 +56,6 @@ struct VerificationCheck {
         } else if !rule.enabled || owner?.enabled == false {
             issue = String(localized: "规则或所属规则组已停用，请先启用。", table: "Rules")
             action = .locate(owner?.enabled == false ? exitOwner : rule.id)
-        } else if rule.exit == .unassigned {
-            issue = String(localized: "跟随默认分流会继续匹配后续规则。请先指定出口。", table: "Rules")
-            action = .edit(exitOwner)
         } else if active.isEmpty {
             issue = String(localized: "没有可验证的条件，请添加地址或启用组内规则。", table: "Rules")
             action = .locate(rule.id)

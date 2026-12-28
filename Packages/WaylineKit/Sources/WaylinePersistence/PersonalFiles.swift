@@ -42,6 +42,12 @@ public struct PersonalFiles: Sendable {
             library.groups = groups
             library.chains = chains
             library.isInitialRuleSet = initialRuleRevision == file.set.revision
+            // Earlier untouched preset libraries stored enabled placeholders.
+            if library.isInitialRuleSet {
+                var rows = file.set.rules
+                for i in rows.indices where rows[i].isGroup && rows[i].exit == .unassigned { rows[i].enabled = false }
+                return try library.attaching(PersonalRuleSet(revision: file.set.revision, rules: rows))
+            }
             return try library.attaching(file.set)
         }
     }
@@ -142,6 +148,7 @@ public struct PersonalFiles: Sendable {
         let groups = try presets.map { definition in
             var group = PersonalRule()
             group.name = definition.title
+            group.enabled = false
             group.exit = .unassigned
             group.members = try definition.services.map { service in
                 guard catalog.contains(service.id) else { throw SourceIssue.stale }

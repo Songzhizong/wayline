@@ -56,6 +56,9 @@ func (cfg *runtimePlan) observeServices() {
 		if previous, ok := p.(serviceObserver); ok {
 			p = previous.Proxy
 		}
-		cfg.Proxies[name] = serviceObserver{p, cfg}
+		// A rematch only mutates routing metadata, even for pinned probes.
+		if p.Type() != C.Rematch {
+			cfg.Proxies[name] = serviceObserver{p, cfg}
+		}
 	}
 }

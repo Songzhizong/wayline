@@ -36,7 +36,7 @@ extension OverviewModel {
         switch exit {
         case .unassigned:
             return RuleOutlet(title: String(localized: "跟随默认分流", table: "Rules"), symbol: "arrow.triangle.branch",
-                              detail: String(localized: "继续匹配后续规则", table: "Rules"))
+                              detail: String(localized: "按「其他流量」分流", table: "Rules"))
         case .defaultProxy, .configurationGroup:
             let route = global
             let target = exit.flatMap(route.ruleTarget)
@@ -126,7 +126,7 @@ struct RuleExitHelp: View {
             .accessibilityLabel(String(localized: "流量出口帮助", table: "Rules"))
             .popover(isPresented: $open) {
                 WaylineHelpPopover(title: String(localized: "流量出口", table: "Rules"), width: 420) {
-                    Text("跟随默认分流：跳过此项，继续匹配后续规则。都未命中时使用「其他流量」。", tableName: "Rules")
+                    Text("跟随默认分流：命中后直接按「其他流量」分流，跳过后续个人规则。", tableName: "Rules")
                     Text("使用默认代理：命中后使用当前配置的默认代理，随配置和节点选择变化。", tableName: "Rules")
                     Text("直连会绕过代理，拒绝连接会阻断流量。", tableName: "Rules")
                     Text("选择节点会固定到该节点。策略组跟随组内选择，配置策略组仅在原配置下可用。", tableName: "Rules")

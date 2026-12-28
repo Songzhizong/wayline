@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -292,6 +293,11 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 			}
 		}
 		cfg.Rules = rules
+		// DNS guards were copied. Point rematches at this generation, too.
+		if tail, ok := cfg.SubRules["wl_other"]; ok {
+			cfg.SubRules = maps.Clone(cfg.SubRules)
+			cfg.SubRules["wl_other"] = rules[len(rules)-len(tail):]
+		}
 		tunnel.UpdateRules(rules, cfg.SubRules, cfg.RuleProviders)
 	}
 	rt.generation++

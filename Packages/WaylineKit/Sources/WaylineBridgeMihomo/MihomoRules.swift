@@ -8,6 +8,7 @@ import Yams
 /// Source indices refer to the merged document for this compilation's revision.
 enum RuleOrigin: Equatable, Sendable {
     case personal(UUID)
+    case otherTraffic(UUID)
     case personalProtection(UUID)
     case tunPreference(SettingID, Int)
     case configuration(UUID, Int)
@@ -38,12 +39,18 @@ enum MihomoRules {
         guard personal.count == resolved.count else {
             throw CompilationDiagnostic("duplicate_rule", String(localized: "分流规则身份重复。", table: "Runtime"))
         }
+        var followsDefault = false
         for binding in plan.personal {
             guard var rule = personal[binding.id], rule.participatesInRouting, rule.issue == nil else {
                 throw CompilationDiagnostic("stale_rule", String(localized: "分流规则已失效。", table: "Runtime"), resource: binding.id.uuidString)
             }
             guard !processOff || rule.applications.isEmpty else {
                 throw CompilationDiagnostic("process_disabled", String(localized: "分流规则需要启用进程识别。", table: "Runtime"), resource: binding.id.uuidString)
+            }
+            if binding.target == EffectiveConfiguration.Personal.otherTraffic {
+                followsDefault = true
+                append(try rule.expression(target: "wl_follow_\(rules.count)"), .otherTraffic(rule.id))
+                continue
             }
             let target = try names.resolve(binding.target)
             append(try rule.expression(target: target), .personal(rule.id))
@@ -58,6 +65,7 @@ enum MihomoRules {
             try preferences(input.settings.bypass, append: append)
         }
 
+        let otherTrafficStart = rules.count
         if let bound = plan.rules {
             guard let doc = input.documents[bound.source] else {
                 throw CompilationDiagnostic("missing_rules", String(localized: "无法读取配置规则。", table: "Runtime"))
@@ -143,6 +151,7 @@ enum MihomoRules {
         }
         append("MATCH," + fallback, origin)
         var fields = ["rules": YAML.list(rules)]
+        if followsDefault { fields["wayline-other-traffic"] = Node(String(otherTrafficStart)) }
         if !nested.isEmpty { fields["sub-rules"] = YAML.map(nested) }
         return (fields, origins, nestedOrigins)
     }

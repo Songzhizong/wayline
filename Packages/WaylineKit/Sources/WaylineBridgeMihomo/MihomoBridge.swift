@@ -609,7 +609,7 @@ public struct MihomoBridge: CoreBridge {
         let matches = matchingRules(live, type: rule, payload: payload, chain: chain ?? [])
         guard matches.count == 1, let index = matches.first?.index else { return rule }
         switch live.candidate.output.rules[index] {
-        case .personal(let id), .personalProtection(let id):
+        case .personal(let id), .otherTraffic(let id), .personalProtection(let id):
             let name = live.candidate.personalNames[id] ?? ""
             return name.isEmpty ? String(localized: "分流规则") : String(localized: "分流规则 · ", table: "Runtime") + name
         case .configuration, .configurationProtection: return String(localized: "配置规则 · ", table: "Runtime") + rule
@@ -623,7 +623,7 @@ public struct MihomoBridge: CoreBridge {
         // /rules indexes the main table only. An empty specialRules selects that table
         // even when the configuration also declares named sub-rules.
         // Inner adapters can be targets of different rules with identical payloads.
-        guard live.candidate.output.subrules.isEmpty || specialRules == "", let outer = chain.last else { return [] }
+        guard specialRules != "wl_other", live.candidate.output.subrules.isEmpty || specialRules == "", let outer = chain.last else { return [] }
         return (live.rules[payload] ?? []).filter { $0.type == type && $0.proxy == outer }
     }
 
@@ -642,7 +642,10 @@ public struct MihomoBridge: CoreBridge {
         for (index, row) in rows.enumerated() {
             guard row.index == index else { throw RuntimeFailure.mismatch }
             // A protection rule has the same owner, but does not use its configured outlet.
-            if case .personal(let id) = origins[index] { hits[id] = row.extra?.hitCount }
+            switch origins[index] {
+            case .personal(let id), .otherTraffic(let id): hits[id] = row.extra?.hitCount
+            default: break
+            }
         }
         return hits
     }
@@ -707,9 +710,16 @@ public struct MihomoBridge: CoreBridge {
                                                                  chain: chain, specialRules: meta.specialRules) : []
         var origin = Connection.Origin.unknown
         var ruleID: UUID?
-        if matches.count == 1, let index = matches.first?.index {
+        // A native rematch reports the final rule and chain. Only the paired
+        // metadata from this generation identifies the original personal rule.
+        if known, meta.specialRules == "wl_other", let marker = meta.rematchName,
+           let index = Int(marker.dropFirst("wl_follow_".count)), marker == "wl_follow_\(index)",
+           c.output.rules.indices.contains(index), case .otherTraffic(let id) = c.output.rules[index] {
+            origin = .personal
+            ruleID = id
+        } else if matches.count == 1, let index = matches.first?.index {
             switch c.output.rules[index] {
-            case .personal(let id), .personalProtection(let id): origin = .personal; ruleID = id
+            case .personal(let id), .otherTraffic(let id), .personalProtection(let id): origin = .personal; ruleID = id
             case .configuration, .configurationProtection: origin = .configuration
             case .fallback, .fallbackProtection: origin = .fallback
             case .tunPreference: origin = .preference
@@ -747,7 +757,7 @@ public struct MihomoBridge: CoreBridge {
         }
         for match in matches where matches.count > 1 {
             switch c.output.rules[match.index] {
-            case .personal(let id), .personalProtection(let id): row.candidateRuleIDs.insert(id)
+            case .personal(let id), .otherTraffic(let id), .personalProtection(let id): row.candidateRuleIDs.insert(id)
             default: break
             }
         }

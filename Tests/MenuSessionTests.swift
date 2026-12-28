@@ -1408,7 +1408,9 @@ private struct MenuSessionTests {
 
     static func verificationShortcuts() async throws {
         var environment = AppEnvironment.preview
-        let rule = ruleExamples().0
+        var follow = ruleExamples().0
+        follow.exit = .unassigned
+        let rule = follow
         environment.previewLibrary = { try PersonalLibrary().replacingRules([rule]) }
         let session = AppSession(environment: environment)
         let model = session.overview
@@ -1498,8 +1500,8 @@ private struct MenuSessionTests {
               join.warning(for: change.rule) == nil else { throw Failure("连接范围与服务排除不一致") }
         var unassigned = change.rule
         unassigned.exit = .unassigned
-        guard join.warning(for: unassigned) == String(localized: "此项跟随默认分流，保存后将继续匹配后续规则。", table: "Connections")
-        else { throw Failure("跟随默认分流时需说明会继续匹配后续规则") }
+        guard join.warning(for: unassigned) == String(localized: "命中此项后将按「其他流量」分流，跳过后续个人规则。", table: "Connections")
+        else { throw Failure("跟随默认分流时需说明跳过后续个人规则") }
         let original = try PersonalLibrary().replacingRules([linked])
         let request = RuleConditionRequest(rule: linked, revision: original.ruleSet.revision,
                                            condition: .exclusion(0), draft: PersonalRule())

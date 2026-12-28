@@ -87,7 +87,7 @@ struct ConnectionRuleRequest: Identifiable {
         }
         guard rule.enabled else { return String(localized: "此规则已停用，保存后仍保持停用。", table: "Connections") }
         if rule.exit == .unassigned {
-            return String(localized: "此项跟随默认分流，保存后将继续匹配后续规则。", table: "Connections")
+            return String(localized: "命中此项后将按「其他流量」分流，跳过后续个人规则。", table: "Connections")
         }
         func matches(_ candidate: PersonalRule) -> Bool {
             RuleCoverage.matches(candidate, process: item.process, hosts: knownAddresses,

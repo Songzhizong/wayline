@@ -202,16 +202,10 @@ import WaylineDomain
         var ruleID: UUID?
         var detail = ""
         var exit = context.primary
-        if let hit = context.rules.first(where: {
+        let hit = context.rules.first(where: {
             RuleCoverage.matches($0, process: request.owner, hosts: [request.host, ip], port: request.port, transport: transport)
-        }) {
-            origin = .personal
-            ruleID = hit.id
-            rule = hit.name
-            exit = hit.exit.map(context.resolve) ?? .unknown
-            detail = (hit.applications.map(\.value) + hit.addresses + [hit.ports, hit.transport.rawValue])
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-        } else if inbound == "TUN", lan, context.lan {
+        })
+        if hit == nil, inbound == "TUN", lan, context.lan {
             origin = .preference
             rule = "局域网直连"
             exit = .direct
@@ -227,6 +221,14 @@ import WaylineDomain
             default: break
             }
             detail = request.rule == "DomainKeyword" ? "example" : "示例配置 · " + request.rule
+        }
+        if let hit {
+            origin = .personal
+            ruleID = hit.id
+            rule = hit.name
+            if hit.exit != .unassigned { exit = hit.exit.map(context.resolve) ?? .unknown }
+            detail = (hit.applications.map(\.value) + hit.addresses + [hit.ports, hit.transport.rawValue])
+                .filter { !$0.isEmpty }.joined(separator: " · ")
         }
         let source = inbound == "TUN" ? String(localized: "Fake-IP 映射", table: "Connections") : String(localized: "代理请求", table: "Connections")
         var row = Connection(session: context.start, started: date, process: request.owner, host: numeric ? nil : request.host,

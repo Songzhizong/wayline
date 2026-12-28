@@ -15,13 +15,9 @@ import (
 // ParseRawConfig temporarily writes process-wide mode and resolver settings,
 // even if the caller never applies the result. Only use public component
 // parsers on the live path. The full offline check still runs first in Swift.
-func parseReplacement(data []byte, live *runtimePlan) (*config.Config, *diagnostic) {
+func parseReplacement(raw *config.RawConfig, live *runtimePlan) (*config.Config, *diagnostic) {
 	invalid := &diagnostic{Code: "invalid_configuration"}
 	restart := &diagnostic{Code: "restart_required"}
-	raw, err := config.UnmarshalRawConfig(data)
-	if err != nil {
-		return nil, invalid
-	}
 	next := &config.Config{
 		General: live.General, Users: live.Users,
 		Proxies: make(map[string]C.Proxy), Providers: make(map[string]P.ProxyProvider),

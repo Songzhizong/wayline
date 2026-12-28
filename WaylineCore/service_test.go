@@ -22,7 +22,7 @@ func serviceTestRuntime(t *testing.T, cfg *runtimePlan) *localRuntime {
 	t.Helper()
 	cfg.observeServices()
 	prev, providers := tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
-	r, s, p := tunnel.UpdateRules(cfg.Rules, nil, nil)
+	r, s, p := tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
 	t.Cleanup(func() {
 		tunnel.UpdateRules(r, s, p)
 		tunnel.UpdateProxies(prev, providers)
@@ -236,5 +236,31 @@ func TestChainTiming(t *testing.T) {
 		if len(proxies["wl_chain"].DelayHistory()) != 0 || len(proxies["wl_relay"].DelayHistory()) != 0 {
 			t.Fatal("diagnosis changed health history")
 		}
+	}
+}
+
+func TestServiceOtherTrafficRematch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	defer server.Close()
+	const text = `mode: rule
+wayline-other-traffic: 2
+rules:
+ - IP-CIDR,127.0.0.1/32,wl_follow_0,no-resolve
+ - NETWORK,TCP,REJECT
+ - NETWORK,TCP,DIRECT
+ - MATCH,REJECT
+`
+	var live *runtimePlan
+	for _, stage := range []string{"startup", "reload"} {
+		cfg := new(runtimePlan)
+		if d := checkedConfig([]byte(text), cfg, live); d != nil {
+			t.Fatalf("%s: %+v", stage, d)
+		}
+		rt := serviceTestRuntime(t, cfg)
+		result := rt.service(t.Context(), serviceRequest{Address: server.URL, Method: "GET", Timeout: 3})
+		if result.Code != 204 || result.Exit != "DIRECT" || result.Rule != "Network" {
+			t.Fatalf("%s: %+v", stage, result)
+		}
+		live = cfg
 	}
 }

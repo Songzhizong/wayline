@@ -358,18 +358,19 @@ proxies:
     var second = first.copy()
     second.addresses = ["two.example.org"]
     second.exit = .configurationGroup(source: doc.id, name: "Other")
-    var skip = first.copy()
-    skip.exit = .unassigned
-    let library = try PersonalLibrary().replacingRules([skip, first, second])
+    var follow = first.copy()
+    follow.exit = .unassigned
+    let library = try PersonalLibrary().replacingRules([follow, first, second])
     let data = try JSONEncoder().encode(RoutingRuleDocument(library.ruleSet, id: UUID()))
     let restored = try JSONDecoder().decode(RoutingRuleDocument.self, from: data)
     #expect(restored.set.rules.map(\.exit) == library.rules.map(\.exit))
     for mode in RoutingMode.allCases {
         let plan = try combine(doc, library: library, mode: mode, pin: source.nodes[1].id)
-        #expect(plan.personal.map(\.id) == [first.id, second.id])
-        #expect(plan.personal.first?.target == source.defaultOutlet)
+        #expect(plan.personal.map(\.id) == [follow.id, first.id, second.id])
+        #expect(plan.personal.first?.target == EffectiveConfiguration.Personal.otherTraffic)
+        #expect(plan.personal[1].target == source.defaultOutlet)
         #expect(plan.personal.last?.target != source.defaultOutlet)
-        #expect(plan.personal.allSatisfy { plan.members[$0.target] != nil })
+        #expect(plan.personal.dropFirst().allSatisfy { plan.members[$0.target] != nil })
     }
     let missing = ConfigurationComposer.Issue.personal(.init(id: second.id, name: second.name, reason: .missingExit))
     #expect(throws: missing) { try combine(other, others: [source], library: library, mode: .direct) }

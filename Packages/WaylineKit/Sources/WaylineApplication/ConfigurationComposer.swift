@@ -107,6 +107,7 @@ public struct ConfigurationRules: Sendable {
 /// A version-bound plan, never a second editable YAML copy. Edges are not group candidates.
 public struct EffectiveConfiguration: Sendable {
     public struct Personal: Sendable {
+        public static let otherTraffic = "routing:other"
         public let id: UUID
         public let target: String
     }
@@ -414,7 +415,8 @@ public enum ConfigurationComposer {
                 let token = PersonalLibrary.key(id)
                 target = groupInfo["group:" + token] == nil ? token : "group:" + token
             case .node(let owner, let name): target = external(owner, name)
-            case .unassigned, nil: target = nil
+            case .unassigned: target = EffectiveConfiguration.Personal.otherTraffic
+            case nil: target = nil
             }
             guard let target else {
                 if case .node(_, let name) = rule.exit { throw failure(rule, .node(name)) }
@@ -425,7 +427,7 @@ public enum ConfigurationComposer {
                 throw failure(rule, .services(missing))
             }
             if let message = rule.issue { throw failure(rule, .condition(message)) }
-            try collect(target, rule: rule)
+            if rule.exit != .unassigned { try collect(target, rule: rule) }
             prefix.append(.init(id: rule.id, target: target))
         }
         for id in required.sorted() { try Task.checkCancellation(); try collect(id) }
@@ -434,7 +436,7 @@ public enum ConfigurationComposer {
         var healthOnly = Set<String>()
         if !health.isEmpty {
             healthOnly = Set(selected.keys)
-            var stack = Array(required) + prefix.map(\.target)
+            var stack = Array(required) + prefix.map(\.target).filter { $0 != EffectiveConfiguration.Personal.otherTraffic }
             while let id = stack.popLast() {
                 if healthOnly.remove(id) != nil { stack += edges[id] ?? [] }
             }

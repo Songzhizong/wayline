@@ -2075,7 +2075,7 @@
         }
       }
     },
-    "删除「%@」后，相关流量将继续匹配后续规则。" : {
+    "删除「%@」后，相关流量将按「其他流量」分流。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2087,7 +2087,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除「%@」后，相关流量将继续匹配后续规则。"
+            "value" : "删除「%@」后，相关流量将按「其他流量」分流。"
           }
         }
       }
@@ -2636,19 +2636,19 @@
         }
       }
     },
-    "未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。" : {
+    "未命中规则或命中「跟随默认分流」时，按「其他流量」分流。暂停规则后，全部已接管流量都按此设置分流。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unmatched traffic is set to be diverted according to \"other traffic\". When suspending routing rules, this setting applies to all traffic that has been taken over."
+            "value" : "Other Traffic applies when no rule matches or a rule uses Follow Default Routing. Pausing rules applies it to all traffic handled by Wayline."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。"
+            "value" : "未命中规则或命中「跟随默认分流」时，按「其他流量」分流。暂停规则后，全部已接管流量都按此设置分流。"
           }
         }
       }
@@ -5101,19 +5101,19 @@
         }
       }
     },
-    "未命中分流规则时，流量怎么走？" : {
+    "「其他流量」怎么分流？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Where does unmatched traffic go?"
+            "value" : "How is Other Traffic routed?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未命中分流规则时，流量怎么走？"
+            "value" : "「其他流量」怎么分流？"
           }
         }
       }
@@ -5186,19 +5186,19 @@
         }
       }
     },
-    "已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。" : {
+    "此设置适用于未命中规则或命中「跟随默认分流」的流量。暂停规则后，适用于全部已接管流量。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Matching traffic still follows its routing rule. When rules are paused, this setting applies to all traffic handled by Wayline."
+            "value" : "This applies when no rule matches or a rule uses Follow Default Routing. When rules are paused, it applies to all traffic handled by Wayline."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。"
+            "value" : "此设置适用于未命中规则或命中「跟随默认分流」的流量。暂停规则后，适用于全部已接管流量。"
           }
         }
       }
@@ -5220,19 +5220,19 @@
         }
       }
     },
-    "继续匹配后续规则" : {
+    "按「其他流量」分流" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continue to the next rule"
+            "value" : "Use Other Traffic"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "继续匹配后续规则"
+            "value" : "按「其他流量」分流"
           }
         }
       }
@@ -5271,19 +5271,19 @@
         }
       }
     },
-    "跟随默认分流：跳过此项，继续匹配后续规则。都未命中时使用「其他流量」。" : {
+    "跟随默认分流：命中后直接按「其他流量」分流，跳过后续个人规则。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Follow Default Routing skips this entry and checks later rules. If none match, Other Traffic applies."
+            "value" : "Follow Default Routing sends matches to Other Traffic and skips later personal rules."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "跟随默认分流：跳过此项，继续匹配后续规则。都未命中时使用「其他流量」。"
+            "value" : "跟随默认分流：命中后直接按「其他流量」分流，跳过后续个人规则。"
           }
         }
       }
@@ -5471,23 +5471,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "规则或所属规则组已停用，请先启用。"
-          }
-        }
-      }
-    },
-    "跟随默认分流会继续匹配后续规则。请先指定出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Following default routing skips this rule. Choose an outlet first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跟随默认分流会继续匹配后续规则。请先指定出口。"
           }
         }
       }

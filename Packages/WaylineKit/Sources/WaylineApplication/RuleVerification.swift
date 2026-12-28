@@ -150,6 +150,9 @@ public struct RuleVerification {
     private func classify(_ row: Connection) -> (UUID?, Finding)? {
         if let id = row.ruleID, ids.contains(id) {
             if row.protection { return (id, .protection) }
+            if target == EffectiveConfiguration.Personal.otherTraffic {
+                return (id, row.outletIDs.isEmpty ? .uncertainOutlet : .confirmed)
+            }
             if row.outletIDs.contains(target) { return (id, .confirmed) }
             if !row.outletIDs.isEmpty { return (id, .otherOutlet) }
             return (id, .uncertainOutlet)

@@ -85,7 +85,7 @@ func serviceLibraryReleaseBundle() async throws {
     #expect(initial.rules.flatMap(\.members).flatMap { $0.serviceIDs ?? [] } ==
         ["openai", "claude", "google-ai", "youtube", "netflix", "disney-plus",
          "telegram", "x", "instagram", "github", "gitlab", "docker", "npm"])
-    #expect(initial.rules.allSatisfy { $0.enabled && $0.exit == .unassigned })
+    #expect(initial.rules.allSatisfy { !$0.enabled && $0.exit == .unassigned })
     #expect(try compilationInput(library: initial, mode: .direct).configuration.personal.isEmpty)
     #expect(catalog.catalog.count == 32 && catalog.entries.count == 32)
     #expect(RoutingService.Category.allCases.map { category in catalog.catalog.filter { $0.category == category }.count }
@@ -106,6 +106,7 @@ func serviceLibraryReleaseBundle() async throws {
         #expect(catalog.catalog.filter { catalog.entries[$0.id]!.contains { $0.matches(host) } }.map(\.id) == ids)
     }
     var groups = initial.rules
+    groups[0].enabled = true
     groups[0].exit = .reject
     groups[0].members[1].enabled = false
     groups[0].members[1].name = "示例规则"

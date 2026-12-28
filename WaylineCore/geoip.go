@@ -186,6 +186,10 @@ func parseOffline(data []byte) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseOfflineRaw(raw)
+}
+
+func parseOfflineRaw(raw *config.RawConfig) (*config.Config, error) {
 	// InitGeoIP otherwise downloads even with auto-update off.
 	raw.GeoXUrl = config.RawGeoXUrl{}
 	raw.GeodataMode = false

@@ -127,7 +127,7 @@ rules:
 
 private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, payload: String, indices: [Int],
                           chain: [String] = ["DIRECT"], proxies: [Int: String] = [:], network: String = "tcp",
-                          specialRules: String? = "", age: TimeInterval = 0) -> Connection {
+                          specialRules: String? = "", rematchName: String? = nil, age: TimeInterval = 0) -> Connection {
     let date = Date(timeIntervalSince1970: 1_700_000_000)
     let rules = indices.map { MihomoController.Rule(index: $0, type: type, payload: payload, proxy: proxies[$0] ?? "DIRECT") }
     let live = MihomoBridge.Active(candidate: candidate, controller: .init(socketPath: "", pid: 0),
@@ -136,7 +136,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
         grantTermination: nil, generation: 1, dnsVersion: nil, rules: [payload: rules])
     let meta = MihomoController.Metadata(network: network, type: "HTTPS", sourceIP: "", destinationIP: "",
         sourcePort: "0", destinationPort: "443", inboundPort: "0", inboundName: "", host: "a.example.org",
-        process: "", processPath: "", sniffHost: "", specialRules: specialRules)
+        process: "", processPath: "", sniffHost: "", specialRules: specialRules, rematchName: rematchName)
     let item = MihomoController.Connection(id: UUID(), start: date.addingTimeInterval(age).ISO8601Format(), rule: type,
         rulePayload: payload, chains: chain, upload: 0, download: 0, metadata: meta)
     return MihomoBridge.observe(item, live, date: date, processes: .init(listeners: .init()))
@@ -424,4 +424,41 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let expected = try [rule.expression(target: output.names.resolve(source.nodes[0].id)),
                         specific.expression(target: output.names.resolve("group:" + group.id)), "MATCH,DIRECT"]
     #expect(rows == expected)
+}
+
+@Test func followingOtherTrafficUsesTheWholeTailAndAttributesGroupMembers() throws {
+    let doc = try compilationDocument(routingProfile)
+    let id = ConfigurationCatalog.identity(doc, doc[.nodes][0], .nodes)
+    var member = PersonalRule()
+    member.name = "示例规则"
+    member.addresses = ["login.example.invalid"]
+    var group = PersonalRule()
+    group.name = "示例规则组"
+    group.members = [member]
+    group.exit = .unassigned
+    var later = member.copy()
+    later.exit = .reject
+    for mode in RoutingMode.allCases {
+        let library = try PersonalLibrary().replacingRules([group, later])
+        let input = try compilationInput(doc, library: library, mode: mode, pin: id)
+        let candidate = try MihomoBridge.Candidate(input, profile: "test", labels: [:])
+        let root = try YAML.parse(String(decoding: candidate.output.yaml, as: UTF8.self))
+        let rows = try #require(root["rules"]?.array(of: String.self))
+        #expect(root["wayline-other-traffic"]?.string == "2")
+        #expect(rows.prefix(2).elementsEqual(["DOMAIN,login.example.invalid,wl_follow_0", "DOMAIN,login.example.invalid,REJECT"]))
+        let baseline = try MihomoCompiler.compile(compilationInput(doc, mode: mode, pin: id))
+        let defaults = try YAML.parse(String(decoding: baseline.yaml, as: UTF8.self))
+        #expect(Array(rows.dropFirst(2)) == defaults["rules"]?.array(of: String.self))
+        let chain = mode == .global ? [try candidate.output.names.resolve(id)] : ["DIRECT"]
+        func observe(_ marker: String?, age: Double = 0) -> Connection {
+            observedRule(candidate, type: "Match", payload: "", indices: [rows.count - 1], chain: chain,
+                         specialRules: "wl_other", rematchName: marker, age: age)
+        }
+        let hit = observe("wl_follow_0")
+        #expect(hit.ruleID == member.id && hit.origin == .personal)
+        #expect(hit.outletIDs == [mode == .global ? id : ProxyMember.direct.id])
+        #expect(observe(nil).origin == .unknown)
+        #expect(observe("wl_follow_1").origin == .unknown)
+        #expect(observe("wl_follow_0", age: -1).origin == .unknown)
+    }
 }

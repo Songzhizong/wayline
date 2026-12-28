@@ -179,7 +179,7 @@ struct RulesView: View {
                     }
                 }
                 .buttonStyle(.waylineSecondary).controlSize(.regular).help(title)
-                .disabled(locked).padding(.trailing, 6)
+                .disabled(locked)
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
@@ -187,7 +187,7 @@ struct RulesView: View {
                     var group = PersonalRule()
                     group.members = []
                     edit(group)
-                }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked).padding(.trailing, 6)
+                }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(locked)
             }
             .waylineIndependentToolbarItem()
             ToolbarItem(placement: .primaryAction) {
@@ -367,7 +367,7 @@ struct RulesView: View {
                     WaylineHelpPopover(title: String(localized: "分流规则")) {
                         Text("拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。", tableName: "Rules")
                         Text("单击规则查看详情，右键选择「编辑规则…」进行编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。", tableName: "Rules")
-                        Text("未匹配的流量按「其他流量」设置分流。暂停分流规则时，这项设置适用于全部已接管的流量。", tableName: "Rules")
+                        Text("未命中规则或命中「跟随默认分流」时，按「其他流量」分流。暂停规则后，全部已接管流量都按此设置分流。", tableName: "Rules")
                     }
                 }
         }
@@ -881,7 +881,7 @@ private struct OtherTrafficMenu: View {
     }
 
     private var helpContent: some View {
-        WaylineHelpPopover(title: String(localized: "未命中分流规则时，流量怎么走？", table: "Rules"), width: 480) {
+        WaylineHelpPopover(title: String(localized: "「其他流量」怎么分流？", table: "Rules"), width: 480) {
             Grid(alignment: .leading, horizontalSpacing: theme.metrics.large, verticalSpacing: theme.metrics.medium) {
                 explanation(rules, String(localized: "由当前配置决定哪些走代理、哪些直连。", table: "Rules"))
                 Divider()
@@ -891,7 +891,7 @@ private struct OtherTrafficMenu: View {
                 Divider()
                 explanation(custom, String(localized: "都走指定的节点、策略组、代理服务器或代理链。", table: "Rules"))
             }
-            Text("已命中的流量仍走对应规则的出口。暂停分流规则后，此设置适用于全部已接管流量。", tableName: "Rules")
+            Text("此设置适用于未命中规则或命中「跟随默认分流」的流量。暂停规则后，适用于全部已接管流量。", tableName: "Rules")
                 .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
         }
     }

@@ -45,6 +45,25 @@ import WaylinePersistence
         }
     }
 
+    @Test func followDefaultStopsBeforeLaterPersonalRules() throws {
+        var follow = PersonalRule()
+        follow.ports = "22"
+        follow.exit = .unassigned
+        var later = follow.copy()
+        later.exit = .reject
+        for mode in RoutingMode.allCases {
+            let store = ConnectionStore(feed: MockConnections())
+            store.update(context([follow, later], mode: mode), at: start)
+            let hit = try #require(store.active.first { $0.ruleID == follow.id })
+            #expect(hit.exit.result == (mode == .global ? .proxy : .direct))
+            #expect(hit.origin == .personal)
+        }
+        follow.enabled = false
+        let store = ConnectionStore(feed: MockConnections())
+        store.update(context([follow, later]), at: start)
+        #expect(store.recent.contains { $0.ruleID == later.id })
+    }
+
     @Test func priorityAndSnapshot() throws {
         var rule = PersonalRule()
         rule.name = "局域网例外"

@@ -25,7 +25,7 @@ import WaylineRuntime
     }
 
     static func verifyRouting(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
-                              _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32) async throws {
+                              _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32, expectedExit: String? = nil) async throws {
         let baseline = try await session.ruleHits(revision: status.revision)
         var observation = RuleVerification(rule: rule, target: target, revision: status.revision,
                                            session: status.sessionStarted, start: .now)
@@ -60,12 +60,12 @@ import WaylineRuntime
         observation.finish()
         observation.compareHits(before: baseline, after: try await session.ruleHits(revision: status.revision))
         guard observation.result == .confirmed, let hit = observation.records.first?.row,
-              hit.ruleID == rule.id, hit.outletIDs.contains(target), hit.exit.result == .proxy,
+              hit.ruleID == rule.id, hit.outletIDs.contains(expectedExit ?? target), hit.exit.result == .proxy,
               observation.hitSignal else {
             print("FAIL routing verification", observation.result, observation.counts, observation.hitSignal)
             throw RuntimeFailure.mismatch
         }
-        print("PASS routing verification through a policy group to loopback and native rule counters")
+        print("PASS routing verification through loopback and native rule counters", expectedExit == nil ? "group" : "other traffic")
     }
 
     // Two independent catalogs deliberately use the same display name.
@@ -429,6 +429,12 @@ import WaylineRuntime
             let installed = try await session.apply(verification, labels: [nodeID: "Sample"])
             try await comparePaths(session, installed, localDoc, server)
             try await verifyRouting(session, installed, rule, verification.configuration.personal[0].target, port, server)
+            var later = rule.copy()
+            later.exit = .reject
+            rule.exit = .unassigned
+            let follow = try input(port, .rule, source: localDoc, rules: [rule, later])
+            let updated = try await session.apply(follow, labels: [nodeID: "Sample"])
+            try await verifyRouting(session, updated, rule, follow.configuration.personal[0].target, port, server, expectedExit: nodeID)
             await session.stop()
             let candidate = try input(port, .rule)
             let primary = candidate.configuration.fallback

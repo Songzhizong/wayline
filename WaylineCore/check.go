@@ -7,12 +7,14 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/rules/common"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -82,7 +84,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 				}
 			case "rule-providers", "sub-rules":
 				output.restartOnly = true
-			case "rules":
+			case "rules", "wayline-other-traffic":
 			default:
 				fixed[key] = root.Content[i+1]
 			}
@@ -97,7 +99,17 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		events.protect(root)
 	}
 	var parsed *config.Config
-	var err error
+	raw, err := config.UnmarshalRawConfig(data)
+	if err != nil {
+		return parserFailure(root, err)
+	}
+	start := 0
+	if entry := field(root, "wayline-other-traffic"); entry.Kind != 0 {
+		start, err = strconv.Atoi(entry.Value)
+		if err != nil || !installOtherTraffic(raw, start) {
+			return &diagnostic{Code: "invalid_configuration"}
+		}
+	}
 	if live != nil {
 		if output.country != live.country {
 			return &diagnostic{Code: "restart_required"}
@@ -105,7 +117,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		if live.restartOnly || output.restartOnly || live.fixed != output.fixed {
 			return &diagnostic{Code: "restart_required"}
 		}
-		parsed, failure = parseReplacement(data, live)
+		parsed, failure = parseReplacement(raw, live)
 		if failure != nil {
 			return failure
 		}
@@ -115,7 +127,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 				return &diagnostic{Code: "invalid_country"}
 			}
 		}
-		parsed, err = parseOffline(data)
+		parsed, err = parseOfflineRaw(raw)
 	}
 	if err != nil {
 		return parserFailure(root, err)
@@ -141,7 +153,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			}
 		}
 	}
-	if !safeTail(parsed.Rules) {
+	if !safeTail(parsed.Rules) || (start > 0 && (start >= len(parsed.Rules) || !safeTail(parsed.Rules[start:]))) {
 		return &diagnostic{Code: "invalid_fallback", Section: "rules"}
 	}
 	// Some inline provider parsers warn and skip invalid rows.
@@ -168,6 +180,12 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return &diagnostic{Code: "process_lookup_failed"}
 		}
 		output.Config = parsed
+		if start > 0 {
+			if parsed.SubRules == nil {
+				parsed.SubRules = make(map[string][]C.Rule)
+			}
+			parsed.SubRules["wl_other"] = parsed.Rules[start:]
+		}
 	}
 	return nil
 }
@@ -465,6 +483,8 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 		return valid
 	}
 	switch key {
+	case "wayline-other-traffic":
+		return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!int"
 	case "mode":
 		return n.Value == "rule"
 	case "mixed-port", "port", "socks-port", "allow-lan", "bind-address", "authentication", "ipv6", "tcp-concurrent", "unified-delay", "find-process-mode", "interface-name", "disable-keep-alive", "keep-alive-idle", "keep-alive-interval", "log-level":
@@ -611,4 +631,30 @@ func hasDialer(n *yaml.Node) bool {
 		}
 	}
 	return false
+}
+
+// Only the compiler's indexed personal targets may jump into the existing
+// tail. Source-provided rematch adapters remain forbidden by safeProxies.
+func installOtherTraffic(raw *config.RawConfig, start int) bool {
+	if start <= 0 || start >= len(raw.Rule) {
+		return false
+	}
+	if _, exists := raw.SubRules["wl_other"]; exists {
+		return false
+	}
+	found := false
+	for i, line := range raw.Rule {
+		_, _, target, _ := common.ParseRulePayload(line, true)
+		if !strings.HasPrefix(target, "wl_follow_") {
+			continue
+		}
+		if i >= start || target != "wl_follow_"+strconv.Itoa(i) {
+			return false
+		}
+		raw.Proxy = append(raw.Proxy, map[string]any{
+			"name": target, "type": "rematch", "target-sub-rule": "wl_other", "target-rematch-name": target,
+		})
+		found = true
+	}
+	return found
 }
