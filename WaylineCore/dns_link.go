@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter/outbound"
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	mdns "github.com/metacubex/mihomo/dns"
@@ -430,4 +432,59 @@ func (e *dnsEngine) handleCore(role string) func(*net.UnixConn) {
 			_ = conn.WriteMsg(e.answerContext(ctx, q, role))
 		}
 	}
+}
+
+// Keep subscription DNS out of the global resolver, including during URLTest.
+// The same adapter may outlive several DNS protection and TUN sessions.
+type subscriptionDialer struct {
+	C.Dialer
+	host   string
+	scoped C.Dialer
+	node   *mdns.Resolver
+}
+
+func (d subscriptionDialer) NodeResolver(host string) resolver.Resolver {
+	active := resolver.ProxyServerHostResolver
+	if strings.EqualFold(host, d.host) && (active == nil || !active.Invalid()) {
+		return d.node
+	}
+	return active
+}
+
+func (d subscriptionDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(address)
+	if err == nil && d.NodeResolver(host) == d.node {
+		return d.scoped.DialContext(ctx, network, address)
+	}
+	return d.Dialer.DialContext(ctx, network, address)
+}
+
+func init() {
+	outbound.WaylineNodeDialer = subscriptionNodeDialer
+}
+
+func subscriptionNodeDialer(host string, servers []string, opts []dialer.Option) C.Dialer {
+	base := dialer.NewDialer(opts...)
+	if _, err := netip.ParseAddr(host); err == nil || host == "" {
+		return base
+	}
+	upstreams, err := mdns.ParseNameServer(servers)
+	if err != nil || len(upstreams) == 0 {
+		return base
+	}
+	for _, ns := range upstreams {
+		// Do not accept route selectors, interface overrides or special resolvers.
+		if ns.ProxyName != "" || len(ns.Params) != 0 {
+			return base
+		}
+		switch ns.Net {
+		case "", "tcp", "tls", "https":
+		default:
+			return base
+		}
+	}
+	r := mdns.NewResolver(mdns.Config{
+		Main: upstreams, Default: []mdns.NameServer{{Net: "system"}}, IPv6: true,
+	})
+	return subscriptionDialer{base, host, dialer.NewDialer(append(opts, dialer.WithResolver(r.Resolver))...), r.Resolver}
 }

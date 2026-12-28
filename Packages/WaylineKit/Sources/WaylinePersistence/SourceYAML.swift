@@ -177,9 +177,19 @@ enum SourceYAML {
         var document = SourceDocument(id: id, version: version, text: text, preview: preview, resources: resources,
                               hasDNS: root["dns"] != nil, hasTUN: root["tun"] != nil)
         if let dns = root["dns"], dns["enable"]?.bool == true {
-            document.notices.append(dns["nameserver-policy"] == nil
+            let policy = dns["proxy-server-nameserver-policy"] ?? dns["nameserver-policy"]
+            for (key, value) in policy?.mapping ?? [:] {
+                guard let pattern = key.string?.lowercased(), !pattern.contains(":") else { continue }
+                let entries = value.sequence.map { Array($0) } ?? [value]
+                let servers = entries.compactMap { $0.string }
+                guard servers.count == entries.count, servers.allSatisfy({
+                    !$0.isEmpty && $0.rangeOfCharacter(from: CharacterSet(charactersIn: "#@?").union(.whitespacesAndNewlines)) == nil
+                }) else { continue }
+                document.nodeDNSPolicies[pattern] = servers
+            }
+            document.notices.append(policy == nil
                 ? String(localized: "来源启用了 DNS。本地代理不继承该设置，IP 与地理规则的匹配结果可能不同。", table: "Subscriptions")
-                : String(localized: "来源启用了 DNS 及分域策略。本地代理不继承该设置，IP 与地理规则的匹配结果可能不同。", table: "Subscriptions"))
+                : String(localized: "来源启用了 DNS 分域策略。仅匹配的订阅节点可使用该策略，其他查询仍使用本地 DNS 设置。", table: "Subscriptions"))
         }
         if let hosts = root["hosts"]?.mapping, !hosts.isEmpty {
             document.notices.append(String(localized: "来源包含 \(hosts.count) 条 Hosts 映射。本地代理不继承这些映射，节点解析与目标地址可能不同。", table: "Subscriptions"))

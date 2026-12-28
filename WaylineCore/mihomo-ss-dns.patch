@@ -1,0 +1,6 @@
+--- a/adapter/outbound/shadowsocks.go
++++ b/adapter/outbound/shadowsocks.go
+@@ -237 +237,2 @@
+-	addr, err := resolveUDPAddr(ctx, "udp", ss.addr, ss.prefer)
++	// Wayline: Shadowsocks resolves the UDP peer before ListenPacket.
++	addr, err := resolveUDPAddr(ctx, "udp", ss.addr, ss.prefer, ss.dialer)

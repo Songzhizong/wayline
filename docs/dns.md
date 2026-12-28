@@ -2,6 +2,10 @@
 
 从侧边栏「管理 → DNS」进入。独立保护首次使用时默认关闭。开启后，Wayline 会在应用重启或网络重连时按原范围自动恢复。手动关闭会取消自动恢复。独立保护与系统代理分别启停。设置保存在应用数据目录 `DNS/settings.json`，目录权限 0700，文件权限 0600。订阅不覆盖本地 DNS 策略。
 
+**订阅节点入口。** 未使用独立保护或 TUN 会话 DNS 时，启用 `dns.enable` 的订阅可以为本来源的原始节点指定解析上游。优先读取 `proxy-server-nameserver-policy`，缺省时读取 `nameserver-policy`。支持完整域名、`+.example.org`（含根域）、`.example.org`（仅子域）和 `*.example.org`（一层子域）。仅匹配入口主机名，不沿用订阅的全局 DNS、Hosts、监听或路由设置。没有策略的订阅、个人服务器、附加节点、IP 入口和网站查询仍走原有路径。同名入口不会跨订阅共享策略。
+
+[配置编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)只把匹配的上游交给对应适配器。[内核](../WaylineCore/dns_link.go)通过 Mihomo 的原生解析器和拨号选项执行查询。支持普通 UDP、TCP、TLS 和 HTTPS 上游，不导入带出口选择、凭据或查询参数的上游。覆盖使用原生通用拨号器的直拨节点以及 Shadowsocks UDP。指定前置代理的出口仍由前置代理拨号。独立保护或 TUN 会话 DNS 生效后，新拨号优先使用用户的节点解析设置。
+
 当前版本的启动条件和接管边界见 [TUN 会话与独立保护](#tun-会话与独立保护)。[统一方案](#dns-保护与-tun-统一方案)中的自动切换、配置热更新、测速、诊断、会话统计和清理已接入，实际切换空档仍需实测。
 
 ## 使用

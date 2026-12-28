@@ -144,6 +144,13 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     let ssh = try PersonalEditor.draft(.nodes, yaml: "", fields: fields)
     let library = try PersonalEditor.applying(.resource(.fragment(.nodes, nil, ssh.yaml)), to: .init())
     let input = try compilationInput(library: library, mode: .global, pin: PersonalLibrary.key(library.servers[0].id))
+    let subscription = try compilationDocument("""
+    dns: {enable: true, nameserver-policy: {'+.example.org': 'tcp://resolver.example.org:5353'}}
+    proxies: [{name: Entry, type: ss, server: entry.example.org, port: 443, cipher: aes-128-gcm, password: fixture}]
+    rules: ['MATCH,Entry']
+    """)
+    let scoped = try MihomoCompiler.compile(compilationInput(subscription))
+    #expect(try await checker.check(scoped).valid)
     let sshCandidate = try MihomoCompiler.compile(input)
     #expect(try await checker.check(sshCandidate).valid)
     let country = try Data(contentsOf: dir.appending(path: "synthetic.metadb"))
@@ -327,4 +334,49 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     """)
     let input = try compilationInput(doc)
     #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+}
+
+@Test func subscriptionDNSStaysWithOriginalNode() throws {
+    let a = try compilationDocument("""
+    dns:
+      enable: true
+      nameserver-policy:
+        '+.example.org': tcp://resolver.example.org:5353
+        'other.example.org': [192.0.2.1, 192.0.2.2]
+    proxies:
+      - {name: First, type: socks5, server: entry.example.org, port: 1080}
+      - {name: Second, type: socks5, server: other.example.org, port: 1081}
+      - {name: Outside, type: socks5, server: notexample.org, port: 1082}
+      - {name: Literal, type: socks5, server: 192.0.2.12, port: 1083}
+    proxy-groups: [{name: Select, type: select, proxies: [First, Second, Outside, Literal]}]
+    rules: ['MATCH,Select']
+    """)
+    let b = try compilationDocument("""
+    proxies:
+      - {name: First, type: socks5, server: entry.example.org, port: 1084, Wayline_Node_DNS: {host: entry.example.org, servers: [192.0.2.3]}}
+    """)
+    var library = PersonalLibrary()
+    let link = PersonalLibrary.Link(source: b.id, original: "First", name: "Other")
+    library.links = [link]
+    var rule = PersonalRule()
+    rule.name = "Other"
+    rule.ports = "443"
+    rule.exit = .personal(link.id)
+    library = try library.replacingRules([rule])
+    let input = try compilationInput(a, others: [b], library: library)
+    for measurement in [false, true] {
+        let result = try MihomoCompiler.compile(input, measurement: measurement)
+        let yaml = String(decoding: result.yaml, as: UTF8.self)
+        let root = try YAML.parse(yaml)
+        #expect(root["dns"] == nil)
+        #expect(!yaml.contains("192.0.2.3"))
+        let proxies = try #require(root["proxies"]?.sequence)
+        func servers(_ port: Int) throws -> [String]? {
+            let proxy = try #require(proxies.first { $0["port"]?.int == port })
+            return proxy["wayline-node-dns"]?["servers"]?.sequence?.compactMap(\.string)
+        }
+        #expect(try servers(1080) == ["tcp://resolver.example.org:5353"])
+        #expect(try servers(1081) == ["192.0.2.1", "192.0.2.2"])
+        for port in 1082...1084 { #expect(try servers(port) == nil) }
+    }
 }

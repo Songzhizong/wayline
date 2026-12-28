@@ -1,0 +1,15 @@
+--- a/adapter/outbound/util.go
++++ b/adapter/outbound/util.go
+@@ -48 +48,2 @@
+-func resolveUDPAddr(ctx context.Context, network, address string, prefer C.DNSPrefer) (*net.UDPAddr, error) {
++// Wayline: let an adapter supply the same scoped resolver used by its TCP dialer.
++func resolveUDPAddr(ctx context.Context, network, address string, prefer C.DNSPrefer, via ...C.Dialer) (*net.UDPAddr, error) {
+@@ -54 +55,7 @@
+-	ip, err := resolveIPWithResolver(ctx, host, prefer, resolver.ProxyServerHostResolver)
++	r := resolver.ProxyServerHostResolver
++	if len(via) != 0 {
++		if scoped, ok := via[0].(interface{ NodeResolver(string) resolver.Resolver }); ok {
++			r = scoped.NodeResolver(host)
++		}
++	}
++	ip, err := resolveIPWithResolver(ctx, host, prefer, r)

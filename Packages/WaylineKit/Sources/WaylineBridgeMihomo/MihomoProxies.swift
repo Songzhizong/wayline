@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WaylineRuntimeAPI
 import WaylineApplication
 import WaylineDomain
@@ -136,6 +137,25 @@ struct MihomoProxies {
         return groups
     }
 
+    private func nodeServers(_ host: String, id: String) -> [String]? {
+        guard resources[id]?.origin == .original, let source = UUID(uuidString: owner(id)),
+              let doc = input.documents[source], !doc.local, !doc.nodeDNSPolicies.isEmpty,
+              host.utf8.count <= 253, IPv4Address(host) == nil, IPv6Address(host) == nil else { return nil }
+        let policies = doc.nodeDNSPolicies
+        let domain = host.lowercased()
+        if let exact = policies[domain] ?? policies["+." + domain] { return exact }
+        // A leading * matches one label. A leading dot matches descendants,
+        // and +. also matches the apex. Check the longest suffix first.
+        var suffix = domain[...]
+        while let dot = suffix.firstIndex(of: ".") {
+            let tail = String(domain[dot...])
+            if suffix.startIndex == domain.startIndex, let single = policies["*" + tail] { return single }
+            if let match = policies[tail] ?? policies["+" + tail] { return match }
+            suffix = domain[domain.index(after: dot)...]
+        }
+        return nil
+    }
+
     // Keep identities and dependencies scoped to the source. The signed core
     // checks file access before Mihomo parses protocol-specific options.
     func proxy(_ original: Node, name: String, id: String) throws -> Node {
@@ -161,6 +181,17 @@ struct MihomoProxies {
         }
         var node = original
         node["name"] = YAML.string(name)
+        // This field is compiler-owned. Mihomo normalizes underscores and case.
+        for (key, _) in mapping where key.string?.lowercased().replacingOccurrences(of: "_", with: "-") == "wayline-node-dns" {
+            if var clean = node.mapping {
+                clean[key] = nil
+                node = .mapping(clean)
+            }
+        }
+        if let host = fields["server"], (fields["dialer-proxy"] ?? "").isEmpty,
+           let servers = nodeServers(host, id: id), !servers.isEmpty {
+            node["wayline-node-dns"] = YAML.map(["host": YAML.string(host), "servers": YAML.list(servers.map(YAML.string))])
+        }
         if let dialer = fields["dialer-proxy"] {
             if dialer.isEmpty, var mapping = node.mapping {
                 mapping["dialer-proxy"] = nil

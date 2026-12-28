@@ -9872,18 +9872,18 @@
         }
       }
     },
-    "来源启用了 DNS 及分域策略。本地代理不继承该设置，IP 与地理规则的匹配结果可能不同。" : {
+    "来源启用了 DNS 分域策略。仅匹配的订阅节点可使用该策略，其他查询仍使用本地 DNS 设置。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The source enables DNS with per-domain policies. The local proxy uses its own DNS settings, so IP and geographic rules may match differently."
+            "value" : "Only matching subscription nodes can use the source’s per-domain DNS policy. Other queries follow your local DNS settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "来源启用了 DNS 及分域策略。本地代理不继承该设置，IP 与地理规则的匹配结果可能不同。"
+            "value" : "来源启用了 DNS 分域策略。仅匹配的订阅节点可使用该策略，其他查询仍使用本地 DNS 设置。"
           }
         }
       }

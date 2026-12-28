@@ -1,0 +1,14 @@
+--- a/adapter/outbound/base.go
++++ b/adapter/outbound/base.go
+@@ -192,0 +193,3 @@
++// WaylineNodeDialer preserves the adapter's dial options and dialer-proxy priority.
++var WaylineNodeDialer func(string, []string, []dialer.Option) C.Dialer
++
+@@ -193,0 +197,4 @@
++	WaylineDNS struct {
++		Host    string   `proxy:"host"`
++		Servers []string `proxy:"servers"`
++	} `proxy:"wayline-node-dns,omitempty"`
+@@ -213,0 +221,2 @@
++		} else if len(b.WaylineDNS.Servers) != 0 && WaylineNodeDialer != nil {
++			cDialer = WaylineNodeDialer(b.WaylineDNS.Host, b.WaylineDNS.Servers, opts)

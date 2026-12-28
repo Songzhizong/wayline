@@ -3,16 +3,21 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/component/resolver"
+	C "github.com/metacubex/mihomo/constant"
+	mdns "github.com/metacubex/mihomo/dns"
 	"github.com/miekg/dns"
 )
 
@@ -260,5 +265,96 @@ func TestDNSDoHReuseAndConcurrentIDs(t *testing.T) {
 	q := new(dns.Msg).SetQuestion("other.example.org.", dns.TypeA)
 	if len(answerIPs(e.answer(q, "system"))) != 1 || requests.Load() != 2 || connections.Load() != 1 {
 		t.Fatal("DoH connection not reused")
+	}
+}
+
+func TestDNSSubscriptionNode(t *testing.T) {
+	previous := resolver.ProxyServerHostResolver
+	defer func() { resolver.ProxyServerHostResolver = previous }()
+	resolver.ProxyServerHostResolver = nil
+	serve := func(answer string) (string, *atomic.Int32) {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := new(atomic.Int32)
+		srv := &dns.Server{Listener: l, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+			if q.Question[0].Name != "entry.example.org." {
+				t.Error("non-entry query")
+			}
+			count.Add(1)
+			w.WriteMsg(fixedDNS(q, []string{answer}, 60))
+		})}
+		go srv.ActivateAndServe()
+		t.Cleanup(func() { srv.Shutdown(); l.Close() })
+		return l.Addr().String(), count
+	}
+	good, calls := serve("127.0.0.1")
+	empty, other := serve("")
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "CONNECT" || r.Host != "target.example.org:443" {
+			t.Error("unexpected destination")
+		}
+		w.WriteHeader(200)
+	}))
+	defer peer.Close()
+	item := func(server string) string {
+		return fmt.Sprintf("- {name: wl_node, type: http, server: entry.example.org, port: %d, wayline-node-dns: {host: entry.example.org, servers: ['tcp://%s']}}\n", peer.Listener.Addr().(*net.TCPAddr).Port, server)
+	}
+	cfg, err := parseOffline([]byte("proxies:\n" + item(good) + "rules: ['MATCH,wl_node']\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := cfg.Proxies["wl_node"]
+	defer proxy.Close()
+	dial := func(p C.Proxy) bool {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		c, err := p.DialContext(ctx, &C.Metadata{Host: "target.example.org", DstPort: 443, NetWork: C.TCP})
+		if err != nil {
+			t.Log(err)
+			return false
+		}
+		c.Close()
+		return true
+	}
+	if calls.Load() != 0 || !dial(proxy) || calls.Load() == 0 {
+		t.Fatal("expected lazy node resolution")
+	}
+	rt := new(localRuntime)
+	for _, addr := range []string{empty, good} {
+		path, err := rt.parsePath(t.Context(), "wl_node", []byte(item(addr)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok := dial(path.nodes["wl_node"])
+		path.close()
+		if ok != (addr == good) {
+			t.Fatal("measurement crossed resolver scopes")
+		}
+	}
+	ss := strings.Replace(item(good), "type: http", "type: ss, cipher: aes-128-gcm, password: fixture, udp: true", 1)
+	path, err := rt.parsePath(t.Context(), "wl_node", []byte(ss))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer path.close()
+	beforeUDP := calls.Load()
+	pc, err := path.nodes["wl_node"].ListenPacketContext(t.Context(), &C.Metadata{NetWork: C.UDP, DstIP: netip.MustParseAddr("127.0.0.1"), DstPort: 1234})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc.Close()
+	if calls.Load() == beforeUDP {
+		t.Fatal("Shadowsocks UDP bypassed node resolver")
+	}
+	before := other.Load()
+	resolver.ProxyServerHostResolver = mdns.NewResolver(mdns.Config{Main: []mdns.NameServer{{Net: "tcp", Addr: empty}}}).Resolver
+	if dial(proxy) || other.Load() == before {
+		t.Fatal("cached answer bypassed user DNS")
+	}
+	resolver.ProxyServerHostResolver = nil
+	if !dial(proxy) {
+		t.Fatal("subscription policy not restored")
 	}
 }

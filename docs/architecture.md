@@ -92,7 +92,7 @@ Wayline.app → RuntimeSession → MihomoBridge → 私有 Controller → Waylin
 
 订阅和本地配置共享同一列表，最多使用一份默认配置。订阅保留原文与用户修改，本地配置直接拥有资源。个人代理、分流规则跨配置保存。引用关系从实际使用位置计算，本地配置允许给多个地区组设置默认节点来源。详见[配置与代理](configuration-and-proxies.md#从首次导入到多订阅管理)。
 
-当前已实现[内存中的静态组合](configuration-and-proxies.md#有效配置组合)。组合结果按资源身份而非显示名称引用节点，规则位置绑定来源版本、修订号及覆写摘要。读取完整资源时重新核对版本，不把订阅中的监听、控制、DNS 和 TUN 字段传入组合。WaylineBridgeMihomo 已实现稳定运行名称和候选 YAML 生成。
+当前已实现[内存中的静态组合](configuration-and-proxies.md#有效配置组合)。组合结果按资源身份而非显示名称引用节点，规则位置绑定来源版本、修订号及覆写摘要。读取完整资源时重新核对版本，不把订阅中的监听、控制、全局 DNS 和 TUN 字段传入组合。仅为匹配的原始节点编译[入口域名解析策略](dns.md)。WaylineBridgeMihomo 已实现稳定运行名称和候选 YAML 生成。
 
 ### 配置与运行时的分工
 

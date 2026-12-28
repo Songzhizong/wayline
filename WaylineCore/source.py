@@ -12,6 +12,12 @@ import tempfile
 
 
 PATCHES = {
+    "adapter/outbound/util.go": ("c42807c260a16bacc2cce5d9a1195cb38f76d8b6791a7c5c5c4fd9bfbf0a7d4b",
+                                 Path(__file__).resolve().with_name("mihomo-udp-resolver.patch")),
+    "adapter/outbound/shadowsocks.go": ("6ed8703378c3e3ac6f924ce9e36210c85883cb5457b42185f45701ffe066b267",
+                                       Path(__file__).resolve().with_name("mihomo-ss-dns.patch")),
+    "adapter/outbound/base.go": ("3fa3ca60847a87c524e300e182ef54d8bd8a8e0c949ff0aae784412704604bb0",
+                                 Path(__file__).resolve().with_name("mihomo-node-dns.patch")),
     "common/queue/queue.go": ("dce56d5c8e57c4a5df35c2960ced52ee19b4441864e9908692c3321be84e71de",
                               Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
     "adapter/outboundgroup/selector.go": ("db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",

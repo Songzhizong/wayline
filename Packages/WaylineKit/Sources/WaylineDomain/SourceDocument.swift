@@ -131,6 +131,8 @@ public struct SourceDocument: Sendable {
     public var proxyProviderNames: [String] { self[.proxyProviders].map { $0.key(.proxyProviders) } }
     public package(set) var proxyProviderNotices = [Int:Int]()
     public let hasDNS, hasTUN: Bool
+    // Only used when compiling original nodes from this specific subscription.
+    package var nodeDNSPolicies = [String: [String]]()
 
     public init(id: UUID, version: UUID, text: String, preview: String, resources: [ResourceKind: [SourceRow]],
                 hasDNS: Bool, hasTUN: Bool, references: [ResourceKind: [Int: [SourceUse]]] = [:]) {
