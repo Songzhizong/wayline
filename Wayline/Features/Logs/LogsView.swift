@@ -68,7 +68,7 @@ struct LogsView: View {
         }
         .font(theme.fonts.compactBody)
         .toolbar {
-            WaylinePageHeader(title: String(localized: "日志"), compact: compact) {
+            WaylinePageHeader(page: .logs, compact: compact) {
                 if archived {
                     Label(String(localized: "应用 · 磁盘历史", table: "Logs"), systemImage: "externaldrive").labelStyle(.titleAndIcon).fixedSize()
                 } else {

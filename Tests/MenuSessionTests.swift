@@ -140,6 +140,7 @@ private struct MenuSessionTests {
                 try fieldFocusRing()
                 try feedbackLayout()
                 try ruleSearchChecks()
+                try await pageHeaders()
                 try await noticeLayouts()
                 try await serverChecks()
                 try await chainChecks()
@@ -205,6 +206,35 @@ private struct MenuSessionTests {
             guard ContinuousClock.now < deadline else { throw Failure(message) }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    static func pageHeaders() async throws {
+        let session = AppSession(environment: .subscriptionPreview(2))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MainWindow(session: session)))
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.styleMask.insert([.resizable, .fullSizeContentView])
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.orderBack(nil)
+
+        for width in [1180, 900] {
+            window.setContentSize(NSSize(width: width, height: 700))
+            for page in Destination.allCases + [.overview, .dns, .overview] {
+                session.navigation.destination = page
+                try await waitFor("顶栏未显示：\(page.rawValue)，窗口宽度 \(width)") {
+                    guard session.navigation.destination == nil else { return false }
+                    return window.toolbar?.visibleItems?.contains { item in
+                        let id = item.itemIdentifier.rawValue
+                        let title = "pageTitle.\(page.rawValue)"
+                        guard id == title || id == title + ".compact", let view = item.view else { return false }
+                        // On macOS 15 an empty, reused toolbar item still reports itself as visible.
+                        return !view.isHiddenOrHasHiddenAncestor && view.visibleRect.width > 10 && view.visibleRect.height > 10
+                    } == true
+                }
+            }
+        }
+        print("PASS main window page headers")
     }
 
     static func noticeLayouts() async throws {

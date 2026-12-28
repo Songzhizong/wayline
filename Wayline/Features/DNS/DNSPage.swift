@@ -103,7 +103,8 @@ struct DNSPage: View {
     }
 
     var body: some View {
-        Group {
+        // Keep the toolbar mounted when switching between different tab views on macOS 15.
+        VStack(spacing: 0) {
             if tab == "分域规则" && !model.unreadable {
                 rules
             } else if tab == "Hosts" && !model.unreadable {
@@ -133,7 +134,7 @@ struct DNSPage: View {
         }
         .font(f.body).foregroundStyle(c.ink)
         .toolbar {
-            WaylinePageHeader(title: "DNS", compact: compact) {
+            WaylinePageHeader(page: .dns, compact: compact) {
                 WaylineSegments(title: String(localized: "DNS 管理", table: "DNS"), values: ["概览","服务器","分域规则","Hosts","查询记录"],
                                 selection: $tab, label: { NSLocalizedString($0, comment: "") }) {
                     Text(LocalizedStringKey($0)).lineLimit(1).minimumScaleFactor(0.85)

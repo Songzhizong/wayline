@@ -88,7 +88,7 @@ struct ConnectionsView: View {
                 .keyboardShortcut("f").hidden().accessibilityHidden(true)
         }
         .toolbar {
-            WaylinePageHeader(title: String(localized: "连接")) {
+            WaylinePageHeader(page: .connections) {
                 WaylineSegments(title: String(localized: "连接状态", table: "Connections"), values: [false, true], selection: $history) {
                     $0 ? String(localized: "最近结束 \(recentCount)", table: "Connections") : String(localized: "活跃连接 \(activeCount)", table: "Connections")
                 }.monospacedDigit().frame(width: 250)

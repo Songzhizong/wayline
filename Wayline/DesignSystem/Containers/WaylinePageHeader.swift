@@ -4,16 +4,17 @@ import SwiftUI
 /// Pages provide trailing actions with standard toolbar items so macOS can overflow them.
 struct WaylinePageHeader<Controls: View>: ToolbarContent {
     @Environment(\.wayline) private var theme
-    let title: String
+    let page: Destination
     var compact = false
     @ViewBuilder let controls: () -> Controls
 
     var body: some ToolbarContent {
+        // On macOS 15, reusing an ID across pages can leave an empty item after navigation.
         // AppKit can retain the previous layout's width and center the new controls in it.
-        ToolbarItem(id: compact ? "pageTitle.compact" : "pageTitle", placement: .navigation) {
+        ToolbarItem(id: "pageTitle.\(page.rawValue)" + (compact ? ".compact" : ""), placement: .navigation) {
             PageTitleLayout {
                 HStack(spacing: theme.metrics.large) {
-                    Text(title).font(theme.fonts.itemTitle).fixedSize().accessibilityAddTraits(.isHeader)
+                    Text(page.localizedTitle).font(theme.fonts.itemTitle).fixedSize().accessibilityAddTraits(.isHeader)
                     controls().controlSize(.regular)
                 }
             }

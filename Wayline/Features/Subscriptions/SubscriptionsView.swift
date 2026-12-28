@@ -116,7 +116,7 @@ struct SubscriptionsView: View {
         }
         .toolbar {
             if source == nil {
-                WaylinePageHeader(title: Destination.subscriptions.localizedTitle) {}
+                WaylinePageHeader(page: .subscriptions) {}
                 if !store.loadFailed {
                     if subscriptions.count > 1 {
                         ToolbarItem {

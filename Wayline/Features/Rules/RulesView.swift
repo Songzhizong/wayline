@@ -106,7 +106,7 @@ struct RulesView: View {
         .font(theme.fonts.body)
         .foregroundStyle(theme.colors.ink)
         .toolbar {
-            WaylinePageHeader(title: Destination.rules.localizedTitle) { heading }
+            WaylinePageHeader(page: .rules) { heading }
             ToolbarItem(placement: .primaryAction) {
                 Button(String(localized: "服务库", table: "Rules"), systemImage: "square.stack.3d.up") {
                     libraryRequest = LibraryRequest()
