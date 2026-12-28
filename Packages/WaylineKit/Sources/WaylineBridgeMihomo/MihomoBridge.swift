@@ -147,6 +147,8 @@ public struct MihomoBridge: CoreBridge {
         let generation: Int
         let dnsVersion: String?
         let rules: [String: [MihomoController.Rule]]
+        // A reused native counter can span multiple personal rule IDs.
+        let mixedCounters: Set<Int>
     }
     private let tunContext: (grant: TUNGrant, dns: DNSProcess, settings: DNSSettings, network: DNSNetwork)?
     public var tunGrant: TUNGrant? { tunContext?.grant }
@@ -439,9 +441,24 @@ public struct MihomoBridge: CoreBridge {
             sessionStarted: previous.flatMap { $0.status.session == session ? $0.status.sessionStarted : nil } ?? .now)
         let termination = tunGrant == nil ? nil : await process.termination
         guard tunGrant == nil || termination != nil else { throw RuntimeFailure.mismatch }
+        var mixedCounters = Set<Int>()
+        if let previous, previous.status.session == session,
+           previous.generation == generation || candidate.output.selection != nil {
+            // Changing back to the original ID cannot undo hits during the intervening revision.
+            mixedCounters = previous.mixedCounters
+            let old = previous.candidate.output.rules
+            for (index, origin) in candidate.output.rules.enumerated() {
+                switch origin {
+                case .personal, .otherTraffic:
+                    if !old.indices.contains(index) || origin != old[index] { mixedCounters.insert(index) }
+                default: continue
+                }
+            }
+        }
         return Active(candidate: candidate, controller: api, status: status,
                       grantTermination: termination, generation: generation,
-                      dnsVersion: config.dnsVersion, rules: Dictionary(grouping: rules, by: \.payload))
+                      dnsVersion: config.dnsVersion, rules: Dictionary(grouping: rules, by: \.payload),
+                      mixedCounters: mixedCounters)
     }
 
     /// Only the explicitly selected, independent source nodes are compiled.
@@ -632,18 +649,31 @@ public struct MihomoBridge: CoreBridge {
         catch { throw RuntimeFailure.sanitized(error) }
     }
 
+    public func ruleStatistics(in live: Active) async throws -> [UUID: RuleHits] {
+        try await readRuleCounters(live) { index, extra in
+            live.mixedCounters.contains(index) ? nil : extra.reading
+        }
+    }
+
     public func ruleHits(in live: Active) async throws -> [UUID: UInt64] {
+        // Verification compares two samples from the same revision, independent of earlier hits.
+        try await readRuleCounters(live) { _, extra in extra.hitCount }
+    }
+
+    private func readRuleCounters<Value>(_ live: Active,
+                                         value: (Int, MihomoController.Rule.Extra) -> Value?) async throws -> [UUID: Value] {
         let rows = try await live.controller.rules()
         let origins = live.candidate.output.rules
         guard rows.count == origins.count, try await live.controller.configs().generation == live.generation else {
             throw RuntimeFailure.mismatch
         }
-        var hits = [UUID: UInt64]()
+        var hits = [UUID: Value]()
         for (index, row) in rows.enumerated() {
             guard row.index == index else { throw RuntimeFailure.mismatch }
             // A protection rule has the same owner, but does not use its configured outlet.
             switch origins[index] {
-            case .personal(let id), .otherTraffic(let id): hits[id] = row.extra?.hitCount
+            case .personal(let id), .otherTraffic(let id):
+                if let extra = row.extra { hits[id] = value(index, extra) }
             default: break
             }
         }

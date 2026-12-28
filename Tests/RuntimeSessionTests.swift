@@ -25,7 +25,7 @@ import WaylineRuntime
     }
 
     static func verifyRouting(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
-                              _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32, expectedExit: String? = nil) async throws {
+                              _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32, expectedExit: String? = nil, mixed: Bool = false) async throws {
         let baseline = try await session.ruleHits(revision: status.revision)
         var observation = RuleVerification(rule: rule, target: target, revision: status.revision,
                                            session: status.sessionStarted, start: .now)
@@ -58,7 +58,17 @@ import WaylineRuntime
             try await Task.sleep(for: .milliseconds(100))
         }
         observation.finish()
-        observation.compareHits(before: baseline, after: try await session.ruleHits(revision: status.revision))
+        let after = try await session.ruleHits(revision: status.revision)
+        let readings = try await session.ruleStatistics(revision: status.revision)
+        guard let before = baseline[rule.id], after[rule.id] == before + 1 else { throw RuntimeFailure.mismatch }
+        if mixed {
+            guard readings[rule.id] == nil else { throw RuntimeFailure.mismatch }
+        } else {
+            guard let hit = readings[rule.id], hit.latest != nil, hit.count == after[rule.id] else {
+                throw RuntimeFailure.mismatch
+            }
+        }
+        observation.compareHits(before: baseline, after: after)
         guard observation.result == .confirmed, let hit = observation.records.first?.row,
               hit.ruleID == rule.id, hit.outletIDs.contains(expectedExit ?? target), hit.exit.result == .proxy,
               observation.hitSignal else {
@@ -429,12 +439,29 @@ import WaylineRuntime
             let installed = try await session.apply(verification, labels: [nodeID: "Sample"])
             try await comparePaths(session, installed, localDoc, server)
             try await verifyRouting(session, installed, rule, verification.configuration.personal[0].target, port, server)
+            // Identical compiled text can retain the old native counters across an ID change.
+            let replacement = rule.copy()
+            let replaced = try input(port, .rule, source: localDoc, rules: [replacement])
+            let reused = try await session.apply(replaced, labels: [nodeID: "Sample"])
+            guard reused.session == installed.session else { throw RuntimeFailure.mismatch }
+            try await verifyRouting(session, reused, replacement, replaced.configuration.personal[0].target,
+                                    port, server, mixed: true)
+            let returned = try await session.apply(verification, labels: [nodeID: "Sample"])
+            let readings = try await session.ruleStatistics(revision: returned.revision)
+            let counters = try await session.ruleHits(revision: returned.revision)
+            guard readings[rule.id] == nil, readings[replacement.id] == nil,
+                  let count = counters[rule.id], count >= 2 else { throw RuntimeFailure.mismatch }
+            print("PASS A/B/A hides mixed totals and preserves verification deltas")
             var later = rule.copy()
             later.exit = .reject
             rule.exit = .unassigned
             let follow = try input(port, .rule, source: localDoc, rules: [rule, later])
             let updated = try await session.apply(follow, labels: [nodeID: "Sample"])
             try await verifyRouting(session, updated, rule, follow.configuration.personal[0].target, port, server, expectedExit: nodeID)
+            let afterFollow = try await session.ruleStatistics(revision: updated.revision)
+            guard afterFollow[later.id]?.count == 0, afterFollow[later.id]?.latest == nil else {
+                throw RuntimeFailure.mismatch
+            }
             await session.stop()
             let candidate = try input(port, .rule)
             let primary = candidate.configuration.fallback

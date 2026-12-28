@@ -185,7 +185,7 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
         return .init(candidate: candidate, controller: .init(socketPath: "", pid: 0),
             status: .init(session: UUID(), revision: UUID(), mode: .global, listeners: .init(),
                           udp: false, profile: "test", since: date, sessionStarted: date),
-            grantTermination: nil, generation: 1, dnsVersion: nil, rules: [:])
+            grantTermination: nil, generation: 1, dnsVersion: nil, rules: [:], mixedCounters: [])
     }
     let live = try active([first])
     let relay = try live.candidate.output.names.resolve(key(middle.id))

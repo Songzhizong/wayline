@@ -133,7 +133,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let live = MihomoBridge.Active(candidate: candidate, controller: .init(socketPath: "", pid: 0),
         status: .init(session: UUID(), revision: UUID(), mode: .rule, listeners: .init(),
                       udp: false, profile: "test", since: date, sessionStarted: date),
-        grantTermination: nil, generation: 1, dnsVersion: nil, rules: [payload: rules])
+        grantTermination: nil, generation: 1, dnsVersion: nil, rules: [payload: rules], mixedCounters: [])
     let meta = MihomoController.Metadata(network: network, type: "HTTPS", sourceIP: "", destinationIP: "",
         sourcePort: "0", destinationPort: "443", inboundPort: "0", inboundName: "", host: "a.example.org",
         process: "", processPath: "", sniffHost: "", specialRules: specialRules, rematchName: rematchName)

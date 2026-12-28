@@ -114,6 +114,7 @@ public protocol RuntimeService: ProxyEngine {
     func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64]
+    func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits]
     func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample
 }
 
@@ -128,5 +129,6 @@ public extension RuntimeService {
     }
 
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64] { [:] }
+    func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits] { [:] }
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

@@ -102,6 +102,7 @@ struct RuleGroupDetail<Actions: View>: View {
     let model: OverviewModel
     let group: PersonalRule
     let priority: Int
+    let hits: RuleHitSummary
     let search: RuleSearch
     let verify: () -> Void
     let edit: () -> Void
@@ -122,6 +123,8 @@ struct RuleGroupDetail<Actions: View>: View {
                                                style: .inline, marker: .dot)
                             Divider().frame(height: 14)
                             Text("优先级 \(priority)", tableName: "Rules").monospacedDigit()
+                            Divider().frame(height: 14)
+                            hits
                         }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                     }
                     Spacer(minLength: 0)

@@ -30,6 +30,7 @@ struct RuleDetail<Actions: View>: View {
     let rule: PersonalRule
     let search: RuleSearch
     let priority: Int
+    let hits: RuleHitSummary
     let owner: PersonalRule?
     let showOwner: (() -> Void)?
     let warning: String?
@@ -128,6 +129,8 @@ struct RuleDetail<Actions: View>: View {
                     } else {
                         Text("优先级 \(priority)", tableName: "Rules").monospacedDigit()
                     }
+                    Divider().frame(height: 14)
+                    hits
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

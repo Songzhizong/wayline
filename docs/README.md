@@ -71,6 +71,7 @@
 - 分流规则包括[分流规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[流量出口菜单与搜索](design/rules-exit.jpg)、[其他流量与选项说明](design/rules-other-traffic.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。
   - [服务库](design/rules-service-library.jpg)采用双栏弹窗。左侧用品牌图标区分服务，勾选与浏览分开。[右栏详情](design/rules-service-detail.jpg)用「目标地址 / 引用规则」分段切换，默认按匹配类型分组展示地址。
   - [关联多个服务的规则编辑器](design/rules-service-editor.jpg)在「目标地址」中显示服务标签、自定义地址和可折叠的排除项。交互见[服务库需求与设计](requirements/service-library.md#编辑关联服务的规则)。
+  - [规则命中统计](requirements/routing-hits.md)已采纳[方案 B](design/rules-hits.jpg)，次数显示在开关下方，最近命中显示在详情状态行。
   - [分流验证](requirements/routing-verification.md)设计已采纳。两轮稿件中相同场景以第二轮为准，通用标题图标、状态提示和底栏操作沿用第二轮样式。
     - 从[规则详情入口](design/rules-verify-entry.jpg)打开[准备验证](design/rules-verify-ready.jpg)，可[缩小范围](design/rules-verify-scope.jpg)。开始前区分[前序重叠](design/rules-verify-overlap.jpg)、[规则未应用](design/rules-verify-unapplied.jpg)和[出口失效](design/rules-verify-outlet.jpg)。
     - [观察新连接](design/rules-verify-observing.jpg)后，查看[符合预期与展开明细](design/rules-verify-success.jpg)、[部分符合](design/rules-verify-partial.jpg)或[未符合预期](design/rules-verify-mismatch.jpg)。可在弹窗内[查看前序规则并返回结果](design/rules-verify-earlier.jpg)。[规则组验证](design/rules-verify-group.jpg)按成员汇总。

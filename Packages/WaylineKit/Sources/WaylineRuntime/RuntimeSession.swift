@@ -211,6 +211,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         try await measure(revision: revision) { try await bridge.ruleHits(in: $0) }
     }
 
+    public func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits] {
+        try await measure(revision: revision) { try await bridge.ruleStatistics(in: $0) }
+    }
+
     public func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe {
         guard target.valid, target.outlet.isEmpty else { throw RuntimeFailure.invalid }
         let probe = try await measure(revision: revision) { try await bridge.prepareComparison(target, input: input, in: $0) }

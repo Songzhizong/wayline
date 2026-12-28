@@ -197,7 +197,21 @@ struct MihomoController: Sendable {
     struct Rule: Decodable, Sendable {
         let index: Int
         let type, payload, proxy: String
-        struct Extra: Decodable, Sendable { let hitCount: UInt64 }
+        struct Extra: Decodable, Sendable {
+            let hitCount: UInt64?
+            let hitAt: String?
+
+            var reading: RuleHits? {
+                guard let hitCount else { return nil }
+                var latest: Date?
+                if hitCount > 0, let hitAt,
+                   let time = try? Date.ISO8601FormatStyle(includingFractionalSeconds: hitAt.contains(".")).parse(hitAt),
+                   time.timeIntervalSince1970 > 0 {
+                    latest = time
+                }
+                return RuleHits(count: hitCount, latest: latest)
+            }
+        }
         var extra: Extra?
     }
 

@@ -50,11 +50,69 @@ struct RulesView: View {
     @ViewState private var dragScope = UUID()
     @ViewState private var drop: UUID?
     @Environment(\.waylineNotify) private var notify
-    private enum Filter: String, CaseIterable { case all = "全部状态", enabled = "已启用", disabled = "已停用", issues = "有提示" }
+    private enum Filter: String, CaseIterable {
+        case all = "全部状态", enabled = "已启用", disabled = "已停用", issues = "有提示"
+        case hit = "已命中", missed = "未命中"
+    }
     private var personal: PersonalModel { model.personal }
     private var rows: [PersonalRule] { personal.document == nil ? [] : personal.value.editableRules }
     @ViewState private var missingBundles = Set<UUID>()
     @Environment(\.scenePhase) private var phase
+    @ViewState private var readings = [UUID: RuleHits]()
+    @ViewState private var loadedRevision: UUID?
+    @ViewState private var refreshID = UUID()
+
+    private var hitRevision: UUID? {
+        guard !personal.paused, !locked, model.ruleFailure == nil else { return nil }
+        if let local = model.local { return local.verifiedRevision }
+        return personal.snapshotRevision
+    }
+
+    private struct HitRequest: Equatable {
+        let revision: UUID?
+        let refresh: UUID
+    }
+
+    private func loadHits(_ request: HitRequest) async {
+        guard let revision = request.revision else {
+            readings = [:]
+            loadedRevision = nil
+            return
+        }
+        var values: [UUID: RuleHits]
+        if let local = model.local {
+            values = (try? await local.engine.ruleStatistics(revision: revision)) ?? [:]
+        } else {
+            // Isolated preview only. Never supplement missing live measurements.
+            values = [:]
+            let sample: [UInt64] = [128, 1286, 0, 52, 12480]
+            for (index, row) in rows.resolvedRules.filter({ !$0.isEmptyBlocklist }).enumerated() where row.participatesInRouting {
+                values[row.id] = RuleHits(count: sample[index % sample.count], latest: .now.addingTimeInterval(-180))
+            }
+        }
+        guard !Task.isCancelled, revision == hitRevision, request.refresh == refreshID else { return }
+        for group in rows where group.isGroup {
+            values[group.id] = RuleHits(group: group, readings: values)
+        }
+        readings = values
+        loadedRevision = revision
+    }
+
+    private func summary(_ entry: Entry) -> RuleHitSummary {
+        let rule = entry.element
+        let reason: String?
+        if personal.paused { reason = String(localized: "分流规则已暂停", table: "Rules") }
+        else if entry.parent?.enabled == false { reason = String(localized: "规则组已停用", table: "Rules") }
+        else if !rule.enabled { reason = String(localized: "已停用") }
+        else if rule.isEmptyBlocklist { reason = String(localized: "暂无拦截地址", table: "Rules") }
+        else if rule.isGroup && !rule.members.contains(where: \.participatesInRouting) {
+            reason = String(localized: "无有效成员", table: "Rules")
+        } else if let local = model.local, local.status == nil { reason = String(localized: "内核未运行", table: "Rules") }
+        else if hitRevision == nil { reason = String(localized: "配置未应用", table: "Rules") }
+        else { reason = nil }
+        return RuleHitSummary(reading: entry.reading, reason: reason, group: rule.isGroup)
+    }
+
     private var sortable: Bool { query.isEmpty && filter == .all && !locked }
     private var locked: Bool { personal.busy || personal.failure != nil || personal.document == nil }
 
@@ -74,10 +132,11 @@ struct RulesView: View {
         return String(localized: "「\(earlier.name)」排在前面，会先匹配部分相同流量。如需优先使用本条规则，请调整顺序。", table: "Rules")
     }
 
-    private func match(_ rule: PersonalRule, parent: PersonalRule? = nil) -> RuleSearch? {
+    private func match(_ rule: PersonalRule, parent: PersonalRule? = nil, reading: RuleHits?) -> RuleSearch? {
         let enabled = rule.enabled && parent?.enabled != false
         switch filter {
         case .enabled where !enabled, .disabled where enabled: return nil
+        case .hit where reading?.count ?? 0 == 0, .missed where reading?.count != 0: return nil
         case .issues where warning(rule, owner: parent) == nil: return nil
         default: break
         }
@@ -87,21 +146,22 @@ struct RulesView: View {
     private var filtering: Bool { !query.isEmpty || filter != .all }
 
     private var entries: [Entry] {
+        let current = loadedRevision != nil && loadedRevision == hitRevision ? readings : [:]
         var result = [Entry]()
         for (index, rule) in rows.enumerated() {
-            let search = match(rule)
+            let search = match(rule, reading: current[rule.id])
             var children = [Entry]()
             if rule.isGroup && (expanded.contains(rule.id) || filtering) {
                 for member in rule.members {
-                    if let hit = match(member, parent: rule) {
-                        children.append(Entry(offset: index, element: member, search: hit, parent: rule))
+                    if let hit = match(member, parent: rule, reading: current[member.id]) {
+                        children.append(Entry(offset: index, element: member, reading: current[member.id], search: hit, parent: rule))
                     }
                 }
             }
             if let search {
-                result.append(Entry(offset: index, element: rule, search: search, parent: nil))
+                result.append(Entry(offset: index, element: rule, reading: current[rule.id], search: search, parent: nil))
             } else if !children.isEmpty, let context = RuleSearch(rule: rule, query: "", outlet: model.outlet(rule.exit)) {
-                result.append(Entry(offset: index, element: rule, search: context, parent: nil, contextOnly: true))
+                result.append(Entry(offset: index, element: rule, reading: current[rule.id], search: context, parent: nil, contextOnly: true))
             }
             result += children
         }
@@ -215,7 +275,9 @@ struct RulesView: View {
     }
 
     var body: some View {
+        let request = HitRequest(revision: phase == .background ? nil : hitRevision, refresh: refreshID)
         ruleList
+        .task(id: request) { await loadHits(request) }
         .sheet(item: $verification) { request in
             VerificationDialog(model: model, request: request, missing: missingBundles) { action in
                 verification = nil
@@ -376,6 +438,7 @@ struct RulesView: View {
     private struct Entry {
         let offset: Int
         let element: PersonalRule
+        let reading: RuleHits?
         let search: RuleSearch
         let parent: PersonalRule?
         var contextOnly = false
@@ -422,7 +485,7 @@ struct RulesView: View {
     @ViewBuilder private func detail(_ entry: Entry) -> some View {
         let row = entry.element
         if row.isGroup {
-            RuleGroupDetail(model: model, group: row, priority: entry.offset, search: entry.search,
+            RuleGroupDetail(model: model, group: row, priority: entry.offset, hits: summary(entry), search: entry.search,
                             verify: { verification = .init(id: row.id) }, edit: { edit(row) }, choose: { setExit($0, for: row) },
                             add: { edit(PersonalRule(), in: row) }, services: { libraryRequest = LibraryRequest(group: row.id) }, select: reveal) {
                 actions(entry, includeEdit: false)
@@ -441,7 +504,7 @@ struct RulesView: View {
     private func memberDetail(_ entry: Entry) -> some View {
         let row = entry.element
         let showOwner: (() -> Void)? = entry.parent.map { owner in { reveal(owner.id) } }
-        return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset,
+        return RuleDetail(model: model, rule: row, search: entry.search, priority: entry.offset, hits: summary(entry),
                           owner: entry.parent, showOwner: showOwner, warning: warning(row, owner: entry.parent),
                           verify: { verification = .init(id: row.id) }, edit: { edit(row) }, ports: { edit(row, ports: true) },
                           change: { condition in
@@ -477,6 +540,7 @@ struct RulesView: View {
 
     private func navigator(_ matches: [Entry], active: Entry?, compact: Bool) -> some View {
         let ids = matches.map(\.element.id)
+        let hitFilter = filter == .hit || filter == .missed
         let count = filtering ? matches.count { !$0.contextOnly } : rows.count
         return VStack(spacing: theme.metrics.small) {
             HStack(spacing: theme.metrics.small) {
@@ -495,6 +559,10 @@ struct RulesView: View {
                         .foregroundStyle(filter == .all ? theme.colors.ink : theme.colors.accent)
                 }.menuStyle(.button).buttonStyle(.waylineIcon).menuIndicator(.hidden)
                     .accessibilityLabel(String(localized: "规则状态 · ", table: "Rules") + filter.localizedTitle).help(filter.localizedTitle)
+                Button { refreshID = UUID() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.waylineIcon).disabled(hitRevision == nil)
+                    .help(String(localized: "刷新命中统计", table: "Rules"))
+                    .accessibilityLabel(String(localized: "刷新命中统计", table: "Rules"))
             }.padding(.top, theme.metrics.medium).padding(.horizontal, theme.metrics.large)
             if !matches.isEmpty && filter != .all {
                 HStack {
@@ -530,8 +598,12 @@ struct RulesView: View {
                         }
                         return .handled
                     }
-                    .onChange(of: active.flatMap { ids.firstIndex(of: $0.element.id) }, initial: true) { _, _ in
-                        if let id = active?.element.id { proxy.scrollTo(id) }
+                    // When hits change, follow explicit selection only, not a moving result index.
+                    .onChange(of: hitFilter ? selected : nil, initial: true) { _, id in
+                        if let id, ids.contains(id) { proxy.scrollTo(id) }
+                    }
+                    .onChange(of: hitFilter ? nil : active.flatMap { ids.firstIndex(of: $0.element.id) }, initial: true) { _, index in
+                        if let index { proxy.scrollTo(ids[index]) }
                     }
                 }
             }
@@ -640,11 +712,14 @@ struct RulesView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { select(row.id, compact: compact) }
-            Toggle(String(localized: "启用 ") + row.name, isOn: Binding(get: { row.enabled }, set: { flag in
-                var next = row
-                next.enabled = flag
-                replace(next, old: row, selectAfterSave: false)
-            })).waylineSwitch(.compact).labelsHidden()
+            VStack(spacing: theme.metrics.titleGap) {
+                Toggle(String(localized: "启用 ") + row.name, isOn: Binding(get: { row.enabled }, set: { flag in
+                    var next = row
+                    next.enabled = flag
+                    replace(next, old: row, selectAfterSave: false)
+                })).waylineSwitch(.compact).labelsHidden()
+                RuleHitCount(reading: entry.reading)
+            }
         }
         .padding(.horizontal, theme.metrics.small)
         .padding(.leading, entry.parent == nil ? 0 : 22)
