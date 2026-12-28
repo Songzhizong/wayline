@@ -51,7 +51,7 @@ struct ConnectionsView: View {
                     else {
                         ConnectionTable(rows: rows, grouped: grouped, detailed: detailed, history: history, layout: tableLayout,
                                         split: wide && inspector && current != nil, selection: $selection, order: $order, expanded: $expanded,
-                                        rowMenu: { ids in NSHostingMenu(rootView: connectionMenu(ids, rows: rows)) })
+                                        rowMenu: { ids in WaylineRowMenu.hosting(connectionMenu(ids, rows: rows)) })
                             .contextMenu(forSelectionType: String.self) { ids in
                                 connectionMenu(ids, rows: rows)
                             } primaryAction: { ids in
@@ -356,9 +356,26 @@ struct ConnectionsView: View {
             Button(String(localized: "仅显示此应用", table: "Connections")) { filter.application = item.process.key }
             Button(String(localized: "仅显示此目标", table: "Connections")) { filter.target = item.target }
             Button(String(localized: "仅显示此出口", table: "Connections")) { filter.exit = item.exit.name }
+            if let id = item.ruleID, !item.isInternal {
+                Button(String(localized: "仅显示此规则的连接", table: "Connections")) { filter.ruleID = id }
+            }
+            Menu(String(localized: "更多筛选", table: "Connections")) {
+                if let ip = item.destinationIP {
+                    Button(String(localized: "仅显示此目标 IP", table: "Connections")) { filter.destinationIP = ip }
+                }
+                if item.port > 0 {
+                    Button(String(localized: "仅显示此目标端口", table: "Connections")) { filter.destinationPort = item.port }
+                }
+                if !item.transport.isEmpty {
+                    Button(String(localized: "仅显示此协议", table: "Connections")) { filter.transport = item.transport }
+                }
+                if !item.inbound.isEmpty {
+                    Button(String(localized: "仅显示此入站方式", table: "Connections")) { filter.inbound = item.inbound }
+                }
+            }
             Menu("复制") {
                 copy(String(localized: "目标地址"), item.target)
-                if let ip = item.ip { copy(String(localized: "目标 IP"), ip) }
+                if let ip = item.destinationIP { copy(String(localized: "目标 IP"), ip) }
                 if let path = item.process.path { copy(String(localized: "进程路径"), path) }
                 copy(String(localized: "命中规则"), item.rule)
                 copy(String(localized: "出口"), item.exit.name)
@@ -369,6 +386,14 @@ struct ConnectionsView: View {
                 }
             }
         }
+        if rows.count > 1 {
+            let items = rows.map(\.item)
+            Menu("复制") {
+                copy(String(localized: "目标域名", table: "Connections"), Connection.destinationList(items, field: .domain))
+                copy(String(localized: "目标 IP"), Connection.destinationList(items, field: .ip))
+                copy(String(localized: "目标地址"), Connection.destinationList(items, field: .address))
+            }
+        }
         if !rows.isEmpty && !history {
             Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(rows.map(\.item)) }
         }
@@ -377,7 +402,7 @@ struct ConnectionsView: View {
     private func copy(_ label: String, _ text: String) -> some View {
         Button(label) {
             notify.copy(text)
-        }
+        }.disabled(text.isEmpty)
     }
 
     private func requestClose(_ rows: [Connection]) {

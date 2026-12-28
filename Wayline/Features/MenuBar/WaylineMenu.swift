@@ -52,6 +52,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
     private var measurements: [MeasurementMenu] = []
     private weak var updateRow: NSMenuItem?
     private var refreshCapture: (() -> Void)?
+    private var refreshSubscription: (() -> Void)?
 
     init(session: AppSession) {
         self.session = session
@@ -138,6 +139,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         guard tracking, token == generation else { return }
         withObservationTracking {
             refreshCapture?()
+            refreshSubscription?()
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeCapture(token) }
         }
@@ -157,6 +159,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
 
     private func clearRows() {
         refreshCapture = nil
+        refreshSubscription = nil
         ruleMenu = nil
         measurements = []
         pendingGroups = [:]
@@ -184,6 +187,28 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
                 if model.exitRequest != nil { panel.presentFromMenu(.proxies) }
             }
         }
+        profiles.divide()
+        let sourceID = source?.id
+        let updateSource = profiles.command(String(localized: "更新当前订阅", table: "MenuBar")) { [weak self] in
+            guard let self, let sourceID, model.current?.id == sourceID else { return }
+            session.subscriptions.refresh(sourceID)
+        }
+        let manage = profiles.command(String(localized: "管理订阅…", table: "MenuBar")) {
+            panel.presentFromMenu(.subscriptions)
+        }
+        // Preserve the open submenu and its dimensions throughout background updates.
+        refreshSubscription = { [weak self] in
+            guard let self else { return }
+            let subscriptions = session.subscriptions
+            manage.isEnabled = panel.canNavigateFromMenu
+            guard let sourceID, model.current?.id == sourceID else {
+                updateSource.isEnabled = false
+                return
+            }
+            updateSource.isEnabled = !subscriptions.loadFailed && subscriptions.editing != sourceID &&
+                !subscriptions.busy.contains(sourceID) && subscriptions.items.contains { $0.id == sourceID && !$0.isLocal }
+        }
+        refreshSubscription?()
         let state = menu.note("")
         state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
         if let capture = model.local?.capture, let warning = capture.warning {
@@ -223,6 +248,9 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             guard let command else { return }
             WaylineClipboard.write(command)
         }.toolTip = String(localized: "复制已保存的本机端口设置。请核对当前生效端口。", table: "MenuBar")
+        menu.command(String(localized: "复制取消终端代理命令")) {
+            WaylineClipboard.write(ProxySettings.unsetTerminalCommand)
+        }.toolTip = String(localized: "在当前终端清除小写代理变量，不会恢复之前的值。")
         menu.divide()
         menu.command(String(localized: "打开管理面板", table: "MenuBar")) { panel.presentFromMenu() }
         menu.command(String(localized: "查看连接"), enabled: panel.canNavigateFromMenu) { panel.presentFromMenu(.connections) }

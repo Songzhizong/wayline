@@ -137,6 +137,7 @@ private struct MenuSessionTests {
             }
             if CommandLine.arguments.contains("--server-checks") {
                 _ = NSApplication.shared
+                try hostedMenuLocalization()
                 try fieldFocusRing()
                 try feedbackLayout()
                 try ruleSearchChecks()
@@ -341,6 +342,24 @@ private struct MenuSessionTests {
             try await Task.sleep(for: .milliseconds(100))
             guard panel.attachedSheet === sheet else { throw Failure("未挂载分流规则编辑器") }
         }
+    }
+
+    static func hostedMenuLocalization() throws {
+        let menu = WaylineRowMenu.hosting(Group {
+            Button("单独测速") {}
+            Button(String(localized: "查看详情")) {}
+            Menu("复制") { Button("检测") {} }
+        })
+        menu.update()
+        let expected = ["单独测速", "查看详情", "复制"].map { NSLocalizedString($0, comment: "") }
+        guard menu.items.map(\.title) == expected, let submenu = menu.items.last?.submenu else {
+            throw Failure("行菜单语言与应用语言不一致")
+        }
+        submenu.update()
+        guard submenu.items.map(\.title) == [String(localized: "检测")] else {
+            throw Failure("行子菜单语言与应用语言不一致")
+        }
+        print("PASS hosted menu localization", Bundle.main.preferredLocalizations.first ?? "")
     }
 
     static func fieldFocusRing() throws {
@@ -993,6 +1012,27 @@ private struct MenuSessionTests {
         await visible.value
     }
 
+    static func serviceRetryChecks() async throws {
+        var environment = AppEnvironment.preview
+        environment.makePowerSession = { PowerSession(started: .now) {} }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        var failed = ServiceTarget("A", "https://a.example.org")
+        failed.expected = 204
+        let passed = ServiceTarget("B", "https://b.example.org")
+        let untested = ServiceTarget("C", "https://c.example.org")
+        guard model.canCheck, model.saveTargets([failed, passed, untested]) else { throw Failure("模拟检测未就绪") }
+        let checks = model.checks
+        checks.run(model, targets: [failed, passed])
+        try await waitFor("模拟检测超时") { checks.pending.isEmpty }
+        guard checks.lastFailures(in: model.targets) == [failed] else { throw Failure("重测混入正常或未测服务") }
+        checks.invalidate()
+        checks.run(model, targets: checks.lastFailures(in: model.targets))
+        guard checks.pending == [failed.id] else { throw Failure("切换出口后未保留上次异常服务") }
+        try await waitFor("重测超时") { checks.pending.isEmpty }
+        guard checks.stale == [passed.id], checks.results[untested.id] == nil else { throw Failure("重测影响其他服务") }
+    }
+
     static func overviewChecks() async throws {
         let now = Date()
         func flow(_ result: Connection.Result, personal: Bool, age: Double = 0) -> Connection {
@@ -1027,6 +1067,7 @@ private struct MenuSessionTests {
         guard panel.visible.map(\.id) == [samples[3].id, samples[1].id, samples[2].id] else {
             throw Failure("概览未显示当前和最近使用的配置")
         }
+        try await WaylineMenu(session: session).checkSubscriptionActions()
         model.profile = ""
         guard model.profile.isEmpty && model.mode == .direct else { throw Failure("清除配置后应直连") }
         guard let folder = ProcessInfo.processInfo.environment["WAYLINE_OVERVIEW_PREVIEW"] else { return }
@@ -1584,6 +1625,7 @@ private struct MenuSessionTests {
         try ruleSearchChecks()
         try await ruleMenuChecks()
         try await overviewChecks()
+        try await serviceRetryChecks()
         try trafficChecks()
         try await connectionGroupChecks()
         try connectionExitMenuChecks()
@@ -1723,6 +1765,30 @@ private struct MenuSessionTests {
 }
 
 private extension WaylineMenu {
+    func checkSubscriptionActions() async throws {
+        menuNeedsUpdate(menu)
+        menuWillOpen(menu)
+        defer { menuDidClose(menu) }
+        guard let id = model.current?.id, let profiles = menu.items.first?.submenu,
+              let update = profiles.item(withTitle: String(localized: "更新当前订阅", table: "MenuBar")),
+              update.isEnabled, profiles.items.last?.title == String(localized: "管理订阅…", table: "MenuBar")
+        else { throw MenuSessionTests.Failure("缺少当前订阅操作") }
+        let rows = profiles.items
+        let size = profiles.size
+        profiles.performActionForItem(at: profiles.index(of: update))
+        guard session.subscriptions.busy == [id] else { throw MenuSessionTests.Failure("更新范围错误") }
+        menuNeedsUpdate(menu)
+        refreshSubscription?()
+        guard !update.isEnabled, profiles.items == rows, profiles.size == size, menu.items.first?.submenu === profiles
+        else { throw MenuSessionTests.Failure("更新中配置菜单发生跳动") }
+        try await MenuSessionTests.waitFor("更新后菜单未恢复") { session.subscriptions.busy.isEmpty && update.isEnabled }
+        model.profile = ""
+        try await MenuSessionTests.waitFor("无当前配置时更新未禁用") { !update.isEnabled }
+        guard profiles.items == rows, profiles.size == size, menu.items.first?.submenu === profiles else {
+            throw MenuSessionTests.Failure("配置变化后菜单发生跳动")
+        }
+    }
+
     func checkStatusClick() throws {
         guard let button = item.button, let window = button.window else {
             throw MenuSessionTests.Failure("未挂载状态栏按钮")
@@ -1884,7 +1950,8 @@ private extension WaylineMenu {
         menuWillOpen(menu)
         defer { nodes.prepare = nil; menuDidClose(menu) }
         guard let test = list.item(withTitle: "延迟测速")?.view as? MenuCommandView,
-              list.item(withTitle: "重测失败节点") == nil, list.item(withTitle: "取消测速") == nil,
+              let retryButton = list.item(withTitle: "重测失败节点")?.view as? MenuCommandView,
+              !retryButton.isAccessibilityEnabled(), list.item(withTitle: "取消测速") == nil,
               list.items.last?.title == "在代理页面中查看…",
               list.items.dropLast().last?.isSeparatorItem == true else {
             throw MenuSessionTests.Failure("缺少原位测速控件")
@@ -1959,11 +2026,12 @@ private extension WaylineMenu {
             else { throw MenuSessionTests.Failure("节点列表延迟颜色不一致") }
         }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in 25 }) }
-        let retry = nodes.summary(for: group.members.compactMap(\.node), speed: speed).retry
-        _ = try await nodes.measure(retry, concurrency: speed.concurrency)
-        try await MenuSessionTests.waitFor("代理页重测后菜单入口未恢复") { test.isAccessibilityEnabled() }
+        guard retryButton.accessibilityPerformPress() else { throw MenuSessionTests.Failure("菜单重测不可用") }
+        try await MenuSessionTests.waitFor("菜单重测后入口未恢复") {
+            nodes.delays["uk"] == 25 && !nodes.measuring && test.isAccessibilityEnabled() && !retryButton.isAccessibilityEnabled()
+        }
         guard nodes.delayText("de") == "未执行", nodes.delays["uk"] == 25, nodes.delays["fr"] == 25,
-              nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("代理页重测范围错误") }
+              nodes.total == 2, nodes.delays["hk"] == 100 else { throw MenuSessionTests.Failure("菜单重测范围错误") }
         nodes.prepare = { _, _ in NodeMeasurement(latency: { _ in try await Task.sleep(for: .seconds(3)); return 500 }) }
         _ = test.accessibilityPerformPress()
         try await MenuSessionTests.waitFor("测速未开始") { nodes.measuring && test.isAccessibilityEnabled() == false }

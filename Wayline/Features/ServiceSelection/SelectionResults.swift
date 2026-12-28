@@ -4,6 +4,19 @@ import WaylineDomain
 import WaylineRuntimeAPI
 
 extension SelectionRow {
+    static func table(_ rows: [Self]) -> String {
+        let header = [selectionText("出口"), "HTTP", selectionText("服务响应"), selectionText("结果")]
+        let lines = rows.map { row in
+            // Keep subscription names in one spreadsheet cell and out of formula evaluation.
+            var name = row.choice.name.components(separatedBy: .newlines.union(.init(charactersIn: "\t")))
+                .joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            if let first = name.first, "=+-@".contains(first) { name = "'" + name }
+            let code = row.result.flatMap { $0.code > 0 ? String($0.code) : nil } ?? "—"
+            return [name, code, row.response, row.status]
+        }
+        return ([header] + lines).map { $0.joined(separator: "\t") }.joined(separator: "\n")
+    }
+
     var response: String {
         guard let result, result.code > 0 else { return "—" }
         return "\(result.milliseconds) ms"
@@ -46,12 +59,27 @@ extension SelectionRow {
     }
 }
 
+enum SelectionResultFilter: String, CaseIterable {
+    case all = "全部", matched = "符合预期", unmatched = "未匹配", noResult = "无结果"
+
+    func includes(_ row: SelectionRow) -> Bool {
+        switch self {
+        case .all: true
+        case .matched: row.matches
+        case .unmatched: row.result != nil && !row.matches
+        case .noResult: row.result == nil
+        }
+    }
+}
+
 struct SelectionResults: View {
+    @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
     @Bindable var run: SelectionSession
     let narrow: Bool
     let short: Bool
     @FocusState private var listFocused: Bool
+    @ViewState private var filter = SelectionResultFilter.all
     @ViewState private var column = 5
     @ViewState private var descending = false
 
@@ -110,7 +138,14 @@ struct SelectionResults: View {
                     Spacer()
                     Text(String(format: selectionText("%d 个活动 · %d 个等待中"), active, queued))
                 } else if !run.running {
-                    Text(String(format: selectionText("%d 个候选 · %d 个符合预期"), fixed.count, matches))
+                    Picker(selectionText("筛选候选出口"), selection: $filter) {
+                        ForEach(SelectionResultFilter.allCases, id: \.self) { option in
+                            Text(selectionText(option.rawValue) + "  " + String(fixed.count(where: option.includes))).tag(option)
+                        }
+                    }.labelsHidden().fixedSize()
+                    if !narrow {
+                        Text(String(format: selectionText("%d 个候选 · %d 个符合预期"), fixed.count, matches))
+                    }
                     Spacer(minLength: 0)
                     if !narrow, let date = run.rows.compactMap(\.date).max() { Text(date, style: .time) }
                     Button(selectionText("调整候选"), systemImage: "slider.horizontal.3") {
@@ -137,7 +172,7 @@ struct SelectionResults: View {
                     .background(matches == 0 ? theme.colors.warning.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
             }
             let refs = run.rows.filter { $0.choice.reference && !$0.id.isEmpty }
-            let displayed = refs + sorted
+            let displayed = filter == .all ? refs + sorted : sorted.filter(filter.includes)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     heading(0).frame(maxWidth: .infinity, alignment: .leading)
@@ -167,8 +202,21 @@ struct SelectionResults: View {
                 // Switch between queue order and ranked rows outside the active
                 // NSTableView update. Selection stays in the session by resource ID.
                 .id(run.running)
+                .onChange(of: run.running) { _, running in
+                    if running { filter = .all }
+                }
+                .onChange(of: displayed.map(\.id)) { _, ids in
+                    run.selection.formIntersection(ids + [""])
+                }
+                .overlay {
+                    if displayed.isEmpty && filter != .all {
+                        Button(selectionText("显示全部候选")) { filter = .all }.buttonStyle(.waylineGhost)
+                    }
+                }
                 .focused($listFocused)
-                .contextMenu(forSelectionType: String.self) { _ in EmptyView() } primaryAction: { ids in
+                .contextMenu(forSelectionType: String.self) { ids in
+                    copyActions(displayed, selection: ids)
+                } primaryAction: { ids in
                     guard ids.count == 1, let row = displayed.first(where: { ids.contains($0.id) }) else { return }
                     run.selection = ids
                     run.detail = row.choice
@@ -198,14 +246,33 @@ struct SelectionResults: View {
                         .buttonStyle(.waylineGhost).keyboardShortcut(.return, modifiers: [])
                 }
                 Spacer()
+                Menu(String(localized: "复制"), systemImage: "doc.on.doc") {
+                    copyActions(displayed, selection: run.selection)
+                }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon)
+                    .help(selectionText("复制检测结果")).disabled(displayed.isEmpty)
                 if !narrow { Text(selectionText("仅比较本次请求，不代表登录状态或长期表现。")).font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
             }.lineLimit(1)
         }
         .task(id: run.fastest?.id) {
-            guard let best = run.fastest, run.selection.isEmpty else { return }
+            guard let best = run.fastest, filter.includes(best), run.selection.isEmpty else { return }
             await Task.yield()
-            if !Task.isCancelled && run.selection.isEmpty { run.selection = [best.id] }
+            if !Task.isCancelled && filter.includes(best) && run.selection.isEmpty { run.selection = [best.id] }
         }
+    }
+
+    @ViewBuilder private func copyActions(_ displayed: [SelectionRow], selection: Set<String>) -> some View {
+        let selected = displayed.filter { selection.contains($0.id) }
+        Button(selectionText("复制选中结果")) { notify.copy(SelectionRow.table(selected)) }
+            .disabled(selected.isEmpty)
+        Button(selectionText("复制列表结果")) { notify.copy(SelectionRow.table(displayed)) }
+            .disabled(displayed.isEmpty)
+        Divider()
+        let names = selected.compactMap { $0.choice.member.node?.name }
+        Button(selectionText("复制选中节点名称")) { notify.copy(names.joined(separator: "\n")) }
+            .disabled(names.isEmpty)
+        let allNames = displayed.compactMap { $0.choice.member.node?.name }
+        Button(selectionText("复制列表节点名称")) { notify.copy(allNames.joined(separator: "\n")) }
+            .disabled(allNames.isEmpty)
     }
 
     private func currentPath(_ row: SelectionRow) -> some View {
@@ -306,7 +373,7 @@ struct SelectionActions: View {
                     retry("全部", run.rows)
                     retry("异常", run.rows.filter { $0.result != nil && !$0.matches })
                     retry("选中项", run.rows.filter { run.selection.contains($0.id) })
-                    retry("继续未完成项", run.rows.filter(\.pending))
+                    retry("等待中和已取消项", run.rows.filter(\.pending))
                 }.fixedSize().disabled(!run.ready)
                 Spacer(minLength: 0)
                 Button("完成") { dismiss() }.buttonStyle(.waylineSecondary).keyboardShortcut(.cancelAction)

@@ -262,7 +262,7 @@ struct SubscriptionNodeList: View {
                                 focused: listFocused
                             ) {
                                 let ids = selected.contains(entry.id) ? selected : [entry.id]
-                                return NSHostingMenu(rootView: rowMenu(ids, in: rows))
+                                return WaylineRowMenu.hosting(rowMenu(ids, in: rows))
                             })
                             .tag(entry.id)
                     }

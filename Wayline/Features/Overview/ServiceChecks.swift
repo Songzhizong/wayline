@@ -53,6 +53,11 @@ final class ServiceChecks {
         stale.remove(id)
     }
 
+    // Keep the previous failures available for a targeted retest after a route change.
+    func lastFailures(in targets: [ServiceTarget]) -> [ServiceTarget] {
+        targets.filter { results[$0.id]?.passed == false }
+    }
+
     func run(_ model: OverviewModel, targets: [ServiceTarget]) {
         guard model.canCheck, pending.isEmpty, !targets.isEmpty else { return }
         let engine = model.local?.engine

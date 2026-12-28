@@ -246,6 +246,11 @@ final class WaylineTableRowView: NSTableRowView {
 }
 
 struct WaylineRowMenu: NSViewRepresentable {
+    // A standalone NSHostingMenu does not inherit the presenting view's locale.
+    static func hosting(_ content: some View) -> NSMenu {
+        NSHostingMenu(rootView: content.environment(\.locale, .current))
+    }
+
     let accent: Color
     let menu: () -> NSMenu
 

@@ -80,9 +80,16 @@ struct ServicesView: View {
     private var options: some View {
         let settings = model.settings
         return Menu {
-            if !checks.pending.isEmpty {
-                Button("取消检测") { checks.cancelBatch() }
-            }
+            let failures = checks.lastFailures(in: model.targets)
+            let untested = model.targets.filter { checks.results[$0.id] == nil }
+            Button(String(localized: "重测上次异常服务", table: "Overview")) {
+                checks.run(model, targets: failures)
+            }.disabled(!model.canCheck || !checks.pending.isEmpty || failures.isEmpty)
+            Button(String(localized: "检测未测服务", table: "Overview")) {
+                checks.run(model, targets: untested)
+            }.disabled(!model.canCheck || !checks.pending.isEmpty || untested.isEmpty)
+            Button("取消检测") { checks.cancelBatch() }.disabled(checks.pending.isEmpty)
+            Divider()
             Toggle(String(localized: "切换配置或出口后检测", table: "Overview"), isOn: Binding(
                 get: { settings.settings.checkOnRouteChange == true },
                 set: { flag in settings.update { $0.checkOnRouteChange = flag } }))
@@ -103,6 +110,16 @@ struct ServicesView: View {
         Button(selectionText("为此服务选线")) { selection = .init(target: target) }
         Button("检测") { checks.run(model, targets: [target]) }.disabled(!model.canCheck || !checks.pending.isEmpty)
         Button("编辑…") { editing = target }
+        Button(String(localized: "复制检测服务…", table: "Overview")) {
+            var draft = target
+            draft.id = UUID()
+            draft.name = String(localized: "\(target.name) 副本")
+            if draft.name.count > 64 {
+                let base = String(target.name.dropLast(draft.name.count - 64))
+                draft.name = String(localized: "\(base) 副本")
+            }
+            editing = draft
+        }
         if let index = model.targets.firstIndex(of: target) {
             Button("前移") { move(target.id, to: index - 1) }.disabled(index == 0)
             Button("后移") { move(target.id, to: index + 1) }.disabled(index == model.targets.count - 1)

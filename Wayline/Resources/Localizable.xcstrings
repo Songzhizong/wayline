@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "复制取消终端代理命令" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Command to Unset Terminal Proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制取消终端代理命令"
+          }
+        }
+      }
+    },
+    "在当前终端清除小写代理变量，不会恢复之前的值。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clears lowercase proxy variables in the current shell. Previous values are not restored."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在当前终端清除小写代理变量，不会恢复之前的值。"
+          }
+        }
+      }
+    },
     "已命中" : {
       "extractionState" : "manual",
       "localizations" : {

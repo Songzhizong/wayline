@@ -3,6 +3,26 @@ import Observation
 import WaylineDomain
 
 extension Connection {
+    public var destinationIP: String? {
+        ip ?? host.flatMap { ServerRegion.isIP($0) ? $0 : nil }
+    }
+
+    public enum DestinationField { case domain, ip, address }
+
+    public static func destinationList(_ rows: [Connection], field: DestinationField) -> String {
+        var seen = Set<String>()
+        return rows.compactMap { row -> String? in
+            let value: String?
+            switch field {
+            case .domain: value = row.host.flatMap { ServerRegion.isIP($0) ? nil : $0 }
+            case .ip: value = row.destinationIP
+            case .address: value = row.host == nil && row.ip == nil ? nil : row.target
+            }
+            guard let value, !value.isEmpty, seen.insert(value.lowercased()).inserted else { return nil }
+            return value
+        }.joined(separator: "\n")
+    }
+
     // Mihomo reports DomainKeyword for DOMAIN-KEYWORD, RuleSet for RULE-SET, etc.
     private static let ruleLabels = Dictionary(uniqueKeysWithValues: RuleSettings.labels.map {
         ($0.key.replacingOccurrences(of: "-", with: ""), $0.value)
@@ -37,7 +57,10 @@ public struct ConnectionFilter: Equatable, Sendable {
     public var inbound: String?
     public var transport: String?
     public var application: String?
+    public var ruleID: UUID?
     public var target: String?
+    public var destinationIP: String?
+    public var destinationPort: Int?
     public var exit: String?
     public var identified: Bool?
     public var failedOnly = false
@@ -61,6 +84,8 @@ public struct ConnectionFilter: Equatable, Sendable {
         }
         if let exit, internalOnly({ $0.exit.name == exit }) { self.exit = nil }
         if let target, internalOnly({ $0.target == target }) { self.target = nil }
+        if let destinationIP, internalOnly({ $0.destinationIP == destinationIP }) { self.destinationIP = nil }
+        if let destinationPort, internalOnly({ $0.port == destinationPort }) { self.destinationPort = nil }
     }
 
     public func includesInTab(_ row: Connection) -> Bool {
@@ -78,6 +103,9 @@ public struct ConnectionFilter: Equatable, Sendable {
               ignoringResult || result == nil || row.exit.result == result,
               origin == nil || row.origin == origin, inbound == nil || row.inbound == inbound,
               transport == nil || row.transport == transport, application == nil || process.key == application,
+              ruleID == nil || row.ruleID == ruleID,
+              destinationIP == nil || row.destinationIP == destinationIP,
+              destinationPort == nil || row.port == destinationPort,
               target == nil || row.target == target, exit == nil || row.exit.name == exit,
               identified == nil || (!row.isInternal && identified == (process.app != nil)), !failedOnly || row.failure != nil
         else { return false }

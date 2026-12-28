@@ -416,7 +416,7 @@ struct LogsView: View {
                      focusRequest: focusRequest, selection: $selection, following: $following) { row in
                 AnyView(columns(row).font(theme.fonts.compactBody).padding(.horizontal, theme.metrics.large))
             } menu: { ids in
-                NSHostingMenu(rootView: rowMenu(ids))
+                WaylineRowMenu.hosting(rowMenu(ids))
             } copy: { ids in
                 copy(ids, mode: .message)
             }

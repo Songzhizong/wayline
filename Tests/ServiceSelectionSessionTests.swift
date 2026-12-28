@@ -81,6 +81,23 @@ private extension MenuSessionTests {
               run.rows.last?.result?.milliseconds == 1280, model.nodes.delays == delays,
               model.personal.value.ruleSet.revision == before else { throw Failure("selection ranking or isolation") }
 
+        var mismatch = run.fixed[0]
+        mismatch.report = .init(ServiceResult(.forbidden, milliseconds: 100, code: 403), hops: [])
+        var stale = mismatch
+        stale.state = .stale
+        let sample = [run.fastest!, mismatch, stale, SelectionRow(choice: choices[0]),
+                      SelectionRow(choice: choices[1], state: .cancelled),
+                      SelectionRow(choice: choices[2], state: .skipped)]
+        let noResult = sample.filter(SelectionResultFilter.noResult.includes)
+        guard SelectionResultFilter.allCases.map({ sample.count(where: $0.includes) }) == [6, 1, 1, 4],
+              noResult.map(\.state) == [.stale, .waiting, .cancelled, .skipped],
+              sample.filter(\.pending).map(\.state) == [.waiting, .cancelled] else {
+            throw Failure("selection result filters")
+        }
+        mismatch.choice = SelectionChoice(member: .node(.init(id: "sample", name: "=1+1\tA\nB", region: "", source: "", transport: "")), source: "", owner: "", exit: nil)
+        let lines = SelectionRow.table([mismatch, stale]).components(separatedBy: "\n")
+        guard lines.count == 3, lines[1] == "'=1+1 A B\t403\t100 ms\t" + mismatch.status,
+              lines[2].hasSuffix("\t—\t—\t" + stale.status) else { throw Failure("selection table copy") }
         let partial = SelectionSession(model, .init(target: target))
         partial.add(Array(choices.prefix(3)))
         partial.current = true

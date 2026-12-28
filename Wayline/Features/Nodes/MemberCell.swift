@@ -97,7 +97,7 @@ struct MemberCell<Actions: View>: View {
             if list {
                 memberControl.waylineListRow(radius: WaylineRowSelection.radius, interactive: !selected)
                     .background(WaylineRowFill(index: index, selected: selected))
-                    .overlay(WaylineRowMenu(accent: theme.colors.accent) { NSHostingMenu(rootView: actions()) })
+                    .overlay(WaylineRowMenu(accent: theme.colors.accent) { WaylineRowMenu.hosting(actions()) })
             } else {
                 memberControl.waylineCardSurface(.compact, selected: selected)
                     .overlay(alignment: .topTrailing) {

@@ -137,6 +137,9 @@ private struct LocalPorts: View {
                 Menu {
                     if let http = ports.httpAddress { Button("HTTP  " + http, systemImage: "doc.on.doc") { notify.copy(http) } }
                     if let socks = ports.socksAddress { Button("SOCKS5  " + socks, systemImage: "doc.on.doc") { notify.copy(socks) } }
+                    Button(String(localized: "复制取消终端代理命令"), systemImage: "terminal") {
+                        notify.copy(ProxySettings.unsetTerminalCommand)
+                    }.help(String(localized: "在当前终端清除小写代理变量，不会恢复之前的值。"))
                     Button(String(localized: "本地代理设置…", table: "Overview"), action: open)
                 } label: {
                     Text(ports.httpAddress ?? ports.socksAddress ?? String(localized: "设置端口…", table: "Overview")).lineLimit(1).minimumScaleFactor(0.8)

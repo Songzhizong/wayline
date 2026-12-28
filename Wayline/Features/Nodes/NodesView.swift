@@ -171,6 +171,12 @@ struct NodesView: View {
                                   selected: [model.globalID(for: member) ?? node.id])
             }
             Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
+            let favorite = model.nodes.favorites.contains(node.id)
+            Button(favorite ? String(localized: "取消节点收藏", table: "Nodes") : String(localized: "收藏节点"),
+                   systemImage: favorite ? "star.slash" : "star") {
+                Task { await model.nodes.toggle(node) }
+            }.disabled(!model.nodes.ready)
+            Button(String(localized: "复制节点名称", table: "Nodes"), systemImage: "doc.on.doc") { notify.copy(node.name) }
         }
         if member != .direct && member != .reject, let id = model.globalID(for: member) {
             Button("设为全局出口") {

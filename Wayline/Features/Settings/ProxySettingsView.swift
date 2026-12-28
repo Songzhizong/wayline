@@ -160,6 +160,10 @@ struct ProxySettingsView: View {
                 .disabled(proxy?.terminalCommand == nil).buttonStyle(.waylineSecondary).controlSize(.regular)
                 .help(String(localized: "根据当前配置生成终端代理命令。请核对实际生效端口。", table: "Settings"))
                 .setting(.terminal)
+            WaylineCopyButton(title: String(localized: "复制取消终端代理命令"), symbol: "terminal.fill") {
+                ProxySettings.unsetTerminalCommand
+            }.buttonStyle(.waylineIcon).controlSize(.regular)
+                .help(String(localized: "复制取消终端代理命令") + "\n" + String(localized: "在当前终端清除小写代理变量，不会恢复之前的值。"))
         }) {
             address("HTTP", proxy?.httpAddress).setting(.webAddress)
             Divider()

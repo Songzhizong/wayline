@@ -163,6 +163,8 @@ public struct ProxySettings: Codable, Equatable, Sendable {
     public var httpAddress: String? { listener(for: .http).map { "127.0.0.1:\($0.port)" } }
     public var socksAddress: String? { listener(for: .socks).map { "127.0.0.1:\($0.port)" } }
 
+    public static let unsetTerminalCommand = "unset http_proxy https_proxy all_proxy"
+
     public var terminalCommand: String? {
         var variables: [String] = []
         if let httpAddress {

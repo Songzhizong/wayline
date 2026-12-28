@@ -15,6 +15,45 @@ import WaylinePersistence
         }
     }
 
+    @Test func filterByRuleIdentityAndCopyDistinctDestinations() {
+        let id = UUID()
+        func row(_ host: String?, _ ip: String?, _ rule: UUID?) -> Connection {
+            Connection(session: start, started: start, process: .init(), host: host, ip: ip, port: 443,
+                       transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil, origin: .personal,
+                       rule: "示例规则", ruleID: rule, exit: .direct, revision: UUID(), profile: "test")
+        }
+        let rows = [row("A.example.org", "192.0.2.12", id), row("a.example.org", nil, UUID()),
+                    row(nil, "2001:db8::1", id), row(nil, nil, nil)]
+        var filter = ConnectionFilter()
+        filter.ruleID = id
+        #expect(rows.filter { filter.matches($0) }.map(\.id) == [rows[0].id, rows[2].id])
+        filter.transport = "UDP"
+        #expect(!filter.matches(rows[0]))
+        #expect(Connection.destinationList(rows, field: .domain) == "A.example.org")
+        #expect(Connection.destinationList(rows, field: .ip) == "192.0.2.12\n2001:db8::1")
+        #expect(Connection.destinationList(rows, field: .address) == "A.example.org:443\n[2001:db8::1]:443")
+    }
+
+    @Test func destinationFiltersCombineAcrossHostNamesAndPorts() {
+        func row(_ host: String, _ ip: String?, _ port: Int, _ inbound: String = "HTTP", _ transport: String = "TCP") -> Connection {
+            Connection(session: start, started: start, process: .init(), host: host, ip: ip, port: port,
+                       transport: transport, inbound: inbound, capture: "", domainSource: nil, origin: .configuration,
+                       rule: "示例规则", exit: .direct, revision: UUID(), profile: "test")
+        }
+        let ip = "192.0.2.12"
+        let rows = [row("a.example.org", ip, 443), row("b.example.org", ip, 80), row(ip, nil, 443),
+                    row("a.example.org", nil, 443), row("b.example.org", ip, 443, "TUN", "UDP")]
+        var filter = ConnectionFilter()
+        filter.destinationIP = ip
+        #expect(rows.count { filter.matches($0) } == 4)
+        filter.destinationPort = 443
+        #expect(rows.count { filter.matches($0) } == 3)
+        filter.inbound = "TUN"
+        #expect(rows.filter { filter.matches($0) }.map(\.id) == [rows[4].id])
+        filter.transport = "TCP"
+        #expect(!rows.contains { filter.matches($0) })
+    }
+
     @Test func refreshPublishesTheSampleTimeEvenWithNoConnections() {
         let store = ConnectionStore()
         store.publish([], at: start)

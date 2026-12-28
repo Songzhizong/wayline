@@ -43,19 +43,27 @@ final class MeasurementMenu {
     private var problem = false
     private lazy var test = MenuCommandView(String(localized: "延迟测速")) { [weak self] in self?.start() }
 
+    private lazy var retry = MenuCommandView(String(localized: "重测失败节点")) { [weak self] in self?.start(retryOnly: true) }
+
     init(_ menu: NSMenu, model: OverviewModel, targets: [ProxyNode]) {
         self.model = model
         profile = model.profile
         var seen = Set<String>()
         self.targets = targets.filter { seen.insert($0.id).inserted }
         menu.command(String(localized: "延迟测速")) { [weak test] in _ = test?.accessibilityPerformPress() }.view = test
+        menu.command(String(localized: "重测失败节点")) { [weak retry] in _ = retry?.accessibilityPerformPress() }.view = retry
     }
 
     func append(_ item: NSMenuItem, name: String, id: String) {
         rows.append((item, name, id, nil))
     }
 
-    private func start() {
+    private var failed: [ProxyNode] {
+        model.nodes.summary(for: targets, speed: model.settings.settings.kernel.speedTest).retry
+    }
+
+    private func start(retryOnly: Bool = false) {
+        let targets = retryOnly ? failed : self.targets
         let nodes = model.nodes
         guard !nodes.measuring, model.profile == profile, !targets.isEmpty else { return }
         problem = false
@@ -72,6 +80,8 @@ final class MeasurementMenu {
     func refresh() {
         let nodes = model.nodes
         let speed = model.settings.settings.kernel.speedTest
+        let count = nodes.measuring ? 0 : failed.count
+        retry.update(String(localized: "重测失败节点"), count > 0 ? String(count) : "", enabled: count > 0)
         if nodes.measuring {
             test.update(String(localized: "测速中…"), "\(nodes.total - nodes.pending.count) / \(nodes.total)", enabled: false)
         } else {

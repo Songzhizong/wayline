@@ -198,7 +198,7 @@ struct SubscriptionResourceList: View {
             List(Array(ids.enumerated()), id: \.element, selection: $selected) { index, id in
                 columns(rows[id], wide: wide).frame(minHeight: 28).contentShape(Rectangle())
                     .modifier(WaylineRowSelection(stripedRowIndex: index, selected: selected == id, focused: listFocused) {
-                        NSHostingMenu(rootView: rowMenu(id))
+                        WaylineRowMenu.hosting(rowMenu(id))
                     }).tag(id)
             }
             .focused($listFocused)

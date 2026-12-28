@@ -248,6 +248,11 @@ struct RuleDetail<Actions: View>: View {
             } else if matches.isEmpty && !rule.supportsQuickBlock {
                 Text(info).foregroundStyle(theme.colors.muted).font(theme.fonts.compactBody).multilineTextAlignment(.trailing)
             }
+            if field == .hosts && !rule.addresses.isEmpty {
+                WaylineCopyButton(title: String(localized: "复制全部地址", table: "Rules")) {
+                    rule.addresses.joined(separator: "\n")
+                }.buttonStyle(.waylineIcon).controlSize(.regular)
+            }
             if rule.supportsQuickBlock && !canFilter {
                 Button(String(localized: "添加地址", table: "Rules"), systemImage: "plus") { change(add) }
                     .buttonStyle(.waylineGhost).controlSize(.small)

@@ -5,6 +5,7 @@ import WaylineDomain
 import WaylinePersistence
 
 @Test func proxyEndpoints() throws {
+    #expect(ProxySettings.unsetTerminalCommand == "unset http_proxy https_proxy all_proxy")
     var proxy = ProxySettings()
     #expect(proxy.httpAddress == "127.0.0.1:7890")
     #expect(proxy.socksAddress == proxy.httpAddress)
