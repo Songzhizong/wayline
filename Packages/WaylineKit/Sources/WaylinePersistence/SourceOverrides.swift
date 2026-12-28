@@ -1,4 +1,5 @@
 import Foundation
+import WaylineApplication
 import WaylineDomain
 import Yams
 
@@ -232,10 +233,13 @@ struct SourceOverrides: Codable {
         result.enabled = enabled
         result.removed = removed
         result.addedCount = addedCount
+        for kind in ResourceKind.allCases { result.originalCounts[kind] = raw[kind].count }
+        result.originalExternalProviders = raw.externalProviders
         result.conflicts = conflicts
         if !conflicts.isEmpty {
             result.separateConflictingReferences()
             try SourceReferences.indexSuspended(in: &result)
+            result.conflictNotice = result.notices.count
             result.notices.append(String(localized: "附加资源与来源重名，合并输出已暂停。请在附加资源中改名并确认关联引用。", table: "Subscriptions"))
         }
         if addedCount > 0 || !removed.isEmpty { result.overrideYAML = try SourceYAML.encoded(presentation) }
@@ -487,6 +491,24 @@ struct SourceOverrides: Codable {
             } else { self[kind].add.append(draft.yaml) }
         default: throw SourceIssue.stale
         }
+    }
+
+    // A rename preserves the order of the stored fragments, even when the merged
+    // list omits a suspended owner. Compare those fragments, not display names.
+    func changedReferences(in next: Self, excluding renamed: LegacyResource,
+                           document: SourceDocument) -> [LegacyResource] {
+        var result = [LegacyResource]()
+        for kind in ResourceKind.allCases {
+            for row in document[kind] + (document.conflicts[kind] ?? []) where row.origin.custom {
+                if kind == renamed.kind && row.id == renamed.row.id { continue }
+                let before = row.origin == .append ? append : self[kind].add
+                let after = row.origin == .append ? next.append : next[kind].add
+                if !before[row.offset].utf8.elementsEqual(after[row.offset].utf8) {
+                    result.append(LegacyResource(kind, row))
+                }
+            }
+        }
+        return result
     }
 
     // Reuse exact-token reconciliation. Only edits to user-owned rows may be persisted.

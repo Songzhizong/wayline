@@ -502,6 +502,595 @@ private extension MenuSessionTests {
         print("PASS service detail: \(Int(height)) pt, tabs, disabled group, last reference and resize")
     }
 
+    static func checkSubscriptions(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        for count in [0, 1, 3] {
+            var environment = AppEnvironment.subscriptionPreview(count)
+            if count == 1 {
+                environment.repository = try SubscriptionFiles.providerPreview()
+            } else if count > 1 {
+                environment.subscriptions[0].expiresAt = .now.addingTimeInterval(86 * 86400)
+                environment.subscriptions[1].host = "timeout.example.com"
+                environment.subscriptions[1].name += String(repeating: " Example", count: 10)
+                environment.repository = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+            }
+            let session = AppSession(environment: environment)
+            let store = session.subscriptions
+            let model = session.overview
+            if count > 0 {
+                try await waitFor("未载入订阅目录") { model.configurations.count == count }
+            }
+            if count == 1, var file = store.selected {
+                // Saving group membership also updates editedSizeKB on a file copy.
+                file.editedSizeKB = 1
+                guard !file.hasLegacyData(model.configurations.first) else { throw Failure("新导入误开放旧版编辑") }
+                file.createdLocally = nil
+                guard file.hasLegacyData(model.configurations.first) else { throw Failure("旧版文件的修复入口丢失") }
+            }
+            let host = NSHostingView(rootView: SubscriptionsView(store: store).environment(model)
+                .background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.contentMinSize = .zero
+            window.orderBack(nil)
+            for width in [1020.0, 590.0] {
+                window.appearance = NSAppearance(named: width == 1020 ? .aqua : .darkAqua)
+                window.setContentSize(.init(width: width, height: width == 1020 ? 710 : 420))
+                try await Task.sleep(for: .milliseconds(300))
+                host.layoutSubtreeIfNeeded()
+                try capture(host, "subscriptions-\(count)-\(Int(width))")
+                guard abs(host.bounds.width - CGFloat(width)) < 1 else { throw Failure("订阅窗口超宽") }
+                if count == 0 { continue }
+                let scroll = try checkScrollEdge(host, "订阅概览", inset: 12)
+                if width == 590 {
+                    let before = scroll.contentSize.width
+                    scroll.contentView.scroll(to: .init(x: 0, y: max(0, scroll.contentView.documentRect.maxY - scroll.contentSize.height)))
+                    try await Task.sleep(for: .milliseconds(130))
+                    guard scroll.contentSize.width == before else { throw Failure("订阅概览滚动时宽度变化") }
+                    try capture(host, "subscriptions-\(count)-last")
+                } else if count == 3 {
+                    let active = model.profile
+                    let point = host.convert(NSPoint(x: 88, y: 220), to: nil)
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                    }
+                    try await Task.sleep(for: .milliseconds(200))
+                    try capture(host, "subscriptions-browse")
+                    guard store.selectedID == store.items[1].id, active == model.profile else {
+                        throw Failure("浏览订阅时未切换详情或误改当前配置")
+                    }
+                }
+            }
+            if count == 3 {
+                let failed = store.items[1]
+                let profile = model.profile
+                store.select(store.items[0].id)
+                store.refreshAll()
+                try await waitFor("批量更新未结束") { store.updateBatch?.complete == true }
+                guard let round = store.updateBatch, round.failures == [failed.id], round.unchanged == 2,
+                      store.items[1].cacheID == failed.cacheID, store.items[1].lastSuccessfulUpdate != nil,
+                      model.profile == profile, store.selectedID == store.items[0].id else {
+                    throw Failure("更新结果、保留副本或浏览选择错误")
+                }
+                for width in [1020.0, 590.0] {
+                    window.appearance = NSAppearance(named: width == 1020 ? .aqua : .darkAqua)
+                    window.setContentSize(.init(width: width, height: width == 1020 ? 710 : 480))
+                    store.select(failed.id)
+                    try await Task.sleep(for: .milliseconds(300))
+                    try capture(host, "subscriptions-failure-\(Int(width))")
+                    try checkScrollEdge(host, "更新失败与汇总", inset: 12)
+                }
+                store.dismissUpdateBatch()
+                let fresh = Subscription(name: "示例订阅 D", host: "timeout.example.com")
+                guard store.add(fresh, url: URL(string: "https://timeout.example.com/demo")) else {
+                    throw Failure("无法创建首次下载样例")
+                }
+                try await waitFor("首次失败未记录") { store.selected?.failed == true && store.busy.isEmpty }
+                guard store.selected?.cacheID == nil, store.selected?.lastSuccessfulUpdate == nil else {
+                    throw Failure("首次失败错误沿用副本")
+                }
+                try await Task.sleep(for: .milliseconds(300))
+                try capture(host, "subscriptions-first-failure")
+            }
+            guard let add = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "n", charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45),
+                window.performKeyEquivalent(with: add) else { throw Failure("订阅页未响应 ⌘N") }
+            try await waitFor("无法用 ⌘N 打开新增订阅") { window.attachedSheet != nil }
+            if let sheet = window.attachedSheet {
+                try await Task.sleep(for: .milliseconds(240))
+                if let view = sheet.contentView { try capture(view, "subscriptions-add-\(count)") }
+                window.endSheet(sheet)
+            }
+            try await waitFor("新增订阅未关闭") { window.attachedSheet == nil }
+        }
+        print("PASS subscriptions: empty, local, online, browse, resize, scroll and ⌘N")
+    }
+
+    static func checkSubscriptionReview(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.subscriptionPreview(1)
+        let files = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        guard let first = try files.load().first, let version = first.cacheID else { throw Failure("缺少更新样例") }
+        let old = """
+        proxies:
+          - {name: 示例节点 01, type: http, server: example.org, port: 80}
+          - {name: 示例节点 1, type: http, server: example.org, port: 80}
+        proxy-groups: [{name: 示例策略组, type: select, proxies: [示例节点 01, DIRECT]}]
+        rules: ['MATCH,示例策略组']
+        """
+        try files.writeCache(Data(old.utf8), for: first.id, version: version)
+        environment.repository = files
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            let link = PersonalLibrary.Link(source: first.id, original: "示例节点 01", name: "示例代理")
+            library.links = [link]
+            let chain = PersonalLibrary.Chain(name: "示例代理链", relay: .node(first.id, "示例节点 1"), exit: .personal(link.id))
+            library.chains = [chain]
+            var row = PersonalRule()
+            row.name = "示例规则"
+            row.addresses = ["login.example.org"]
+            row.exit = .personal(chain.id)
+            return try library.replacingRules([row])
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview, store = session.subscriptions
+        try await waitFor("未载入更新前的引用") { model.configurations.count == 1 && model.personal.document != nil }
+        store.refresh(first.id)
+        try await waitFor("未完成订阅差异分析") { store.busy.isEmpty && model.configurations.first?.summary.nodes == 32 }
+        guard let source = store.selected, let event = source.history.first, let change = event.change,
+              let issue = change.impacts.first(where: { $0.subject.kind == .rule }),
+              let group = change.sections.first(where: { $0.kind == .groups })?.items.first
+        else { throw Failure("缺少引用路径或变更记录") }
+        let index = await model.subscriptionImpactContext.current()
+        guard issue.path.count == 4, index.status(issue) == .broken else { throw Failure("未识别多级引用失效") }
+        func mount(_ view: some View, _ name: String, _ width: CGFloat, _ height: CGFloat) async throws -> NSView {
+            let host = NSHostingView(rootView: view.environment(model).background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.appearance = NSAppearance(named: (width < 700 && !["restore-full", "replace-address", "replace-local"].contains(name)) ||
+                name.hasSuffix("detail") ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: width, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(290))
+            host.layoutSubtreeIfNeeded()
+            try capture(host, "review-" + name)
+            return host
+        }
+        _ = try await mount(SubscriptionsView(store: store), "recent", 900, 720)
+        for width in [740.0, 525.0] {
+            let history = SubscriptionHistory(source: source, index: index, focus: event.id).padding(16)
+            let host = try await mount(history, "history-\(Int(width))", width, width == 740 ? 650 : 425)
+            let scroll = try checkScrollEdge(host, "更新记录")
+            let originalWidth = scroll.contentSize.width
+            scroll.contentView.scroll(to: .init(x: 0, y: max(0, scroll.contentView.documentRect.maxY - scroll.contentSize.height)))
+            try await Task.sleep(for: .milliseconds(120))
+            guard originalWidth == scroll.contentSize.width else { throw Failure("更新记录滚动时宽度变化") }
+            try capture(host, "review-last-\(Int(width))")
+        }
+        guard let rule = change.sections.first(where: { $0.kind == .rules })?.items.first,
+              let edited = change.sections.first(where: { $0.kind == .nodes })?.items.first(where: { $0.actions.contains(.modified) }),
+              let removed = change.sections.first(where: { $0.kind == .nodes })?.items.first(where: { $0.actions.contains(.removed) })
+        else { throw Failure("缺少变更明细样例") }
+        let memberName = "示例节点 01 "
+        guard group.match(SubscriptionSearch(memberName + SubscriptionChange.Action.removed.title), kind: .groups) != nil,
+              group.match(SubscriptionSearch(memberName + SubscriptionChange.Action.added.title), kind: .groups) == nil
+        else { throw Failure("策略组搜索串联了不同成员的变动") }
+        let fragment = SubscriptionFragment(group, kind: .groups, changedOnly: true).lines
+        let before = fragment.compactMap(\.left), after = fragment.compactMap(\.right)
+        guard before.contains(where: { $0.changed && $0.text.contains("示例节点 01") }),
+              after.contains(where: { $0.changed && $0.text.contains("示例节点 2") }),
+              !after.contains(where: { $0.text.contains("DIRECT") }),
+              SubscriptionFragment(removed, kind: .nodes, changedOnly: true).lines.allSatisfy({ $0.right == nil }),
+              SubscriptionFragment(edited, kind: .nodes, changedOnly: false).lines.allSatisfy({
+                  $0.left?.text.contains("example.org") != true && $0.right?.text.contains("example.org") != true
+              })
+        else { throw Failure("变更片段内容、脱敏或单侧显示错误") }
+        let requests: [(String, SubscriptionReview)] = [
+            ("changes", .init(event: event)),
+            ("change-detail", .init(event: event, kind: .groups, selected: group.id)),
+            ("node-change", .init(event: event, kind: .nodes, selected: edited.id)),
+            ("removed", .init(event: event, kind: .nodes, selected: removed.id)),
+            ("rule-detail", .init(event: event, kind: .rules, selected: rule.id)),
+            ("impacts", .init(event: event, impacts: true)),
+            ("impact-detail", .init(event: event, impacts: true, selected: issue.id))
+        ]
+        for (name, request) in requests {
+            let dialog = SubscriptionReviewDialog(source: source, request: request, change: change, index: index)
+            let host = try await mount(dialog, name, 800, 660)
+            _ = try checkScrollEdge(host, "更新明细")
+        }
+        guard let prior = source.previousVersion, prior.id == version else { throw Failure("缺少可恢复版本") }
+        let restoration = try await store.preview(.restore, for: source)
+        guard restoration.change?.impacts.contains(where: { $0.subject.kind == .rule && $0.reason == .restored }) == true,
+              restoration.blocked == nil else { throw Failure("未预览当前规则的恢复") }
+        let restore = SubscriptionReplacementDialog(store: store, source: source, action: .restore)
+        let compact = try await mount(restore.environment(\.dialogHeight, 490), "restore", 510, 466)
+        let scroll = try checkScrollEdge(compact, "恢复上一版本")
+        let width = scroll.contentSize.width
+        scroll.contentView.scroll(to: .init(x: 0, y: max(0, scroll.contentView.documentRect.maxY - scroll.contentSize.height)))
+        try await Task.sleep(for: .milliseconds(170))
+        guard scroll.contentSize.width == width else { throw Failure("恢复预览滚动时宽度变化") }
+        try capture(compact, "review-restore-end")
+        _ = try await mount(restore.preferredColorScheme(.light), "restore-full", 510, 696)
+        _ = try await mount(SubscriptionReplacementDialog(store: store, source: source, action: nil), "address", 510, 390)
+        guard try files.load().first == source else { throw Failure("预览写入了订阅") }
+        try await store.confirm(restoration)
+        guard let restored = store.selected, !restored.automatic, restored.previousVersion?.id == source.cacheID,
+              let address = URL(string: "https://new.example.org/subscription") else { throw Failure("恢复后自动更新或版本不正确") }
+        try await waitFor("未重新载入恢复内容") { model.configurations.first?.version == restored.cacheID }
+        _ = try await mount(SubscriptionReplacementDialog(store: store, source: restored, action: .address(address)),
+                            "replace-address", 510, 696)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let a = folder.appending(path: "示例配置.yaml")
+        let b = folder.appending(path: "示例配置新版.yaml")
+        try Data(old.utf8).write(to: a)
+        try Data("proxies: [{name: 示例节点 02, type: direct}]".utf8).write(to: b)
+        await store.importFiles([a])
+        guard let local = store.selected, local.isLocal else { throw Failure("本地预览导入失败") }
+        try await waitFor("未载入本地预览") { model.configurations.contains { $0.id == local.id } }
+        _ = try await mount(SubscriptionReplacementDialog(store: store, source: local, action: .file(b)),
+                            "replace-local", 510, 590)
+        let replacement = try await store.preview(.file(b), for: local)
+        try await store.confirm(replacement)
+        guard let updated = store.selected else { throw Failure("未替换本地文件") }
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            library.links = [.init(source: updated.id, original: "示例节点 02", name: "示例代理")]
+            return library
+        }
+        let localSession = AppSession(environment: environment)
+        let other = localSession.overview
+        try await waitFor("未载入本地引用") { other.personal.document != nil && other.configurations.count == 2 }
+        let blocked = try await localSession.subscriptions.preview(.restore, for: updated)
+        guard blocked.blocked != nil, blocked.change?.impacts.first?.subject.kind == .link,
+              blocked.dependencies.contains(where: { $0.kind == .link }) else {
+            throw Failure("未定位阻塞恢复的引用")
+        }
+        let dialog = SubscriptionReplacementDialog(store: localSession.subscriptions, source: updated, action: .restore)
+        _ = try await mount(dialog.environment(other), "restore-blocked", 510, 600)
+        print("PASS subscription changes: original resources, shared exit, history, change and impact details")
+    }
+
+    static func checkSubscriptionMonitoring(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.subscriptionPreview(1)
+        environment.subscriptions[0].expiresAt = .now.addingTimeInterval(6 * 86400)
+        let files = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        environment.repository = files
+        let session = AppSession(environment: environment)
+        let model = session.overview, store = session.subscriptions, nodes = model.nodes
+        await nodes.load()
+        try await waitFor("未载入检测样例") { model.configurations.first?.subscriptionNodes.count == 32 }
+        guard let item = store.selected, let catalog = model.configurations.first else { throw Failure("缺少订阅") }
+        let targets = catalog.subscriptionNodes
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { target in
+                guard let i = targets.firstIndex(where: { $0.id == target.id }) else { return nil }
+                if i == 5 { return nil }
+                if i == 6 { throw Failure("示例失败") }
+                return i == 3 ? 2000 : 30 + i
+            })
+        }
+        func mount(_ view: some View, _ label: String, _ width: CGFloat, _ height: CGFloat, dark: Bool = false) async throws -> NSView {
+            let host = NSHostingView(rootView: view.environment(model).background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: width, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(400))
+            host.layoutSubtreeIfNeeded()
+            try capture(host, "health-" + label)
+            return host
+        }
+        _ = try await mount(SubscriptionsView(store: store), "untested", 900, 708)
+        guard nodes.tested.isDisjoint(with: targets.map(\.id)) else { throw Failure("浏览触发检测") }
+        let count = try await nodes.measure(targets, concurrency: 4)
+        guard count == 30, let snapshot = store.lastChecks[item.id],
+              snapshot.anomalies == [targets[5].id, targets[6].id],
+              try await files.lastCheck(catalog) == snapshot else { throw Failure("未保留完整检测结果") }
+        _ = try await mount(SubscriptionsView(store: store), "complete", 900, 708)
+        nodes.clearDelays()
+        _ = try await mount(SubscriptionsView(store: store), "expired", 740, 610, dark: true)
+        let partial = Array(targets.prefix(9))
+        _ = try await nodes.measure(partial, concurrency: 2)
+        let summary = nodes.summary(for: targets, speed: model.settings.settings.kernel.speedTest)
+        guard summary.normal + summary.slow == 7, summary.count == 9, summary.retry.count == 2,
+              store.lastChecks[item.id] == snapshot else { throw Failure("部分检测污染了完整快照") }
+        let overview = try await mount(SubscriptionsView(store: store), "partial", 900, 708)
+        _ = try checkScrollEdge(overview, "订阅健康度", inset: 12)
+        let doc = try await store.originalDocument(for: item)
+        let previous = SubscriptionNodeFilter(title: String(localized: "上次异常", table: "Subscriptions"),
+                                              ids: snapshot.anomalies, snapshot: snapshot)
+        let resources = try await SubscriptionResources(doc)
+        func listing(_ filter: SubscriptionNodeFilter? = nil) -> some View {
+            SubscriptionNodeList(resources: resources, catalog: catalog, filter: .constant(filter),
+                                 criteria: .constant(.init()), favoritesOnly: .constant(false)) { _, _ in }.padding(16)
+        }
+        _ = try await mount(listing(previous), "anomalies", 740, 370, dark: true)
+        _ = try await mount(listing(.init(title: "—", ids: [])), "empty", 520, 385)
+        let list = try await mount(listing(), "nodes", 760, 480)
+        let viewport = try checkScrollEdge(list, "订阅节点列表")
+        guard let table = viewport.documentView as? NSTableView, table.numberOfRows == targets.count else {
+            throw Failure("节点列表未展示原始节点")
+        }
+        table.selectRowIndexes([0, 2], byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(2...5), byExtendingSelection: true)
+        try await Task.sleep(for: .milliseconds(200))
+        guard table.numberOfSelectedRows == 5 else { throw Failure("节点未保留多选") }
+        try capture(list, "health-selection")
+        _ = try await mount(listing(), "narrow", 490, 420, dark: true)
+        nodes.clearDelays()
+        nodes.prepare = { _, _ in
+            NodeMeasurement(latency: { node in
+                if node.id != targets[0].id { try await Task.sleep(for: .seconds(10)) }
+                return 40
+            })
+        }
+        let task = Task { try await nodes.measure(targets, concurrency: 1) }
+        try await waitFor("未开始检测") { nodes.pending.count == targets.count - 1 }
+        _ = try await mount(listing(), "running", 760, 420)
+        nodes.cancelBatch()
+        do { _ = try await task.value; throw Failure("未停止检测") } catch is CancellationError {}
+        guard nodes.delays[targets[0].id] == 40, store.lastChecks[item.id] == snapshot,
+              try await files.lastCheck(catalog) == snapshot else { throw Failure("停止后丢失已完成的结果") }
+        _ = try await mount(SubscriptionReminderDialog(store: store, item: item), "disabled", 510, 474, dark: true)
+        try store.setReminders(for: item, automatic: true, hours: 12, usagePercent: 90, daysBeforeExpiry: 7)
+        guard let enabled = store.selected else { throw Failure("未保存提醒") }
+        _ = try await mount(SubscriptionReminderDialog(store: store, item: enabled), "settings", 510, 474)
+        print("PASS subscription monitoring: full, partial, stop, expiry, history, selection and reminders")
+    }
+
+    static func checkSubscriptionResources(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.subscriptionPreview(1)
+        let files = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        guard let item = try files.load().first, let version = item.cacheID else { throw Failure("缺少订阅内容样例") }
+        let rules = (1...105).map { "  - DOMAIN,n\($0).example.org,DIRECT" }.joined(separator: "\n")
+        let text = """
+        proxies:
+          - {name: 示例节点 01, type: http, server: example.org, port: 443, tls: true, password: example}
+          - {name: 示例节点 02, type: socks5, server: example.org, port: 80}
+        proxy-groups:
+          - {name: 示例策略组 A, type: select, proxies: [示例节点 01, 示例策略组 B, DIRECT], use: [示例集合 A]}
+          - {name: 示例策略组 B, type: select, proxies: [示例节点 01, 示例节点 02], use: [示例集合 B]}
+        proxy-providers:
+          示例集合 A:
+            type: http
+            url: https://example.org/subscription
+            interval: 86400
+            filter: 示例
+            health-check: {enable: true, url: https://example.org, interval: 300}
+            payload: [{name: 示例备用节点, type: http, server: example.org, port: 443}]
+          示例集合 B:
+            type: inline
+            payload: [{name: 示例内联节点, type: http, server: example.org, port: 443}]
+        rule-providers:
+          示例规则集 A: {type: inline, behavior: classical, payload: ['DOMAIN,login.example.org', 'DST-PORT,443']}
+          示例规则集 B: {type: http, url: https://example.org/rules, interval: 3600, behavior: domain}
+        rules:
+        \(rules)
+          - AND,((NETWORK,UDP),(RULE-SET,示例规则集 A)),DIRECT
+          - RULE-SET,示例规则集 A,示例策略组 B
+          - MATCH,示例策略组 A
+        """
+        try files.writeCache(Data(text.utf8), for: item.id, version: version)
+        environment.repository = files
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            library.links = [.init(source: item.id, original: "示例节点 01", name: "示例代理")]
+            return library
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview, store = session.subscriptions
+        await model.nodes.load()
+        try await waitFor("未载入资源样例") { model.configurations.first?.subscriptionNodes.count == 2 }
+        let doc = try await store.originalDocument(for: item)
+        let resources = try await SubscriptionResources(doc)
+        let impacts = await model.subscriptionImpactContext.current()
+        let catalog = model.configurations.first
+        func mount(_ view: some View, _ name: String, _ width: CGFloat, _ height: CGFloat, dark: Bool = false) async throws -> NSView {
+            let host = NSHostingView(rootView: view.environment(model).background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: width, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            try capture(host, "resource-" + name)
+            return host
+        }
+        for kind in ResourceKind.displayOrder {
+            let contents = SubscriptionOriginal(item: item, store: store, kind: .constant(kind), impacts: impacts, showYAML: {})
+            let host = try await mount(contents.padding(16), kind.rawValue, 760, 420)
+            try checkScrollEdge(host, kind.rawValue)
+            if kind == .ruleProviders { _ = try await mount(contents.padding(16), "compact", 480, 380, dark: true) }
+        }
+        func dialog(_ page: SubscriptionPage) -> some View {
+            SubscriptionResourceDialog(resources: resources, source: item, store: store, catalog: catalog,
+                                       impacts: impacts, first: page, showRules: { _ in }, locate: { _ in })
+        }
+        for kind in ResourceKind.displayOrder {
+            let id = kind == .rules ? 106 : 0
+            let page = SubscriptionPage(kind: kind, row: id, order: Array(doc[kind].indices))
+            let detail = try await mount(dialog(page), kind.rawValue + "-info", 676, kind == .rules ? 480 : 634)
+            if kind != .rules && kind != .nodes {
+                page.tab = .references
+                try await Task.sleep(for: .milliseconds(200))
+                try capture(detail, "resource-" + kind.rawValue + "-references")
+            }
+            if kind == .nodes {
+                page.tab = .yaml
+                page.yamlQuery = "server"
+                try await Task.sleep(for: .milliseconds(350))
+                try capture(detail, "resource-yaml")
+            }
+        }
+        let page = SubscriptionPage(kind: .rules, row: 106, order: [106, 105])
+        page.move(1)
+        guard page.key.index == 105 else { throw Failure("上下项未按打开时的顺序浏览") }
+        var locate: ResourceKey? = .init(.rules, 106)
+        let binding = Binding(get: { locate }, set: { locate = $0 })
+        let list = SubscriptionResourceList(resources: resources, kind: .rules, catalog: catalog,
+                                            filter: .constant(.init()), locate: binding) { _, _ in }
+        let view = try await mount(list.padding(16), "located", 720, 420, dark: true)
+        let scroll = try checkScrollEdge(view, "跨页定位")
+        guard let table = scroll.documentView as? NSTableView, table.numberOfRows == 8, table.selectedRow == 6 else {
+            throw Failure("未定位到原始规则第 107 行")
+        }
+        var empty = SubscriptionResources.Filter()
+        empty.query = "absent"
+        let missing = SubscriptionResourceList(resources: resources, kind: .groups, catalog: catalog,
+                                               filter: .constant(empty), locate: .constant(nil)) { _, _ in }
+        _ = try await mount(missing.padding(16), "empty", 520, 380)
+        let raw = SubscriptionOriginal(item: item, store: store, kind: .constant(.nodes), yaml: true)
+        _ = try await mount(raw, "full-yaml", 800, 570, dark: true)
+        print("PASS subscription contents: original, details, references, YAML, rule paging and empty filters")
+    }
+
+    static func checkSubscriptionLifecycle(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.subscriptionPreview(2)
+        let files = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        let items = try files.load()
+        guard items.count == 2 else { throw Failure("缺少隔离订阅样例") }
+        let item = items[1]
+        environment.repository = files
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            library.links = [.init(source: items[0].id, original: "示例节点 1", name: "示例代理")]
+            return library
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview, store = session.subscriptions
+        await model.nodes.load()
+        try await waitFor("未载入订阅或个人代理") {
+            model.configurations.count == 2 && !model.personal.busy && model.personal.document != nil
+        }
+        model.profile = ""
+        guard let source = model.configurations.first(where: { $0.id == item.id }) else { throw Failure("缺少订阅目录") }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "示例本地配置.yaml")
+        let bad = root.appending(path: "示例文件.yml")
+        let empty = root.appending(path: "示例空配置.yaml")
+        try Data("proxies: [".utf8).write(to: bad)
+        try Data("proxies: []".utf8).write(to: empty)
+        let doc = try await store.originalDocument(for: item)
+        try Data(doc.text.utf8).write(to: file)
+        func mount(_ view: some View, _ name: String, _ height: CGFloat, dark: Bool = false) async throws {
+            let host = NSHostingView(rootView: view.environment(model).background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: 510, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(400))
+            host.layoutSubtreeIfNeeded()
+            try capture(host, "lifecycle-" + name)
+        }
+        try await mount(SubscriptionImportDialog(store: store, urls: [file]), "import", 475)
+        try await mount(SubscriptionImportDialog(store: store, urls: [bad, empty]), "batch", 648, dark: true)
+        guard store.items == items, try files.load() == items else { throw Failure("预览提前写入了来源") }
+        try await mount(SubscriptionDeletionDialog(item: item, store: store) {}, "empty", 315, dark: true)
+        for node in source.subscriptionNodes.prefix(2) { await model.nodes.toggle(node) }
+        guard store.removalReferences(for: item.id).filter({ $0.kind == .favorite }).count == 2,
+              store.removalReason(for: item.id) == nil, store.removalReason(for: items[0].id) != nil
+        else { throw Failure("收藏与受保护的引用未正确区分") }
+        try await mount(SubscriptionDeletionDialog(item: item, store: store) {}, "delete", 525)
+        try await mount(SubscriptionDeletionDialog(item: items[0], store: store) {}, "protected", 485, dark: true)
+        try await mount(SubscriptionImportDialog(store: store, urls: [empty]), "compact", 325, dark: true)
+    }
+
+    static func checkSubscriptionLegacy(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
+        var environment = AppEnvironment.subscriptionPreview(2)
+        let files = try SubscriptionFiles.libraryPreview(environment.subscriptions)
+        let first = try files.load()
+        guard first.count == 2 else { throw Failure("缺少旧版配置样例") }
+        var online = first[0]
+        var doc = try await files.document(online)
+        doc = try await files.saveOverrides(.delete(.nodes, [4, 5]), document: doc)
+        for name in ["示例附加节点 A", "示例附加节点 B"] {
+            doc = try await files.saveOverrides(.fields(.nodes, nil, ["name": name, "type": "http",
+                "server": "example.org", "port": "80"]), document: doc)
+        }
+        doc = try await files.saveOverrides(.fields(.groups, nil, ["name": "示例附加策略组 A",
+            "type": "select", "proxies": "示例附加节点 A"]), document: doc)
+        let version = UUID()
+        let updated = doc.text.replacingOccurrences(of: "示例节点 7,", with: "示例附加节点 A,")
+        try files.writeCache(Data(updated.utf8), for: online.id, version: version)
+        online.cacheID = version
+        try files.save([online, first[1]], replacing: first, checking: nil)
+        let seed = SubscriptionStore(repository: files)
+        let external = try await seed.catalog(for: first[1])
+        await seed.createLocal(name: "示例本地配置", copying: nil)
+        func edit(_ change: SourceChange) async throws {
+            guard let item = seed.selected else { throw Failure("缺少本地来源") }
+            let snapshot = try await seed.document(for: item)
+            guard seed.beginEditing(snapshot) else { throw Failure("无法编辑本地来源") }
+            defer { seed.endEditing(item.id) }
+            try await seed.save(change, document: snapshot)
+        }
+        try await edit(.raw("""
+        proxies: [{name: 示例节点 01, type: http, server: example.org, port: 80}]
+        proxy-groups:
+          - {name: 示例策略组 A, type: select, proxies: [DIRECT]}
+          - {name: 示例策略组 B, type: select, proxies: [DIRECT]}
+        rules: []
+        """))
+        guard let saved = seed.selected, let token = external.nodes.first?.id else { throw Failure("缺少关联节点") }
+        var links = try await seed.document(for: saved).links
+        var a = MemberSettings(type: "select")
+        a.additions = [UUID().uuidString + ":example"]
+        links.groups["示例策略组 A"] = a
+        var b = MemberSettings(type: "select")
+        b.additions = [token]
+        links.groups["示例策略组 B"] = b
+        try await edit(.links(links))
+        links.ruleTargets["示例出口"] = token
+        try await edit(.localRule(nil, "DOMAIN,example.org,示例出口", links))
+        guard let local = seed.selected else { throw Failure("未保存示例关联") }
+        environment.repository = files
+        environment.previewLibrary = { PersonalLibrary() }
+        let session = AppSession(environment: environment)
+        let model = session.overview, store = session.subscriptions
+        try await waitFor("未载入旧版配置") { model.configurations.count == 3 && !model.personal.busy }
+        let conflictDoc = try await store.document(for: online)
+        guard let paused = conflictDoc.conflicts[.nodes]?.first else { throw Failure("缺少重名资源") }
+        let entry = LegacyResource(.nodes, paused)
+        let affected = try await store.previewRename(entry, to: "示例附加节点 C", document: conflictDoc)
+        guard affected.count == 1 && affected.first?.kind == .groups else { throw Failure("改名范围不符") }
+        let localDoc = try await store.document(for: local)
+        let associations = await LegacyAssociation.list(localDoc, sources: model.configurations, personal: model.personal.catalog)
+        guard associations.count == 3 && associations.filter({ !$0.valid }).count == 1 else { throw Failure("旧版本地关联不符") }
+        func mount(_ view: some View, _ name: String, _ height: CGFloat, dark: Bool = false) async throws {
+            let host = NSHostingView(rootView: view.environment(model).background { WaylineWindowBackground() }.waylineTheme(.standard))
+            host.sizingOptions = []
+            window.contentView = host
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: 640, height: height))
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(440))
+            host.layoutSubtreeIfNeeded()
+            try checkScrollEdge(host, name)
+            try capture(host, "legacy-" + name)
+        }
+        var empty = online
+        empty.cacheID = nil
+        try await mount(SubscriptionDetail(item: empty, store: store, initial: .overview, back: {}), "empty", 380)
+        try await mount(SubscriptionDetail(item: online, store: store, initial: .overview, back: {}), "online", 592)
+        try await mount(SubscriptionDetail(item: local, store: store, initial: .overview, back: {}), "local", 612)
+        try await mount(SubscriptionConflictDialog(store: store, document: conflictDoc, resource: entry,
+                                                    label: online.name), "conflict", 570, dark: true)
+        try await mount(SubscriptionDetail(item: online, store: store, initial: .overview, back: {}), "compact", 380, dark: true)
+        try await mount(SubscriptionDetail(item: local, store: store, initial: .overview, back: {}), "compact-local", 390, dark: true)
+        guard try files.load() == seed.items,
+              try await files.document(online).overrideDigest == conflictDoc.overrideDigest
+        else { throw Failure("浏览改写了旧版配置") }
+    }
+
     static func checkPersonalGroupEditor(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -533,7 +1122,7 @@ private extension MenuSessionTests {
             let host = NSHostingView(rootView: detail.environment(model)
                 .background { WaylineWindowBackground() }.waylineTheme(.standard))
             window.contentView = host
-            window.setContentSize(.init(width: 860, height: 430))
+            window.setContentSize(.init(width: tab == .overview ? 640 : 800, height: 430))
             try await waitFor("未载入配置详情滚动区域") {
                 (try? checkScrollEdge(host, tab.rawValue, inset: tab == .overview ? 0 : WaylineTheme.standard.metrics.large)) != nil
             }
@@ -811,6 +1400,12 @@ private extension MenuSessionTests {
             try await checkGroupRow(model, in: window, capture: capture)
         }
         try await checkPersonalGroups(in: window, capture: capture)
+        try await checkSubscriptions(in: window, capture: capture)
+        try await checkSubscriptionReview(in: window, capture: capture)
+        try await checkSubscriptionMonitoring(in: window, capture: capture)
+        try await checkSubscriptionResources(in: window, capture: capture)
+        try await checkSubscriptionLifecycle(in: window, capture: capture)
+        try await checkSubscriptionLegacy(in: window, capture: capture)
         try await checkPersonalGroupEditor(in: window, capture: capture)
 
         guard let local = model.local else { throw Failure("缺少隔离的本地会话") }

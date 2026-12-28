@@ -2,16 +2,9 @@ import SwiftUI
 import WaylineApplication
 import WaylineDomain
 
-struct SubscriptionEditDraft: Identifiable {
-    let item: Subscription
-    let address: URL
-    var id: UUID { item.id }
-}
-
 struct SubscriptionForm: View {
-    let original: SubscriptionEditDraft?
-
     let store: SubscriptionStore
+    let importFile: () -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Bool
     @ViewState private var address = ""
@@ -20,34 +13,28 @@ struct SubscriptionForm: View {
     @ViewState private var automatic = true
     @ViewState private var hours = 12
 
-    init(store: SubscriptionStore, original: SubscriptionEditDraft? = nil) {
-        self.store = store
-        self.original = original
-        _address = State(initialValue: original?.address.absoluteString ?? "")
-        _name = State(initialValue: original?.item.name ?? "")
-        _automatic = State(initialValue: original?.item.automatic ?? true)
-        _hours = State(initialValue: original?.item.hours ?? 12)
-        _expanded = State(initialValue: original != nil)
-    }
-
     private var url: URL? { subscriptionURL(address) }
 
     var body: some View {
-        FrostDialog(size: .standard, title: original == nil ? String(localized: "添加订阅", table: "Subscriptions") : String(localized: "编辑订阅", table: "Subscriptions"), subtitle: original != nil ? "" : String(localized: "粘贴服务商提供的链接，自动获取并更新配置。", table: "Subscriptions"),
-                    symbol: "link", error: store.errorMessage, enabled: url != nil && !(original.map { store.busy.contains($0.id) } ?? false),
-                    cancel: { dismiss() }, primary: original == nil ? String(localized: "添加订阅", table: "Subscriptions") : String(localized: "保存"), submit: submit) {
+        FrostDialog(size: .standard, title: String(localized: "添加订阅", table: "Subscriptions"),
+                    subtitle: String(localized: "粘贴服务商提供的链接，自动获取并更新配置。", table: "Subscriptions"),
+                    symbol: "link", headerAccessory: AnyView(
+                        Button(String(localized: "导入本地文件…", table: "Subscriptions"), systemImage: "folder", action: importFile)
+                            .buttonStyle(.waylineGhost)
+                    ), error: store.errorMessage, enabled: url != nil,
+                    cancel: { dismiss() }, primary: String(localized: "添加订阅", table: "Subscriptions"), submit: submit) {
             DialogSection {
                 WaylineFormField(title: String(localized: "订阅地址", table: "Subscriptions")) {
                     WaylineField(symbol: "link", focused: focus,
                                  issue: !address.isEmpty && url == nil ? String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions") : nil) {
-                        TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $address).focused($focus).accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
-                        if original != nil {
-                            WaylineCopyButton(title: String(localized: "复制")) { address }
-                                .buttonStyle(.waylineIcon).controlSize(.small)
-                        }
+                        let prompt = String(localized: "粘贴订阅链接", table: "Subscriptions")
+                        TextField(prompt, text: $address).focused($focus)
+                            .accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
                         PasteSubscriptionLink(text: $address) { focus = true }
                     }
                 }
+                Label(String(localized: "订阅地址可能包含访问凭据，请勿分享。", table: "Subscriptions"), systemImage: "lock")
+                    .font(.caption).foregroundStyle(.secondary)
                 if url?.scheme?.lowercased() == "http" {
                     WaylineNotice(String(localized: "HTTP 会明文传输链接和配置，建议使用 HTTPS。", table: "Subscriptions"))
                 }
@@ -64,11 +51,6 @@ struct SubscriptionForm: View {
                         WaylineSettingsRow(title: String(localized: "更新间隔"), symbol: "clock", width: .short) {
                             IntervalPicker(hours: $hours)
                         }.disabled(!automatic).opacity(automatic ? 1 : 0.55)
-                        if let next = original?.item.nextUpdate, automatic, hours == original?.item.hours {
-                            Divider()
-                            WaylineInfoRow(String(localized: "下次更新", table: "Subscriptions"), value: subscriptionTime(next))
-                                .padding(.vertical, 8)
-                        }
                     }
                 }
             }
@@ -79,11 +61,6 @@ struct SubscriptionForm: View {
 
     private func submit() {
         guard let url else { return }
-        if let original {
-            if store.updateSubscription(original.item, url: url, previous: original.address,
-                                        name: name, automatic: automatic, hours: hours) { dismiss() }
-            return
-        }
         if store.addSource(url, name: name, automatic: automatic, hours: hours) { dismiss() }
     }
 }

@@ -10,6 +10,7 @@ final class NodesViewModel {
     var nodes: [ProxyNode] { service.nodes }
     private(set) var favorites: Set<String> = []
     private(set) var delays: [String: Int] = [:]
+    private(set) var customMeasurements = Set<String>()
     private var testedAt = [String: Date]()
     private let cacheLifetime: TimeInterval
     @ObservationIgnored private var expiration: Task<Void, Never>?
@@ -49,6 +50,8 @@ final class NodesViewModel {
     private(set) var pending: Set<String> = []
     private(set) var active: Set<String> = []
     private(set) var total = 0
+    private(set) var batchIDs = Set<String>()
+    @ObservationIgnored var completedBatch: (([String: SubscriptionSnapshot.Outcome], Date) async -> Void)?
     @ObservationIgnored var prepare: (([ProxyNode], KernelSettings.SpeedTest?) async throws -> NodeMeasurement)?
     @ObservationIgnored private var batch: Task<Int, Error>?
 
@@ -174,6 +177,7 @@ final class NodesViewModel {
             for (id, date) in testedAt where date <= cutoff {
                 delays[id] = nil
                 testedAt[id] = nil
+                customMeasurements.remove(id)
                 tested.remove(id)
                 failed.remove(id)
                 skipped.remove(id)
@@ -193,6 +197,7 @@ final class NodesViewModel {
         skipped.removeAll()
         failed = failed.filter { !$0.hasPrefix("personal:") }
         delays = delays.filter { !$0.key.hasPrefix("personal:") }
+        customMeasurements = customMeasurements.filter { !$0.hasPrefix("personal:") }
         testedAt = testedAt.filter { !$0.key.hasPrefix("personal:") }
         tested = tested.filter { !$0.hasPrefix("personal:") }
     }
@@ -210,6 +215,7 @@ final class NodesViewModel {
         failed.removeAll()
         delays.removeAll()
         testedAt.removeAll()
+        customMeasurements.removeAll()
         tested.removeAll()
     }
 
@@ -239,12 +245,14 @@ final class NodesViewModel {
         batchOrder = delays
         measuring = true
         pending = seen
+        batchIDs = seen
         total = nodes.count
         defer {
             batchOrder = nil
             measuring = false
             pending.removeAll()
             active.removeAll()
+            batchIDs.removeAll()
             batch = nil
         }
         let task = Task {
@@ -282,9 +290,12 @@ final class NodesViewModel {
                     probe = try? await prepare([], test)
                 } else { probe = nil }
             }
-            let count = await collect(nodes, probe, servers: servers, addresses: addresses, limit: limit)
+            let (count, completed) = await collect(nodes, probe, servers: servers, addresses: addresses, custom: test != nil, limit: limit)
             await probe?.close()
             try Task.checkCancellation()
+            if test == nil, !completed.isEmpty {
+                await completedBatch?(completed, .now)
+            }
             return count
         }
         batch = task
@@ -298,9 +309,10 @@ final class NodesViewModel {
     // Refill a slot as soon as it finishes. One unavailable member must not
     // cancel the other requests or hold their results behind a slow node.
     private func collect(_ nodes: [ProxyNode], _ probe: NodeMeasurement?, servers: [String:PersonalServer],
-                         addresses: [String:String], limit: Int) async -> Int {
+                         addresses: [String:String], custom: Bool, limit: Int) async -> (Int, [String: SubscriptionSnapshot.Outcome]) {
         return await withTaskGroup(of: (String, Outcome).self) { group in
             var queue = nodes.makeIterator()
+            var completed = [String: SubscriptionSnapshot.Outcome]()
             var count = 0
             @MainActor func enqueue() {
                 guard !Task.isCancelled, let node = queue.next() else { return }
@@ -360,6 +372,11 @@ final class NodesViewModel {
                 case .measured(let ms):
                     latency = ms
                 }
+                // Only results from this invocation count. A cancelled or unavailable node
+                // must not borrow a valid sample from the previous batch.
+                if !connectionOnly, connection == nil, !id.hasPrefix("personal:") {
+                    completed[id] = latency.map { .latency($0) } ?? (failure ? .failure : .timeout)
+                }
                 connections[id] = connection?.state
                 if servers[id] != nil {
                     if connection == nil { connections[id] = latency == nil ? .unconfirmed : .reachable }
@@ -368,22 +385,30 @@ final class NodesViewModel {
                 if latency != nil || connection?.state.positive == true { count += 1 }
                 if failure { failed.insert(id) } else { failed.remove(id) }
                 if connectionOnly { skipped.insert(id) } else { skipped.remove(id) }
+                if custom { customMeasurements.insert(id) } else { customMeasurements.remove(id) }
                 tested.insert(id)
                 delays[id] = latency
                 testedAt[id] = Date()
                 scheduleExpiration()
                 enqueue()
             }
-            return count
+            return (count, completed)
         }
     }
 
-    func toggle(_ node: ProxyNode) async {
+    func removeFavorite(_ id: String) async {
+        guard favorites.contains(id) else { return }
+        await toggleFavorite(id)
+    }
+
+    func toggle(_ node: ProxyNode) async { await toggleFavorite(node.id) }
+
+    private func toggleFavorite(_ id: String) async {
         guard ready else { return }
         ready = false
         defer { ready = true }
         do {
-            favorites = try await service.toggling(node, in: favorites)
+            favorites = try await service.toggling(id, in: favorites)
             logEvent?(.favoritesSaved)
         } catch {
             logEvent?(.favoritesFailed)

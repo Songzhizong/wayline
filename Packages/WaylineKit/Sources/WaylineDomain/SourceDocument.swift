@@ -12,7 +12,7 @@ public enum SourcePrivacy {
     }
 }
 
-public enum ResourceKind: String, Sendable, CaseIterable, Identifiable {
+public enum ResourceKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case nodes = "proxies", proxyProviders = "proxy-providers", groups = "proxy-groups", rules, ruleProviders = "rule-providers"
     public var isProvider: Bool { self == .proxyProviders || self == .ruleProviders }
     package var namespace: [Self] { isProvider ? [self] : [.nodes, .groups] }
@@ -88,6 +88,15 @@ public struct SourceDocument: Sendable {
     public let id, version: UUID
     // text/preview always belong to the original editor. Rows and references reflect the merge.
     public var text, preview: String
+    // A browsing snapshot has its own row indices. Never use it to address merged edits.
+    public package(set) var isOriginalSnapshot = false
+    package var originalCounts: [ResourceKind: Int] = [:]
+    package var originalExternalProviders: Set<ResourceKind>?
+    package var externalProviders: Set<ResourceKind> {
+        originalExternalProviders ?? Set([ResourceKind.proxyProviders, .ruleProviders].filter { kind in
+            self[kind].contains { $0.type == "http" || $0.type == "file" }
+        })
+    }
     public var local = false
     public var links = ConfigurationLinks()
     public var enabled = true
@@ -107,6 +116,7 @@ public struct SourceDocument: Sendable {
     public var removedCount: Int { removed.values.reduce(0) { $0 + $1.count } }
     public var conflicts: [ResourceKind: [SourceRow]] = [:]
     public var notices: [String] = []
+    public package(set) var conflictNotice: Int?
     public package(set) var ruleNotices = [Int:Int]()
     public package(set) var groupNotices = [Int:Int]()
     public var overrideYAML = ""

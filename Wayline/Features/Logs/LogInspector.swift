@@ -134,7 +134,7 @@ extension LogsView {
         switch event.link {
         case .configuration(let id):
             if session.subscriptions.items.contains(where: { $0.id == id }) {
-                Button("查看配置来源") {
+                Button("查看订阅") {
                     session.subscriptions.select(id)
                     session.navigation.destination = .subscriptions
                 }

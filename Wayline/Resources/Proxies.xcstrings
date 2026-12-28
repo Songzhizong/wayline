@@ -681,19 +681,19 @@
         }
       }
     },
-    "个人代理或规则仍引用此节点，请先更换引用，再删除或改名。" : {
+    "个人代理、策略组或规则仍引用此节点，请先更换引用。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If the personal proxy or rule still refers to this node, please change the reference first, and then delete or change the name."
+            "value" : "A personal proxy, group, or rule still uses this node. Change its reference first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个人代理或规则仍引用此节点，请先更换引用，再删除或改名。"
+            "value" : "个人代理、策略组或规则仍引用此节点，请先更换引用。"
           }
         }
       }
@@ -840,7 +840,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only independent nodes without prefix proxies and whose names can be displayed are listed."
+            "value" : "Only standalone nodes with visible names and no upstream proxy are shown."
           }
         },
         "zh-Hans" : {
@@ -1008,7 +1008,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep the name of \"%@\". The proxy chain and proxy group used by this reference will also switch to new nodes."
+            "value" : "The name “%@” stays the same. Proxy chains and groups that use this reference will also switch to the new node."
           }
         },
         "zh-Hans" : {
@@ -1551,7 +1551,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Associate with the original name according to the configuration, and do not copy the credentials."
+            "value" : "Link to the node by profile and original name without copying credentials."
           }
         },
         "zh-Hans" : {
@@ -1805,7 +1805,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Find the node"
+            "value" : "Find a Node"
           }
         },
         "zh-Hans" : {
@@ -2229,7 +2229,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editor's quotation"
+            "value" : "Edit Node Reference"
           }
         },
         "zh-Hans" : {
@@ -2372,23 +2372,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请先修复来源配置。"
-          }
-        }
-      }
-    },
-    "请先在「配置来源」中添加订阅或导入本地配置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go to Profiles to add a subscription or import a local profile first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先在「配置来源」中添加订阅或导入本地配置。"
           }
         }
       }
@@ -3000,6 +2983,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测速配置或出口不可用，未发起请求。"
+          }
+        }
+      }
+    },
+    "请先在「订阅」中添加在线订阅或导入本地文件。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an online subscription or import a local file in Subscriptions first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在「订阅」中添加在线订阅或导入本地文件。"
           }
         }
       }

@@ -1,6 +1,6 @@
 # 工程结构
 
-Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按「常用」（概览、代理）、「管理」（配置来源、分流规则、DNS）和「监测」（连接、日志）分组，设置固定在底部。
+Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按「常用」（概览、代理）、「管理」（订阅、分流规则、DNS）和「监测」（连接、日志）分组，设置固定在底部。
 
 ## 当前目录
 
@@ -20,7 +20,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Features/Logs | 会话日志、筛选工具栏和底部详情。AppSession 接收本地事件，正式会话接入内核状态事件和经过凭据过滤的 Mihomo 日志，预览注入模拟连接，WaylineApplication 的 LogJournal 维护有界缓冲和筛选分组，ApplicationLog、LogChanges 和 LogRecord 定义事件、变更分类和历史游标。LogDisk 合并写入并串行调度，WaylinePersistence 的 ApplicationLogs 实现匿名化、轮换和分页回读 |
 | Wayline/Features/DNS | [DNS 管理](dns.md)的五个分页、诊断与编辑弹窗。DNSModel 协调 DNSFiles、DNSProcess 和系统服务租约。独立保护使用 WaylineCore 的 `dns` 子命令，TUN 通过私有 Controller 读取和管理主内核内的会话 DNS。 |
 | Wayline/Features/Settings | [设置中心](settings-center.md)的七个页面和设置项搜索定位。AppSession 持有本地代理、网络接管和内核编辑器。CaptureEditor 统一校验和保存共用绕过、系统代理与 TUN 参数。AppEnvironment 注入 SettingsFiles |
-| Wayline/Features/Subscriptions | 配置卡片、最近更新、资源列表与右侧详情、默认节点来源与成员编辑器、空状态、订阅表单、本地文件导入与 YAML 编辑器。SubscriptionStore 负责浏览、编辑、更新调度与汇总记录，ConfigurationLinks 保存关联，ConfigurationCatalog 提供资源计数和静态预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
+| Wayline/Features/Subscriptions | 订阅列表、概览、只读内容、更新记录、旧版配置管理和成员编辑器。SubscriptionImportDialog 使用 SubscriptionStore 的预览结果保存已校验的副本。SubscriptionDeletionDialog 使用 SubscriptionRemoval 中的直接引用清单和现有删除保护。SubscriptionOriginal 读取独立的原始快照。SubscriptionConflictDialog 通过 SubscriptionStore 和 SubscriptionFiles 预演改名，复用保存时的合并校验。LegacyAssociations 展示 WaylineApplication 中 LegacySubscription 按引用位置解析的旧版本地关联。WaylineApplication 中的 SubscriptionResources 按资源类型和原始行号索引直接引用，SubscriptionResourceList 负责筛选与分页，SubscriptionResourceDialog 负责详情、同窗跳转与返回。SubscriptionHealth 和 SubscriptionNodeList 复用 NodesViewModel 的实时检测，SubscriptionSnapshot 保存单次完整结果。SubscriptionReminderDialog 管理自动更新与提醒，SubscriptionStore 判断提醒条件，AppInstallation 发送系统通知。SubscriptionDiff 对比原始声明，SubscriptionImpactIndex 追溯有效引用，SubscriptionHistory 和 SubscriptionReviewDialog 展示记录、差异及修复入口。SubscriptionChangeDetail 展示字段与成员变化，SubscriptionFragment 从脱敏记录生成对照片段。SubscriptionReplacementDialog 处理换址、文件替换和恢复确认。SubscriptionDetail 仅用于已有配置和覆写的维护。SubscriptionStore 负责浏览、编辑、更新调度与汇总记录，ConfigurationLinks 保存关联，ConfigurationCatalog 按原始声明计数，按合并结果生成运行预览，WaylinePersistence 中的 SourceOverrides 负责附加、移除与合并，SourceReferences 和 ReferencePatch 负责引用检查与同步。AppEnvironment 注入真实仓库或隔离的预览实现 |
 | Wayline/Features/Proxies | 代理页配置切换、策略组分栏及窄窗口选择 |
 | Wayline/Features/Rules | 分流规则导航、规则组与成员管理、条件详情、Frost 编辑弹窗与出口选择。PersonalRuleModel 管理规则保存、出口检查与后台覆盖分析，PersonalModel 协调个人资源和规则的一致快照，WaylineDomain 的 PersonalRule 定义匹配条件，WaylineApplication 的 RulePlan 描述分流规则与默认分流 |
 | Wayline/Features/Nodes | 当前组成员网格与列表、搜索与筛选、最近使用、详情、[节点延迟测速](local-runtime.md#节点延迟测速)和原节点收藏。正式运行通过 Mihomo 测速，隔离预览使用模拟数据 |

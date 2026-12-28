@@ -43,7 +43,10 @@ struct SubscriptionPayload: Sendable {
         }
         if let total = fields["total"], total > 0, fields["upload"] != nil || fields["download"] != nil {
             let used = Double(fields["upload"] ?? 0) + Double(fields["download"] ?? 0)
-            usage = .init(used / 1073741824, of: Double(total) / 1073741824)
+            let gib = 1_073_741_824.0
+            usage = .init(used / gib, of: Double(total) / gib,
+                          upload: fields["upload"].map { Double($0) / gib },
+                          download: fields["download"].map { Double($0) / gib })
         }
         if let seconds = fields["expire"], seconds > 0, seconds < 253402300800 {
             expiry = Date(timeIntervalSince1970: Double(seconds))

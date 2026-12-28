@@ -27,6 +27,11 @@ private final class TestSecrets: SubscriptionSecrets {
         "upload=536870912; download=1073741824; total=2147483648; expire=1893456000")
     #expect(payload.usage?.used == 1.5)
     #expect(payload.usage?.total == 2)
+    #expect(payload.usage?.upload == 0.5 && payload.usage?.download == 1)
+    let partial = SubscriptionPayload(data: Data(), userInfo: "total=1024; download=0")
+    #expect(partial.usage?.upload == nil && partial.usage?.download == 0)
+    let legacy = try? JSONDecoder().decode(Subscription.Usage.self, from: Data(#"{"used":1,"total":2}"#.utf8))
+    #expect(legacy?.remaining == 1 && legacy?.upload == nil && legacy?.download == nil)
     #expect(payload.expiry?.timeIntervalSince1970 == 1893456000)
     let invalid = SubscriptionPayload(data: Data(), userInfo: "total=0; upload=-5; expire=0")
     #expect(invalid.usage == nil)
@@ -90,7 +95,7 @@ private final class TestSecrets: SubscriptionSecrets {
     changed.refresh(item.id)
     try await settle(changed)
     #expect(changed.selected?.cacheID != version)
-    #expect(!FileManager.default.fileExists(atPath: file.path))
+    #expect(changed.selected?.previousVersion?.id == version && FileManager.default.fileExists(atPath: file.path))
     changed.refresh(item.id)
     changed.remove(item.id)
     #expect(try files(yaml).load().isEmpty)
@@ -197,25 +202,26 @@ private final class TestSecrets: SubscriptionSecrets {
     #expect(store.items.first?.cacheID == oldVersion)
     #expect(try secrets.read(id) == secret)
     store.select(local.id)
+    #expect(store.selected?.createdLocally == false)
     store.refresh(local.id)
     store.refreshDue(at: .distantFuture)
     #expect(store.busy.isEmpty)
     let replacement = root.appending(path: "New.yaml")
     try Data("invalid".utf8).write(to: replacement)
-    await store.importFiles([replacement], replacing: local.id)
-    #expect(store.selected?.failed == true)
+    await replaceFile(replacement, id: local.id, in: store)
+    #expect(store.selected?.failed == false && store.errorMessage != nil)
     #expect(store.selected?.localFilename == "Office.YML")
     #expect(try Data(contentsOf: cache) == storedBytes)
     try yaml.write(to: replacement)
-    await store.importFiles([replacement], replacing: local.id)
+    await replaceFile(replacement, id: local.id, in: store)
     #expect(store.selected?.history.first?.result == .unchanged)
     try Data("rules: [MATCH,REJECT]".utf8).write(to: replacement)
-    await store.importFiles([replacement], replacing: local.id)
+    await replaceFile(replacement, id: local.id, in: store)
     #expect(store.selected?.id == local.id)
     #expect(store.selected?.localFilename == "New.yaml")
     #expect(store.selected?.name == "Custom")
     #expect(store.selected?.cacheID != version)
-    #expect(!FileManager.default.fileExists(atPath: cache.path))
+    #expect(store.selected?.previousVersion?.id == version && FileManager.default.fileExists(atPath: cache.path))
     store.remove(local.id)
     #expect(FileManager.default.fileExists(atPath: replacement.path))
     #expect(!FileManager.default.fileExists(atPath: folder.path))
@@ -344,7 +350,7 @@ dns: {enable: true}
     let doc = try await store.document(for: item)
     try #require(store.beginEditing(doc))
     store.remove(item.id)
-    await store.importFiles([source], replacing: item.id)
+    await replaceFile(source, id: item.id, in: store)
     #expect(store.selected?.cacheID == item.cacheID)
     let draft = sourceExample + "\n# custom"
     try await store.save(.raw(draft), document: doc)
@@ -356,7 +362,7 @@ dns: {enable: true}
     #expect(saved.text == draft)
     let metadata = try String(contentsOf: root.appending(path: "subscriptions.json"), encoding: .utf8)
     #expect(!metadata.contains("privateValue"))
-    await store.importFiles([source], replacing: item.id)
+    await replaceFile(source, id: item.id, in: store)
     let replaced = try #require(store.selected)
     #expect(replaced.editedSizeKB == nil && replaced.id == item.id)
     let reopened = try await store.document(for: replaced)
@@ -448,6 +454,9 @@ dns: {enable: true}
     try await repo.saveOverrides(.enable(false), document: updated)
     let disabled = try await repo.document(latest)
     #expect(!disabled.enabled && disabled[.nodes].count == 2 && disabled.mergedText == disabled.text)
+    #expect(try await refreshedStore.catalog(for: latest).summary.hasLegacyResources)
+    #expect(try await refreshedStore.originalDocument(for: latest)[.nodes].count == 2)
+    #expect(try await refreshedStore.document(for: latest).enabled == false)
     await #expect(throws: SourceIssue.self) { try await repo.saveOverrides(.clear, document: updated) }
     try await repo.saveOverrides(.enable(true), document: disabled)
     let active = try await repo.document(latest)
@@ -497,14 +506,39 @@ dns: {enable: true}
     #expect(doc[.groups].last?.values["proxies"] == "New")
     #expect(doc[.rules][1].yaml == "RULE-SET,NewSet,Custom")
     #expect(doc.text == sourceExample && doc.removedCount == 1)
+    let raw = try await store.originalDocument(for: item)
+    #expect(raw.text == sourceExample && raw[.ruleProviders].first?.title == "Ads")
+    #expect(raw[.nodes].count == 2 && raw[.groups].count + 1 == doc[.groups].count)
+    #expect(!raw[.rules].contains { $0.yaml.contains("NewSet") })
+    #expect(raw.usages(of: .nodes, indices: [0]).isEmpty == false)
+    for _ in 0..<2 {
+        let catalog = try await store.catalog(for: item)
+        #expect(catalog.nodes.count == 3 && catalog.subscriptionNodes.count == 2)
+        for kind in ResourceKind.allCases { #expect(catalog.summary[kind] == raw[kind].count) }
+    }
     await #expect(throws: SourceIssue.self) { try await save(.delete(.nodes, [2])) }
     try Data("proxies: [{name: New, type: http}]\nrules: ['MATCH,DIRECT']".utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     let current = try #require(store.selected)
     let updated = try await repo.document(current)
     #expect(updated[.nodes].count == 1 && updated.conflicts[.nodes]?.count == 1)
     #expect(updated.removed[.ruleProviders]?.first?.title == "Ads")
+    let conflict = LegacyResource(.nodes, try #require(updated.conflicts[.nodes]?.first))
+    #expect(conflict.original(in: updated)?.row.origin == .original)
+    let before = updated.overrideDigest
+    for name in ["New", "Custom", "DIRECT"] {
+        await #expect(throws: SourceIssue.self) {
+            try await store.previewRename(conflict, to: name, document: updated)
+        }
+    }
+    let affected = try await store.previewRename(conflict, to: "Renamed", document: updated)
+    #expect(affected.map(\.kind) == [.groups])
+    #expect(affected.first?.row.title == "Custom")
+    #expect(try await repo.document(current).overrideDigest == before)
     try await save(.fields(.nodes, -1, ["name":"Renamed"]))
+    await #expect(throws: SourceIssue.stale) {
+        try await store.previewRename(conflict, to: "Again", document: updated)
+    }
     try await save(.restore(.ruleProviders, [0]))
     let resolved = try await repo.document(current)
     #expect(resolved[.groups].last?.values["proxies"] == "Renamed")
@@ -637,15 +671,15 @@ dns: {enable: true}
         try await repo.prepareEdit(.raw(changed), document: hidden, for: item)
     }
     try Data(changed.utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     let refreshed = try #require(store.selected)
     let before = try await repo.document(refreshed)
     // The prior exclusion repaired the source. Do not publish an update that breaks it.
-    #expect(refreshed.failed && before.text == original && before.removedCount == 1)
+    #expect(refreshed == item && store.errorMessage != nil && before.text == original && before.removedCount == 1)
     #expect(!before.mergeBlocked)
     let selfCycle = original.replacingOccurrences(of: "dialer-proxy: G", with: "dialer-proxy: A")
     try Data(selfCycle.utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     let repairedItem = try #require(store.selected)
     let repaired = try await repo.document(repairedItem)
     #expect(repaired.text == selfCycle && !repaired.mergeBlocked)
@@ -681,14 +715,14 @@ dns: {enable: true}
     let data = try Data(contentsOf: root.appending(path:item.id.uuidString).appending(path:"overrides.json"))
     #expect(data.range(of: Data("example.org".utf8)) != nil)
     try Data("rules: ['MATCH,DIRECT']".utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     let missing = try await repo.document(try #require(store.selected))
     #expect(missing.mergeBlocked && missing.overrideDigest == saved.overrideDigest && missing.addedCount == 1)
     await #expect(throws: SourceIssue.self) {
         try await repo.saveOverrides(.fields(.groups, 0, ["proxies":"Unknown"]), document: missing)
     }
     try Data(original.utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     let restored = try await repo.document(try #require(store.selected))
     #expect(restored.mergedText == saved.mergedText && restored.overrideDigest == saved.overrideDigest)
 }
@@ -745,7 +779,7 @@ dns: {enable: true}
     let second = SubscriptionStore(repository: repo)
     let stale = try await second.document(for: item)
     try Data("rules: ['MATCH,REJECT']".utf8).write(to: file)
-    await first.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: first)
     let latest = try #require(first.selected)
     #expect(latest.cacheID != item.cacheID)
     await #expect(throws: SourceIssue.stale) { try await repo.saveOverrides(.clear, document: stale) }
@@ -885,7 +919,7 @@ dns: {enable: true}
     try await store.save(.raw(edited), document: doc)
     store.endEditing(item.id)
     try Data(edited.utf8).write(to: file)
-    await store.importFiles([file], replacing: item.id)
+    await replaceFile(file, id: item.id, in: store)
     var copy = try #require(store.selected)
     #expect(copy.editedSizeKB == nil && copy.sizeKB == 4 && copy.history.first?.sizeKB == 4)
     copy.history.insert(contentsOf: (0..<105).map { _ in .init(.now, automatic: true, result: .timeout) }, at: 0)
@@ -924,7 +958,8 @@ dns: {enable: true}
     try Data(valid.utf8).write(to:input)
     var item = Subscription(localFile:input)
     let version = UUID()
-    let result = try await repo.importFile(input, for:item)
+    let result = try await repo.prepareImport(input, for:item)
+    try repo.registerLocal(item.id)
     try repo.writeCache(try #require(result.content), for:item.id, version:version)
     item.cacheID = version
     try repo.save([item])
@@ -933,7 +968,7 @@ dns: {enable: true}
     let saved = try await repo.saveOverrides(.fragment(.proxyProviders,nil,"Local: {type: file, path: input}"),document:group)
     let invalid = "proxy-providers: {P: {type: inline, payload: []}}"
     try Data(invalid.utf8).write(to:input)
-    await #expect(throws: Subscription.Failure.invalid) { try await repo.importFile(input,for:item) }
+    await #expect(throws: Subscription.Failure.invalid) { try await repo.prepareImport(input,for:item) }
     await #expect(throws: SourceIssue.self) { try await repo.prepareEdit(.raw("rules: ['MATCH,DIRECT']"),document:saved,for:item) }
     let previous = try await repo.document(item)
     #expect(previous.text == valid && previous.proxyProviderNames == ["P","Local"])
@@ -1099,12 +1134,38 @@ dns: {enable: true}
     store.select(work.id)
     let doc = try await current()
     let catalog = ConfigurationCatalog(doc, label: work.name)
+    let original = try await store.originalDocument(for: work)
+    #expect(original.local && original.links.dependencies.isEmpty)
+    #expect(original.links.identities == doc.links.identities)
+    #expect(original[.groups].allSatisfy { $0.origin == .original })
+    #expect(try await current().links == doc.links)
+    let export = root.appending(path: "export.yaml")
+    try SubscriptionFiles.exportYAML(original.text, to: export)
+    #expect(try Data(contentsOf: export) == Data(doc.text.utf8))
+    #expect(try FileManager.default.attributesOfItem(atPath: export.path)[.posixPermissions] as? Int == 0o600)
     #expect(catalog.links.dependencies == [source.id])
     #expect(ConfigurationCatalog.referenceIssues(in: [catalog, source], personal: nil).isEmpty)
     #expect(ConfigurationCatalog.referenceIssues(in: [catalog], personal: nil)[catalog.id] != nil)
     #expect(catalog.preview(in: [source, catalog], personal: nil).groups.first?.members.first?.id == id)
     #expect(doc[.nodes].isEmpty && doc[.rules].count == 2 && !doc.mergeBlocked)
     #expect(doc.links.ruleTargets["North / US-02"] == id && doc.links.ruleSets.count == 1)
+    let candidate = root.appending(path: "Replacement.yaml")
+    try Data("rules: ['MATCH,DIRECT']".utf8).write(to: candidate)
+    store.impactContext = { .init(sources: [source]) }
+    let preview = try await store.preview(.file(candidate), for: work)
+    #expect(preview.droppedLinks == 3)
+    try await store.confirm(preview)
+    let replaced = try #require(store.selected)
+    let available = try await store.preview(.restore, for: replaced)
+    #expect(available.blocked == nil)
+    store.impactContext = { .init() }
+    let orphaned = try await store.recheck(available)
+    #expect(orphaned.blocked != nil)
+    await #expect(throws: SourceIssue.self) { try await store.confirm(available) }
+    #expect(store.selected == replaced)
+    store.impactContext = { .init(sources: [source]) }
+    try await store.confirm(available)
+    #expect(try await current().links == doc.links)
     await store.createLocal(name: "Copy", copying: doc)
     let copy = try await current()
     #expect(copy.id != doc.id && copy.links.defaults == links.defaults)
@@ -1234,7 +1295,7 @@ dns: {enable: true}
     await #expect(throws: SourceIssue.invalid("referenced")) { try await edit(.raw(replacement)) }
     let url = root.appending(path: "new.yaml")
     try Data(replacement.utf8).write(to: url)
-    await store.importFiles([url], replacing: item.id)
+    await replaceFile(url, id: item.id, in: store)
     #expect(store.errorMessage == "referenced")
     store.resourceBlocker = nil
     store.nodeBlocker = { id, names in id == item.id && names.contains("US") ? "personal" : nil }
@@ -1324,7 +1385,12 @@ dns: {enable: true}
     try stored.write(to: file)
     let changed = try await store.catalog(for: item)
     #expect(changed.primary == nil)
-    #expect(changed.summary.rules == 0)
+    // The library counts declarations. Routing still sees the effective rules.
+    #expect(changed.summary.rules == 1 && changed.summary.hasLegacyResources)
+    let original = try await store.originalDocument(for: item)
+    #expect(original[.rules].map(\.yaml) == ["MATCH,Primary"])
+    #expect(!store.beginEditing(original))
+    #expect(try await store.document(for: item)[.rules].isEmpty)
     #expect(changed.revision == store.revisions[item.id])
     let merged = try await repo.document(item, cacheForEditing: false)
     #expect(!merged.damagedOverrides)
@@ -1332,39 +1398,142 @@ dns: {enable: true}
     let blocked = try await store.catalog(for: item)
     #expect(blocked.blocked)
     let damaged = try await repo.document(item, cacheForEditing: false)
-    #expect(damaged.damagedOverrides)
+    #expect(damaged.damagedOverrides && blocked.summary.hasLegacyResources)
+    #expect(try await store.originalDocument(for: item).text == yaml)
     try Data("broken".utf8).write(to: folder.appending(path: "\(version).yaml"))
     await #expect(throws: (any Error).self) { try await repo.document(item, cacheForEditing: false) }
     await #expect(throws: (any Error).self) { try await repo.catalog(item, label: first.label, revision: 0) }
 }
 
-@Test @MainActor func editingAddressRetainsLastGoodCacheAndChangesNextFetch() async throws {
+@MainActor private func replaceFile(_ url: URL, id: UUID, in store: SubscriptionStore) async {
+    guard let item = store.items.first(where: { $0.id == id }) else { return }
+    do {
+        let preview = try await store.preview(.file(url), for: item)
+        if let blocked = preview.blocked { store.errorMessage = blocked; return }
+        try await store.confirm(preview)
+    } catch {
+        store.errorMessage = (error as? SourceIssue)?.message ?? (error as? Subscription.Failure)?.message
+    }
+}
+
+@Test @MainActor func subscriptionReplacementChecksAddressBeforePublishing() async throws {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let first = try #require(subscriptionURL("https://example.org/first"))
     let second = try #require(subscriptionURL("https://new.example.org/second"))
+    let requests = Mutex(0)
+    let content = Mutex("proxies: [{name: A, type: direct}]")
     let files = SubscriptionFiles(data: root, subscriptions: root, secrets: SourceFiles(directory: root)) { url in
-        guard url == first else { throw Subscription.Failure.network }
-        return SubscriptionPayload(data: Data("proxies: [{name: Example, type: http, server: example.org, port: 80}]".utf8))
+        requests.withLock { $0 += 1 }
+        return SubscriptionPayload(data: Data(content.withLock { $0 }.utf8))
     }
     let store = SubscriptionStore(repository: files)
     #expect(store.addSource(first))
     try await settle(store)
     let item = try #require(store.selected)
-    let version = try #require(item.cacheID)
-    #expect(store.updateSubscription(item, url: first, previous: first, name: "Example A", automatic: false, hours: 6))
+    #expect(store.updateSettings(item, previous: first, name: "Example A", automatic: false, hours: 6))
     #expect(store.busy.isEmpty)
     let renamed = try #require(store.selected)
-    #expect(renamed.name == "Example A" && !renamed.automatic && renamed.hours == 6)
-    #expect(!store.updateSubscription(item, url: second, previous: first, name: "Stale", automatic: true, hours: 3))
-    #expect(store.updateSubscription(renamed, url: second, previous: first, name: "Example B", automatic: true, hours: 24))
+    content.withLock { $0 = "invalid" }
+    await #expect(throws: Subscription.Failure.invalid) { try await store.preview(.address(second), for: renamed) }
+    #expect(try files.address(item.id) == first)
+    #expect(try files.load() == [renamed])
+    content.withLock { $0 = "proxies: [{name: B, type: direct}]" }
+    store.refresh(item.id)
     try await settle(store)
+    let refreshed = try #require(store.selected)
+    #expect(refreshed.previousVersion?.id == item.cacheID)
+    content.withLock { $0 = "proxies: [{name: C, type: direct}]" }
+    let candidate = try await store.preview(.address(second), for: refreshed)
+    #expect(try files.address(item.id) == first)
+    #expect(try files.load() == [refreshed])
+    content.withLock { $0 = "invalid" }
+    try await store.confirm(candidate)
+    #expect(requests.withLock { $0 } == 4)
+    let saved = try #require(try files.load().first)
+    #expect(try files.address(saved.id) == second)
+    #expect(saved.name == "Example A" && !saved.automatic && saved.hours == 6)
+    #expect(saved.previousVersion == nil && saved.history.first?.replacedAddress == true)
+    #expect(try await files.document(saved)[.nodes].first?.title == "C")
+    await #expect(throws: SourceIssue.stale) { try await store.confirm(candidate) }
+    await #expect(throws: SourceIssue.stale) { try await store.preview(.restore, for: saved) }
+}
+
+@Test @MainActor func subscriptionRestoreRotatesVersionsAndPreservesCurrentSettings() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let content = Mutex("proxies: [{name: A, type: direct}]")
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: SourceFiles(directory: root)) { _ in
+        SubscriptionPayload(data: Data(content.withLock { $0 }.utf8), userInfo: "upload=123; total=1000; expire=1893456000")
+    }
+    let store = SubscriptionStore(repository: files)
+    let url = try #require(subscriptionURL("https://example.org/subscription"))
+    #expect(store.addSource(url, hours: 6))
+    try await settle(store)
+    let first = try #require(store.selected)
+    func update(_ text: String) async throws {
+        content.withLock { $0 = text }
+        store.refresh(first.id)
+        try await settle(store)
+    }
+    let fresh = "proxies: [{name: B, type: direct}]"
+    try await update(fresh)
+    try await update(fresh)
+    try await update("broken")
+    try await update(fresh + "\n# comment")
+    let current = try #require(store.selected)
+    #expect(current.previousVersion?.id == first.cacheID)
+    let stale = try await store.preview(.restore, for: current)
+    store.edit(first.id) { $0.name = "Example" }
+    await #expect(throws: SourceIssue.stale) { try await store.confirm(stale) }
     let reopened = SubscriptionStore(repository: files)
-    let saved = try #require(reopened.selected)
-    #expect(try reopened.address(for: saved) == second)
-    #expect(saved.name == "Example B" && saved.automatic && saved.hours == 24)
-    #expect(saved.host == second.host && saved.failed && saved.cacheID == version)
-    #expect(!reopened.changeAddress(first.absoluteString, previous: first, id: item.id))
+    let renamed = try #require(reopened.selected)
+    let preview = try await reopened.preview(.restore, for: renamed)
+    #expect(try files.load() == [renamed])
+    try await reopened.confirm(preview)
+    let restored = try #require(reopened.selected)
+    #expect(restored.previousVersion?.id == renamed.cacheID)
+    #expect(!restored.automatic && restored.hours == 6 && restored.name == "Example")
+    #expect(restored.usage == renamed.usage && restored.expiresAt == renamed.expiresAt)
+    #expect(restored.history.first?.restored == true)
+    #expect(try await files.document(restored)[.nodes].first?.title == "A")
+    reopened.edit(first.id) { $0.automatic = true }
+    let second = try await reopened.preview(.restore, for: #require(reopened.selected))
+    try await reopened.confirm(second, pauseAutomatic: false)
+    let undone = try #require(reopened.selected)
+    #expect(undone.automatic && undone.previousVersion?.id == restored.cacheID)
+    #expect(try await files.document(undone)[.nodes].first?.title == "B")
+    let folder = root.appending(path: first.id.uuidString)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".yaml") }.count == 2)
+}
+
+@Test @MainActor func subscriptionRestoreChecksLocalReferencesAndKeepsReviewedBytes() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let files = SubscriptionFiles(data: root, subscriptions: root)
+    let store = SubscriptionStore(repository: files)
+    let a = root.appending(path: "A.yaml"), b = root.appending(path: "B.yaml")
+    try Data("proxies: [{name: A, type: direct}]".utf8).write(to: a)
+    try Data("proxies: [{name: B, type: direct}]".utf8).write(to: b)
+    await store.importFiles([a])
+    let first = try #require(store.selected)
+    let identity = try await files.document(first).links.identities
+    let candidate = try await store.preview(.file(b), for: first)
+    try FileManager.default.removeItem(at: b)
+    try await store.confirm(candidate)
+    let current = try #require(store.selected)
+    store.nodeBlocker = { _, names in names.contains("B") ? "Referenced" : nil }
+    let blocked = try await store.preview(.restore, for: current)
+    #expect(blocked.blocked == "Referenced")
+    await #expect(throws: SourceIssue.stale) { try await store.confirm(blocked) }
+    #expect(try files.load() == [current])
+    store.nodeBlocker = nil
+    let restore = try await store.preview(.restore, for: current)
+    try await store.confirm(restore)
+    let saved = try #require(store.selected)
+    #expect(saved.localFilename == "A.yaml" && saved.previousVersion?.filename == "B.yaml")
+    #expect(try await files.document(saved).links.identities == identity)
 }
 
 @Test func overrideRemovalTracksExactSourceBytesAcrossRefresh() throws {
@@ -1423,4 +1592,557 @@ dns: {enable: true}
     #expect(active[.proxyProviders].first?.key(.proxyProviders).utf8.elementsEqual(other.utf8) == true)
     let collision = try SourceYAML.document("proxy-providers: {'\(other)': \(body)}", id: raw.id, version: UUID())
     #expect(try edits.merge(collision).conflicts[.proxyProviders]?.count == 1)
+}
+
+@Test @MainActor func subscriptionChangesAndSharedImpact() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let old = """
+    proxies:
+      - {name: One, type: http, server: example.org, port: 80, password: secret-before}
+      - {name: Two, type: http, server: example.org, port: 80, password: old-value}
+    proxy-groups: [{name: Group, type: select, proxies: [One, Two]}]
+    rules: ['DOMAIN,a.example.org,Group', 'DOMAIN,b.example.org,Group', 'MATCH,Group']
+    """
+    let fresh = """
+    dns: {enable: false}
+    private-example-key: example-value
+    proxies:
+      - {name: Two, type: http, server: example.org, port: 443, password: secret-after}
+      - {name: Three, type: http, server: example.org, port: 80}
+    proxy-groups: [{name: Group, type: select, proxies: [Two, Three]}]
+    rules: ['DOMAIN,x.example.org,DIRECT', 'DOMAIN,a.example.org,Group', 'DOMAIN,b.example.org,DIRECT', 'MATCH,Group']
+    """
+    let content = Mutex(old)
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { _ in
+        SubscriptionPayload(data: Data(content.withLock { $0 }.utf8), userInfo: nil)
+    }
+    let store = SubscriptionStore(repository: files)
+    let item = Subscription(name: "Example", host: "example.org")
+    #expect(store.add(item, url: URL(string: "https://example.org/sub")!))
+    try await settle(store)
+    let source = try #require(store.selected)
+    #expect(source.history.first?.change == nil)
+    let prior = try await store.catalog(for: source)
+    let favorite = try #require(prior.node(named: "One")?.id)
+    var library = PersonalLibrary()
+    let link = PersonalLibrary.Link(source: item.id, original: "One", name: "Reference")
+    let chain = PersonalLibrary.Chain(name: "Path", relay: .node(item.id, "Two"), exit: .personal(link.id))
+    library.links = [link]
+    library.chains = [chain]
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.addresses = ["example.org"]
+    rule.exit = .personal(chain.id)
+    var group = PersonalRule()
+    group.name = "Shared"
+    group.exit = rule.exit
+    group.members = [rule, rule.copy()]
+    var inactive = rule.copy()
+    inactive.enabled = false
+    library = try library.replacingRules([group, inactive])
+    store.impactContext = { .init(library: library, favorites: [favorite]) }
+    content.withLock { $0 = fresh }
+    store.refresh(item.id)
+    try await settle(store)
+    let updated = try #require(store.selected)
+    let change = try #require(updated.history.first?.change)
+    let nodes = try #require(change.sections.first { $0.kind == .nodes })
+    #expect(nodes.counts == [.removed: 1, .modified: 1, .added: 1])
+    #expect(nodes.items.first { $0.name == "Two" }?.fields.contains { $0.name == "password" && $0.changed } == true)
+    #expect(change.sections.first { $0.kind == .rules }?.counts == [.modified: 1, .added: 1])
+    let text = try String(decoding: JSONEncoder().encode(change), as: UTF8.self)
+    for secret in ["secret-before","old-value","secret-after","https://"] { #expect(!text.contains(secret)) }
+    let impacts = change.impacts
+    #expect(impacts.filter { $0.severity == .action }.count == 3)
+    #expect(impacts.filter { $0.subject.kind == .favorite }.count == 1)
+    #expect(impacts.first { $0.subject.owner == inactive.id }?.reason == .inactive)
+    let shared = try #require(impacts.first { $0.subject.owner == group.id })
+    #expect(change.changedSettings == ["dns", "…"])
+    #expect(!text.contains("private-example-key") && !text.contains("example-value"))
+    #expect(shared.activeRules == 2)
+    let direct = try #require(impacts.first { $0.subject.owner == link.id })
+    #expect(shared.sharesReference(with: direct))
+    #expect(shared.referenceOwner?.owner == link.id)
+    let separate = SubscriptionImpact.Step("other", "Other", kind: .link, owner: UUID())
+    let independent = SubscriptionImpact(subject: separate, severity: .action, reason: .missing,
+                                         path: [separate, try #require(shared.path.last)], causes: shared.causes,
+                                         remaining: nil, activeRules: nil)
+    #expect(!shared.sharesReference(with: independent))
+    #expect(shared.path.map(\.name) == ["Shared", "Path", "Reference", "One"])
+    let latest = try await store.catalog(for: updated)
+    let broken = await SubscriptionImpactContext(library: library, sources: [latest]).current()
+    #expect(broken.status(shared) == .broken)
+    let recovered = await SubscriptionImpactContext(library: library, sources: [prior]).current()
+    #expect(recovered.status(shared) == .restored)
+    group.enabled = false
+    library = try library.replacingRules([group, inactive])
+    let disabled = await SubscriptionImpactContext(library: library, sources: [latest]).current()
+    #expect(disabled.status(shared) == .inactive)
+    group.enabled = true
+    group.exit = .direct
+    library = try library.replacingRules([group, inactive])
+    let repaired = await SubscriptionImpactContext(library: library, sources: [latest]).current()
+    #expect(repaired.status(shared) == .resolved)
+    store.refresh(item.id, automatic: true)
+    try await settle(store)
+    content.withLock { $0 = "invalid" }
+    store.refresh(item.id)
+    try await settle(store)
+    let saved = try #require(try files.load().first)
+    #expect(saved.failed && saved.history[1].result == .unchanged && saved.history[2].change == change)
+    var archive = saved
+    archive.history = Array(repeating: saved.history[1], count: 105) + Array(repeating: saved.history[2], count: 26)
+    archive.limitHistory()
+    #expect(archive.history.count == 120)
+    #expect(archive.history.compactMap(\.change).count == 20)
+}
+
+@Test func subscriptionChangesMatchOrderAndMaskProviders() throws {
+    let old = """
+    proxy-providers:
+      Pool: {type: inline, payload: [{name: Sample, type: http, server: example.org, port: 80, password: first-secret}]}
+    rule-providers:
+      Set: {type: http, behavior: domain, url: 'https://example.org/first-secret', interval: 300}
+    rules: ['DOMAIN,a.example.org,DIRECT', 'DOMAIN,b.example.org,DIRECT', 'MATCH,REJECT']
+    """
+    let fresh = old.replacingOccurrences(of: "first-secret", with: "second-secret")
+        .replacingOccurrences(of: "300", with: "600")
+        .replacingOccurrences(of: "a.example.org", with: "placeholder")
+        .replacingOccurrences(of: "b.example.org", with: "a.example.org")
+        .replacingOccurrences(of: "placeholder", with: "b.example.org")
+    func compare(_ a: String, _ b: String) throws -> SubscriptionChange {
+        let id = UUID()
+        return try SubscriptionDiff.compare(SourceYAML.document(a, id: id, version: UUID()),
+            SourceYAML.document(b, id: id, version: UUID()), oldRoot: SourceYAML.parse(a), newRoot: SourceYAML.parse(b))
+    }
+    let change = try compare(old, fresh)
+    #expect(change.sections.first { $0.kind == .rules }?.counts == [.moved: 1])
+    #expect(change.sections.filter { $0.kind.isProvider }.allSatisfy { $0.counts == [.modified: 1] })
+    let text = try String(decoding: JSONEncoder().encode(change), as: UTF8.self)
+    #expect(!text.contains("secret") && !text.contains("https://") && text.contains("600"))
+    #expect(try !compare(old, old + "\n# no effect").changed)
+    let inline = "rule-providers: {Set: {type: inline, behavior: domain, payload: [example.org, example.org]}}"
+    let reduced = try compare(inline, inline.replacingOccurrences(of: ", example.org", with: ""))
+    let totals = reduced.sections.first { $0.kind == .ruleProviders }?.items.first?.fields.first { $0.name == "payload ±" }
+    #expect(totals?.before == "−1" && totals?.after == "+0")
+    let duplicate = try compare("rules: ['MATCH,DIRECT','MATCH,DIRECT']", "rules: ['MATCH,REJECT','MATCH,DIRECT']")
+    #expect(duplicate.sections.first { $0.kind == .rules }?.counts == [.added: 1, .removed: 1])
+}
+
+@Test @MainActor func subscriptionChangesRespectEffectiveMembership() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let before = """
+    proxies:
+      - {name: A, type: http, server: example.org, port: 80}
+      - {name: B, type: http, server: example.org, port: 80}
+    proxy-groups: [{name: Group, type: select, proxies: [A, B]}]
+    rules: ['MATCH,Group']
+    """
+    let after = """
+    proxies: [{name: B, type: http, server: example.org, port: 80}]
+    proxy-groups: [{name: Group, type: select, proxies: [B]}]
+    rules: ['MATCH,Group']
+    """
+    let content = Mutex(before)
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { _ in
+        SubscriptionPayload(data: Data(content.withLock { $0 }.utf8), userInfo: nil)
+    }
+    let store = SubscriptionStore(repository: files)
+    let item = Subscription(name: "Example", host: "example.org")
+    #expect(store.add(item, url: URL(string: "https://example.org/test")!))
+    try await settle(store)
+    let source = try #require(store.selected)
+    let raw = try await store.document(for: source)
+    var links = raw.links
+    var settings = MemberSettings(type: "select")
+    settings.removed = ["A"]
+    links.groups["Group"] = settings
+    try #require(store.beginEditing(raw))
+    try await store.save(.links(links), document: raw)
+    store.endEditing(source.id)
+    let catalog = try await store.catalog(for: source)
+    let nodeID = try #require(catalog.node(named: "A")?.id)
+    var library = PersonalLibrary()
+    var chain = PersonalLibrary.Chain(name: "Example", relay: .node(item.id, "A"), exit: .node(item.id, "B"))
+    chain.configure(.fallback, additional: [.node(item.id, "B")])
+    library.chains = [chain]
+    store.impactContext = { .init(library: library, favorites: [nodeID], profile: item.id.uuidString) }
+    content.withLock { $0 = after }
+    store.refresh(item.id)
+    try await settle(store)
+    let updated = try #require(store.selected)
+    let change = try #require(updated.history.first?.change)
+    #expect(change.sections.first { $0.kind == .nodes }?.counts[.removed] == 1)
+    #expect(!change.impacts.contains { $0.subject.kind == .membership && $0.severity != .information })
+    #expect(change.impacts.first { $0.subject.kind == .chain }?.severity == .attention)
+    let favorite = try #require(change.impacts.first { $0.subject.kind == .favorite })
+    let current = try await store.catalog(for: updated)
+    let index = await SubscriptionImpactContext(library: library, sources: [current], favorites: [nodeID]).current()
+    #expect(index.status(favorite) == .attention)
+    let cleared = await SubscriptionImpactContext(library: library, sources: [current]).current()
+    #expect(cleared.status(favorite) == .resolved)
+}
+
+@Test @MainActor func subscriptionRestoreChecksCurrentOverridesAndKeepsBackup() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func files(_ dir: URL) -> SubscriptionFiles {
+        SubscriptionFiles(data: dir.appending(path: "Data"), subscriptions: dir.appending(path: "Subscriptions"))
+    }
+    let repo = files(root)
+    let store = SubscriptionStore(repository: repo)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let url = root.appending(path: "Example.yaml")
+    try Data("proxies: [{name: A, type: direct}]".utf8).write(to: url)
+    await store.importFiles([url])
+    let first = try #require(store.selected)
+    try Data("proxies: [{name: B, type: direct}]".utf8).write(to: url)
+    try await store.confirm(store.preview(.file(url), for: first))
+    let item = try #require(store.selected)
+    let archive = try MaintenanceFiles(root: root).snapshot(AppSettings(), state: nil, login: nil, includeSources: true)
+    let other = root.appending(path: "Copy")
+    let settings = SettingsStore(repository: SettingsFiles(directory: other))
+    _ = try MaintenanceFiles(root: other).restore(archive, store: settings)
+    let copy = SubscriptionStore(repository: files(other))
+    try await copy.confirm(copy.preview(.restore, for: #require(copy.selected)))
+    #expect(try await files(other).document(#require(copy.selected))[.nodes].first?.title == "A")
+
+    let original = try await repo.document(item)
+    let checked = try await store.preview(.restore, for: item)
+    let modified = try await repo.saveOverrides(.fragment(.groups, nil, "{name: Example, type: select, proxies: [B]}"),
+                                                document: original)
+    await #expect(throws: (any Error).self) { try await store.confirm(checked) }
+    #expect(try repo.load() == [item])
+    let reopened = SubscriptionStore(repository: repo)
+    let unsafe = try await reopened.preview(.restore, for: item)
+    #expect(unsafe.blocked != nil)
+    #expect(try await repo.document(item).overrideDigest == modified.overrideDigest)
+    #expect(try repo.load() == [item])
+}
+
+@Test @MainActor func subscriptionImportPreviewIsReadOnlyAndCommitsCheckedBytes() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "Example.yml")
+    let secrets = TestSecrets()
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: secrets) { _ in throw Subscription.Failure.network }
+    let store = SubscriptionStore(repository: files)
+    let text = """
+    proxies: [{name: A, type: http, server: example.org, port: 80}]
+    proxy-groups: [{name: Group, type: select, proxies: [A]}]
+    proxy-providers: {Pool: {type: http, url: https://example.org/pool}}
+    rules: ['MATCH,DIRECT','MATCH,DIRECT']
+    rule-providers: {List: {type: http, behavior: domain, url: https://example.org/list}}
+    """
+    try Data(text.utf8).write(to: file)
+    let preview = try await store.previewImport(file)
+    let counts = preview.summary
+    let actual: [Int] = [counts.nodes, counts.groups, counts.proxyProviders, counts.rules, counts.ruleProviders]
+    #expect(actual == [1, 1, 1, 2, 1])
+    #expect(preview.byteCount == text.utf8.count)
+    try Data("proxies: [".utf8).write(to: file)
+    await #expect(throws: Subscription.Failure.invalid) { try await store.previewImport(file) }
+    #expect(throws: SourceIssue.self) { try store.confirmImport(preview, name: " ") }
+    #expect(store.selectedID == nil && store.items.isEmpty)
+    #expect(secrets.entries.withLock { $0.isEmpty })
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["Example.yml"])
+    try store.confirmImport(preview, name: "  Example A  ")
+    let item = try #require(store.selected)
+    #expect(item.localFilename == "Example.yml" && item.name == "Example A" && item.history.count == 1)
+    #expect(throws: SourceIssue.stale) { try store.confirmImport(preview, name: "Duplicate") }
+    #expect(try files.load() == [item])
+    #expect(try await files.originalDocument(item).text == text)
+    let other = SubscriptionStore(repository: files)
+    try Data("proxies: []".utf8).write(to: file)
+    let another = try await other.previewImport(file)
+    #expect(another.summary.nodes == 0)
+    store.remove(item.id)
+    #expect(throws: Subscription.Failure.storage) { try other.confirmImport(another, name: "Example B") }
+    #expect(secrets.entries.withLock { $0.isEmpty })
+    #expect(try files.load().isEmpty)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "proxies: []")
+}
+
+@Test @MainActor func subscriptionRemovalConfirmsCurrentReferencesAndRechecksBlockers() throws {
+    let item = Subscription(name: "Example", host: "example.org")
+    let store = SubscriptionStore(items: [item]) { _ in .unchanged }
+    let token = item.id.uuidString + ":example"
+    let unrelated = UUID().uuidString + ":example"
+    let original = SubscriptionImpactContext(favorites: [token, unrelated])
+    store.impactContext = { original }
+    let references = store.removalReferences(for: item.id)
+    #expect(references.map(\.kind) == [.favorite])
+    #expect(references.first?.name == "")
+    store.remove(item.id)
+    #expect(store.selected == item)
+    store.configurationBlocker = { _ in "Busy" }
+    #expect(store.removalReason(for: item.id) == "Busy")
+    store.remove(item.id, retaining: references)
+    #expect(store.selected == item)
+    store.configurationBlocker = nil
+    store.impactContext = { .init(favorites: [token, token + "2"]) }
+    store.remove(item.id, retaining: references)
+    #expect(store.selected == item)
+    store.remove(item.id, retaining: store.removalReferences(for: item.id))
+    #expect(store.items.isEmpty)
+    #expect(original.removalReferences(to: item.id) == references)
+}
+
+@Test func subscriptionRemovalIncludesUnresolvedSavedReferences() throws {
+    let source = UUID()
+    var library = PersonalLibrary()
+    var group = PersonalLibrary.Entry(yaml: "{}")
+    group.memberSources = [source]
+    group.memberNodes = [.init(source: source, original: "A")]
+    library.groups = [group]
+    library.links = [.init(source: source, original: "A", name: "Link")]
+    library.chains = [.init(name: "Chain", relay: .node(source, "A"), exit: .node(source, "B"))]
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.enabled = false
+    rule.addresses = ["example.org"]
+    rule.exit = .configurationGroup(source: source, name: "Group")
+    library = try library.replacingRules([rule])
+    var state = SessionState()
+    state.globalExits = [UUID().uuidString: source.uuidString + ":example"]
+    let context = SubscriptionImpactContext(library: library, state: state)
+    #expect(context.removalReferences(to: source).map(\.kind) == [.rule, .chain, .link, .group, .global])
+    #expect(context.removalReferences(to: UUID()).isEmpty)
+}
+
+@Test func subscriptionRemovalLocatesCrossSourceMembersAndDefaults() throws {
+    let source = UUID()
+    var doc = try SourceYAML.document("proxy-groups: [{name: Group, type: select, proxies: [DIRECT]}]",
+                                      id: UUID(), version: UUID())
+    doc.links.defaults.nodes.insert(source)
+    var settings = MemberSettings(type: "select")
+    settings.additions = [source.uuidString + ":example"]
+    doc.links.groups["Group"] = settings
+    doc.enabled = false
+    let catalog = ConfigurationCatalog(doc, label: "Example")
+    let context = SubscriptionImpactContext(sources: [catalog])
+    let steps = context.removalReferences(to: source)
+    #expect(steps.map(\.kind) == [.membership, .source])
+    #expect(steps.allSatisfy { $0.owner == doc.id })
+    #expect(steps.first?.id == "group:" + ConfigurationCatalog.identity(doc, doc[.groups][0], .groups))
+    #expect(context.removalReferences(to: doc.id).isEmpty)
+}
+
+@Test func legacyAssociationsTrackEachReferenceAndMissingTargets() async throws {
+    let external = try SourceYAML.document("""
+    proxies: [{name: A, type: http, server: example.org, port: 80}]
+    proxy-providers: {Pool: {type: http, url: https://example.org/pool}}
+    rule-providers: {List: {type: http, behavior: domain, url: https://example.org/list}}
+    """, id: UUID(), version: UUID())
+    let catalog = ConfigurationCatalog(external, label: "Example")
+    let token = try #require(catalog.nodes.first?.id)
+    var doc = try SourceYAML.document("""
+    proxy-groups: [{name: Group, type: select, proxies: [DIRECT]}]
+    rules: ['RULE-SET,Alias,Exit', 'DOMAIN,example.org,Exit', 'MATCH,DIRECT']
+    """, id: UUID(), version: UUID())
+    doc.links.ruleTargets["Exit"] = token
+    doc.links.ruleSets["Alias"] = try #require(catalog.ruleSets.keys.first)
+    doc.links.defaults.nodes.insert(external.id)
+    var group = MemberSettings(type: "select")
+    group.additions = [token, "personal:" + UUID().uuidString]
+    var custom = NodeScope()
+    custom.providers[external.id] = Set(catalog.providers.keys)
+    group.custom = custom
+    doc.links.groups["Group"] = group
+    doc.links.groups["Gone"] = MemberSettings(type: "select")
+    let rows = await LegacyAssociation.list(doc, sources: [catalog], personal: nil)
+    #expect(rows.filter(\.valid).count == 6)
+    #expect(rows.filter { !$0.valid }.map(\.role) == [.member, .missingGroup])
+    #expect(rows.filter { $0.role == .exit }.compactMap { $0.owner?.row.id } == [0,1])
+    #expect(rows.first { $0.role == .ruleSet }?.name == "List")
+    #expect(rows.first { $0.role == .provider }?.name == "Pool")
+    let broken = await LegacyAssociation.list(doc, sources: [], personal: nil)
+    #expect(broken.count == rows.count && broken.allSatisfy { !$0.valid })
+    #expect(broken.allSatisfy { $0.name?.contains(":") != true })
+}
+
+@Test @MainActor func legacyLocalCleanupOnlyRemovesConfirmedAdjustment() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { _ in
+        throw Subscription.Failure.network
+    }
+    var local = Subscription(name: "Example", host: "", artwork: .file, automatic: false)
+    local.createdLocally = true
+    let version = UUID()
+    local.cacheID = version
+    var links = ConfigurationLinks()
+    links.groups["A"] = MemberSettings(type: "select")
+    links.groups["B"] = MemberSettings(type: "select")
+    let text = "rules: ['MATCH,DIRECT']"
+    let data = try LocalContent(yaml: Data(text.utf8), links: links).encoded()
+    try files.registerLocal(local.id)
+    try files.writeCache(data, for: local.id, version: version)
+    try files.save([local])
+    let store = SubscriptionStore(repository: files)
+    let original = try await store.document(for: local)
+    try #require(store.beginEditing(original))
+    defer { store.endEditing(local.id) }
+    links.groups["A"] = nil
+    try await store.save(.links(links), document: original)
+    let saved = try await files.document(#require(store.selected))
+    #expect(saved.links.groups == links.groups)
+    #expect(saved.id == original.id && saved.text == text)
+}
+
+@Test func subscriptionHistoryKeepsRedactedMemberPositionsAndRuleContext() async throws {
+    let id = UUID()
+    let old = """
+    proxies: [{name: A, type: http, server: example.org, port: 80, password: sample-secret}]
+    proxy-groups:
+      - {name: G, type: select, proxies: [A, DIRECT, A, REJECT]}
+      - {name: G2, type: select, proxies: [DIRECT]}
+    rules: ['DOMAIN,example.org,DIRECT', 'DOMAIN,login.example.org,G', 'MATCH,DIRECT']
+    """
+    let new = old.replacingOccurrences(of: "[A, DIRECT, A, REJECT]", with: "[DIRECT, A, G2]")
+        .replacingOccurrences(of: "login.example.org,G", with: "login.example.org,REJECT")
+        .replacingOccurrences(of: "example.org,DIRECT", with: "token=sample-secret,DIRECT")
+    let before = try SourceYAML.document(old, id: id, version: UUID())
+    var after = try SourceYAML.document(new, id: id, version: UUID())
+    let change = try SubscriptionDiff.compare(before, after, oldRoot: SourceYAML.parse(old), newRoot: SourceYAML.parse(new))
+    let group = try #require(change.sections.first { $0.kind == .groups }?.items.first)
+    let members = try #require(group.memberships?.first)
+    #expect(members.total == 4)
+    #expect(members.edits.filter { $0.action == .removed }.compactMap(\.before) == [3, 4])
+    #expect(members.edits.first { $0.action == .moved }?.before == 2)
+    #expect(members.edits.first { $0.action == .added }?.after == 3)
+    let rule = try #require(change.sections.first { $0.kind == .rules }?.items.first { $0.actions.contains(.modified) })
+    #expect(rule.context?.first?.before == "DOMAIN,example.org,DIRECT")
+    #expect(rule.context?.last?.after == "MATCH,DIRECT")
+    let bytes = try JSONEncoder().encode(change)
+    #expect(!String(decoding: bytes, as: UTF8.self).contains("sample-secret"))
+    #expect(try JSONDecoder().decode(SubscriptionChange.self, from: bytes) == change)
+    var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(group)) as? [String: Any])
+    legacy.removeValue(forKey: "memberships")
+    let decoded = try JSONDecoder().decode(SubscriptionChange.Item.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(decoded.memberships == nil && decoded.fields == group.fields)
+    after.isOriginalSnapshot = true
+    let resources = try await SubscriptionResources(after)
+    #expect(resources.current(rule, kind: .rules, version: before.version) == nil)
+    #expect(resources.current(rule, kind: .rules, version: after.version)?.index == 1)
+    #expect(resources.current(group, kind: .groups, version: nil)?.index == 0)
+    let token = try #require(members.edits.first { $0.action == .added }?.token)
+    #expect(resources.resource(token: token) == SubscriptionResources.Key(.groups, 1))
+}
+
+@Test func subscriptionHistoryDistinguishesMethodsAndOutcomes() {
+    let automatic = Subscription.Update(.now, automatic: true, result: .unchanged)
+    let manual = Subscription.Update(.now, automatic: false, result: .timeout)
+    #expect(automatic.method(isLocal: false) == .automatic && automatic.outcome == .unchanged)
+    #expect(manual.method(isLocal: false) == .manual && manual.outcome == .timeout)
+    #expect(manual.method(isLocal: true) == .file)
+    var replaced = Subscription.Update(.now, automatic: false, result: .downloaded(1))
+    replaced.replacedAddress = true
+    #expect(replaced.method(isLocal: false) == .replacement)
+    var restored = Subscription.Update(.now, automatic: false, result: .downloaded(1))
+    restored.restored = true
+    #expect(restored.method(isLocal: true) == .restoration && restored.method(isLocal: false) == .restoration)
+    #expect(Subscription.Update(.now, automatic: false, result: .failed(.network)).outcome == .failed)
+}
+
+@Test @MainActor func subscriptionBatchTracksOnlyThisRoundAndRetries() async throws {
+    let first = Subscription(name: "示例订阅 A", host: "a.example.org")
+    let second = Subscription(name: "示例订阅 B", host: "b.example.org")
+    let third = Subscription(name: "示例订阅 C", host: "c.example.org")
+    let file = Subscription(localFile: URL(fileURLWithPath: "/example.yaml"))
+    let store = SubscriptionStore(items: [first, second, third, file]) { item in
+        if item.id == first.id { return .downloaded(42) }
+        if item.id == second.id { return .unchanged }
+        return item.history.isEmpty ? .timeout : .downloaded(10)
+    }
+    store.select(file.id)
+    store.refreshAll()
+    store.refreshAll()
+    #expect(store.busy == [first.id, second.id, third.id])
+    #expect(store.updateBatch?.complete == false)
+    try await settle(store)
+    let batch = try #require(store.updateBatch)
+    #expect(batch.complete && batch.updated == 1 && batch.unchanged == 1)
+    #expect(batch.failures == [third.id] && batch.results[third.id] == .timeout)
+    #expect(store.selected == file)
+    #expect(store.items[0].history.count == 1 && store.items[2].lastSuccessfulUpdate == nil)
+    store.refresh(third.id, automatic: true)
+    try await settle(store)
+    #expect(store.updateBatch?.failures == [third.id])
+    store.refresh(third.id)
+    #expect(store.updateBatch?.complete == false)
+    try await settle(store)
+    #expect(store.updateBatch?.updated == 2 && store.updateBatch?.failures == [])
+    #expect(store.items[2].lastSuccessfulUpdate != nil)
+    store.refreshAll()
+    store.remove(first.id)
+    try await settle(store)
+    #expect(store.updateBatch?.ids == [second.id, third.id] && store.updateBatch?.complete == true)
+    store.dismissUpdateBatch()
+    #expect(store.updateBatch == nil && store.selected == file)
+}
+
+@Test func subscriptionSuccessSurvivesRetentionAndRestore() throws {
+    let success = Subscription.Update(.now.addingTimeInterval(-500), automatic: false, result: .unchanged)
+    var restore = Subscription.Update(.now.addingTimeInterval(-300), automatic: false, result: .downloaded(5))
+    restore.restored = true
+    var earlier = Subscription.Update(.now.addingTimeInterval(-900), automatic: true, result: .downloaded(8))
+    earlier.change = SubscriptionChange(sections: [], otherChanged: true)
+    var source = Subscription(name: "示例订阅 A", host: "example.org", history: [restore, success, earlier])
+    #expect(source.lastSuccessfulUpdate == success.date)
+    source.history.insert(contentsOf: (0..<101).map { _ in .init(.now, automatic: true, result: .timeout) }, at: 0)
+    source.limitHistory()
+    let saved = try JSONDecoder().decode(Subscription.self, from: JSONEncoder().encode(source))
+    #expect(saved.history.count == 101 && saved.lastSuccessfulUpdate == success.date)
+}
+
+@Test @MainActor func subscriptionBatchKeepsLastGoodCopyAndIdentifiesExternalProviders() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let yaml = """
+    proxy-providers:
+      Pool: {type: inline, payload: [{name: A, type: http, server: example.org, port: 80}]}
+    rule-providers:
+      Set: {type: http, behavior: domain, url: 'https://example.org/set', interval: 300}
+    """
+    let secrets = TestSecrets()
+    func repository(_ content: String) -> SubscriptionFiles {
+        SubscriptionFiles(data: root, subscriptions: root, secrets: secrets) { _ in
+            SubscriptionPayload(data: Data(content.utf8), userInfo: nil)
+        }
+    }
+    let original = SubscriptionStore(repository: repository(yaml))
+    let address = try #require(subscriptionURL("https://example.org/sub"))
+    #expect(original.add(Subscription(name: "示例订阅 A", host: "example.org"), url: address))
+    try await settle(original)
+    let item = try #require(original.selected)
+    let catalog = try await original.catalog(for: item)
+    #expect(catalog.summary.externalProviders == [.ruleProviders])
+    let store = SubscriptionStore(repository: repository("<html>invalid</html>"))
+    store.refreshAll()
+    try await settle(store)
+    #expect(store.updateBatch?.results[item.id] == .failed(.invalid))
+    #expect(store.selected?.cacheID == item.cacheID && store.selected?.lastSuccessfulUpdate == item.lastSuccessfulUpdate)
+}
+
+@Test @MainActor func subscriptionBatchCountsCacheWriteFailure() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let item = Subscription(name: "示例订阅 A", host: "example.org")
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { _ in
+        SubscriptionPayload(data: Data("proxies: [{name: A, type: http, server: example.org, port: 80}]".utf8))
+    }
+    try files.save([item])
+    try files.register(item.id, url: #require(subscriptionURL("https://example.org/sub")))
+    // A file in place of the cache directory makes only the final cache write fail.
+    try Data().write(to: root.appending(path: item.id.uuidString))
+    let store = SubscriptionStore(repository: files)
+    store.refreshAll()
+    try await settle(store)
+    #expect(store.updateBatch?.updated == 0 && store.updateBatch?.results[item.id] == .failed(.storage))
+    #expect(store.selected?.history.first?.result == .failed(.storage))
+    #expect(store.selected?.lastSuccessfulUpdate == nil && store.selected?.cacheID == nil)
 }

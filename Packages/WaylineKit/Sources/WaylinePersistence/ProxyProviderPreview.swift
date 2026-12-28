@@ -9,6 +9,12 @@ private final class PreviewSecrets: SubscriptionSecrets {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private let entries = Mutex([UUID:Data]())
     func insert(_ data: Data, id: UUID) { entries.withLock { $0[id] = data } }
+    func replace(_ data: Data, id: UUID) throws {
+        try entries.withLock { entries in
+            guard entries[id] != nil else { throw Subscription.Failure.credentials }
+            entries[id] = data
+        }
+    }
     func read(_ id: UUID) throws -> Data {
         guard let data = entries.withLock({ $0[id] }) else { throw Subscription.Failure.credentials }
         return data

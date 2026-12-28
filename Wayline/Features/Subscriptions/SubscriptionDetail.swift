@@ -1,11 +1,22 @@
 import SwiftUI
 import WaylineApplication
 import WaylineDomain
+import WaylinePersistence
+import UniformTypeIdentifiers
 
 struct SubscriptionDetail: View {
     @Environment(\.wayline) private var theme
     @Environment(OverviewModel.self) private var overviewModel
     @ViewState private var editingDefaults = false
+    @ViewState private var membership: LegacyResource?
+    @ViewState private var conflict: LegacyResource?
+    @ViewState private var removing: Removal?
+    private struct Removal: Identifiable {
+        let id = UUID()
+        let document: SourceDocument
+        let group: String?
+        let removed: LegacyResource?
+    }
     let item: Subscription
     let store: SubscriptionStore
     let back: () -> Void
@@ -30,41 +41,27 @@ struct SubscriptionDetail: View {
     }
 
     var body: some View {
-        GeometryReader { viewport in
-            VStack(spacing: theme.metrics.cardGap) {
-                if tab != .overview {
-                    SourceNavigation(tab: $tab, document: document, compact: viewport.size.width < 810)
-                }
-                if let document, document.version == item.cacheID {
-                    if let error { WaylineNotice(error, kind: .error).dismissible { self.error = nil } }
-                    if tab == .overview {
-                        WaylineScrollView(parentInset: theme.metrics.large) {
-                            VStack(spacing: theme.metrics.cardGap) {
-                                warnings(document)
-                                configuration(document, compact: viewport.size.width < 770)
-                            }
-                        }
-                    } else {
-                        if document.mergeBlocked || document.damagedOverrides || !document.enabled || item.targetKindChanged == true {
-                            WaylineScrollView(parentInset: theme.metrics.large) { warnings(document) }
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxHeight: viewport.size.height * 0.32)
-                        }
-                        if let kind = tab.kind {
-                            ResourceList(document: document, kind: kind, open: open, apply: apply,
-                                         tab: $tab, collapsed: $collapsedRules)
-                                .id(kind)
-                        } else {
-                            RawSourceView(document: document) { open(.raw) }
-                        }
-                    }
-                } else {
+        Group {
+            if let document, document.version == item.cacheID {
+                if tab == .overview { overview(document) }
+                else { browser(document) }
+            } else {
+                FrostDialog(size: .large, title: item.legacyTitle, subtitle: label, symbol: "slider.horizontal.3",
+                            cancelTitle: nil, cancel: back, primary: String(localized: "完成"), submit: back) {
                     unavailable
                 }
             }
-            .padding(theme.metrics.large)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .toolbar { toolbar(compact: viewport.size.width < 780) }
+        }
+        .sheet(item: $conflict, onDismiss: { store.endEditing(item.id) }) { resource in
+            if let document {
+                SubscriptionConflictDialog(store: store, document: document, resource: resource, label: label)
+            }
+        }
+        .sheet(item: $membership) { group in
+            if let document { MembershipEditor(model: overviewModel, document: document, group: group.row) }
+        }
+        .sheet(item: $removing) { request in
+            confirmation(request)
         }
         .sheet(isPresented: $editingDefaults) {
             if let document { MembershipEditor(model: overviewModel, document: document, group: nil) }
@@ -91,52 +88,112 @@ struct SubscriptionDetail: View {
         }
     }
 
-    @ToolbarContentBuilder private func toolbar(compact: Bool) -> some ToolbarContent {
-        ToolbarItem(id: "source.navigation", placement: .navigation) {
-            PageTitleLayout {
-                HStack(spacing: theme.metrics.medium) {
-                    Button(Destination.subscriptions.localizedTitle, systemImage: "chevron.left", action: back)
-                        .buttonStyle(.waylineGhost).controlSize(.regular)
-                        .keyboardShortcut("[", modifiers: .command)
-                    Divider().frame(height: 22)
-                    Text(label).font(theme.fonts.itemTitle).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: compact ? 130 : 260, alignment: .leading).help(label)
-                    if overviewModel.profile == item.id.uuidString {
-                        ActiveProfileBadge()
-                    }
-                }
-            }.padding(.leading, theme.metrics.small)
-        }.waylineIndependentToolbarItem()
-        ToolbarItem { Spacer() }
-        if let document, document.version == item.cacheID {
-            if let kind = tab.kind, document.enabled && !document.mergeFailed {
-                ToolbarItem {
-                    Button(String(localized: "添加\(kind.itemTitle)", table: "Subscriptions"), systemImage: "plus") {
-                        open(.record(kind, nil, copy: false))
-                    }.buttonStyle(.waylinePrimary).controlSize(.regular).disabled(busy)
-                }.waylineIndependentToolbarItem()
+    private func overview(_ doc: SourceDocument) -> some View {
+        let title = doc.local ? String(localized: "旧版本地配置管理", table: "Subscriptions") :
+            String(localized: "旧版配置管理", table: "Subscriptions")
+        let subtitle = doc.local && item.createdLocally == true ?
+            label + " · " + String(localized: "旧版创建", table: "Subscriptions") : label
+        return FrostDialog(size: .large, title: title, subtitle: subtitle,
+                           symbol: doc.local ? "doc.badge.gearshape" : "slider.horizontal.3",
+                           headerAccessory: AnyView(exportButton(doc)), leadingAction: AnyView(controls(doc)),
+                           error: error, cancelTitle: nil, cancel: back, primary: String(localized: "完成"), submit: back) {
+            warnings(doc)
+            if doc.local {
+                localContent(doc)
+            } else {
+                overrides(doc)
             }
-            ToolbarItem {
+        }
+    }
+
+    private func exportButton(_ doc: SourceDocument) -> some View {
+        Button(doc.local ? String(localized: "导出 YAML…", table: "Subscriptions") :
+                String(localized: "导出覆写…", table: "Subscriptions"), systemImage: "square.and.arrow.up") {
+            export(doc)
+        }.buttonStyle(.waylineSecondary).disabled(!doc.local && doc.overrideYAML.isEmpty)
+    }
+
+    @ViewBuilder private func controls(_ doc: SourceDocument) -> some View {
+        if doc.local {
+            Button(String(localized: "默认节点来源", table: "Subscriptions")) { editingDefaults = true }
+                .buttonStyle(.waylineGhost).disabled(busy)
+        } else if !doc.damagedOverrides {
+            HStack {
+                Button(String(localized: "查看覆写内容", table: "Subscriptions"), systemImage: "doc.text") { tab = .raw }
+                    .buttonStyle(.waylineGhost)
                 Menu {
-                    Button(String(localized: "配置信息", table: "Subscriptions")) { tab = .overview }
-                    if tab == .overview { Button("YAML") { tab = .raw } }
-                    if document.local {
-                        Button(String(localized: "默认节点来源（\(document.links.defaults.owners.count)）", table: "Subscriptions")) { editingDefaults = true }
+                    Toggle(String(localized: "启用配置覆写", table: "Subscriptions"),
+                           isOn: Binding(get: { doc.enabled }, set: { apply(.enable($0)) }))
+                    Button(String(localized: "清除全部覆写…", table: "Subscriptions"), role: .destructive) {
+                        clearSnapshot = doc
+                        clearing = true
                     }
-                    Button(String(localized: "复制为本地配置", table: "Subscriptions")) {
-                        Task { await store.createLocal(name: String(localized: "\(item.name) 副本"), copying: document) }
-                    }.disabled(busy || document.mergeBlocked || store.importing)
-                    if !document.local, !document.damagedOverrides {
-                        Divider()
-                        Toggle(String(localized: "启用配置覆写", table: "Subscriptions"), isOn: Binding(get: { document.enabled }, set: { apply(.enable($0)) }))
-                            .disabled(busy)
-                        Button(String(localized: "清除全部覆写…", table: "Subscriptions")) { clearSnapshot = document; clearing = true }
-                            .disabled(busy || document.addedCount + document.removedCount == 0 && document.links.groups.isEmpty)
-                    }
-                } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.button).buttonStyle(.waylineIcon).controlSize(.regular).menuIndicator(.hidden)
-                .accessibilityLabel("更多操作").help("更多操作")
-            }.waylineIndependentToolbarItem()
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(busy)
+                    .accessibilityLabel(String(localized: "更多操作"))
+            }
+        }
+    }
+
+    private func browser(_ doc: SourceDocument) -> some View {
+        VStack(spacing: theme.metrics.cardGap) {
+            HStack {
+                Button(String(localized: "返回", table: "Subscriptions"), systemImage: "chevron.left") { tab = .overview }
+                    .buttonStyle(.waylineGhost).keyboardShortcut("[", modifiers: .command)
+                Text(label).font(theme.fonts.contentTitle).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                exportButton(doc)
+                Button("完成", action: back).buttonStyle(.waylinePrimary)
+            }
+            if doc.local { SourceNavigation(tab: $tab, document: doc, compact: true) }
+            if let error { WaylineNotice(error, kind: .error).dismissible { self.error = nil } }
+            if let kind = tab.kind {
+                ResourceList(document: doc, kind: kind, open: open, apply: apply, tab: $tab, collapsed: $collapsedRules)
+                    .id(kind)
+            } else {
+                RawSourceView(document: doc) { open(.raw) }
+            }
+        }
+        .padding(theme.metrics.large)
+        .frame(width: 800, height: 570).dialogSurface()
+        .background {
+            Button(String(localized: "返回", table: "Subscriptions")) { tab = .overview }
+                .keyboardShortcut(.cancelAction).hidden()
+        }
+    }
+
+    private func confirmation(_ request: Removal) -> some View {
+        let restore = request.removed != nil
+        let title = restore ? String(localized: "撤销移除？", table: "Subscriptions") :
+            String(localized: "清除失效调整？", table: "Subscriptions")
+        let name = request.removed?.displayName ?? request.group ?? ""
+        return FrostDialog(size: .small, title: title, subtitle: request.document.hidesName(name) ? "••••" : name,
+                           symbol: restore ? "arrow.uturn.backward" : "trash", destructive: !restore,
+                           cancel: { removing = nil }, primary: restore ? String(localized: "恢复") :
+                            String(localized: "清除失效调整", table: "Subscriptions"), submit: {
+            removing = nil
+            if let entry = request.removed {
+                apply(.restore(entry.kind, [entry.row.id]), snapshot: request.document)
+            } else if let group = request.group {
+                var links = request.document.links
+                links.groups[group] = nil
+                apply(.links(links), snapshot: request.document)
+            }
+        }) {
+            Text(restore ? String(localized: "移除记录将被清除。原始资源仍存在时，将重新参与合并。", table: "Subscriptions") :
+                    String(localized: "只清除此策略组的成员调整，其他配置保持不变。", table: "Subscriptions"))
+        }
+    }
+
+    private func export(_ document: SourceDocument) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.yaml]
+        panel.nameFieldStringValue = document.local ? "configuration.yaml" : "overrides.yaml"
+        panel.message = String(localized: "导出的 YAML 可能包含凭据，不包含外部关联。", table: "Subscriptions")
+        panel.begin { result in
+            guard result == .OK, let url = panel.url else { return }
+            do { try SubscriptionFiles.exportYAML(document.local ? document.text : document.overrideYAML, to: url) }
+            catch { self.error = sourceMessage(error) }
         }
     }
 
@@ -149,7 +206,6 @@ struct SubscriptionDetail: View {
         } else if item.cacheID != nil || busy {
             WaylineLoadingState(String(localized: "正在读取配置…", table: "Subscriptions"), style: .local, delayed: true)
         } else {
-            information
             WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc",
                               detail: item.isLocal ? String(localized: "请从本地文件导入配置。", table: "Subscriptions") : String(localized: "本机没有配置副本，请重新下载。", table: "Subscriptions"), size: .standard)
         }
@@ -173,66 +229,76 @@ struct SubscriptionDetail: View {
                 Button(String(localized: "启用覆写", table: "Subscriptions")) { apply(.enable(true)) }.buttonStyle(.waylineGhost).controlSize(.small)
             }
         }
-        if !document.notices.isEmpty && (tab == .overview || document.mergeBlocked) {
-            if document.notices.count == 1 {
-                notice(document, 0)
-            } else {
-                DisclosureGroup((document.mergeBlocked ? String(localized: "合并已暂停", table: "Subscriptions") : String(localized: "配置提示", table: "Subscriptions")) + "（\(document.notices.count)）") {
-                    ForEach(document.notices.indices, id: \.self) { i in
-                        notice(document, i)
-                    }
-                }.disclosureGroupStyle(WaylineDisclosureStyle()).foregroundStyle(theme.colors.warning)
-            }
+        // The conflict banner below includes its own explanation and repair action.
+        let notices = document.notices.indices.filter { $0 != document.conflictNotice }
+        if notices.count > 1 {
+            DisclosureGroup(String(localized: "配置提示", table: "Subscriptions") + " (\(notices.count))") {
+                ForEach(notices, id: \.self) { i in notice(document, i) }
+            }.disclosureGroupStyle(WaylineDisclosureStyle()).foregroundStyle(theme.colors.warning)
+        } else if let index = notices.first {
+            notice(document, index)
         }
     }
 
-    @ViewBuilder private func configuration(_ document: SourceDocument, compact: Bool) -> some View {
-        ResourceOverview(document: document, compact: compact, tab: $tab)
-        information
-        if document.addedCount + document.removedCount > 0 {
-            Text(document.enabled ? String(localized: "附加 \(document.addedCount) 项 · 移除 \(document.removedCount) 项", table: "Subscriptions") : String(localized: "覆写已关闭", table: "Subscriptions"))
-                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.accent)
-        }
-        Text(overviewModel.runtimeNotice).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-        if document.local {
-            Button(String(localized: "默认节点来源（\(document.links.defaults.owners.count)）", table: "Subscriptions")) { editingDefaults = true }
-                .buttonStyle(.waylineGhost).controlSize(.small)
-        }
-        if !document.links.dependencies.subtracting([item.id]).isEmpty {
-            Text(String(localized: "使用其他配置 · ", table: "Subscriptions") + document.links.dependencies.subtracting([item.id]).map { overviewModel.label($0.uuidString) }.sorted().joined(separator: "、"))
-                .font(theme.fonts.compactBody).lineLimit(2)
-        }
-        let known = document[.groups] + (document.removed[.groups] ?? []) + (document.conflicts[.groups] ?? [])
-        let missing = Set(document.links.groups.keys).subtracting(known.map { $0.key(.groups) })
-        if overviewModel.current?.id == item.id && overviewModel.mode == .rule {
-            if let problem = overviewModel.compositionIssue {
-                HStack {
-                    WaylineNotice(problem.message, kind: .error)
-                    if problem == .fallback {
-                        if document.enabled {
-                            Button(String(localized: "设置默认出口…", table: "Subscriptions")) {
-                                open(.record(.rules, nil, copy: false), addingFallback: true)
-                            }.buttonStyle(.waylineGhost).controlSize(.small).disabled(busy)
-                        }
-                    }
+    private func localContent(_ doc: SourceDocument) -> some View {
+        Group {
+            WaylineNotice(String(localized: "仍按原方式使用，不会自动迁移或改写配置。", table: "Subscriptions"),
+                          kind: .info, title: String(localized: "保留原有配置与关联", table: "Subscriptions"))
+            ResourceOverview(document: doc, tab: $tab)
+            LegacyAssociations(document: doc) { value in
+                if let group = value.missingGroup {
+                    removing = Removal(document: doc, group: group, removed: nil)
+                } else if let owner = value.owner {
+                    if owner.kind == .groups { membership = owner }
+                    else { open(.record(owner.kind, owner.row, copy: false)) }
+                } else { editingDefaults = true }
+            }.disabled(busy)
+            if let issue = overviewModel.referenceIssues[item.id] { WaylineNotice(issue, kind: .error) }
+            if overviewModel.current?.id == item.id && overviewModel.mode == .rule {
+                if let problem = overviewModel.compositionIssue { WaylineNotice(problem.message, kind: .error) }
+                else if let result = overviewModel.effective, !result.pending.isEmpty {
+                    WaylineNotice(String(localized: "已保留引用的集合或筛选条件，实际内容待内核核验。", table: "Subscriptions"))
                 }
-            } else if let result = overviewModel.effective, !result.pending.isEmpty {
-                WaylineNotice(String(localized: "已保留引用的集合或筛选条件，实际内容待内核核验。", table: "Subscriptions"))
+            }
+            Label(String(localized: "本地 YAML 不包含外部关联，导出不会改写现有配置。", table: "Subscriptions"), systemImage: "info.circle")
+                .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+        }
+    }
+
+    @ViewBuilder private func overrides(_ doc: SourceDocument) -> some View {
+        if !doc.damagedOverrides && doc.enabled && !doc.mergeFailed {
+            let conflicts = ResourceKind.displayOrder.flatMap { kind in
+                (doc.conflicts[kind] ?? []).map { LegacyResource(kind, $0) }
+            }
+            if let first = conflicts.first {
+                WaylineNotice(String(localized: "\(conflicts.count) 项附加资源与订阅重名，原有覆写已保留。", table: "Subscriptions"),
+                              title: String(localized: "合并已暂停", table: "Subscriptions")) {
+                    Button(String(localized: "处理冲突…", table: "Subscriptions")) { resolve(first, in: doc) }
+                        .buttonStyle(.waylineGhost).disabled(busy)
+                }
+            }
+            legacyRows(doc, removed: false)
+            legacyRows(doc, removed: true)
+            let names = Set((doc[.groups] + (doc.removed[.groups] ?? []) + (doc.conflicts[.groups] ?? [])).map {
+                Data($0.key(.groups).utf8)
+            })
+            ForEach(doc.links.groups.keys.sorted().filter { !names.contains(Data($0.utf8)) }, id: \.self) { name in
+                WaylineNotice(String(localized: "策略组已移除", table: "Subscriptions"),
+                              title: doc.hidesName(name) ? "••••" : name) {
+                    Button(String(localized: "清除失效调整", table: "Subscriptions")) {
+                        removing = Removal(document: doc, group: name, removed: nil)
+                    }.buttonStyle(.waylineGhost).disabled(busy)
+                }
             }
         }
-        if let issue = overviewModel.referenceIssues[item.id] {
-            WaylineNotice(issue, kind: .error)
-        }
-        if !missing.isEmpty && document.enabled && !document.damagedOverrides {
-            HStack {
-                Text("\(missing.count) 个策略组已不在配置中，其成员调整仍保留。", tableName: "Subscriptions")
-                Button(String(localized: "清除失效调整", table: "Subscriptions")) {
-                    var links = document.links
-                    for name in missing { links.groups[name] = nil }
-                    apply(.links(links))
-                }.buttonStyle(.waylineGhost).controlSize(.small).disabled(busy)
-            }
-        }
+        Label(String(localized: "这里管理已有覆写，策略组成员请在代理页调整。", table: "Subscriptions"), systemImage: "info.circle")
+            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+    }
+
+    private func resolve(_ entry: LegacyResource, in doc: SourceDocument) {
+        guard store.beginEditing(doc) else { error = SourceIssue.stale.message; return }
+        error = nil
+        conflict = entry
     }
 
     private func load() async {
@@ -249,9 +315,11 @@ struct SubscriptionDetail: View {
         }
     }
 
-    private func apply(_ change: SourceChange) {
+    private func apply(_ change: SourceChange) { apply(change, snapshot: document) }
+
+    private func apply(_ change: SourceChange, snapshot: SourceDocument?) {
         error = nil
-        guard let document, store.beginEditing(document) else { error = SourceIssue.stale.message; return }
+        guard let document = snapshot, store.beginEditing(document) else { error = SourceIssue.stale.message; return }
         Task {
             defer { store.endEditing(item.id) }
             do { try await store.save(change, document: document) }
@@ -281,44 +349,67 @@ struct SubscriptionDetail: View {
         }
     }
 
-    private func open(_ action: SourceAction) { open(action, addingFallback: false) }
-
-    private func open(_ action: SourceAction, addingFallback: Bool) {
-        guard let document, store.beginEditing(document) else {
-            error = SourceIssue.stale.message
-            return
-        }
-        editor = SourceEditorRequest(document: document, action: action, addingFallback: addingFallback)
-    }
-
-    private var separator: some View {
-        Rectangle().fill(theme.materials.controlBorder).frame(height: 1)
-    }
-
-    private var information: some View {
-        WaylineSettingsSection(String(localized: "配置信息", table: "Subscriptions"), icon: WaylineSectionIcon.document) {
-            infoRow(String(localized: "文件格式", table: "Subscriptions"), item.sizeKB == nil ? "—" : "YAML")
-            separator
-            infoRow(String(localized: "文件大小", table: "Subscriptions"), item.sizeKB.map { "\($0) KB" } ?? "—")
-            separator
-            if item.isLocal && item.localFilename == nil {
-                infoRow(String(localized: "保存位置", table: "Subscriptions"), String(localized: "本机明文文件", table: "Subscriptions"))
-            } else if let filename = item.localFilename {
-                infoRow(String(localized: "导入文件", table: "Subscriptions"), filename)
-                Text("已保存独立副本。原文件有变化时，请从文件替换。", tableName: "Subscriptions")
-                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                    .padding(.top, theme.metrics.small)
-            } else {
-                infoRow(String(localized: "到期时间"), item.expiresAt?.formatted(date: .abbreviated, time: .omitted) ?? item.expiry ?? String(localized: "未提供"))
+    @ViewBuilder private func legacyRows(_ doc: SourceDocument, removed: Bool) -> some View {
+        let count = removed ? doc.removedCount : doc.addedCount
+        if count > 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(removed ? String(localized: "移除记录", table: "Subscriptions") :
+                            String(localized: "附加资源", table: "Subscriptions")).font(theme.fonts.section)
+                    WaylineCountBadge(count, size: .compact)
+                }
+                DialogSection {
+                    ForEach(ResourceKind.displayOrder) { kind in
+                        let rows = removed ? doc.removed[kind] ?? [] : (doc.conflicts[kind] ?? []) + doc[kind].filter { $0.origin.custom }
+                        ForEach(rows) { row in
+                            let entry = LegacyResource(kind, row)
+                            HStack(spacing: 8) {
+                                Image(systemName: kind.symbol).foregroundStyle(kind.tint).frame(width: 20)
+                                Text(entry.displayName).font(theme.fonts.label).lineLimit(2).truncationMode(.middle)
+                                    .frame(maxWidth: .infinity, alignment: .leading).help(entry.displayName)
+                                if removed {
+                                    Text(kind.itemTitle).foregroundStyle(theme.colors.muted)
+                                    Button(String(localized: "撤销移除…", table: "Subscriptions")) {
+                                        removing = Removal(document: doc, group: nil, removed: entry)
+                                    }.frame(width: 164, alignment: .trailing)
+                                } else {
+                                    if row.conflict {
+                                        Label(String(localized: "名称冲突", table: "Subscriptions"),
+                                              systemImage: "exclamationmark.triangle.fill").foregroundStyle(theme.colors.warning)
+                                    } else {
+                                        Text("已保留", tableName: "Subscriptions").foregroundStyle(theme.colors.muted)
+                                    }
+                                    HStack {
+                                        Button(row.conflict ? String(localized: "查看冲突 ›", table: "Subscriptions") :
+                                                String(localized: "查看详情")) {
+                                            if row.conflict { resolve(entry, in: doc) }
+                                            else { open(.record(kind, row, copy: false)) }
+                                        }
+                                        Menu {
+                                            if !row.conflict {
+                                                Button(String(localized: "查看与编辑", table: "Subscriptions")) {
+                                                    open(.record(kind, row, copy: false))
+                                                }
+                                            }
+                                            Button("删除", role: .destructive) { open(.delete(kind, [row.id])) }
+                                        } label: { Image(systemName: "ellipsis.circle") }
+                                            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                                            .accessibilityLabel(String(localized: "更多操作"))
+                                    }.frame(width: 164, alignment: .trailing)
+                                }
+                            }.buttonStyle(.waylineGhost).controlSize(.small).disabled(busy)
+                        }
+                    }
+                }
             }
         }
     }
 
-    private func infoRow(_ title: String, _ value: String) -> some View {
-        WaylineSettingsRow(title: title, width: .flexible) {
-            Spacer(minLength: 0)
-            Text(value).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(value)
+    private func open(_ action: SourceAction) {
+        guard let document, store.beginEditing(document) else {
+            error = SourceIssue.stale.message
+            return
         }
+        editor = SourceEditorRequest(document: document, action: action)
     }
-
 }

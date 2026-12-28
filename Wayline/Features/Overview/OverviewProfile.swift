@@ -9,6 +9,8 @@ struct OverviewProfile: View {
     let store: SubscriptionStore
     let open: () -> Void
     @ViewState private var adding = false
+    @ViewState private var importAfterAdding = false
+    @ViewState private var importRequest: SubscriptionImportRequest?
     @ViewState private var importing = false
     @ViewState private var showingAll = false
     @ViewState private var detail: UUID?
@@ -44,7 +46,7 @@ struct OverviewProfile: View {
                         .buttonStyle(.waylineGhost)
                         .popover(isPresented: $showingAll) { allProfiles }
                 } else {
-                    Button(String(localized: "配置来源 ›", table: "Overview"), action: open)
+                    Button(String(localized: "订阅 ›", table: "Overview"), action: open)
                         .buttonStyle(.waylineGhost)
                 }
             }
@@ -64,6 +66,9 @@ struct OverviewProfile: View {
                 }
             }
         }.lineLimit(1)
+        .sheet(item: $importRequest) { request in
+            SubscriptionImportDialog(store: store, urls: request.urls)
+        }
     }
 
     private var empty: some View {
@@ -79,10 +84,17 @@ struct OverviewProfile: View {
             }.controlSize(.small)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $adding) { SubscriptionForm(store: store) }
+        .sheet(isPresented: $adding, onDismiss: {
+            if importAfterAdding {
+                importAfterAdding = false
+                importing = true
+            }
+        }) {
+            SubscriptionForm(store: store) { importAfterAdding = true; adding = false }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.yaml], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): Task { await store.importFiles(urls) }
+            case .success(let urls): importRequest = SubscriptionImportRequest(urls: urls)
             case .failure: store.errorMessage = Subscription.Failure.fileRead.message
             }
         }
@@ -91,7 +103,7 @@ struct OverviewProfile: View {
     private var allProfiles: some View {
         VStack(spacing: 8) {
             WaylineCardHeader(String(localized: "订阅与配置", table: "Overview"), size: .compact) {
-                Button(String(localized: "配置来源 ›", table: "Overview")) {
+                Button(String(localized: "订阅 ›", table: "Overview")) {
                     showingAll = false
                     open()
                 }.buttonStyle(.waylineGhost)

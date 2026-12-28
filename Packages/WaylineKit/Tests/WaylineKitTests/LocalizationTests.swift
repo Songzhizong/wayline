@@ -62,7 +62,9 @@ import Testing
     #expect(value("connection.result.proxy", in: "Connections", "en") == "Proxied")
     #expect(value("navigation.proxies", in: "Navigation", "zh-Hans") == "代理")
     #expect(value("connection.result.proxy", in: "Connections", "zh-Hans") == "代理")
-    #expect(value("profiles.empty.title", in: "Subscriptions", "en") == "Add Your First Profile")
+    #expect(value("暂无订阅", in: "Subscriptions", "en") == "No Subscriptions")
+    #expect(value("navigation.profiles", in: "Navigation", "en") == "Subscriptions")
+    #expect(value("navigation.profiles", in: "Navigation", "zh-Hans") == "订阅")
 }
 
 @Test func dynamicLabelsPreferTheirFeatureAndFallBackToSharedStrings() throws {

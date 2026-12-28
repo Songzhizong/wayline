@@ -25,7 +25,12 @@ public struct NodeService: Sendable {
     }
 
     public func toggling(_ node: ProxyNode, in favorites: Set<String>) async throws -> Set<String> {
-        let updated = favorites.symmetricDifference([node.id])
+        try await toggling(node.id, in: favorites)
+    }
+
+    // A favorite can outlive its subscription node.
+    public func toggling(_ id: String, in favorites: Set<String>) async throws -> Set<String> {
+        let updated = favorites.symmetricDifference([id])
         try await repository.save(updated)
         return updated
     }

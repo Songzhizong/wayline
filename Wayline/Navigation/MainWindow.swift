@@ -147,7 +147,7 @@ struct MainWindow: View {
                 case .group:
                     if page != .proxies { Button("查看代理") { page = .proxies } }
                 default:
-                    Button("查看配置来源") {
+                    Button("查看订阅") {
                         if let id = model.current?.id { subscriptions.select(id) }
                         page = .subscriptions
                     }

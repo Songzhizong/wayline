@@ -136,26 +136,22 @@ final class PersonalModel {
                     if case .node(let source, let name) = $0.exit { return source == id && names.contains(name) }
                     return false
                 }) {
-                return String(localized: "个人代理或规则仍引用此节点，请先更换引用，再删除或改名。", table: "Proxies")
+                return String(localized: "个人代理、策略组或规则仍引用此节点，请先更换引用。", table: "Proxies")
             }
             return nil
         }
         sources.removalBlocker = { [weak self] id in
             guard let self else { return nil }
             guard !busy, document != nil, failure == nil else { return String(localized: "请先完成个人代理的读取或保存，再删除配置。", table: "Proxies") }
-            guard !value.rules.contains(where: {
-                if case .configurationGroup(let source, _) = $0.exit { return source == id }
-                if case .node(let source, _) = $0.exit { return source == id }
-                return false
-            }) else { return String(localized: "分流规则仍在引用此配置，请先更换出口或删除相关规则。", table: "Proxies") }
-            for case .node(let source, _) in value.chains.flatMap(\.hops) where source == id {
+            switch value.references(to: id, document: document).first?.kind {
+            case .rule, .ruleGroup:
+                return String(localized: "分流规则仍在引用此配置，请先更换出口或删除相关规则。", table: "Proxies")
+            case .chain:
                 return String(localized: "代理链仍在引用此配置，请先编辑或删除相关代理链。", table: "Proxies")
-            }
-            if value.groupNodes.contains(where: { $0.source == id }) || value.links.contains(where: { $0.source == id }) ||
-               value.groups.contains(where: { $0.memberSources?.contains(id) == true }) {
+            case .link, .group:
                 return String(localized: "我的代理仍在引用此配置，请先移除关联节点或更改个人策略组的动态来源。", table: "Proxies")
+            default: return nil
             }
-            return nil
         }
         reload(preview: preview)
     }

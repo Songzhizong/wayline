@@ -194,6 +194,36 @@ final class AppInstallation {
         UserDefaults.standard.set(enabled, forKey: "Wayline.networkAlerts")
     }
 
+    func allowSubscriptionReminders() async -> Bool {
+        guard !preview else { return true }
+        return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+    }
+
+    func sendReminder(_ item: Subscription, _ reminder: Subscription.Reminder) async -> Bool {
+        guard !preview, !removed else { return false }
+        let center = UNUserNotificationCenter.current()
+        let status = await center.notificationSettings().authorizationStatus
+        guard status == .authorized || status == .provisional else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = safeSourceName(item.name) ? item.name : String(localized: "订阅提醒", table: "Subscriptions")
+        content.sound = .default
+        let kind: String
+        switch reminder {
+        case .usage(let percent):
+            kind = "usage"
+            content.body = String(localized: "订阅流量已用至少 \(percent)%。", table: "Subscriptions")
+        case .expiry(let date, _):
+            kind = "expiry"
+            content.body = date <= .now ? String(localized: "订阅已到期。", table: "Subscriptions") :
+                String(localized: "订阅将于 \(date.formatted(date: .abbreviated, time: .shortened)) 到期。", table: "Subscriptions")
+        }
+        do {
+            let id = "subscription-" + item.id.uuidString + "-" + kind
+            try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            return true
+        } catch { return false }
+    }
+
     func notifyFailure() {
         guard notifications, !preview, !NSApp.isActive else { return }
         let content = UNMutableNotificationContent()

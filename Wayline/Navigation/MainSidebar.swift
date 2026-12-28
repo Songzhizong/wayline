@@ -10,7 +10,7 @@ enum Destination: String, CaseIterable, Identifiable {
     var localizedTitle: String {
         switch self {
         case .proxies: String(localized: "navigation.proxies", defaultValue: "Proxies", table: "Navigation")
-        case .subscriptions: String(localized: "navigation.profiles", defaultValue: "Profiles", table: "Navigation")
+        case .subscriptions: String(localized: "navigation.profiles", defaultValue: "Subscriptions", table: "Navigation")
         default: NSLocalizedString(rawValue, comment: "")
         }
     }

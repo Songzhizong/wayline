@@ -49,13 +49,8 @@ struct SourceInspector: View {
                 Button(row.origin.custom ? String(localized: "查看与编辑", table: "Subscriptions") : String(localized: "查看详情")) {
                     open(.record(kind, row, copy: false))
                 }.disabled(row.yaml.isEmpty)
-                if editable && row.origin != .removed {
-                    if kind == .groups && !row.conflict && row.title == row.key(.groups) {
-                        Button(String(localized: "管理成员", table: "Subscriptions"), action: manage)
-                    }
-                    Button(String(localized: "复制为新\(kind.itemTitle)", table: "Subscriptions")) {
-                        open(.record(kind, row, copy: true))
-                    }
+                if editable && kind == .groups && row.origin != .removed && !row.conflict && row.title == row.key(.groups) {
+                    Button(String(localized: "管理成员", table: "Subscriptions"), action: manage)
                 }
             }
             .buttonStyle(.waylineSecondary).controlSize(.regular).frame(maxWidth: .infinity)

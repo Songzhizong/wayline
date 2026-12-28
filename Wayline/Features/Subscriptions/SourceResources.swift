@@ -61,19 +61,6 @@ extension SourceTab {
         case .overview: .document
         }
     }
-
-    func cardTitle(compact: Bool) -> String {
-        compact && self == .groups ? String(localized: "profiles.groups.short", defaultValue: "Groups", table: "Subscriptions") : localizedTitle
-    }
-
-    func cardCount(_ summary: ConfigurationCatalog.Summary?) -> String? {
-        switch self {
-        case .nodes: summary?.nodes.formatted()
-        case .groups: summary?.groups.formatted()
-        case .rules: summary?.rules.formatted()
-        default: nil
-        }
-    }
 }
 
 struct SourceNavigation: View {
@@ -109,35 +96,31 @@ struct SourceNavigation: View {
 struct ResourceOverview: View {
     @Environment(\.wayline) private var theme
     let document: SourceDocument
-    let compact: Bool
     @Binding var tab: SourceTab
 
     var body: some View {
-        WaylineCard {
-            VStack(alignment: .leading, spacing: theme.metrics.medium) {
-                WaylineCardHeader(String(localized: "配置资源", table: "Subscriptions"))
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: compact ? 3 : 5),
-                          spacing: theme.metrics.large) {
-                    ForEach(ResourceKind.allCases) { kind in
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("本地资源", tableName: "Subscriptions").font(theme.fonts.section)
+                Spacer()
+                Button(String(localized: "查看本地 YAML ›", table: "Subscriptions"),
+                       systemImage: "chevron.left.forwardslash.chevron.right") { tab = .raw }.buttonStyle(.waylineGhost)
+            }
+            DialogSection {
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(ResourceKind.displayOrder) { kind in
+                        if kind != .nodes { Divider() }
                         Button { tab = kind.tab } label: {
-                            HStack(spacing: compact ? 6 : 12) {
-                                Image(systemName: kind.symbol)
-                                    .font(.system(size: compact ? 21 : 27, weight: .medium))
-                                    .foregroundStyle(kind.tab.sectionIcon.color)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(document[kind].count.formatted()).font(theme.fonts.metric)
-                                        .lineLimit(1).minimumScaleFactor(0.65)
-                                    Text(kind.tab.localizedTitle).foregroundStyle(theme.colors.muted)
+                            VStack(spacing: 4) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: kind.symbol).foregroundStyle(kind.tint)
+                                    Text(kind.itemTitle).font(theme.fonts.compactBody)
                                 }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(theme.fonts.caption.bold())
-                                    .foregroundStyle(theme.colors.muted)
-                            }
-                            .padding(.horizontal, 4)
-                            .contentShape(Rectangle())
+                                Text(document[kind].count.formatted()).font(theme.fonts.section).monospacedDigit()
+                            }.frame(maxWidth: .infinity).contentShape(Rectangle())
                         }.buttonStyle(.plain).help(String(localized: "查看\(kind.tab.localizedTitle)"))
                     }
-                }
+                }.fixedSize(horizontal: false, vertical: true)
                 Divider()
                 HStack {
                     let pools = document[.proxyProviders]
@@ -295,7 +278,7 @@ struct ResourceList: View {
     private var controls: some View {
         VStack(spacing: theme.metrics.small) {
             WaylineFilterBar {
-                listPicker
+                if editable { listPicker }
                 WaylineSearchField(title: String(localized: "搜索\(name)", table: "Subscriptions"), query: $query).waylineFilterSearch()
                 if editable && !document.local {
                     WaylinePicker(title: String(localized: "资源范围", table: "Subscriptions"), selection: $scope, choices: options.map {
@@ -496,7 +479,6 @@ struct ResourceList: View {
         if row.origin == .removed {
             Button("恢复") { apply(.restore(kind, [row.id])) }
         } else if editable {
-            Button(String(localized: "复制为新\(kind.itemTitle)", table: "Subscriptions")) { open(.record(kind, row, copy: true)) }
             if rules && row.origin.custom {
                 Button("上移") { apply(.moveRule(row.id, row.id - 1)) }.disabled(!canMove(row, to: row.id - 1))
                 Button("下移") { apply(.moveRule(row.id, row.id + 1)) }.disabled(!canMove(row, to: row.id + 1))
@@ -625,7 +607,13 @@ struct RawSourceView: View {
     @Environment(\.wayline) private var theme
     let document: SourceDocument
     let edit: () -> Void
-    @ViewState private var mode = 0
+    @ViewState private var mode: Int
+
+    init(document: SourceDocument, edit: @escaping () -> Void) {
+        self.document = document
+        self.edit = edit
+        _mode = State(initialValue: document.local ? 0 : 1)
+    }
 
     private var yaml: String {
         switch mode {

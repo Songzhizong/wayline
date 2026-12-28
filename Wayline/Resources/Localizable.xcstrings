@@ -5087,7 +5087,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update the record"
+            "value" : "Update History"
           }
         },
         "zh-Hans" : {
@@ -5478,7 +5478,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not Checked"
+            "value" : "Untested"
           }
         },
         "zh-Hans" : {
@@ -5614,7 +5614,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This locality"
+            "value" : "Local"
           }
         },
         "zh-Hans" : {
@@ -6067,19 +6067,19 @@
         }
       }
     },
-    "查看配置来源" : {
+    "查看订阅" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "View Profiles"
+            "value" : "View Subscriptions"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看配置来源"
+            "value" : "查看订阅"
           }
         }
       }

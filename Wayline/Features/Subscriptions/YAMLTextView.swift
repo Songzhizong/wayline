@@ -8,6 +8,7 @@ struct YAMLTextView: View {
     let editable: Bool
     var plain = false
     var jump: LineJump?
+    var highlightedMatch: NSRange?
 
     struct LineJump {
         let id = UUID()
@@ -15,7 +16,7 @@ struct YAMLTextView: View {
     }
 
     var body: some View {
-        YAMLPane(text: $text, editable: editable, plain: plain, jump: jump, focused: $focused)
+        YAMLPane(text: $text, editable: editable, plain: plain, jump: jump, highlightedMatch: highlightedMatch, focused: $focused)
             .clipShape(RoundedRectangle(cornerRadius: theme.metrics.fieldRadius))
             .modifier(WaylineFieldSurface(focused: focused))
     }
@@ -26,6 +27,7 @@ private struct YAMLPane: NSViewRepresentable {
     let editable: Bool
     let plain: Bool
     let jump: YAMLTextView.LineJump?
+    let highlightedMatch: NSRange?
     @Binding var focused: Bool
 
     func makeNSView(context: Context) -> NSStackView {
@@ -99,6 +101,17 @@ private struct YAMLPane: NSViewRepresentable {
             view.string = text
             (pane.arrangedSubviews.first as? LineNumbers)?.reset()
         }
+        if view.highlightedMatch != highlightedMatch {
+            if let old = view.highlightedMatch, NSMaxRange(old) <= view.string.utf16.count {
+                view.layoutManager?.removeTemporaryAttribute(.backgroundColor, forCharacterRange: old)
+            }
+            view.highlightedMatch = highlightedMatch
+            if let range = highlightedMatch, NSMaxRange(range) <= view.string.utf16.count {
+                view.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemOrange.withAlphaComponent(0.6),
+                                                           forCharacterRange: range)
+                view.scrollRangeToVisible(range)
+            }
+        }
         if let jump, view.lastJump != jump.id {
             view.lastJump = jump.id
             let source = view.string as NSString
@@ -120,6 +133,7 @@ private struct YAMLPane: NSViewRepresentable {
 private final class YAMLBuffer: NSTextView {
     var plain = false
     var lastJump: UUID?
+    var highlightedMatch: NSRange?
     var changed: ((String) -> Void)?
     var focusChanged: ((Bool) -> Void)?
 

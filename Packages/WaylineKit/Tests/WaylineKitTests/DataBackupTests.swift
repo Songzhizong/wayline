@@ -24,7 +24,8 @@ import Yams
     let path = old.appending(path: "local.yaml")
     try Data("rules: ['MATCH,DIRECT']".utf8).write(to: path)
     var local = Subscription(localFile: path)
-    let imported = try await repo.importFile(path, for: local)
+    let imported = try await repo.prepareImport(path, for: local)
+    try repo.registerLocal(local.id)
     let localVersion = UUID()
     try repo.writeCache(#require(imported.content), for: local.id, version: localVersion)
     local.cacheID = localVersion

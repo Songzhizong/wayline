@@ -15,12 +15,32 @@ extension Dictionary where Key == String {
 public struct ConfigurationCatalog: Identifiable, Sendable {
     /// Counts for the source library include every row, even those unavailable as routing targets.
     public struct Summary: Codable, Equatable, Sendable {
-        public let nodes, groups, rules, notices: Int
+        public let nodes, groups, rules, proxyProviders, ruleProviders, notices: Int
+        public let hasLegacyResources: Bool
+        public let externalProviders: Set<ResourceKind>
 
-        init(_ document: SourceDocument) {
-            nodes = document[.nodes].count
-            groups = document[.groups].count
-            rules = document[.rules].count
+        public subscript(_ kind: ResourceKind) -> Int {
+            switch kind {
+            case .nodes: nodes
+            case .groups: groups
+            case .rules: rules
+            case .proxyProviders: proxyProviders
+            case .ruleProviders: ruleProviders
+            }
+        }
+
+        package init(_ document: SourceDocument) {
+            func count(_ kind: ResourceKind) -> Int {
+                document.originalCounts[kind] ?? document[kind].count
+            }
+            externalProviders = document.externalProviders
+            nodes = count(.nodes)
+            groups = count(.groups)
+            rules = count(.rules)
+            proxyProviders = count(.proxyProviders)
+            ruleProviders = count(.ruleProviders)
+            hasLegacyResources = document.addedCount > 0 || document.removedCount > 0 ||
+                document.damagedOverrides || !document.enabled || (document.mergeFailed && document.overrideDigest != nil)
             notices = document.notices.count
         }
     }
@@ -52,6 +72,11 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
 
     // Only the owner can use nodes with a dialer. Keep the UI's cross-source list independent.
     let ownedNodes: [ProxyNode]
+    private let attachedNodeIDs: Set<String>
+    /// Only original, still addressable nodes can share the runtime's delay results.
+    public var subscriptionNodes: [ProxyNode] {
+        attachedNodeIDs.isEmpty ? ownedNodes : ownedNodes.filter { !attachedNodeIDs.contains($0.id) }
+    }
     let dependencies: [String: [String]]
     let providerOrder: [String]
     public let ruleSets: [String:String]
@@ -97,6 +122,9 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             guard row.title == row.key(.nodes), !doc.hidesName(row.title), !SourcePrivacy.sensitive(row.title) else { return nil }
             return ProxyNode(id: Self.identity(doc, row, .nodes), name: row.title, region: "", source: label, transport: row.type)
         }
+        attachedNodeIDs = doc.local ? [] : Set(doc[.nodes].compactMap {
+            $0.origin.custom ? Self.identity(doc, $0, .nodes) : nil
+        })
         providerOrder = doc[.proxyProviders].map { Self.identity(doc, $0, .proxyProviders) }
         var edges = [String: [String]]()
         for kind in [ResourceKind.nodes, .groups] {
@@ -453,6 +481,7 @@ extension ConfigurationCatalog {
         let savedLinks: ConfigurationLinks
         let enabled: Bool
         let nodes, ownedNodes: [ProxyNode]
+        let attachedNodeIDs: Set<String>
         let dependencies: [String: [String]]
         let providerOrder: [String]
         let ruleSets, providers: [String: String]
@@ -463,7 +492,7 @@ extension ConfigurationCatalog {
 
     package var index: Index {
         Index(overrideDigest: overrideDigest, summary: summary, savedLinks: savedLinks, enabled: links == savedLinks, nodes: nodes,
-              ownedNodes: ownedNodes, dependencies: dependencies, providerOrder: providerOrder,
+              ownedNodes: ownedNodes, attachedNodeIDs: attachedNodeIDs, dependencies: dependencies, providerOrder: providerOrder,
               ruleSets: ruleSets, providers: providers,
               groups: definitions.map { .init(id: $0.id, title: $0.title, type: $0.type, fields: $0.values) },
               eligible: eligible, blocked: blocked, local: local, primary: primary, defaultOutlet: defaultOutlet)
@@ -481,6 +510,7 @@ extension ConfigurationCatalog {
         nodes = index.nodes
         nodeIndex = NodeIndex(nodes)
         ownedNodes = index.ownedNodes
+        attachedNodeIDs = index.attachedNodeIDs
         dependencies = index.dependencies
         providerOrder = index.providerOrder
         ruleSets = index.ruleSets

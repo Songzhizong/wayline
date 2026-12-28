@@ -2476,23 +2476,6 @@
         }
       }
     },
-    "配置来源 ›" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage ›"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置来源 ›"
-          }
-        }
-      }
-    },
     "管理服务与自动检测" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3168,6 +3151,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 节点 · %lld 组 · %lld 规则"
+          }
+        }
+      }
+    },
+    "订阅 ›" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscriptions ›"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅 ›"
           }
         }
       }

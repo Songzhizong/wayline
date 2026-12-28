@@ -97,3 +97,38 @@ struct ProfileArtwork: View {
         .accessibilityHidden(true)
     }
 }
+
+struct SubscriptionBatchNotice: View {
+    let store: SubscriptionStore
+    let batch: SubscriptionStore.UpdateBatch
+    let locate: (UUID) -> Void
+
+    var body: some View {
+        let failures = batch.failures
+        let message = String(localized: "已更新 \(batch.updated) · 无变化 \(batch.unchanged) · 失败 \(failures.count)", table: "Subscriptions")
+        let title = batch.complete ? String(localized: "全部更新完成", table: "Subscriptions") :
+            String(localized: "正在更新订阅 \(batch.results.count)/\(batch.ids.count)", table: "Subscriptions")
+        let notice = WaylineNotice(message, kind: failures.isEmpty ? (batch.complete ? .success : .info) : .warning, title: title) {
+            if let first = failures.first {
+                HStack {
+                    if failures.count == 1 {
+                        Button(String(localized: "查看失败项", table: "Subscriptions")) { locate(first) }
+                    } else {
+                        Menu(String(localized: "查看失败项", table: "Subscriptions")) {
+                            ForEach(failures, id: \.self) { id in
+                                if let item = store.items.first(where: { $0.id == id }) {
+                                    Button(store.displayLabel(for: item) + " · " + (batch.results[id]?.problem ?? "")) { locate(id) }
+                                }
+                            }
+                        }.menuStyle(.button).menuIndicator(.visible)
+                    }
+                    Button(String(localized: "重试失败项", table: "Subscriptions")) {
+                        for id in failures { store.refresh(id) }
+                    }.disabled(!batch.complete || failures.contains { store.busy.contains($0) || store.editing == $0 })
+                }.buttonStyle(.waylineSecondary).controlSize(.small)
+            }
+        }
+        if batch.complete { notice.dismissible { store.dismissUpdateBatch() } }
+        else { notice }
+    }
+}

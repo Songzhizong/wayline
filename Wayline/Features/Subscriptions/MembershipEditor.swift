@@ -76,7 +76,7 @@ struct MembershipEditor: View {
         _snapshot = State(initialValue: document)
         _defaults = State(initialValue: document.links.defaults)
         if let group {
-            let saved = document.links.groups[group.title]
+            let saved = document.links.groups[group.key(.groups)]
             if let saved, saved.type == group.type {
                 _options = State(initialValue: saved)
             } else {
@@ -106,9 +106,9 @@ struct MembershipEditor: View {
         var links = document.links
         if let group {
             guard options.keepOriginal || !options.additions.isEmpty else { error = String(localized: "请至少指定一个成员。", table: "Subscriptions"); return }
-            links.groups[group.title] = options == MemberSettings(type: group.type) ? nil : options
+            links.groups[group.key(.groups)] = options == MemberSettings(type: group.type) ? nil : options
         } else { links.defaults = defaults }
-        if let group, !options.additions.isEmpty, document.proxyProviderNames.contains(group.title) {
+        if let group, !options.additions.isEmpty, document.proxyProviderNames.contains(group.key(.groups)) {
             error = String(localized: "这个组与代理集合同名，加入指定成员会造成冲突。", table: "Subscriptions")
             return
         }

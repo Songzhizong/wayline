@@ -27,7 +27,6 @@ struct SourceEditorRequest: Identifiable {
     let id = UUID()
     let document: SourceDocument
     let action: SourceAction
-    var addingFallback = false
 }
 
 struct SourceEditor: View {
@@ -61,7 +60,6 @@ struct SourceEditor: View {
     @ViewState private var originalValues = [String: String]()
 
     @ViewState private var trailing = false
-    @ViewState private var copying = false
     @ViewState private var automaticPort = false
     @ViewState private var ruleDraft = RuleDraft()
     @Environment(OverviewModel.self) private var model
@@ -82,7 +80,7 @@ struct SourceEditor: View {
     @ViewState private var confirmRename = false
 
     private var conflictUses: [String] {
-        guard case .record(let kind, let row?, false) = request.action, row.conflict, !copying else { return [] }
+        guard case .record(let kind, let row?, false) = request.action, row.conflict else { return [] }
         return request.document.usages(of: kind, indices: [row.id])
     }
     @ViewState private var drafts: [String: (text: String, fields: [String: String], baseline: [String: String])] = [:]
@@ -102,7 +100,7 @@ struct SourceEditor: View {
     }
 
     private var readOnly: Bool {
-        if case .record(_, let row?, false) = request.action { return !copying && !row.origin.custom }
+        if case .record(_, let row?, false) = request.action { return !row.origin.custom }
         return false
     }
 
@@ -116,7 +114,6 @@ struct SourceEditor: View {
         }
         switch request.action {
         case .record(let kind, _, _) where readOnly: return String(localized: "\(kind.tab.localizedTitle)详情", table: "Subscriptions")
-        case .record(let kind, _, _) where copying: return String(localized: "复制\(kind.tab.localizedTitle)", table: "Subscriptions")
         case .delete(let kind, let ids):
             let custom = ids.filter { $0 < 0 || request.document[kind][$0].origin.custom }.count
             let verb = custom == 0 ? String(localized: "移除") : custom == ids.count ? String(localized: "删除") : String(localized: "移除与删除", table: "Subscriptions")
@@ -162,7 +159,7 @@ struct SourceEditor: View {
     private var dirty: Bool {
         if readOnly { return false }
         if case .record(.rules, let row, _) = request.action {
-            return trailing != (request.addingFallback || row?.origin == .append) || ruleText != originalText
+            return trailing != (row?.origin == .append) || ruleText != originalText
         }
         if let serverPreferences, serverPreferences.wrappedValue != initialPreferences { return true }
         if let memberSources, memberSources.wrappedValue != initialSources { return true }
@@ -224,7 +221,7 @@ struct SourceEditor: View {
         switch request.action {
         case .raw: return String(localized: "编辑当前来源的完整 YAML 文件", table: "Subscriptions")
         case .record(let kind, let row, let copy):
-            if row == nil || copy || copying { return String(localized: "将新\(kind.tab.localizedTitle)添加到当前配置", table: "Subscriptions") }
+            if row == nil || copy { return String(localized: "将新\(kind.tab.localizedTitle)添加到当前配置", table: "Subscriptions") }
             return kind == .rules ? String(localized: "调整匹配条件和目标策略", table: "Subscriptions") : renameHint
         default: return ""
         }
@@ -237,7 +234,7 @@ struct SourceEditor: View {
         if personalSave != nil { return String(localized: "保存") }
         if readOnly { return String(localized: "完成") }
         if !blockers.isEmpty { return String(localized: "知道了") }
-        if case .record(let kind, let row, let copy) = request.action, row == nil || copy || copying {
+        if case .record(let kind, let row, let copy) = request.action, row == nil || copy {
             return String(localized: "添加\(kind.tab.localizedTitle)", table: "Subscriptions")
         }
         if case .delete(let kind, let ids) = request.action {
@@ -428,7 +425,7 @@ struct SourceEditor: View {
             if small {
                 Text(removalDescription)
             } else {
-                if case .record(.rules, _, _) = request.action, !readOnly, !request.document.local, !request.addingFallback {
+                if case .record(.rules, _, _) = request.action, !readOnly, !request.document.local {
                     WaylineFormField(title: String(localized: "添加位置", table: "Subscriptions"), inline: true) {
                         WaylineSegments(title: String(localized: "添加位置", table: "Subscriptions"), values: [false, true], selection: $trailing) { $0 ? String(localized: "后置规则") : String(localized: "前置规则") }
                     }
@@ -438,13 +435,6 @@ struct SourceEditor: View {
                 content
                 if needsTestingConsent {
                     Toggle(String(localized: "允许通过所选个人代理测速和自动转发流量", table: "Subscriptions"), isOn: $confirmedTesting).waylineCheckbox()
-                }
-                if readOnly, request.document.enabled, !request.document.mergeFailed, case .record(let kind, let row?, _) = request.action,
-                   row.origin != .removed {
-                    Button(String(localized: "复制为新\(kind.tab.localizedTitle)", table: "Subscriptions")) {
-                        copying = true
-                        configure()
-                    }.buttonStyle(.waylineGhost).controlSize(.small)
                 }
             }
         }
@@ -475,7 +465,7 @@ struct SourceEditor: View {
                 case .groups: values = ["type": "select"]
                 case .proxyProviders: values = ["type":"http"]
                 case .ruleProviders: values = RuleProviderSettings.defaults
-                case .rules: text = request.addingFallback ? "MATCH," : RuleDraft().text
+                case .rules: text = RuleDraft().text
                 }
             }
             if kind == .groups && request.document.local {
@@ -483,8 +473,8 @@ struct SourceEditor: View {
                 if row == nil { localOptions.followDefaults = !request.document.links.defaults.owners.isEmpty }
                 originalOptions = localOptions
             }
-            trailing = request.addingFallback || row?.origin == .append
-            if (copy || copying), let row, kind != .rules {
+            trailing = row?.origin == .append
+            if copy, let row, kind != .rules {
                 let taken = Set((kind.isProvider ? request.document[kind] + (request.document.conflicts[kind] ?? []) + (request.document.removed[kind] ?? []) :
                     request.document[.nodes] + request.document[.groups]).map { $0.key(kind) })
                 let original = row.title == "••••" ? kind.tab.localizedTitle : row.key(kind)
@@ -618,26 +608,25 @@ struct SourceEditor: View {
             }.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
         } else if case .record(let kind, let row, let isCopy) = request.action {
             if kind == .nodes {
-                let copy = copying || isCopy
                 if let row, !readOnly, row.type != values["type"] {
                     WaylineNotice(String(localized: "切换协议会替换原协议的专有参数，包括仅在 YAML 中填写的字段。切回原协议可恢复草稿。", table: "Subscriptions"))
                 }
-                NodeForm(document: request.document, index: copy ? nil : row?.id, readOnly: readOnly,
+                NodeForm(document: request.document, index: isCopy ? nil : row?.id, readOnly: readOnly,
                          values: $values, automaticPort: $automaticPort, options: $options, selectProtocol: selectProtocol, personal: personalSave != nil, serverPreferences: serverPreferences)
                     .id(values["type"])
             } else if kind == .groups {
                 if let issue = row?.groupIssue, readOnly { WaylineNotice(issue) }
-                GroupForm(document: request.document, index: copying || isCopy ? nil : row?.id, readOnly: readOnly,
+                GroupForm(document: request.document, index: isCopy ? nil : row?.id, readOnly: readOnly,
                           values: $values, draft: $groupDraft, localOptions: request.document.local ? $localOptions : nil)
                     .id(readOnly)
             } else if kind == .proxyProviders {
-                ProxyProviderForm(document: request.document, row: copying || isCopy ? nil : row,
+                ProxyProviderForm(document: request.document, row: isCopy ? nil : row,
                                   readOnly: readOnly, values: $values, draft: $proxyDraft,
                                   manage: { managingNodes = true })
                     .id(readOnly)
                     .onChange(of: values) { error = nil }
             } else {
-                RuleProviderForm(document: request.document, row: isCopy || copying ? nil : row,
+                RuleProviderForm(document: request.document, row: isCopy ? nil : row,
                                  readOnly: readOnly, values: $values, draft: $providerDraft, report: $providerReport)
                     .id(readOnly)
                     .onChange(of: values) { error = nil }
@@ -720,7 +709,7 @@ struct SourceEditor: View {
                 } else {
                     RuleForm(draft: $ruleDraft, choices: choices, document: request.document, selectLogic: selectLogic)
                 }
-                if parsed.type == "MATCH" && !request.document.local && !request.addingFallback {
+                if parsed.type == "MATCH" && !request.document.local {
                     WaylineNotice(trailing ? String(localized: "此规则优先于原始兜底规则，可能使其无法命中。", table: "Subscriptions") : String(localized: "此规则可能使后续原始规则和后置规则无法命中。", table: "Subscriptions"))
                 }
             }
@@ -735,7 +724,7 @@ struct SourceEditor: View {
         switch request.action {
         case .raw: change = .raw(text)
         case .record(let kind, let row, let copy):
-            let index = copy || copying ? nil : row?.id
+            let index = copy ? nil : row?.id
             if kind == .rules {
                 guard valid else { return }
                 if index != nil, let row, row.yaml == ruleText, (row.origin == .append) == trailing {
@@ -744,7 +733,7 @@ struct SourceEditor: View {
                 }
                 change = request.document.local ? .localRule(index, ruleText, bindings) : .rule(index, ruleText, append: trailing)
             } else if advanced { change = .fragment(kind, index, text) }
-            else if kind.isProvider && !changedYAML && !copy && !copying && text == originalText {
+            else if kind.isProvider && !changedYAML && !copy && text == originalText {
                 if changes.isEmpty && index != nil { dismiss(); return }
                 change = .fields(kind, index, changes)
             } else {

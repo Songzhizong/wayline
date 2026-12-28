@@ -105,6 +105,11 @@ public struct SubscriptionFiles: SubscriptionRepository {
         try withWriter {
             guard try load() == expected else { throw SourceIssue.stale }
             if let checking { try verify(checking, items: expected) }
+            for old in expected where old.editedSizeKB != nil {
+                if let new = items.first(where: { $0.id == old.id }) {
+                    try preserveEditedBaseline(old, replacingWith: new)
+                }
+            }
             try save(items)
         }
     }
@@ -126,10 +131,13 @@ public struct SubscriptionFiles: SubscriptionRepository {
         return url
     }
 
-    public func replaceAddress(_ url: URL, previous: URL, item: Subscription, replacing expected: [Subscription]) throws {
+    public func replaceAddress(_ url: URL, previous: URL, item: Subscription, replacing expected: [Subscription],
+                               checking: SourceRevision?) throws {
         try withWriter {
             guard try load() == expected, try address(item.id) == previous,
                   let index = expected.firstIndex(where: { $0.id == item.id && !$0.isLocal }) else { throw SourceIssue.stale }
+            if let checking { try verify(checking, items: expected) }
+            try preserveEditedBaseline(expected[index], replacingWith: item)
             var next = expected
             next[index] = item
             let old = try secrets.read(item.id)
@@ -162,6 +170,29 @@ public struct SubscriptionFiles: SubscriptionRepository {
         return cache(id, version, local: address.url == nil)
     }
 
+    private func checkURL(_ id: UUID) -> URL {
+        directory.appending(path: id.uuidString).appending(path: "last-check.json")
+    }
+
+    public func lastCheck(_ catalog: ConfigurationCatalog) async throws -> SubscriptionSnapshot? {
+        let data: Data
+        do { data = try Data(contentsOf: checkURL(catalog.id)) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+        let check = try JSONDecoder().decode(SubscriptionSnapshot.self, from: data)
+        guard check.matches(catalog), check.results.count == catalog.summary.nodes,
+              Set(catalog.subscriptionNodes.map(\.id)) == Set(check.results.keys) else { return nil }
+        return check
+    }
+
+    public func saveCheck(_ snapshot: SubscriptionSnapshot) async throws {
+        let bytes = try JSONEncoder().encode(snapshot)
+        try withWriter {
+            let revision = SourceRevision(id: snapshot.source, version: snapshot.version, overrideDigest: snapshot.overrideDigest)
+            try verify(revision, items: load())
+            try write(bytes, to: checkURL(snapshot.source))
+        }
+    }
+
     public func writeCache(_ data: Data, for id: UUID, version: UUID) throws {
         try write(data, to: cacheURL(id, version: version))
     }
@@ -184,7 +215,47 @@ public struct SubscriptionFiles: SubscriptionRepository {
         catch { return .init(.failed(.storage)) }
     }
 
-    public func importFile(_ url: URL, for item: Subscription) async throws -> SubscriptionDownload {
+    private func preserveEditedBaseline(_ item: Subscription, replacingWith next: Subscription) throws {
+        guard item.editedSizeKB != nil, let version = item.cacheID, next.cacheID != version else { return }
+        let backup = directory.appending(path: item.id.uuidString)
+            .appending(path: item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml")
+        if !FileManager.default.fileExists(atPath: backup.path) {
+            try write(Data(contentsOf: cache(item.id, version, local: item.isLocal)), to: backup)
+        }
+    }
+
+    public func candidate(_ action: SubscriptionReplacement, for item: Subscription) async throws -> SubscriptionDownload {
+        switch action {
+        case .file(let url):
+            guard item.isLocal, item.cacheID != nil else { throw SourceIssue.stale }
+            return try await prepareImport(url, for: item)
+        case .address(let url):
+            guard !item.isLocal, subscriptionURL(url.absoluteString) != nil else { throw SourceIssue.stale }
+            let payload: SubscriptionPayload
+            do { payload = try await download(url) }
+            catch let error as URLError {
+                if error.code == .timedOut { throw SourceIssue.invalid(String(localized: "连接超时")) }
+                throw Subscription.Failure.network
+            }
+            try Task.checkCancellation()
+            return try prepare(payload, for: item, secret: SourceAddress(url: url))
+        case .restore:
+            guard let previous = item.previousVersion, let current = item.cacheID,
+                  previous.id != current else { throw SourceIssue.stale }
+            let data = try Data(contentsOf: cache(item.id, previous.id, local: item.isLocal))
+            let target = try LocalContent.read(data, local: item.isLocal)
+            guard target.yaml.count <= SubscriptionPayload.byteLimit else { throw Subscription.Failure.tooLarge }
+            let secret = try JSONDecoder().decode(SourceAddress.self, from: secrets.read(item.id))
+            guard (secret.url == nil) == item.isLocal else { throw SourceIssue.stale }
+            return try prepare(SubscriptionPayload(data: target.yaml), for: item, secret: secret, restoring: target.links)
+        }
+    }
+
+    public func registerLocal(_ id: UUID) throws {
+        try secrets.insert(JSONEncoder().encode(SourceAddress(url: nil)), id: id)
+    }
+
+    public func prepareImport(_ url: URL, for item: Subscription) async throws -> SubscriptionDownload {
         guard item.isLocal, url.isFileURL, ["yaml", "yml"].contains(url.pathExtension.lowercased()) else {
             throw Subscription.Failure.fileRead
         }
@@ -209,11 +280,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
                   existing.url == nil else { throw Subscription.Failure.credentials }
             secret = existing
         }
-        let copy = try prepare(SubscriptionPayload(data: data), for: item, secret: secret)
-        if item.cacheID == nil {
-            try secrets.insert(JSONEncoder().encode(secret), id: item.id)
-        }
-        return copy
+        return try prepare(SubscriptionPayload(data: data), for: item, secret: secret)
     }
 
     public func createLocal(_ item: Subscription, copying document: SourceDocument?) async throws -> SubscriptionDownload {
@@ -255,7 +322,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
         // Bump the format when catalog semantics or validation rules change. Bind the
         // index to the exact source bytes, including missing vs empty overrides.
-        var context = Data("Wayline.catalog.v9/\(item.id)/\(version)/\(item.isLocal)/".utf8)
+        var context = Data("Wayline.catalog.v11/\(item.id)/\(version)/\(item.isLocal)/".utf8)
         context.append(contentsOf: SHA256.hash(data: source))
         context.append(contentsOf: SHA256.hash(data: Data(label.utf8)))
         if let changes { context.append(contentsOf: SHA256.hash(data: changes)) }
@@ -281,6 +348,25 @@ public struct SubscriptionFiles: SubscriptionRepository {
     public func discardEditingCache() {
         snapshot.raw.withLock { $0 = nil }
         snapshot.merged.withLock { $0 = nil }
+    }
+
+    public func originalDocument(_ item: Subscription) async throws -> SourceDocument {
+        guard let version = item.cacheID else { throw Subscription.Failure.storage }
+        let source = try Data(contentsOf: cache(item.id, version, local: item.isLocal))
+        let decoded = try LocalContent.read(source, local: item.isLocal)
+        guard let text = String(data: decoded.yaml, encoding: .utf8) else { throw Subscription.Failure.invalid }
+        // Re-index the source itself. Merged indices, exclusions and external bindings
+        // cannot reconstruct upstream order, duplicate rules or original references.
+        let raw = try SourceYAML.document(text, id: item.id, version: version)
+        var document = try SourceOverrides().merge(raw)
+        document.isOriginalSnapshot = true
+        document.local = item.isLocal
+        document.links.identities = decoded.links.identities
+        return document
+    }
+
+    public static func exportYAML(_ text: String, to file: URL) throws {
+        try PrivateFiles.write(Data(text.utf8), to: file, createParent: false)
     }
 
     public func document(_ item: Subscription) async throws -> SourceDocument {
@@ -397,6 +483,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
     @discardableResult
     public func saveOverrides(_ change: SourceChange, document: SourceDocument) async throws -> SourceDocument {
+        guard !document.isOriginalSnapshot else { throw SourceIssue.stale }
         let id = document.id
         if document.damagedOverrides {
             guard case .clear = change else { throw SourceIssue.stale }
@@ -410,6 +497,33 @@ public struct SubscriptionFiles: SubscriptionRepository {
             }
             return restored
         }
+        let (_, next, merged) = try prepareOverrides(change, document: document)
+        var candidate = merged
+        let bytes = try JSONEncoder().encode(next)
+        try withWriter {
+            try verify(SourceRevision(document), items: load())
+            try write(bytes, to: overridesURL(id))
+        }
+        candidate.overrideDigest = Data(SHA256.hash(data: bytes))
+        return candidate
+    }
+
+    public func previewRename(_ resource: LegacyResource, to name: String,
+                              document: SourceDocument) async throws -> [LegacyResource] {
+        let kind = resource.kind
+        guard !document.local, !document.isOriginalSnapshot, !document.damagedOverrides,
+              let row = document.conflicts[kind]?.first(where: { $0.id == resource.row.id }),
+              row.yaml.utf8.elementsEqual(resource.row.yaml.utf8) else { throw SourceIssue.stale }
+        guard !name.utf8.elementsEqual(row.key(kind).utf8) else {
+            throw SourceIssue.invalid(String(localized: "名称已被占用，请使用其他名称。", table: "Subscriptions"))
+        }
+        let (current, next, _) = try prepareOverrides(resource.rename(to: name), document: document)
+        return current.changedReferences(in: next, excluding: resource, document: document)
+    }
+
+    private func prepareOverrides(_ change: SourceChange, document: SourceDocument) throws
+        -> (SourceOverrides, SourceOverrides, SourceDocument) {
+        let id = document.id
         guard let (current, digest) = try? readOverrides(id) else { throw SourceIssue.stale }
         guard digest == document.overrideDigest else { throw SourceIssue.stale }
         var next = current
@@ -424,7 +538,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
                                           indexReferences: !next.enabled || next.isEmpty, retainRules: true)
             snapshot.raw.withLock { $0 = raw }
         }
-        var candidate = try next.merge(raw, parsed: root)
+        let candidate = try next.merge(raw, parsed: root)
         switch change {
         case .enable(false), .clear: break
         default:
@@ -443,18 +557,12 @@ public struct SubscriptionFiles: SubscriptionRepository {
                 }
             }
         }
-        let bytes = try JSONEncoder().encode(next)
-        try withWriter {
-            try verify(SourceRevision(document), items: load())
-            try write(bytes, to: overridesURL(id))
-        }
-        candidate.overrideDigest = Data(SHA256.hash(data: bytes))
-        return candidate
+        return (current, next, candidate)
     }
 
     public func prepareEdit(_ change: SourceChange, document: SourceDocument,
                             for item: Subscription) async throws -> SubscriptionDownload {
-        guard !document.damagedOverrides, item.id == document.id, item.cacheID == document.version else { throw SourceIssue.stale }
+        guard !document.isOriginalSnapshot, !document.damagedOverrides, item.id == document.id, item.cacheID == document.version else { throw SourceIssue.stale }
         var links = document.links
         var change = change
         var groupOptions: MemberSettings?
@@ -519,7 +627,13 @@ public struct SubscriptionFiles: SubscriptionRepository {
                 options.type = row.type
                 links.groups[row.key(.groups)] = options == MemberSettings(type: row.type) ? nil : options
             }
-            links.groups = links.groups.filter { name, _ in raw[.groups].contains { $0.key(.groups) == name } }
+            // Editing one binding must not discard unrelated orphaned adjustments
+            // from an older document. YAML edits still reconcile against the new groups.
+            let groups = Set(raw[.groups].map { $0.key(.groups).sourceKey })
+            links.groups = links.groups.filter { name, _ in
+                if case .links = change, document.links.groups[exact: name] != nil { return true }
+                return groups.contains(name.sourceKey)
+            }
         }
         raw.links = links
         let original = try SourceOverrides().merge(raw)
@@ -542,12 +656,16 @@ public struct SubscriptionFiles: SubscriptionRepository {
     }
 
     private func prepare(_ payload: SubscriptionPayload, for item: Subscription,
-                         secret: SourceAddress, editing: Bool = false, links: ConfigurationLinks? = nil) throws -> SubscriptionDownload {
+                         secret: SourceAddress, editing: Bool = false, links: ConfigurationLinks? = nil,
+                         restoring saved: ConfigurationLinks? = nil) throws -> SubscriptionDownload {
         let root = try payload.validate(allowEmpty: item.isLocal)
         var metadata = links ?? ConfigurationLinks()
         var previousIDs = [String: UUID]()
         let title = payload.title.flatMap { safeSourceName($0, address: secret.url) ? $0 : nil }
         var kindChanged = false
+        var lostAssociations = [SubscriptionPreview.DroppedLink]()
+        var comparison: (SourceDocument, SourceDocument, Node)?
+        var baseline: Data?
         var revision: SourceRevision?
         if !editing, let version = item.cacheID {
             let digest = try overrideBytes(item.id).map { Data(SHA256.hash(data: $0)) }
@@ -566,12 +684,48 @@ public struct SubscriptionFiles: SubscriptionRepository {
             }
             // Evaluate upstream independently. A valid refresh may invalidate a user's additions.
             if !editing {
-                if item.isLocal {
-                    metadata.groups.removeAll()
-                    metadata.ruleSets.removeAll()
-                    metadata.ruleTargets.removeAll()
-                }
                 let text = String(decoding: payload.data, as: UTF8.self)
+                if item.isLocal {
+                    // Local identities are stable across replacement. Reintroduce only missing
+                    // bindings on restore. A surviving group's current settings always win.
+                    let incoming = try SourceYAML.document(text, id: item.id, version: version, parsed: root,
+                                                           indexReferences: false, retainRules: true)
+                    let original = metadata
+                    if let saved {
+                        // A rename can leave a historic ID in use under a different key.
+                        let active = Set(original.identities.values)
+                        for (key, token) in saved.identities where original.identities[key] == nil && !active.contains(token) {
+                            metadata.identities[key] = token
+                        }
+                        for (key, options) in saved.groups where original.identities[exact: "proxy-groups:" + key] == nil {
+                            metadata.groups[key] = options
+                        }
+                        metadata.ruleTargets.merge(saved.ruleTargets) { live, _ in live }
+                        metadata.ruleSets.merge(saved.ruleSets) { live, _ in live }
+                    }
+                    let groups = Dictionary(incoming[.groups].map { ($0.key(.groups).sourceKey, $0.type) },
+                                            uniquingKeysWith: { first, _ in first })
+                    metadata.groups = metadata.groups.filter { groups[$0.key.sourceKey] == $0.value.type }
+                    let targets = Set(incoming.parsedRules.map { $0.target.sourceKey })
+                    let providers = Set(incoming.parsedRules.flatMap(\.providers).map(\.sourceKey))
+                    let names = Set((incoming[.nodes] + incoming[.groups]).map { $0.title.sourceKey })
+                    let sets = Set(incoming[.ruleProviders].map { $0.title.sourceKey })
+                    metadata.ruleTargets = metadata.ruleTargets.filter {
+                        targets.contains($0.key.sourceKey) && !names.contains($0.key.sourceKey)
+                    }
+                    metadata.ruleSets = metadata.ruleSets.filter {
+                        providers.contains($0.key.sourceKey) && !sets.contains($0.key.sourceKey)
+                    }
+                    for name in original.groups.keys.sorted() where metadata.groups[exact: name] == nil {
+                        lostAssociations.append(.init(.group, name))
+                    }
+                    for name in original.ruleTargets.keys.sorted() where metadata.ruleTargets[exact: name] == nil {
+                        lostAssociations.append(.init(.target, name))
+                    }
+                    for name in original.ruleSets.keys.sorted() where metadata.ruleSets[exact: name] == nil {
+                        lostAssociations.append(.init(.ruleSet, name))
+                    }
+                }
                 let raw = try SourceYAML.document(text, id: item.id, version: version, parsed: root, bindings: metadata)
                 let fresh = try SourceOverrides().merge(raw)
                 let old = String(decoding: clear, as: UTF8.self)
@@ -588,7 +742,12 @@ public struct SubscriptionFiles: SubscriptionRepository {
                         throw Subscription.Failure.invalid
                     }
                 }
-                if !fresh[.nodes].isEmpty || !fresh[.groups].isEmpty, let original = try? SourceYAML.parse(old) {
+                if let original = try? SourceYAML.parse(old) {
+                    if let prior = try? SourceYAML.document(old, id: item.id, version: version, parsed: original,
+                                                           bindings: previousContent.links, indexReferences: false) {
+                        comparison = (prior, raw, original)
+                        baseline = previous
+                    }
                     func crossed(_ from: ResourceKind, _ to: ResourceKind) -> Bool {
                         guard !fresh[to].isEmpty, let rows = original[from.rawValue]?.sequence else { return false }
                         let names = Set(fresh[to].map { $0.key(to).sourceKey })
@@ -598,20 +757,11 @@ public struct SubscriptionFiles: SubscriptionRepository {
                 }
             }
         }
-        // Older builds wrote visual edits directly into the sole encrypted source.
-        // Retain the first edited baseline before replacing it, without migrating metadata.
-        if item.editedSizeKB != nil, let version = item.cacheID {
-            let backup = directory.appending(path: item.id.uuidString).appending(path: item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml")
-            try withWriter {
-                guard try load().contains(where: { $0.id == item.id && $0.cacheID == version }) else { throw SourceIssue.stale }
-                if !FileManager.default.fileExists(atPath: backup.path) {
-                    try write(Data(contentsOf: cache(item.id, version, local: item.isLocal)), to: backup)
-                }
-            }
-        }
         var bytes = payload.data
+        var localSummary: ConfigurationCatalog.Summary?
         if item.isLocal {
             let doc = try SourceYAML.document(String(decoding: bytes, as: UTF8.self), id: item.id, version: UUID(), parsed: root)
+            if item.cacheID == nil { localSummary = .init(doc) }
             var ids = [String:UUID]()
             for kind in ResourceKind.allCases where kind != .rules {
                 for row in doc[kind] {
@@ -619,12 +769,14 @@ public struct SubscriptionFiles: SubscriptionRepository {
                     ids[key] = metadata.identities[exact: key] ?? UUID()
                 }
             }
+            if saved != nil && Set(ids.values).count != ids.count { throw Subscription.Failure.invalid }
             metadata.identities = ids
             bytes = try LocalContent(yaml: bytes, links: metadata).encoded()
         }
         var result = SubscriptionDownload(.downloaded((payload.data.count + 1023) / 1024),
             usage: payload.usage, expiry: payload.expiry, title: title, content: bytes)
         let prefix = ResourceKind.nodes.rawValue + ":"
+        if let localSummary { result.localSummary = (localSummary, payload.data.count) }
         result.removedResources = Set(Set(previousIDs.values).subtracting(metadata.identities.values).map {
             item.id.uuidString + ":" + $0.uuidString
         })
@@ -634,6 +786,26 @@ public struct SubscriptionFiles: SubscriptionRepository {
         })
         result.baseRevision = revision
         result.targetKindChanged = kindChanged
+        result.lostAssociations = lostAssociations
+        // A damaged old snapshot or override should never veto a valid replacement.
+        if let (oldRaw, newRaw, original) = comparison, let baseline, let version = item.cacheID {
+            var prior = oldRaw, fresh = newRaw
+            prior.links.identities = previousIDs
+            fresh.links.identities = metadata.identities
+            result.change = try? SubscriptionDiff.compare(prior, fresh, oldRoot: original, newRoot: root)
+            if result.change != nil {
+                do {
+                    let changes = try overrideBytes(item.id)
+                    let before = try parseDocument(item, version: version, source: baseline, changes: changes, cacheForEditing: false)
+                    let after = try parseDocument(item, version: version, source: bytes, changes: changes, cacheForEditing: false)
+                    result.comparison = (ConfigurationCatalog(before, label: item.name), ConfigurationCatalog(after, label: item.name))
+                    if after.damagedOverrides || after.mergeBlocked {
+                        result.mergeFailure = after.notices.first ?? String(localized: "无法与当前个人配置安全合并", table: "Subscriptions")
+                    }
+                } catch { result.change?.unverified = true; result.analysisFailed = true }
+            }
+        }
+        try Task.checkCancellation()
         return result
     }
 }

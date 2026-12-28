@@ -1,6 +1,7 @@
 import WaylineSystemProxy
 import SwiftUI
 import Security
+import UserNotifications
 import WaylineDomain
 import WaylineApplication
 import WaylinePersistence
@@ -125,6 +126,11 @@ final class AppSession {
                 }
             }
         }
+        if let installation, !installation.preview {
+            subscriptions.notify = { [weak installation] item, reminder in
+                await installation?.sendReminder(item, reminder) ?? false
+            }
+        }
         updateTask = Task { [weak subscriptions, weak logs, weak softwareUpdate] in
             while !Task.isCancelled, subscriptions != nil {
                 softwareUpdate?.checkIfDue()
@@ -143,7 +149,12 @@ final class AppSession {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix("subscription-") ? [.banner, .sound] : []
+    }
+
     weak var session: AppSession?
     private var confirming = false
     var launchSilently = false
@@ -154,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if session?.installation?.preview == false { UNUserNotificationCenter.current().delegate = self }
         if let session { menu = WaylineMenu(session: session) }
         if !launchSilently { NSApp.activate(ignoringOtherApps: true) }
     }

@@ -232,6 +232,7 @@ struct ArchivedSource: Codable, Sendable {
     let cache: Data?
     let overrides: Data?
     let baseline: Data?
+    var previous: Data?
     var providers: [String: Data]?
 
     func convertingLegacy() throws -> Self {
@@ -260,12 +261,14 @@ struct ArchivedSource: Codable, Sendable {
     func validate() throws {
         let value = try JSONDecoder().decode(SourceAddress.self, from: secret)
         guard (item.cacheID != nil) == (cache != nil),
+              (item.previousVersion != nil) == (previous != nil),
+              previous == nil || (cache != nil && item.previousVersion?.id != item.cacheID),
               item.isLocal == (value.url == nil) else { throw CocoaError(.fileReadCorruptFile) }
         if let url = value.url, subscriptionURL(url.absoluteString)?.host != item.host ||
             (item.name != item.host && !safeSourceName(item.name, address: url)) {
             throw CocoaError(.fileReadCorruptFile)
         }
-        for payload in [cache, baseline].compactMap({ $0 }) {
+        for payload in [cache, baseline, previous].compactMap({ $0 }) {
             try SubscriptionPayload(data: LocalContent.read(payload, local: item.isLocal).yaml).validate(allowEmpty: item.isLocal)
         }
         if let overrides {

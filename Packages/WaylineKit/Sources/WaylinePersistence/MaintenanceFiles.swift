@@ -87,6 +87,9 @@ public struct MaintenanceFiles: Sendable {
         var source = try ArchivedSource(item: item, secret: secrets.read(item.id), cache: cache,
             overrides: optional(folder.appending(path: "overrides.json")),
             baseline: optional(folder.appending(path: item.isLocal ? "edited-baseline.json" : "edited-baseline.yaml")))
+        if let version = item.previousVersion {
+            source.previous = try Data(contentsOf: sources.cache(item.id, version.id, local: item.isLocal))
+        }
         if portable, let document = try source.backupDocument() {
             for path in try ArchivedSource.filePaths(document) {
                 if source.providers == nil { source.providers = [:] }
@@ -158,6 +161,9 @@ public struct MaintenanceFiles: Sendable {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 if let version = source.item.cacheID, let cache = source.cache {
                     try sources.writeCache(cache, for: id, version: version)
+                }
+                if let version = source.item.previousVersion, let previous = source.previous {
+                    try sources.writeCache(previous, for: id, version: version.id)
                 }
                 for (path, bytes) in source.providers ?? [:] {
                     guard RuleProviderSettings.normalizedPath(path) == path else { throw SourceIssue.stale }

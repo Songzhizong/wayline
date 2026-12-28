@@ -1,101 +1,23 @@
 import SwiftUI
-import WaylineApplication
-import WaylineDomain
 
 struct SubscriptionWelcome: View {
     @Environment(\.wayline) private var theme
-    let store: SubscriptionStore
+    let add: () -> Void
     let chooseFile: () -> Void
-    let create: () -> Void
-    @FocusState private var focused: Bool
-    @ViewState private var link = ""
-    @ViewState private var invalid = false
 
     var body: some View {
-        GeometryReader { geo in
-            let compact = geo.size.height < 610
-            let width = min(geo.size.width * 0.79, geo.size.height * 0.76, 710)
-            VStack(spacing: 0) {
-                illustration
-                    .frame(width: width, height: width * 0.46)
-                    .padding(.bottom, compact ? 22 : 38)
-                Text(String(localized: "profiles.empty.title", defaultValue: "Add Your First Profile", table: "Subscriptions"))
-                    .font(compact ? theme.fonts.compactWelcome : theme.fonts.welcome)
-                    .accessibilityAddTraits(.isHeader)
-                Text(String(localized: "profiles.empty.instructions", defaultValue: "Paste a subscription URL or drag a YAML file here from Finder.", table: "Subscriptions"))
-                    .font(theme.fonts.body)
-                    .foregroundStyle(theme.colors.muted)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 10)
-                input
-                    .frame(width: min(geo.size.width - 80, 650))
-                    .padding(.top, compact ? 22 : 32)
-                HStack {
-                    Button(String(localized: "导入本地文件", table: "Subscriptions"), systemImage: "doc.badge.plus", action: chooseFile)
-                    Button(String(localized: "新建本地配置", table: "Subscriptions"), systemImage: "plus", action: create)
-                }
-                    .buttonStyle(.waylineGhost).controlSize(.small).disabled(store.importing)
-                    .padding(.top, 38)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, compact ? 14 : 32)
+        VStack(spacing: 16) {
+            Image(systemName: "tray").font(.system(size: 52)).foregroundStyle(theme.colors.muted)
+            Text("暂无订阅", tableName: "Subscriptions").font(theme.fonts.largeMetric).accessibilityAddTraits(.isHeader)
+            Text("使用服务商提供的订阅链接，或从本地导入配置文件。", tableName: "Subscriptions")
+                .foregroundStyle(theme.colors.muted).multilineTextAlignment(.center)
+            HStack(spacing: 16) {
+                Button(String(localized: "添加在线订阅", table: "Subscriptions"), systemImage: "link", action: add)
+                    .buttonStyle(.waylinePrimary).keyboardShortcut("n")
+                Button(String(localized: "导入本地文件", table: "Subscriptions"), systemImage: "folder", action: chooseFile)
+                    .buttonStyle(.waylineSecondary).keyboardShortcut("o")
+            }.controlSize(.large).padding(.top, 8)
         }
-        .foregroundStyle(theme.colors.ink)
-    }
-
-    private static let folder: Image = {
-        guard let path = Bundle.main.url(forResource: "SubscriptionFolder", withExtension: "png"),
-              let image = NSImage(contentsOf: path) else {
-            return Image(systemName: "folder.fill")
-        }
-        return Image(nsImage: image)
-    }()
-
-    private var illustration: some View {
-        Self.folder
-            .resizable().interpolation(.high).scaledToFit()
-            .accessibilityHidden(true)
-    }
-
-    private var input: some View {
-        HStack(spacing: theme.metrics.medium) {
-            Image(systemName: "link").font(theme.fonts.rowIcon).foregroundStyle(theme.colors.muted)
-            TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $link)
-                .textFieldStyle(.plain).font(theme.fonts.body)
-                .focused($focused).onSubmit(add)
-                .onChange(of: link) { invalid = false }
-                .onKeyPress(.escape) { focused = false; return .handled }
-            if invalid {
-                WaylineValidationMark(message: String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接", table: "Subscriptions"), focused: focused)
-            }
-            PasteSubscriptionLink(text: $link) { focused = true }
-            Button(action: add) {
-                HStack(spacing: 10) {
-                    Text("添加订阅", tableName: "Subscriptions")
-                    Image(systemName: "arrow.right")
-                }
-                .font(theme.fonts.section)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20).frame(height: 46)
-                .background(theme.colors.action, in: RoundedRectangle(cornerRadius: theme.metrics.cardRadius))
-            }.buttonStyle(.plain)
-        }
-        .padding(.leading, 19).padding(.trailing, 7).padding(.vertical, 7)
-        .modifier(WaylineFieldSurface(focused: focused, invalid: invalid, style: .welcome))
-        .overlay(alignment: .bottom) {
-            if !invalid, subscriptionURL(link)?.scheme?.lowercased() == "http" {
-                Text("HTTP 会明文传输订阅链接和配置，建议使用 HTTPS。", tableName: "Subscriptions")
-                    .foregroundStyle(theme.colors.warning).offset(y: 28)
-            }
-        }
-    }
-
-    private func add() {
-        guard let url = subscriptionURL(link) else {
-            invalid = true
-            focused = true
-            return
-        }
-        if store.addSource(url) { link = "" }
+        .padding().frame(maxWidth: .infinity, maxHeight: .infinity).waylineCardSurface().padding()
     }
 }

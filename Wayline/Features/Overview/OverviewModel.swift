@@ -224,7 +224,19 @@ final class OverviewModel {
         return current?.primary ?? (configuredGroups.count == 1 ? configuredGroups[0].id : "")
     }
 
+    var subscriptionImpactContext: SubscriptionImpactContext {
+        .init(library: personal.value, document: personal.document, sources: configurations, favorites: nodes.favorites,
+              profile: profile, state: settings.state, paused: personal.paused, global: mode == .global,
+              unavailable: personal.failure != nil || personal.busy)
+    }
+
     func connect(_ store: SubscriptionStore) {
+        nodes.completedBatch = { [weak self, weak store] results, date in
+            guard let self, let store else { return }
+            do { try await store.recordCheck(results, date: date, catalogs: configurations) }
+            catch { store.errorMessage = String(localized: "检测已完成，未能保存检测快照。", table: "Subscriptions") }
+        }
+        store.impactContext = { [weak self] in self?.subscriptionImpactContext ?? .init(unavailable: true) }
         guard store.canLoadDocuments || local != nil else { return }
         usingFiles = true
         store.resourceBlocker = { [weak self, weak store] token in
