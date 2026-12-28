@@ -27,7 +27,9 @@ struct SubscriptionHealth: View {
     @Environment(OverviewModel.self) private var model
     let store: SubscriptionStore
     let catalog: ConfigurationCatalog
-    let stacked: Bool
+    let width: CGFloat
+    @ViewState private var showingRegions = false
+    @ViewState private var query = ""
     let inspect: (SubscriptionNodeFilter) -> Void
     private var speed: KernelSettings.SpeedTest { model.settings.settings.kernel.speedTest }
 
@@ -38,12 +40,14 @@ struct SubscriptionHealth: View {
         let partial = summary.count > 0 && summary.count < catalog.summary.nodes
         let historical = snapshot != nil && (summary.count < catalog.summary.nodes ||
             (summary.latest ?? .distantPast) > (snapshot?.date ?? .distantFuture))
+        let stacked = width < 625
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         WaylineCard {
             layout {
                 availability(nodes, summary, partial: partial && historical)
                 Divider()
                 regions(nodes, coverage: partial && historical)
+                    .frame(width: stacked ? nil : width * 0.42)
             }
             if historical, let snapshot {
                 let failures = snapshot.anomalies
@@ -120,9 +124,9 @@ struct SubscriptionHealth: View {
                     }
                 }.clipShape(Capsule())
             }.frame(height: 13)
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .leading), count: 4)
-            LazyVGrid(columns: columns, spacing: 6) {
+            HStack(spacing: 4) {
                 ForEach(values.indices, id: \.self) { index in
+                    if index > 0 { Spacer(minLength: 0) }
                     Button {
                         let ids = targets.compactMap { node -> String? in
                             let level: Int
@@ -153,7 +157,10 @@ struct SubscriptionHealth: View {
                         .disabled(summary.retry.isEmpty)
                 }.buttonStyle(.waylineSecondary).controlSize(.regular).disabled(model.nodes.measuring)
             }
-            Text(speed.effectiveURL).lineLimit(1).truncationMode(.middle).font(theme.fonts.caption)
+            HStack(spacing: 6) {
+                Text("检测目标", tableName: "Subscriptions").fixedSize()
+                Text(verbatim: speed.effectiveURL).lineLimit(1).truncationMode(.middle)
+            }.font(theme.fonts.caption)
                 .foregroundStyle(theme.colors.muted).help(speed.effectiveURL)
             if total > targets.count {
                 Text("可检测 \(targets.count) / \(total) 个原始节点", tableName: "Subscriptions")
@@ -169,30 +176,74 @@ struct SubscriptionHealth: View {
             return a == b ? $0 < $1 : a > b
         }
         let maxCount = groups.values.map(\.count).max() ?? 1
+        let measure = coverage ? String(localized: "已检测 / 总数", table: "Subscriptions")
+                               : String(localized: "可用 / 总数", table: "Subscriptions")
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("地区分布", tableName: "Subscriptions").font(theme.fonts.cardTitle)
-                Spacer()
-                Text(coverage ? String(localized: "已检测 / 总数", table: "Subscriptions") : String(localized: "可用 / 总数", table: "Subscriptions")).foregroundStyle(theme.colors.muted).font(theme.fonts.caption)
+                Spacer(minLength: 4)
+                if keys.count > 5 {
+                    Button {
+                        query = ""
+                        showingRegions = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("查看全部 \(keys.count) 个地区", tableName: "Subscriptions")
+                            Image(systemName: "chevron.right")
+                        }.font(theme.fonts.caption.weight(.medium)).foregroundStyle(theme.colors.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showingRegions) {
+                        let matches = keys.filter { query.isEmpty || $0.localizedStandardContains(query) }
+                        VStack(spacing: 12) {
+                            HStack {
+                                Text("地区分布", tableName: "Subscriptions").font(theme.fonts.cardTitle)
+                                Spacer()
+                                Text(measure).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                            }
+                            WaylineSearchField(title: String(localized: "搜索地区", table: "Subscriptions"),
+                                               query: $query, autofocus: true)
+                            WaylineScrollView(parentInset: 16) {
+                                LazyVStack(spacing: 2) {
+                                    if matches.isEmpty { Text("没有匹配项").foregroundStyle(theme.colors.muted).padding() }
+                                    ForEach(matches, id: \.self) { key in
+                                        regionRow(key, groups[key] ?? [], maxCount, coverage: coverage)
+                                            .padding(.vertical, 5)
+                                    }
+                                }
+                            }
+                        }.padding(16).frame(width: 360, height: 340)
+                    }
+                }
             }
             if keys.isEmpty {
                 Text("暂无节点", tableName: "Subscriptions").foregroundStyle(theme.colors.muted)
-            }
-            ForEach(keys, id: \.self) { key in
-                if let members = groups[key], let first = members.first {
-                    let summary = model.nodes.summary(for: members, speed: speed)
-                    Button { inspect(.init(title: key, ids: Set(members.map(\.id)))) } label: {
-                        HStack {
-                            ServerRegionIcon(region: model.personal.region(first), size: 17)
-                            Text(key).frame(width: 92, alignment: .leading).lineLimit(1).minimumScaleFactor(0.85).help(key)
-                            SubscriptionBar(fraction: Double(members.count) / Double(maxCount))
-                            Text((coverage ? String(summary.count) : summary.count == 0 ? "—" : String(summary.normal + summary.slow)) + "/\(members.count)")
-                                .monospacedDigit().frame(minWidth: 42, alignment: .trailing)
-                        }.font(theme.fonts.compactBody)
-                    }.buttonStyle(.waylineRow)
+            } else {
+                Text(measure).foregroundStyle(theme.colors.muted).font(theme.fonts.caption)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                ForEach(keys.prefix(5), id: \.self) { key in
+                    regionRow(key, groups[key] ?? [], maxCount, coverage: coverage)
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func regionRow(_ key: String, _ members: [ProxyNode], _ maxCount: Int, coverage: Bool) -> some View {
+        if let first = members.first {
+            let summary = model.nodes.summary(for: members, speed: speed)
+            let value = coverage ? String(summary.count) : summary.count == 0 ? "—" : String(summary.normal + summary.slow)
+            Button {
+                showingRegions = false
+                inspect(.init(title: key, ids: Set(members.map(\.id))))
+            } label: {
+                HStack {
+                    ServerRegionIcon(region: model.personal.region(first), size: 17).accessibilityHidden(true)
+                    Text(key).frame(width: 80, alignment: .leading).lineLimit(1).minimumScaleFactor(0.85).help(key)
+                    SubscriptionBar(fraction: Double(members.count) / Double(maxCount))
+                    Text(verbatim: "\(value)/\(members.count)").monospacedDigit().frame(minWidth: 42, alignment: .trailing)
+                }.font(theme.fonts.compactBody)
+            }.buttonStyle(.waylineRow)
+        }
     }
 
     private func measure(_ targets: [ProxyNode]) {

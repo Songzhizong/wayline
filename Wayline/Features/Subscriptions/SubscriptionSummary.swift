@@ -16,15 +16,16 @@ struct SubscriptionUsageRing: View {
     let usage: Subscription.Usage
     let diameter: CGFloat
     var showsUsedLabel = true
+    var warningPercent = 90
 
     var body: some View {
         let ratio = usage.used / usage.total
-        let large = diameter >= 70
+        let large = diameter >= 68
         let stroke: CGFloat = large ? 8 : showsUsedLabel ? 4 : 6
         let font = showsUsedLabel
             ? (large ? theme.fonts.cardTitle : theme.fonts.caption.bold())
             : (large ? theme.fonts.contentTitle : theme.fonts.cardTitle)
-        let tint = ratio >= 1 ? theme.colors.error : ratio >= 0.9 ? theme.colors.warning : theme.colors.accent
+        let tint = ratio >= 1 ? theme.colors.error : ratio >= Double(warningPercent) / 100 ? theme.colors.warning : theme.colors.accent
         let percent = ratio.formatted(.percent.precision(.fractionLength(0)))
         ZStack {
             Circle().stroke(theme.materials.divider, lineWidth: stroke)
@@ -70,11 +71,18 @@ extension Subscription {
     }
 }
 
-struct ActiveProfileBadge: View {
+struct SubscriptionUseBadge: View {
+    @Environment(\.wayline) private var theme
+
     var body: some View {
-        WaylineStatusBadge(.init(String(localized: "使用中"), .info), marker: .icon("checkmark"))
-            .fixedSize()
-            .accessibilityAddTraits(.isSelected)
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark.circle.fill")
+            Text("使用中")
+        }
+        .font(theme.fonts.caption.weight(.medium))
+        .foregroundStyle(theme.colors.accent)
+        .fixedSize()
+        .accessibilityAddTraits(.isSelected)
     }
 }
 
@@ -98,6 +106,10 @@ struct ProfileArtwork: View {
     }
 }
 
+extension SubscriptionStore.UpdateBatch {
+    var succeeded: Bool { complete && failures.isEmpty }
+}
+
 struct SubscriptionBatchNotice: View {
     let store: SubscriptionStore
     let batch: SubscriptionStore.UpdateBatch
@@ -108,7 +120,7 @@ struct SubscriptionBatchNotice: View {
         let message = String(localized: "已更新 \(batch.updated) · 无变化 \(batch.unchanged) · 失败 \(failures.count)", table: "Subscriptions")
         let title = batch.complete ? String(localized: "全部更新完成", table: "Subscriptions") :
             String(localized: "正在更新订阅 \(batch.results.count)/\(batch.ids.count)", table: "Subscriptions")
-        let notice = WaylineNotice(message, kind: failures.isEmpty ? (batch.complete ? .success : .info) : .warning, title: title) {
+        let notice = WaylineNotice(message, kind: failures.isEmpty ? .info : .warning, title: title) {
             if let first = failures.first {
                 HStack {
                     if failures.count == 1 {

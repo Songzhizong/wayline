@@ -24,20 +24,7 @@ struct SubscriptionForm: View {
                     ), error: store.errorMessage, enabled: url != nil,
                     cancel: { dismiss() }, primary: String(localized: "添加订阅", table: "Subscriptions"), submit: submit) {
             DialogSection {
-                WaylineFormField(title: String(localized: "订阅地址", table: "Subscriptions")) {
-                    WaylineField(symbol: "link", focused: focus,
-                                 issue: !address.isEmpty && url == nil ? String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions") : nil) {
-                        let prompt = String(localized: "粘贴订阅链接", table: "Subscriptions")
-                        TextField(prompt, text: $address).focused($focus)
-                            .accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
-                        PasteSubscriptionLink(text: $address) { focus = true }
-                    }
-                }
-                Label(String(localized: "订阅地址可能包含访问凭据，请勿分享。", table: "Subscriptions"), systemImage: "lock")
-                    .font(.caption).foregroundStyle(.secondary)
-                if url?.scheme?.lowercased() == "http" {
-                    WaylineNotice(String(localized: "HTTP 会明文传输链接和配置，建议使用 HTTPS。", table: "Subscriptions"))
-                }
+                SubscriptionAddressField(address: $address, focus: $focus)
             }
             WaylineDisclosure(title: String(localized: "更多设置", table: "Subscriptions"), expanded: $expanded)
             if expanded {
@@ -62,6 +49,34 @@ struct SubscriptionForm: View {
     private func submit() {
         guard let url else { return }
         if store.addSource(url, name: name, automatic: automatic, hours: hours) { dismiss() }
+    }
+}
+
+struct SubscriptionAddressField: View {
+    @Binding var address: String
+    @FocusState.Binding var focus: Bool
+    var editableCopy = false
+
+    var body: some View {
+        let url = subscriptionURL(address)
+        WaylineFormField(title: String(localized: "订阅地址", table: "Subscriptions")) {
+            WaylineField(symbol: "link", focused: focus,
+                         issue: (editableCopy || !address.isEmpty) && url == nil ? String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions") : nil) {
+                let prompt = String(localized: "粘贴订阅链接", table: "Subscriptions")
+                TextField(prompt, text: $address).focused($focus)
+                    .accessibilityLabel(String(localized: "订阅地址", table: "Subscriptions"))
+                if editableCopy {
+                    WaylineCopyButton(title: String(localized: "复制")) { address }
+                        .buttonStyle(.waylineIcon).controlSize(.small)
+                }
+                PasteSubscriptionLink(text: $address) { focus = true }
+            }
+        }
+        Label(String(localized: "订阅地址可能包含访问凭据，请勿分享。", table: "Subscriptions"), systemImage: "lock")
+            .font(.caption).foregroundStyle(.secondary)
+        if url?.scheme?.lowercased() == "http" {
+            WaylineNotice(String(localized: "HTTP 会明文传输链接和配置，建议使用 HTTPS。", table: "Subscriptions"))
+        }
     }
 }
 

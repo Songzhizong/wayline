@@ -304,8 +304,13 @@ struct SourceReferences {
                 tokens = Self.tokens(value, format)
             }
             guard !tokens.isEmpty else { return }
-            let location = node.mark.map { String(localized: "\(label) · 第 \($0.line) 行", table: "Subscriptions") } ?? label
-            var use = SourceUse(owner: kind, index: i, location: location)
+            var use: SourceUse
+            if kind == .rules, let i {
+                use = SourceUse(rule: i, line: node.mark?.line)
+            } else {
+                let location = node.mark.map { String(localized: "\(label) · 第 \($0.line) 行", table: "Subscriptions") } ?? label
+                use = SourceUse(owner: kind, index: i, location: location)
+            }
             use.inactive = inactive
             use.requirement = requires
             use.ruleReference = format == .rule
@@ -355,7 +360,7 @@ struct SourceReferences {
             }
         }
         for (i, rule) in (root["rules"]?.sequence ?? []).enumerated() {
-            add(rule, .rule, String(localized: "规则 #\(i + 1)", table: "Subscriptions"), .rules, i)
+            add(rule, .rule, "", .rules, i)
         }
         for (name, rules) in root["sub-rules"]?.mapping ?? [:] {
             for rule in rules.sequence ?? [] { add(rule, .rule, String(localized: "子规则"), sub: name.string) }

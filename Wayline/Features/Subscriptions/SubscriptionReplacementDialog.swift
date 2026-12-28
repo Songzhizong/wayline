@@ -6,11 +6,11 @@ import WaylineDomain
 struct SubscriptionReplacementDialog: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.wayline) private var theme
-    @FocusState private var focused: Bool
     let store: SubscriptionStore
     let source: Subscription
-    @ViewState private var action: SubscriptionReplacement?
-    @ViewState private var address = ""
+    @ViewState private var action: SubscriptionReplacement
+    let settings: SubscriptionSettings?
+    let goBack: (() -> Void)?
     @ViewState private var preview: SubscriptionPreview?
     @ViewState private var failure: String?
     @ViewState private var submitting = false
@@ -20,7 +20,10 @@ struct SubscriptionReplacementDialog: View {
     @ViewState private var review: SubscriptionReview?
     @ViewState private var request = UUID()
 
-    init(store: SubscriptionStore, source: Subscription, action: SubscriptionReplacement?) {
+    init(store: SubscriptionStore, source: Subscription, action: SubscriptionReplacement,
+         settings: SubscriptionSettings? = nil, back: (() -> Void)? = nil) {
+        self.settings = settings
+        self.goBack = back
         self.store = store
         self.source = source
         _action = State(initialValue: action)
@@ -28,8 +31,8 @@ struct SubscriptionReplacementDialog: View {
     }
 
     private var restoring: Bool { action == .restore }
-    private var pending: Bool { action != nil && preview == nil && failure == nil }
-    private var blocked: Bool { preview?.blocked != nil || (action != nil && preview == nil && failure != nil) }
+    private var pending: Bool { preview == nil && failure == nil }
+    private var blocked: Bool { preview?.blocked != nil || (preview == nil && failure != nil) }
     private var title: String {
         if restoring {
             return blocked ? String(localized: "无法恢复上一版本", table: "Subscriptions") :
@@ -40,7 +43,6 @@ struct SubscriptionReplacementDialog: View {
     }
 
     private var primary: String? {
-        if action == nil { return String(localized: "下一步", table: "Subscriptions") }
         if pending || blocked { return nil }
         if !restoring { return String(localized: "确认替换", table: "Subscriptions") }
         return pause ? String(localized: "恢复并暂停自动更新", table: "Subscriptions") :
@@ -48,9 +50,9 @@ struct SubscriptionReplacementDialog: View {
     }
 
     private var back: AnyView? {
-        guard !source.isLocal, !restoring, action != nil else { return nil }
+        guard let goBack else { return nil }
         return AnyView(Button(String(localized: "上一步", table: "Subscriptions"), systemImage: "chevron.left") {
-            start(nil)
+            goBack()
         }.buttonStyle(.waylineGhost).keyboardShortcut("["))
     }
 
@@ -60,11 +62,10 @@ struct SubscriptionReplacementDialog: View {
                         source.name + " · " + String(localized: "影响预览", table: "Subscriptions"),
                     symbol: restoring ? "clock.arrow.circlepath" : source.isLocal ? "doc" : "link",
                     tint: theme.colors.accent, leadingAction: back, error: preview != nil ? failure : nil, busy: submitting || checking,
-                    destructive: preview != nil && !blocked, enabled: action != nil || subscriptionURL(address) != nil,
+                    destructive: preview != nil && !blocked,
                     cancelTitle: blocked ? String(localized: "关闭") : String(localized: "取消"),
                     cancel: { dismiss() }, primary: primary, submit: submit) {
-            if action == nil { addressForm }
-            else if pending {
+            if pending {
                 WaylineLoadingState(String(localized: "正在校验并分析影响…", table: "Subscriptions"), style: .local)
             } else {
                 if restoring { versions }
@@ -95,9 +96,8 @@ struct SubscriptionReplacementDialog: View {
             }
         }
         .task(id: request) {
-            guard let action else { focused = true; return }
             do {
-                let result = try await store.preview(action, for: source)
+                let result = try await store.preview(action, for: source, settings: settings)
                 if !Task.isCancelled { preview = result }
             } catch {
                 if !Task.isCancelled { failure = sourceMessage(error) }
@@ -116,7 +116,7 @@ struct SubscriptionReplacementDialog: View {
         }
     }
 
-    private func start(_ next: SubscriptionReplacement?) {
+    private func start(_ next: SubscriptionReplacement) {
         action = next
         preview = nil
         failure = nil
@@ -134,7 +134,6 @@ struct SubscriptionReplacementDialog: View {
     }
 
     private func submit() {
-        if action == nil, let url = subscriptionURL(address) { start(.address(url)); return }
         guard let preview, !blocked, !submitting else { return }
         submitting = true
         Task {
@@ -147,32 +146,6 @@ struct SubscriptionReplacementDialog: View {
                 recheck()
             }
         }
-    }
-
-    @ViewBuilder private var addressForm: some View {
-        DialogSection {
-            WaylineFormField(title: String(localized: "原订阅地址", table: "Subscriptions")) {
-                WaylineField(symbol: "lock", focused: false) {
-                    Text(verbatim: "••••••••••••••").frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            WaylineFormField(title: String(localized: "新订阅地址", table: "Subscriptions")) {
-                WaylineField(symbol: "link", focused: focused,
-                             issue: !address.isEmpty && subscriptionURL(address) == nil ?
-                                String(localized: "请输入有效的 HTTP 或 HTTPS 订阅链接。", table: "Subscriptions") : nil) {
-                    TextField(String(localized: "粘贴订阅链接", table: "Subscriptions"), text: $address).focused($focused)
-                    PasteSubscriptionLink(text: $address) { focused = true }
-                }
-            }
-            if let url = subscriptionURL(address) {
-                if url.scheme?.lowercased() == "http" {
-                    WaylineNotice(String(localized: "HTTP 会明文传输链接和配置，建议使用 HTTPS。", table: "Subscriptions"))
-                }
-                Label(String(localized: "格式正确，下一步下载并校验，确认后才会替换。", table: "Subscriptions"),
-                      systemImage: "checkmark.circle.fill").foregroundStyle(theme.colors.success)
-            }
-        }
-        WaylineNotice(String(localized: "保留当前订阅的名称、设置和更新记录，不会新建订阅。", table: "Subscriptions"), kind: .info)
     }
 
     private func files(_ url: URL) -> some View {

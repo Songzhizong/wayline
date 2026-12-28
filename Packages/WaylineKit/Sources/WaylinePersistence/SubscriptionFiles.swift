@@ -353,6 +353,16 @@ public struct SubscriptionFiles: SubscriptionRepository {
     public func originalDocument(_ item: Subscription) async throws -> SourceDocument {
         guard let version = item.cacheID else { throw Subscription.Failure.storage }
         let source = try Data(contentsOf: cache(item.id, version, local: item.isLocal))
+        // Without an override file the remote catalog indexed the exact upstream
+        // rows with empty bindings. Local copies may carry their own bindings.
+        if !item.isLocal, let hit = snapshot.merged.withLock({ $0 }),
+           !hit.local, hit.overrideDigest == nil, !hit.document.mergeFailed, hit.document.id == item.id,
+           hit.document.version == version, hit.sourceDigest == Data(SHA256.hash(data: source)) {
+            var document = hit.document
+            document.parsedRules = []
+            document.isOriginalSnapshot = true
+            return document
+        }
         let decoded = try LocalContent.read(source, local: item.isLocal)
         guard let text = String(data: decoded.yaml, encoding: .utf8) else { throw Subscription.Failure.invalid }
         // Re-index the source itself. Merged indices, exclusions and external bindings

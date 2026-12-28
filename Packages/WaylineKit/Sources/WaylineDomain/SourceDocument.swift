@@ -71,7 +71,22 @@ public struct SourceRow: Sendable, Identifiable {
 public struct SourceUse: Sendable {
     public let owner: ResourceKind?
     public let index: Int?
-    public let location: String
+    // Large subscriptions have thousands of references. Format a rule's location
+    // only when a diagnostic or detail view actually displays it.
+    private enum Location: Sendable {
+        case text(String)
+        case rule(Int, line: Int?)
+    }
+    private let sourceLocation: Location
+    public var location: String {
+        switch sourceLocation {
+        case .text(let text): return text
+        case .rule(let index, let line):
+            let label = String(localized: "规则 #\(index + 1)", table: "Subscriptions")
+            guard let line else { return label }
+            return String(localized: "\(label) · 第 \(line) 行", table: "Subscriptions")
+        }
+    }
     public enum Requirement: Sendable { case domain, ip, route }
     package var ruleReference = false
     package var inactive = false
@@ -80,7 +95,13 @@ public struct SourceUse: Sendable {
     public init(owner: ResourceKind?, index: Int?, location: String) {
         self.owner = owner
         self.index = index
-        self.location = location
+        sourceLocation = .text(location)
+    }
+
+    package init(rule index: Int, line: Int?) {
+        owner = .rules
+        self.index = index
+        sourceLocation = .rule(index, line: line)
     }
 }
 
@@ -211,7 +232,8 @@ public struct SourceDocument: Sendable {
         return indices.sorted().flatMap { references[kind]?[$0] ?? [] }.compactMap { use in
             if use.inactive { return nil }
             if deleting, use.owner == kind, let i = use.index, indices.contains(i) { return nil }
-            return locations.insert(use.location).inserted ? use.location : nil
+            let location = use.location
+            return locations.insert(location).inserted ? location : nil
         }
     }
 

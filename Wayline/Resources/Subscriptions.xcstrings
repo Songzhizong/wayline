@@ -1,6 +1,108 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "下次更新" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次更新"
+          }
+        }
+      }
+    },
+    "订阅设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅设置"
+          }
+        }
+      }
+    },
+    "%lld 天" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 天"
+          }
+        }
+      }
+    },
+    "检测目标" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测目标"
+          }
+        }
+      }
+    },
+    "搜索地区" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search regions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索地区"
+          }
+        }
+      }
+    },
+    "查看全部 %lld 个地区" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld regions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部 %lld 个地区"
+          }
+        }
+      }
+    },
     "订阅地址可能包含访问凭据，请勿分享。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15192,7 +15294,7 @@
         }
       }
     },
-    "剩余 %lld 天" : {
+    "%lld 天后到期" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -15204,7 +15306,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "剩余 %lld 天"
+            "value" : "%lld 天后到期"
           }
         }
       }
@@ -17538,40 +17640,6 @@
         }
       }
     },
-    "原订阅地址" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Original Subscription URL"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原订阅地址"
-          }
-        }
-      }
-    },
-    "新订阅地址" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New Subscription URL"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新订阅地址"
-          }
-        }
-      }
-    },
     "格式正确，下一步下载并校验，确认后才会替换。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17585,23 +17653,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "格式正确，下一步下载并校验，确认后才会替换。"
-          }
-        }
-      }
-    },
-    "保留当前订阅的名称、设置和更新记录，不会新建订阅。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The current subscription keeps its name, settings and update history."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保留当前订阅的名称、设置和更新记录，不会新建订阅。"
           }
         }
       }
@@ -21104,6 +21155,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已更新 %lld · 无变化 %lld · 失败 %lld"
+          }
+        }
+      }
+    },
+    "订阅更新完成 · 已更新 %lld · 无变化 %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription refresh complete · Updated %lld · Unchanged %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅更新完成 · 已更新 %lld · 无变化 %lld"
           }
         }
       }

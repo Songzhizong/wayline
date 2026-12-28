@@ -21,12 +21,13 @@ extension Subscription {
             : String(localized: "旧版配置管理", table: "Subscriptions")
     }
 
-    var validity: String {
+    func validity(short: Bool = false) -> String {
         guard let expiresAt else { return expiry ?? String(localized: "未提供") }
         guard let days = daysLeft(at: .now) else { return String(localized: "未提供") }
         if expiresAt < .now { return String(localized: "已到期", table: "Subscriptions") }
         if days == 0 { return String(localized: "今天到期", table: "Subscriptions") }
-        return String(localized: "剩余 \(days) 天", table: "Subscriptions")
+        if short { return String(localized: "\(days) 天", table: "Subscriptions") }
+        return String(localized: "\(days) 天后到期", table: "Subscriptions")
     }
 
     var imported: Date? { history.first { $0.result.problem == nil }?.date }
@@ -35,16 +36,21 @@ extension Subscription {
 struct SubscriptionBar: View {
     @Environment(\.wayline) private var theme
     let fraction: Double
-    var warning = false
 
     var body: some View {
         Capsule().fill(theme.colors.muted.opacity(0.18))
             .overlay(alignment: .leading) {
                 GeometryReader { bounds in
-                    Capsule().fill(warning ? theme.colors.warning : theme.colors.accent)
+                    Capsule().fill(theme.colors.accent)
                         .frame(width: bounds.size.width * min(1, max(0, fraction)))
                 }
             }.frame(height: 6)
+    }
+}
+
+extension OverviewModel {
+    func canUseSubscription(_ item: Subscription, store: SubscriptionStore) -> Bool {
+        choices.contains(item.id.uuidString) && !store.busy.contains(item.id)
     }
 }
 
@@ -55,68 +61,103 @@ struct SubscriptionRow: View {
     let store: SubscriptionStore
     let catalog: ConfigurationCatalog?
     @ViewState private var hover = false
+    @FocusState private var rowFocused: Bool
+    @FocusState private var useFocused: Bool
 
     var body: some View {
         let summary = model.nodes.summary(for: catalog?.subscriptionNodes ?? [], speed: model.settings.settings.kernel.speedTest)
         let title = store.displayLabel(for: item)
         let selected = item.id == store.selectedID
+        let active = model.profile == item.id.uuidString
+        let reveal = hover || rowFocused || useFocused
+        let busy = store.busy.contains(item.id)
+        let lastUpdate = item.history.first.map { subscriptionTime($0.date) + (item.failed ? "" : item.updateTimeSuffix) }
         Button { store.select(item.id) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(title).font(theme.fonts.cardTitle).truncationMode(.middle).help(title)
-                    Spacer(minLength: 0)
-                    if item.id.uuidString == model.profile { ActiveProfileBadge() }
-                    else if item.isLocal { WaylineTag(String(localized: "本地")) }
-                }
-                if item.isLocal {
-                    Label(item.localFilename ?? String(localized: "本地配置"), systemImage: "doc.text")
-                        .truncationMode(.middle)
+            HStack(spacing: 10) {
+                if !item.isLocal, let usage = item.usage, usage.remaining != nil {
+                    SubscriptionUsageRing(usage: usage, diameter: 40,
+                                          warningPercent: item.reminders?.usagePercent ?? 90)
                 } else {
-                    HStack {
-                        if let usage = item.usage, usage.remaining != nil { Text(usage.amountDescription) }
-                        else { Text("未提供流量额度", tableName: "Subscriptions") }
-                        Spacer(minLength: 2)
-                        Text(item.validity).foregroundStyle(item.daysLeft(at: .now).map { $0 <= (item.reminders?.daysBeforeExpiry ?? 7) } == true ? theme.colors.warning : theme.colors.ink)
-                    }.minimumScaleFactor(0.8)
-                    if let usage = item.usage, usage.remaining != nil {
-                        let ratio = usage.used / usage.total
-                        HStack {
-                            SubscriptionBar(fraction: ratio, warning: item.usageReached(item.reminders?.usagePercent ?? 90))
-                            Text(ratio.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                    ProfileArtwork(local: item.isLocal, size: 40).frame(width: 46)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(title).font(theme.fonts.section).truncationMode(.middle).help(title)
+                        Spacer(minLength: 0)
+                        if active { SubscriptionUseBadge() }
+                        else if reveal { useButton.hidden() }
+                    }.frame(height: 24)
+                    HStack(spacing: 4) {
+                        if item.isLocal {
+                            Text(item.localFilename ?? String(localized: "本地配置")).truncationMode(.middle)
+                        } else if let remaining = item.usage?.remaining {
+                            let value = remaining.formatted(.number.precision(.fractionLength(0...2)))
+                            Text("剩余 \(value) GiB", tableName: "Overview").minimumScaleFactor(0.85)
+                        } else {
+                            Text("未提供流量额度", tableName: "Subscriptions")
                         }
+                        if busy { ProgressView().controlSize(.mini) }
+                    }.font(theme.fonts.compactBody)
+                    metadata(summary)
+                    if item.failed, !busy, let status = item.updateStatus(busy: false) {
+                        Label(status.title, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(theme.colors.warning)
                     }
                 }
-                if item.failed, !store.busy.contains(item.id), let date = item.history.first?.date {
-                    HStack(spacing: 5) {
-                        Label(item.updateStatus(busy: false)?.title ?? "", systemImage: "exclamationmark.triangle.fill")
-                        Text(subscriptionTime(date))
-                    }.foregroundStyle(theme.colors.warning)
-                }
-                HStack(spacing: 5) {
-                    Circle().fill(summary.count == 0 ? theme.colors.muted : summary.retry.isEmpty ? theme.colors.success : theme.colors.warning)
-                        .frame(width: 8, height: 8)
-                    Text(summary.coverage(total: catalog?.summary.nodes ?? 0))
-                    Spacer(minLength: 2)
-                    if store.busy.contains(item.id) {
-                        ProgressView().controlSize(.small)
-                    } else if !item.failed, let date = item.history.first?.date {
-                        Text(subscriptionTime(date)).foregroundStyle(theme.colors.muted)
-                    }
-                }.padding(.trailing, hover && !item.isLocal ? 24 : 0)
             }
-            .lineLimit(1).font(theme.fonts.caption).padding(10)
-            .waylineListRow(selected: selected, separator: !selected, radius: 8)
+            .lineLimit(1).font(theme.fonts.caption).padding(9)
+            .background(selected ? theme.colors.accent.opacity(theme.metrics.list.selection)
+                        : theme.colors.ink.opacity(hover ? theme.metrics.list.hover : 0),
+                        in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.waylineRow)
-        .overlay(alignment: .bottomTrailing) {
-            if hover && !item.isLocal {
-                Button(String(localized: "立即更新", table: "Subscriptions"), systemImage: "arrow.clockwise") {
-                    store.refresh(item.id)
-                }.buttonStyle(.waylineIcon).controlSize(.small).padding(5).disabled(store.busy.contains(item.id))
+        .help(lastUpdate ?? title)
+        .focused($rowFocused)
+        .overlay(alignment: .topTrailing) {
+            if !active {
+                useButton
+                    .disabled(!model.canUseSubscription(item, store: store))
+                    .accessibilityLabel(String(localized: "使用此订阅", table: "Subscriptions") + " " + title)
+                    .focused($useFocused)
+                    .opacity(reveal ? 1 : 0)
+                    .allowsHitTesting(reveal)
+                    .padding(9)
             }
         }
         .onHover { hover = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var useButton: some View {
+        Button { model.profile = item.id.uuidString } label: {
+            Text("使用").foregroundStyle(theme.colors.accent)
+        }
+        .buttonStyle(.waylineSecondary).controlSize(.small).fixedSize()
+    }
+
+    private func metadata(_ summary: NodesViewModel.MeasurementSummary) -> some View {
+        let total = catalog?.summary.nodes ?? 0
+        let healthy = total > 0 && summary.normal == total
+        let result = healthy ? String(localized: "正常") : summary.coverage(total: total)
+        let urgent = item.daysLeft(at: .now).map { $0 <= (item.reminders?.daysBeforeExpiry ?? 7) } == true
+        let date = item.isLocal ? item.imported.map(subscriptionTime) : item.validity()
+        let status = Text(result).foregroundStyle(summary.retry.isEmpty ? theme.colors.muted : theme.colors.warning)
+        return ViewThatFits(in: .horizontal) {
+            if let date {
+                let expiry = Text(date).foregroundStyle(urgent ? theme.colors.warning : theme.colors.muted)
+                HStack(spacing: 4) {
+                    expiry
+                    Text("·").foregroundStyle(theme.colors.muted)
+                    status
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    expiry
+                    status
+                }
+            } else {
+                status
+            }
+        }
     }
 }
 
@@ -152,13 +193,13 @@ struct SubscriptionOverview: View {
                     }
                     if let catalog {
                         counts(catalog.summary)
-                        SubscriptionHealth(store: store, catalog: catalog, stacked: frame.size.width < 625, inspect: inspect)
+                        SubscriptionHealth(store: store, catalog: catalog, width: frame.size.width, inspect: inspect)
                     } else if item.cacheID != nil {
                         Button(String(localized: "查看原始配置", table: "Subscriptions")) { open(.nodes) }
                             .buttonStyle(.waylineSecondary)
                     }
                     SubscriptionRecent(item: item, index: impactIndex, show: showHistory)
-                }.padding(.bottom, 2)
+                }.padding(.bottom, 16)
             }.id(item.id)
         }
         .sheet(isPresented: $settings) { SubscriptionReminderDialog(store: store, item: item) }
@@ -168,7 +209,7 @@ struct SubscriptionOverview: View {
         HStack(spacing: 18) {
             if let usage = item.usage, let left = usage.remaining {
                 Button { showingUsage = true } label: {
-                    SubscriptionUsageRing(usage: usage, diameter: 76, showsUsedLabel: false)
+                    SubscriptionUsageRing(usage: usage, diameter: 68, showsUsedLabel: false)
                 }.buttonStyle(.plain).popover(isPresented: $showingUsage) {
                     VStack(spacing: 10) {
                         WaylineInfoRow(String(localized: "上传"), value: amount(usage.upload))
@@ -186,9 +227,9 @@ struct SubscriptionOverview: View {
             }
             Divider().frame(height: 68)
             let date = item.expiresAt?.formatted(date: .abbreviated, time: .omitted)
-            metric(String(localized: "剩余有效期", table: "Subscriptions"), item.validity,
+            metric(String(localized: "剩余有效期", table: "Subscriptions"), item.validity(short: true),
                    date.map { String(localized: "\($0)到期", table: "Subscriptions") })
-        }.padding(.vertical, 4)
+        }
     }
 
     private func amount(_ value: Double?) -> String {

@@ -6,8 +6,11 @@ import WaylineDomain
 struct SubscriptionsView: View {
     @Environment(\.wayline) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    @Environment(\.membershipViewport) private var viewport
     @Environment(OverviewModel.self) private var model
     @Environment(\.waylineNotify) private var notify
+    @ViewState private var content = SubscriptionContent()
     @ViewState private var section = SubscriptionSection.overview
     @ViewState private var kind = ResourceKind.nodes
     @ViewState private var dialog: SubscriptionDialog?
@@ -60,6 +63,11 @@ struct SubscriptionsView: View {
                 })
             } else if let item = store.selected ?? store.items.first {
                 workspace(item)
+                    .task(id: [item.id, item.cacheID], priority: .utility) {
+                        guard item.cacheID != nil else { content.clear(); return }
+                        _ = try? await content.load(item, in: store)
+                    }
+                    .onDisappear { content.clear() }
             } else {
                 SubscriptionWelcome(add: { adding = true }, chooseFile: { chooseFile() }).disabled(store.importing)
             }
@@ -122,7 +130,7 @@ struct SubscriptionsView: View {
                         WaylineNotice(message, kind: .error).dismissible { store.errorMessage = nil }
                             .padding(.top, metrics.small)
                     }
-                    if let batch = store.updateBatch {
+                    if let batch = store.updateBatch, !batch.succeeded {
                         SubscriptionBatchNotice(store: store, batch: batch) { id in
                             store.select(id)
                             section = .overview
@@ -133,11 +141,13 @@ struct SubscriptionsView: View {
             }
         }
         .toolbar {
-            WaylinePageHeader(page: .subscriptions) {}
+            WaylinePageHeader(page: .subscriptions, compact: !toolbarSections) {
+                if toolbarSections { sections.frame(width: sectionWidth) }
+            }
             if !store.loadFailed && !store.items.isEmpty {
                 if subscriptions.count > 1 {
                     ToolbarItem {
-                        refreshButton(subscriptions).padding(.trailing, metrics.large)
+                        refreshButton(subscriptions)
                     }
                     .waylineIndependentToolbarItem()
                 }
@@ -168,11 +178,14 @@ struct SubscriptionsView: View {
                 case .legacy:
                     SubscriptionDetail(item: item, store: store, initial: .overview) { dialog = nil }
                 case .raw:
-                    SubscriptionOriginal(item: item, store: store, kind: $kind, yaml: true)
+                    SubscriptionOriginal(item: item, store: store, kind: $kind,
+                                         content: item.id == store.selectedID ? content : nil, yaml: true)
                         .frame(width: 800, height: 570)
+                        .dialogSurface()
                 case .replacement(let action):
                     SubscriptionReplacementDialog(store: store, source: presented.item, action: action)
-                case .settings: SubscriptionReminderDialog(store: store, item: presented.item)
+                case .settings(let address):
+                    SubscriptionReminderDialog(store: store, item: presented.item, previous: address)
                 case .delete: SubscriptionDeletionDialog(item: item, store: store) { dialog = nil }
                 case .rename: rename(item)
                 }
@@ -209,17 +222,30 @@ struct SubscriptionsView: View {
         .accessibilityValue("处理中", isEnabled: updating)
     }
 
+    private var sectionWidth: CGFloat { locale.language.languageCode == "zh" ? 252 : 330 }
+
+    private var toolbarSections: Bool {
+        viewport.width >= sectionWidth + 490 && !store.items.isEmpty && !store.loadFailed
+    }
+
+    private var sections: some View {
+        WaylineSegments(title: Destination.subscriptions.localizedTitle,
+                        values: SubscriptionSection.allCases, selection: $section, label: { $0.title }) {
+            Text($0.title)
+        }
+    }
+
     private func workspace(_ item: Subscription) -> some View {
         GeometryReader { frame in
-            let split = store.items.count > 1 && frame.size.width >= 900
-            HStack(spacing: 10) {
-                if split { sidebar.frame(width: 260) }
+            let split = store.items.count > 1 && frame.size.width >= 860
+            HStack(spacing: 0) {
+                if split {
+                    sidebar.frame(width: 231)
+                    Divider()
+                }
                 VStack(spacing: 12) {
-                    heading(item, compact: !split && store.items.count > 1)
-                    WaylineSegments(title: Destination.subscriptions.localizedTitle,
-                                    values: SubscriptionSection.allCases, selection: $section, label: { $0.title }) {
-                        Text($0.title)
-                    }.controlSize(.large)
+                    heading(item, split: split)
+                    if !toolbarSections { sections.controlSize(.large) }
                     switch section {
                     case .overview:
                         SubscriptionOverview(item: item, store: store, catalog: catalog(item), impactIndex: impactIndex) { event in
@@ -236,7 +262,7 @@ struct SubscriptionsView: View {
                         } manage: { dialog = .init(item: item, action: .legacy) }
                         .id(failureFocus)
                     case .contents:
-                        SubscriptionOriginal(item: item, store: store, kind: $kind, nodeFilter: $nodeFilter, impacts: impactIndex) {
+                        SubscriptionOriginal(item: item, store: store, kind: $kind, nodeFilter: $nodeFilter, impacts: impactIndex, content: content) {
                             dialog = .init(item: item, action: .raw)
                         }
                     case .history:
@@ -245,9 +271,9 @@ struct SubscriptionsView: View {
                         }).id(item.id)
                     }
                 }
-                .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .waylineCardSurface()
-            }.padding(12)
+                .padding([.horizontal, .top], 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
         }
     }
 
@@ -264,36 +290,36 @@ struct SubscriptionsView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("我的订阅", tableName: "Subscriptions").font(theme.fonts.cardTitle)
-                WaylineCountBadge(store.items.count)
+                Text("我的订阅", tableName: "Subscriptions").font(theme.fonts.section)
+                Text(store.items.count.formatted()).foregroundStyle(theme.colors.muted).font(theme.fonts.button)
                 Spacer()
                 Button(String(localized: "按名称排序", table: "Subscriptions"), systemImage: "arrow.up.arrow.down") {
                     sorted.toggle()
                 }.buttonStyle(.waylineIcon).controlSize(.small)
                     .help(String(localized: "按名称排序", table: "Subscriptions"))
                     .foregroundStyle(sorted ? theme.colors.accent : theme.colors.muted)
-            }.padding(.horizontal, 14).padding(.vertical, 10)
+            }.padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 6)
             ScrollViewReader { proxy in
                 WaylineScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(spacing: 6) {
                         ForEach(items) { entry in
                             SubscriptionRow(item: entry, store: store, catalog: catalog(entry))
                                 .contextMenu { menu(entry) }.id(entry.id)
                         }
-                    }.padding(.horizontal, 6).padding(.bottom, 6)
+                    }.padding(.horizontal, 6).padding(.bottom, 12)
                 }
                 .onChange(of: store.selectedID, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
             }
-        }.waylineListContainer()
+        }
     }
 
-    private func heading(_ item: Subscription, compact: Bool) -> some View {
+    private func heading(_ item: Subscription, split: Bool) -> some View {
         let title = store.displayLabel(for: item)
         let busy = store.busy.contains(item.id)
         return HStack(spacing: 8) {
-            if compact {
+            if !split && store.items.count > 1 {
                 Menu {
                     ForEach(items) { entry in
                         Button { store.select(entry.id) } label: {
@@ -305,13 +331,19 @@ struct SubscriptionsView: View {
                     Text(title).font(theme.fonts.contentTitle).lineLimit(1).truncationMode(.middle)
                 }.menuStyle(.button).buttonStyle(.waylineSecondary).menuIndicator(.visible).help(title)
             } else {
-                Text(title).font(theme.fonts.itemTitle).lineLimit(1).truncationMode(.middle).help(title)
+                Text(title).font(theme.fonts.contentTitle).lineLimit(1).truncationMode(.middle).help(title)
             }
             if item.isLocal { WaylineTag(String(localized: "本地")) }
-            if model.profile == item.id.uuidString { ActiveProfileBadge() }
+            if !split && model.profile == item.id.uuidString { SubscriptionUseBadge() }
             Spacer(minLength: 0)
-            if model.profile != item.id.uuidString {
+            if !split && model.profile != item.id.uuidString {
                 use(item).buttonStyle(.waylinePrimary).fixedSize()
+            }
+            if !item.isLocal {
+                let settings = String(localized: "订阅设置", table: "Subscriptions")
+                Button(settings, systemImage: "gearshape") { openSettings(item) }
+                    .buttonStyle(!split && viewport.width < 780 ? .waylineIcon : .waylineSecondary)
+                    .help(settings).fixedSize()
             }
             if item.isLocal {
                 Button(String(localized: "替换文件", table: "Subscriptions"), systemImage: "doc") {
@@ -327,9 +359,16 @@ struct SubscriptionsView: View {
         }.controlSize(.regular)
     }
 
+    private func openSettings(_ item: Subscription) {
+        do {
+            guard let address = try store.address(for: item) else { throw Subscription.Failure.credentials }
+            dialog = .init(item: item, action: .settings(address))
+        } catch { store.errorMessage = sourceMessage(error) }
+    }
+
     private func use(_ item: Subscription) -> some View {
         Button(String(localized: "使用此订阅", table: "Subscriptions")) { model.profile = item.id.uuidString }
-            .disabled(!model.choices.contains(item.id.uuidString) || store.busy.contains(item.id))
+            .disabled(!model.canUseSubscription(item, store: store))
     }
 
     @ViewBuilder private func menu(_ item: Subscription) -> some View {
@@ -349,11 +388,11 @@ struct SubscriptionsView: View {
             Button(String(localized: "复制链接", table: "Subscriptions"), systemImage: "doc.on.doc") {
                 notify.copy(try? store.address(for: item)?.absoluteString)
             }
-            Button(String(localized: "替换订阅地址", table: "Subscriptions"), systemImage: "link") {
-                dialog = .init(item: item, action: .replacement(nil))
-            }.disabled(store.busy.contains(item.id))
+            Button(String(localized: "订阅设置", table: "Subscriptions"), systemImage: "gearshape") {
+                openSettings(item)
+            }
             Button(String(localized: "自动更新与提醒", table: "Subscriptions"), systemImage: "bell") {
-                dialog = .init(item: item, action: .settings)
+                dialog = .init(item: item, action: .settings(nil))
             }
             Button(String(localized: "立即更新", table: "Subscriptions"), systemImage: "arrow.clockwise") {
                 store.refresh(item.id)
@@ -384,8 +423,10 @@ struct SubscriptionsView: View {
                     store.errorMessage = Subscription.Failure.credentials.message
                     return
                 }
-                guard store.updateSettings(item, previous: address, name: value,
-                                               automatic: item.automatic, hours: item.hours) else { return }
+                var settings = SubscriptionSettings(item, previous: address)
+                settings.name = value
+                do { try store.updateSettings(item, settings: settings) }
+                catch { store.errorMessage = sourceMessage(error); return }
             }
             if store.items.first(where: { $0.id == item.id })?.name == value { dialog = nil }
         }) {
@@ -395,7 +436,7 @@ struct SubscriptionsView: View {
 }
 
 private struct SubscriptionDialog: Identifiable {
-    enum Action { case legacy, raw, settings, replacement(SubscriptionReplacement?), rename, delete }
+    enum Action { case legacy, raw, settings(URL?), replacement(SubscriptionReplacement), rename, delete }
     let item: Subscription
     let action: Action
     var id: UUID { item.id }

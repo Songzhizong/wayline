@@ -540,7 +540,7 @@ private extension MenuSessionTests {
                 try capture(host, "subscriptions-\(count)-\(Int(width))")
                 guard abs(host.bounds.width - CGFloat(width)) < 1 else { throw Failure("订阅窗口超宽") }
                 if count == 0 { continue }
-                let scroll = try checkScrollEdge(host, "订阅概览", inset: 12)
+                let scroll = try checkScrollEdge(host, "订阅概览")
                 if width == 590 {
                     let before = scroll.contentSize.width
                     scroll.contentView.scroll(to: .init(x: 0, y: max(0, scroll.contentView.documentRect.maxY - scroll.contentSize.height)))
@@ -579,7 +579,7 @@ private extension MenuSessionTests {
                     store.select(failed.id)
                     try await Task.sleep(for: .milliseconds(300))
                     try capture(host, "subscriptions-failure-\(Int(width))")
-                    try checkScrollEdge(host, "更新失败与汇总", inset: 12)
+                    try checkScrollEdge(host, "更新失败与汇总")
                 }
                 store.dismissUpdateBatch()
                 let fresh = Subscription(name: "示例订阅 D", host: "timeout.example.com")
@@ -605,6 +605,27 @@ private extension MenuSessionTests {
             }
             try await waitFor("新增订阅未关闭") { window.attachedSheet == nil }
         }
+        var environment = AppEnvironment.subscriptionPreview(2)
+        environment.subscriptions[1].host = "timeout.example.com"
+        let session = AppSession(environment: environment)
+        let store = session.subscriptions
+        let failedID = store.items[1].id
+        window.contentView = NSHostingView(rootView: MainWindow(session: session, initialPage: .subscriptions))
+        window.setContentSize(.init(width: 900, height: 560))
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        store.refreshAll()
+        try await waitFor("失败汇总未保留") { store.updateBatch?.failures == [failedID] && store.busy.isEmpty }
+        try await Task.sleep(for: .milliseconds(250))
+        if let view = window.contentView { try capture(view, "subscriptions-retry") }
+        store.edit(failedID) { $0.host = "b.example.org" }
+        store.refresh(failedID)
+        try await waitFor("重试成功后汇总未收起") { store.updateBatch == nil && store.busy.isEmpty }
+        guard store.items[1].history.first?.result.problem == nil else { throw Failure("重试未成功") }
+        store.refreshAll()
+        try await waitFor("全部无变化后汇总未收起") { store.updateBatch == nil && store.busy.isEmpty }
+        try await Task.sleep(for: .milliseconds(250))
+        if let view = window.contentView { try capture(view, "subscriptions-updated") }
         print("PASS subscriptions: empty, local, online, browse, resize, scroll and ⌘N")
     }
 
@@ -713,7 +734,7 @@ private extension MenuSessionTests {
         guard scroll.contentSize.width == width else { throw Failure("恢复预览滚动时宽度变化") }
         try capture(compact, "review-restore-end")
         _ = try await mount(restore.preferredColorScheme(.light), "restore-full", 510, 696)
-        _ = try await mount(SubscriptionReplacementDialog(store: store, source: source, action: nil), "address", 510, 390)
+        _ = try await mount(SubscriptionReminderDialog(store: store, item: source, previous: try store.address(for: source)), "address", 510, 650)
         guard try files.load().first == source else { throw Failure("预览写入了订阅") }
         try await store.confirm(restoration)
         guard let restored = store.selected, !restored.automatic, restored.previousVersion?.id == source.cacheID,
@@ -800,7 +821,7 @@ private extension MenuSessionTests {
         guard summary.normal + summary.slow == 7, summary.count == 9, summary.retry.count == 2,
               store.lastChecks[item.id] == snapshot else { throw Failure("部分检测污染了完整快照") }
         let overview = try await mount(SubscriptionsView(store: store), "partial", 900, 708)
-        _ = try checkScrollEdge(overview, "订阅健康度", inset: 12)
+        _ = try checkScrollEdge(overview, "订阅健康度")
         let doc = try await store.originalDocument(for: item)
         let previous = SubscriptionNodeFilter(title: String(localized: "上次异常", table: "Subscriptions"),
                                               ids: snapshot.anomalies, snapshot: snapshot)
@@ -812,7 +833,7 @@ private extension MenuSessionTests {
         _ = try await mount(listing(previous), "anomalies", 740, 370, dark: true)
         _ = try await mount(listing(.init(title: "—", ids: [])), "empty", 520, 385)
         let list = try await mount(listing(), "nodes", 760, 480)
-        let viewport = try checkScrollEdge(list, "订阅节点列表")
+        let viewport = try checkScrollEdge(list, "订阅节点列表", inset: 16)
         guard let table = viewport.documentView as? NSTableView, table.numberOfRows == targets.count else {
             throw Failure("节点列表未展示原始节点")
         }
@@ -905,7 +926,7 @@ private extension MenuSessionTests {
         for kind in ResourceKind.displayOrder {
             let contents = SubscriptionOriginal(item: item, store: store, kind: .constant(kind), impacts: impacts, showYAML: {})
             let host = try await mount(contents.padding(16), kind.rawValue, 760, 420)
-            try checkScrollEdge(host, kind.rawValue)
+            try checkScrollEdge(host, kind.rawValue, inset: 16)
             if kind == .ruleProviders { _ = try await mount(contents.padding(16), "compact", 480, 380, dark: true) }
         }
         func dialog(_ page: SubscriptionPage) -> some View {
@@ -936,7 +957,7 @@ private extension MenuSessionTests {
         let list = SubscriptionResourceList(resources: resources, kind: .rules, catalog: catalog,
                                             filter: .constant(.init()), locate: binding) { _, _ in }
         let view = try await mount(list.padding(16), "located", 720, 420, dark: true)
-        let scroll = try checkScrollEdge(view, "跨页定位")
+        let scroll = try checkScrollEdge(view, "跨页定位", inset: 16)
         guard let table = scroll.documentView as? NSTableView, table.numberOfRows == 8, table.selectedRow == 6 else {
             throw Failure("未定位到原始规则第 107 行")
         }

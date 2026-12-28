@@ -24,6 +24,7 @@ struct SubscriptionOriginal: View {
     @Binding var kind: ResourceKind
     var nodeFilter: Binding<SubscriptionNodeFilter?> = .constant(nil)
     var impacts: SubscriptionImpactIndex?
+    var content: SubscriptionContent?
     var yaml = false
     var showYAML: (() -> Void)?
     @ViewState private var document: SourceDocument?
@@ -86,11 +87,17 @@ struct SubscriptionOriginal: View {
             error = nil
             guard item.cacheID != nil else { return }
             do {
-                let doc = try await store.originalDocument(for: item)
-                let index = yaml ? nil : try await SubscriptionResources(doc)
-                try Task.checkCancellation()
-                resources = index
-                document = doc
+                if let content {
+                    let index = try await content.load(item, in: store)
+                    resources = index
+                    document = index.document
+                } else {
+                    let doc = try await store.originalDocument(for: item)
+                    let index = yaml ? nil : try await SubscriptionResources(doc)
+                    try Task.checkCancellation()
+                    resources = index
+                    document = doc
+                }
             }
             catch { if !Task.isCancelled { self.error = sourceMessage(error) } }
         }

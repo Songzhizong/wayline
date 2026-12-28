@@ -2,6 +2,46 @@ import Foundation
 import Observation
 import WaylineDomain
 
+public struct SubscriptionSettings: Sendable {
+    public let previous: URL
+    public var name: String
+    public var automatic: Bool
+    public var hours: Int
+    public var usagePercent: Int?
+    public var daysBeforeExpiry: Int?
+
+    public init(_ source: Subscription, previous: URL) {
+        self.previous = previous
+        name = source.name
+        automatic = source.automatic
+        hours = source.hours
+        usagePercent = source.reminders?.usagePercent
+        daysBeforeExpiry = source.reminders?.daysBeforeExpiry
+    }
+
+    fileprivate func apply(to item: inout Subscription, address: URL) throws {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let host = address.host else { throw Subscription.Failure.credentials }
+        let value = title.isEmpty ? host : title
+        for url in [previous, address] where value != url.host && !safeSourceName(value, address: url) {
+            throw SourceIssue.invalid(String(localized: "来源名称不能包含订阅地址或凭据。", table: "Subscriptions"))
+        }
+        if value != item.name || title.isEmpty { item.awaitingTitle = title.isEmpty ? true : nil }
+        item.name = value
+        item.automatic = automatic
+        item.hours = hours
+        item.setReminderThresholds(usagePercent: usagePercent, daysBeforeExpiry: daysBeforeExpiry)
+    }
+}
+
+private extension Subscription {
+    mutating func setReminderThresholds(usagePercent: Int?, daysBeforeExpiry: Int?) {
+        var value = Reminders(usagePercent: usagePercent, daysBeforeExpiry: daysBeforeExpiry)
+        value.keepReceipts(from: reminders)
+        reminders = usagePercent == nil && daysBeforeExpiry == nil ? nil : value
+    }
+}
+
 @MainActor @Observable
 public final class SubscriptionStore {
     public typealias Fetch = @Sendable (Subscription) async -> Subscription.Update.Result
@@ -136,38 +176,22 @@ public final class SubscriptionStore {
         return previewAddresses[item.id] ?? URL(string: "https://example.org/sub/" + item.id.uuidString)
     }
 
-    public func updateSettings(_ original: Subscription, previous: URL, name: String,
-                               automatic: Bool, hours: Int) -> Bool {
-        let url = previous
+    public func updateSettings(_ original: Subscription, settings: SubscriptionSettings) throws {
         let id = original.id
         guard !loadFailed, !busy.contains(id), editing != id,
-              let index = items.firstIndex(where: { $0.id == id && !$0.isLocal }),
-              let host = subscriptionURL(url.absoluteString)?.host else { return false }
-        var item = items[index]
+              let index = items.firstIndex(where: { $0.id == id && !$0.isLocal }) else { throw SourceIssue.stale }
+        let item = items[index]
         guard item.addressRevision == original.addressRevision, item.name == original.name,
-              item.hours == original.hours, item.automatic == original.automatic else {
-            errorMessage = SourceIssue.stale.message
-            return false
-        }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.name = title.isEmpty ? host : title
-        if item.name != original.name || title.isEmpty { item.awaitingTitle = title.isEmpty ? true : nil }
-        item.automatic = automatic
-        item.hours = hours
-        guard item.name == host || safeSourceName(item.name, address: url) else {
-            errorMessage = String(localized: "来源名称不能包含订阅地址或凭据。", table: "Subscriptions")
-            return false
-        }
-        guard (try? address(for: item)) == previous else {
-            errorMessage = SourceIssue.stale.message
-            return false
-        }
-        guard item != items[index] else { return true }
+              item.hours == original.hours, item.automatic == original.automatic,
+              item.reminders?.usagePercent == original.reminders?.usagePercent,
+              item.reminders?.daysBeforeExpiry == original.reminders?.daysBeforeExpiry,
+              try address(for: item) == settings.previous else { throw SourceIssue.stale }
         var next = items
-        next[index] = item
-        guard commit(next) else { return false }
+        try settings.apply(to: &next[index], address: settings.previous)
+        guard next != items else { return }
+        guard commit(next) else { throw Subscription.Failure.storage }
         emit(.sourceEdit, id, nil)
-        return true
+        checkReminders(for: next[index], at: .now)
     }
 
     public func addSource(_ url: URL, name: String = "", automatic: Bool = true, hours: Int = 12) -> Bool {
@@ -366,35 +390,44 @@ public final class SubscriptionStore {
         }
     }
 
-    public func preview(_ action: SubscriptionReplacement, for item: Subscription) async throws -> SubscriptionPreview {
+    public func preview(_ action: SubscriptionReplacement, for item: Subscription,
+                        settings: SubscriptionSettings? = nil) async throws -> SubscriptionPreview {
         guard let repository, !loadFailed, editing != item.id, !busy.contains(item.id),
               items.contains(item) else { throw SourceIssue.stale }
         let previous = try address(for: item)
+        var edited: Subscription?
         if case .address(let url) = action {
             guard let host = subscriptionURL(url.absoluteString)?.host, previous != nil, previous != url else {
                 throw SourceIssue.invalid(String(localized: "请输入不同的新订阅地址。", table: "Subscriptions"))
             }
-            guard item.name == host || safeSourceName(item.name, address: url) else {
+            if let settings {
+                guard settings.previous == previous else { throw SourceIssue.stale }
+                var candidate = item
+                try settings.apply(to: &candidate, address: url)
+                edited = candidate
+            } else if item.name != host && !safeSourceName(item.name, address: url) {
                 throw SourceIssue.invalid(String(localized: "来源名称不能包含订阅地址或凭据。", table: "Subscriptions"))
             }
         }
         let raw = try await repository.candidate(action, for: item)
-        return try await reviewed(raw, item: item, action: action, previous: previous)
+        return try await reviewed(raw, item: item, action: action, previous: previous, edited: edited)
     }
 
     public func recheck(_ preview: SubscriptionPreview) async throws -> SubscriptionPreview {
-        try await reviewed(preview.download, item: preview.source, action: preview.action, previous: preview.previousAddress)
+        try await reviewed(preview.download, item: preview.source, action: preview.action,
+                           previous: preview.previousAddress, edited: preview.editedSource)
     }
 
     private func reviewed(_ raw: SubscriptionDownload, item: Subscription, action: SubscriptionReplacement,
-                          previous: URL?) async throws -> SubscriptionPreview {
+                          previous: URL?, edited: Subscription?) async throws -> SubscriptionPreview {
         let result = try await evaluate(raw, for: item)
         var event = Subscription.Update(.now, automatic: false, result: raw.result, previousSize: item.sizeKB)
         event.change = result.change
         event.restored = action == .restore ? true : nil
         if case .address = action { event.replacedAddress = true }
         return SubscriptionPreview(source: item, action: action, blocked: blocker(result, item, action),
-                                   dependencies: result.dependencies, event: event, mergeWarning: result.mergeFailure, download: raw, previousAddress: previous)
+                                   dependencies: result.dependencies, event: event, mergeWarning: result.mergeFailure, download: raw,
+                                   previousAddress: previous, editedSource: edited)
     }
 
     private func evaluate(_ raw: SubscriptionDownload, for item: Subscription) async throws -> SubscriptionDownload {
@@ -508,7 +541,10 @@ public final class SubscriptionStore {
         let old = current.cacheID
         let restoring = preview?.action == .restore
         var replacement: URL?
-        if case .address(let url) = preview?.action { replacement = url }
+        if case .address(let url) = preview?.action {
+            replacement = url
+            if let edited = preview?.editedSource { current = edited }
+        }
         let now = Date.now
         let previousSize = current.sizeKB
         var result = response.result
@@ -789,9 +825,7 @@ public final class SubscriptionStore {
               items[i].reminders?.usagePercent == original.reminders?.usagePercent,
               items[i].reminders?.daysBeforeExpiry == original.reminders?.daysBeforeExpiry else { throw SourceIssue.stale }
         var next = items
-        var value = Subscription.Reminders(usagePercent: usagePercent, daysBeforeExpiry: daysBeforeExpiry)
-        value.keepReceipts(from: items[i].reminders)
-        next[i].reminders = usagePercent == nil && daysBeforeExpiry == nil ? nil : value
+        next[i].setReminderThresholds(usagePercent: usagePercent, daysBeforeExpiry: daysBeforeExpiry)
         next[i].automatic = automatic
         next[i].hours = hours
         if next != items {

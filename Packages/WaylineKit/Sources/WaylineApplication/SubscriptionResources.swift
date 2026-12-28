@@ -120,3 +120,39 @@ public struct SubscriptionResources: Sendable {
         return indices
     }
 }
+
+/// One immutable source per visible workspace. A tab or sheet can stop waiting
+/// without cancelling another consumer of the same version.
+@MainActor public final class SubscriptionContent {
+    private var current: (id: UUID, version: UUID, task: Task<SubscriptionResources, Error>)?
+
+    public init() {}
+
+    public func clear() {
+        current?.task.cancel()
+        current = nil
+    }
+
+    public func load(_ item: Subscription, in store: SubscriptionStore) async throws -> SubscriptionResources {
+        try Task.checkCancellation()
+        guard let version = item.cacheID else { throw Subscription.Failure.storage }
+        let task: Task<SubscriptionResources, Error>
+        if let current, current.id == item.id, current.version == version {
+            task = current.task
+        } else {
+            clear()
+            task = Task {
+                let document = try await store.originalDocument(for: item)
+                return try await SubscriptionResources(document)
+            }
+            current = (item.id, version, task)
+        }
+        let result = await task.result
+        if case .failure = result, current?.task == task { current = nil }
+        try Task.checkCancellation()
+        guard !store.loadFailed, store.items.contains(where: { $0.id == item.id && $0.cacheID == version }) else {
+            throw SourceIssue.stale
+        }
+        return try result.get()
+    }
+}

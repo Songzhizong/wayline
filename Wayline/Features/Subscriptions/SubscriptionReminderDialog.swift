@@ -8,6 +8,11 @@ struct SubscriptionReminderDialog: View {
     @Environment(OverviewModel.self) private var model
     let store: SubscriptionStore
     let item: Subscription
+    let previous: URL?
+    @ViewState private var name: String
+    @ViewState private var address: String
+    @ViewState private var replacement: URL?
+    @FocusState private var focused: Bool
     @ViewState private var automatic: Bool
     @ViewState private var hours: Int
     @ViewState private var usage: Bool
@@ -17,7 +22,10 @@ struct SubscriptionReminderDialog: View {
     @ViewState private var error: String?
     @ViewState private var saving = false
 
-    init(store: SubscriptionStore, item: Subscription) {
+    init(store: SubscriptionStore, item: Subscription, previous: URL? = nil) {
+        self.previous = previous
+        _name = State(initialValue: item.name)
+        _address = State(initialValue: previous?.absoluteString ?? "")
         self.store = store
         self.item = item
         _automatic = State(initialValue: item.automatic)
@@ -28,10 +36,38 @@ struct SubscriptionReminderDialog: View {
         _days = State(initialValue: item.reminders?.daysBeforeExpiry ?? 7)
     }
 
+    private var url: URL? { subscriptionURL(address) }
+
+    private func settings(_ previous: URL) -> SubscriptionSettings {
+        var draft = SubscriptionSettings(item, previous: previous)
+        draft.name = name
+        draft.automatic = automatic
+        draft.hours = hours
+        draft.usagePercent = usage ? percent : nil
+        draft.daysBeforeExpiry = expiry ? days : nil
+        return draft
+    }
+
     var body: some View {
-        FrostDialog(size: .standard, title: String(localized: "自动更新与提醒", table: "Subscriptions"),
-                    subtitle: item.name, symbol: "bell", error: error, busy: saving,
-                    cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
+        if let replacement, let previous {
+            SubscriptionReplacementDialog(store: store, source: item, action: .address(replacement),
+                                          settings: settings(previous), back: { self.replacement = nil })
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
+        let editing = previous != nil
+        let title = editing ? String(localized: "订阅设置", table: "Subscriptions")
+                            : String(localized: "自动更新与提醒", table: "Subscriptions")
+        return FrostDialog(size: .standard, title: title, subtitle: item.name, symbol: editing ? "gearshape" : "bell",
+                           error: error, busy: saving,
+                           enabled: !editing || (url != nil && !store.busy.contains(item.id)),
+                           cancel: { dismiss() },
+                           primary: editing && url != previous ? String(localized: "下一步", table: "Subscriptions") : String(localized: "保存"),
+                           submit: save) {
+            if editing { sourceFields }
             Text("更新设置", tableName: "Subscriptions").font(theme.fonts.cardTitle)
             WaylineCard {
                 HStack {
@@ -39,6 +75,9 @@ struct SubscriptionReminderDialog: View {
                     Spacer()
                     Text("更新间隔").foregroundStyle(theme.colors.muted)
                     IntervalPicker(hours: $hours).frame(width: 175).disabled(!automatic)
+                }
+                if editing, automatic, item.hours == hours, let next = item.nextUpdate {
+                    WaylineInfoRow(String(localized: "下次更新", table: "Subscriptions"), value: subscriptionTime(next))
                 }
             }
             Text("提醒设置", tableName: "Subscriptions").font(theme.fonts.cardTitle)
@@ -69,6 +108,18 @@ struct SubscriptionReminderDialog: View {
         }
     }
 
+    private var sourceFields: some View {
+        DialogSection {
+            DialogField(title: String(localized: "订阅名称（可选）", table: "Subscriptions"), text: $name,
+                        prompt: String(localized: "默认使用服务商名称或域名", table: "Subscriptions"))
+            SubscriptionAddressField(address: $address, focus: $focused, editableCopy: true)
+            if let url, url != previous {
+                Text("格式正确，下一步下载并校验，确认后才会替换。", tableName: "Subscriptions")
+                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+            }
+        }
+    }
+
     private func save() {
         saving = true
         Task {
@@ -79,8 +130,18 @@ struct SubscriptionReminderDialog: View {
                 return
             }
             do {
-                try store.setReminders(for: item, automatic: automatic, hours: hours,
-                                       usagePercent: usage ? percent : nil, daysBeforeExpiry: expiry ? days : nil)
+                if let previous {
+                    guard let url else { return }
+                    if url != previous {
+                        error = nil
+                        replacement = url
+                        return
+                    }
+                    try store.updateSettings(item, settings: settings(previous))
+                } else {
+                    try store.setReminders(for: item, automatic: automatic, hours: hours,
+                                           usagePercent: usage ? percent : nil, daysBeforeExpiry: expiry ? days : nil)
+                }
                 dismiss()
             } catch { self.error = sourceMessage(error) }
         }

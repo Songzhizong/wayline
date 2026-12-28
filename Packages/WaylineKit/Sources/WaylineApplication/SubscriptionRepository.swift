@@ -43,6 +43,7 @@ public struct SubscriptionPreview: Sendable {
     public var droppedLinks: Int { lostAssociations.count }
     let download: SubscriptionDownload
     let previousAddress: URL?
+    let editedSource: Subscription?
 }
 
 /// A checked, independent copy. Confirmation does not reopen the original path.

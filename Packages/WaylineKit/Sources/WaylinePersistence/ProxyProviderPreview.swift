@@ -26,31 +26,81 @@ private final class PreviewSecrets: SubscriptionSecrets {
 extension SubscriptionFiles {
     public static func libraryPreview(_ sources: [Subscription]) throws -> Self {
         let secrets = PreviewSecrets()
-        let nodes = (1...32).map { index in
-            "  - {name: 示例节点 \(index), type: http, server: n\(index).example.org, port: 8080}"
-        }.joined(separator: "\n")
-        let yaml = """
-        proxies:
-        \(nodes)
-        proxy-groups:
-          - {name: 示例策略组, type: select, proxies: [示例节点 1, 示例节点 2, DIRECT]}
-        rules:
-          - DOMAIN,login.example.org,DIRECT
-          - MATCH,示例策略组
-        """
-        let data = Data(yaml.utf8)
+        let large = CommandLine.arguments.contains("-PreviewSubscriptionRules")
+        let regional = CommandLine.arguments.contains("-PreviewSubscriptionRegions")
+        let flags = ["🇯🇵", "🇸🇬", "🇺🇸", "🇭🇰", "🇩🇪", "🇬🇧", "🇫🇷", "🇨🇦", "🇦🇺", "🇰🇷", "🇧🇷", "🇮🇹",
+                     "🇳🇱", "🇳🇴", "🇩🇰", "🇦🇹", "🇮🇳", "🇲🇾", "🇨🇭", "🇵🇱", "🇪🇸", "🇮🇩", "🇹🇭", "🇸🇪"]
+        let regions = flags.enumerated().flatMap { i, flag in
+            Array(repeating: flag, count: i < 5 ? 30 - i * 5 : (i < 17 ? 3 : 2))
+        }
+        func name(_ index: Int) -> String {
+            let prefix = regional ? regions[index - 1] + " " : ""
+            return prefix + "示例节点 " + String(index)
+        }
+        func configuration(count: Int) -> Data {
+            let nodes = (1...count).map { index in
+                "  - {name: \(name(index)), type: http, server: n\(index).example.org, port: 8080}"
+            }.joined(separator: "\n")
+            let rules = large ? (1...10_000).map {
+                "  - DOMAIN,r\($0).example.org,示例策略组"
+            }.joined(separator: "\n") : "  - DOMAIN,login.example.org,DIRECT"
+            let yaml = """
+            proxies:
+            \(nodes)
+            proxy-groups:
+              - {name: 示例策略组, type: select, proxies: [\(name(1)), \(name(2)), DIRECT]}
+            """
+            let routing = """
+            rules:
+            \(rules)
+              - MATCH,示例策略组
+            """
+            if CommandLine.arguments.contains("-PreviewSubscriptionProviders") {
+                let providers = """
+                  - {name: 示例策略组 B, type: select, use: [示例集合 A]}
+                proxy-providers:
+                  示例集合 A:
+                    type: inline
+                    payload: [{name: 示例代理, type: http, server: proxy.example.org, port: 8080}]
+                  示例集合 B:
+                    type: inline
+                    payload: [{name: 示例代理 B, type: http, server: b.example.org, port: 8080}]
+                rule-providers:
+                  示例规则集 A:
+                    type: inline
+                    behavior: domain
+                    payload: [login.example.org]
+                  示例规则集 B:
+                    type: inline
+                    behavior: ipcidr
+                    payload: [192.0.2.0/24]
+                """
+                return Data([yaml, providers, routing].joined(separator: "\n").utf8)
+            }
+            return Data((yaml + "\n" + routing).utf8)
+        }
+        let data = configuration(count: regional ? regions.count : (large ? 50 : 32))
+        let initial = regional ? configuration(count: regions.count - 8) : data
+        var items = sources
+        if regional {
+            for i in items.indices {
+                items[i].expiresAt = Calendar.current.date(byAdding: .day, value: [86, 32, 5][i % 3], to: .now)
+            }
+        }
+        let samples = items
         let files = Self(data: secrets.root, subscriptions: secrets.root, secrets: secrets) { url in
             if url.host == "timeout.example.com" { throw URLError(.timedOut) }
             var payload = SubscriptionPayload(data: data)
-            payload.usage = sources.first { $0.host == url.host }?.usage
+            let source = samples.first { $0.host == url.host }
+            payload.usage = source?.usage
+            payload.expiry = source?.expiresAt
             return payload
         }
-        var items = sources
         for i in items.indices {
             let version = UUID()
             let item = items[i]
             try files.register(item.id, url: URL(string: "https://\(item.host)/demo")!)
-            try files.writeCache(data, for: item.id, version: version)
+            try files.writeCache(initial, for: item.id, version: version)
             items[i].cacheID = version
         }
         try files.save(items)

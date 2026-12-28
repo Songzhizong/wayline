@@ -88,18 +88,6 @@ struct MainWindow: View {
                         }
                     }
                 }
-                if page == .overview {
-                    ToolbarItem {
-                        Menu("更多操作", systemImage: "ellipsis.circle") {
-                            if !model.profile.isEmpty && model.choices.contains("") {
-                                Button("取消使用并直连") { model.profile = "" }
-                                Divider()
-                            }
-                            Button("查看代理") { page = .proxies }
-                            Button("查看连接") { page = .connections }
-                        }.menuIndicator(.hidden).help("更多操作")
-                    }
-                }
             }
         }
     }
@@ -397,10 +385,20 @@ private struct MainWindowFeedback: ViewModifier {
                 nodes.errorMessage = nil
                 notify(String(localized: "收藏操作失败", table: "Navigation"), .error)
             }
+            .onChange(of: store.updateBatch?.succeeded, initial: true) {
+                guard let batch = store.updateBatch, batch.succeeded else { return }
+                notify(String(localized: "订阅更新完成 · 已更新 \(batch.updated) · 无变化 \(batch.unchanged)", table: "Subscriptions"))
+                store.dismissUpdateBatch()
+            }
             .onChange(of: store.busy) { _, busy in
                 // Record existing histories once per batch. An import, a cancelled refresh or
                 // a scheduled update should never announce a successful manual refresh.
                 if !busy.isEmpty {
+                    // Batch updates and retries report their own totals.
+                    if store.updateBatch?.complete == false {
+                        beforeRefresh = nil
+                        return
+                    }
                     if beforeRefresh == nil {
                         var snapshot: [UUID: UUID?] = [:]
                         for item in store.items where !item.isLocal {

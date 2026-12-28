@@ -12,6 +12,13 @@ public struct MockEngine: ProxyEngine {
         if node.id.hasPrefix("personal:") {
             return node.id.utf8.reduce(0) { ($0 + Int($1)) % 170 } + 18
         }
+        #if DEBUG
+        if CommandLine.arguments.contains("-PreviewSubscriptionRegions"),
+           let number = node.name.split(separator: " ").last.flatMap({ Int($0) }) {
+            if number.isMultiple(of: 12) { return nil }
+            return number % 12 == 1 ? 850 : 25 + number
+        }
+        #endif
         return Self.sampleDelays[node.id]
     }
 

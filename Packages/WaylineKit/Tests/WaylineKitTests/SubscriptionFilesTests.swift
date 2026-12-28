@@ -1416,6 +1416,34 @@ dns: {enable: true}
     }
 }
 
+@Test @MainActor func subscriptionSettingsCommitWithAddressOnlyOnConfirmation() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let first = try #require(subscriptionURL("https://example.org/first"))
+    let second = try #require(subscriptionURL("https://new.example.org/second"))
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: SourceFiles(directory: root)) { _ in
+        SubscriptionPayload(data: Data("proxies: [{name: A, type: direct}]".utf8))
+    }
+    let store = SubscriptionStore(repository: files)
+    #expect(store.addSource(first))
+    try await settle(store)
+    let original = try #require(store.selected)
+    var settings = SubscriptionSettings(original, previous: first)
+    settings.name = "Example B"
+    settings.automatic = false
+    settings.hours = 3
+    settings.daysBeforeExpiry = 14
+    let preview = try await store.preview(.address(second), for: original, settings: settings)
+    #expect(try files.load() == [original])
+    #expect(try files.address(original.id) == first)
+    try await store.confirm(store.recheck(preview))
+    let saved = try #require(try files.load().first)
+    #expect(saved.name == "Example B" && !saved.automatic && saved.hours == 3)
+    #expect(saved.reminders?.daysBeforeExpiry == 14)
+    #expect(try files.address(original.id) == second)
+    await #expect(throws: SourceIssue.stale) { try await store.preview(.address(first), for: saved, settings: settings) }
+}
+
 @Test @MainActor func subscriptionReplacementChecksAddressBeforePublishing() async throws {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -1431,7 +1459,14 @@ dns: {enable: true}
     #expect(store.addSource(first))
     try await settle(store)
     let item = try #require(store.selected)
-    #expect(store.updateSettings(item, previous: first, name: "Example A", automatic: false, hours: 6))
+    var settings = SubscriptionSettings(item, previous: first)
+    settings.name = "Example A"
+    settings.automatic = false
+    settings.hours = 6
+    settings.usagePercent = 90
+    try store.updateSettings(item, settings: settings)
+    #expect(requests.withLock { $0 } == 1)
+    #expect(store.selected?.reminders?.usagePercent == 90)
     #expect(store.busy.isEmpty)
     let renamed = try #require(store.selected)
     content.withLock { $0 = "invalid" }
