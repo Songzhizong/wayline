@@ -185,23 +185,31 @@ struct SelectionCandidates: View {
     private func row(_ item: SelectionChoice, selected: Bool, source: Bool) -> some View {
         let identity = identity(item)
         let duplicate = selected && !run.selected.contains { $0.id == item.id }
+        let detail = duplicate ? selectionText("相同路径已加入") : item.reason ?? (source ? item.source : nil)
+        let label = [identity.title, detail].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: 6) {
-            Toggle(isOn: Binding(get: { selected }, set: { _ in run.toggle(item) })) {
-                HStack(spacing: 6) {
-                    if item.reference { Image(systemName: "square.3.layers.3d") }
-                    else { identity.icon(18) }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(identity.title).truncationMode(.middle)
-                        if duplicate { Text(selectionText("相同路径已加入")).font(theme.fonts.caption) }
-                        else if let reason = item.reason { Text(reason).font(theme.fonts.caption) }
-                        else if source { Text(item.source).font(theme.fonts.caption).foregroundStyle(theme.colors.muted) }
-                    }
-                    if item.id == run.currentID { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.colors.success) }
-                    if item.id == run.original { Image(systemName: "scope").help(selectionText("原检测出口")) }
-                    if model.nodes.favorites.contains(item.id) { Image(systemName: "star.fill").foregroundStyle(theme.colors.warning) }
-                    Spacer(minLength: 0)
-                }.contentShape(Rectangle())
-            }.waylineCheckbox(.compact).disabled(item.reason != nil || duplicate)
+            HStack(spacing: 4) {
+                Toggle(label, isOn: Binding(get: { selected }, set: { _ in run.toggle(item) }))
+                    .waylineCheckbox(.compact).labelsHidden()
+                Button { run.toggle(item) } label: {
+                    HStack(spacing: 6) {
+                        if item.reference { Image(systemName: "square.3.layers.3d") }
+                        else { identity.icon(18) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(identity.title).truncationMode(.middle)
+                            if let detail {
+                                Text(detail).font(theme.fonts.caption)
+                                    .foregroundStyle(duplicate || item.reason != nil ? Color.primary : theme.colors.muted)
+                            }
+                        }
+                        if item.id == run.currentID { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.colors.success) }
+                        if item.id == run.original { Image(systemName: "scope").help(selectionText("原检测出口")) }
+                        if model.nodes.favorites.contains(item.id) { Image(systemName: "star.fill").foregroundStyle(theme.colors.warning) }
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+            }.disabled(item.reason != nil || duplicate)
             if case .group(let key, _) = item.member {
                 Button(selectionText("查看成员")) { browsing = key; run.scope = "inside" }.buttonStyle(.waylineGhost)
             } else {
