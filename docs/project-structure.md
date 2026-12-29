@@ -1,6 +1,6 @@
 # 工程结构
 
-Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按「常用」（概览、代理）、「管理」（订阅、分流规则、DNS）和「监测」（连接、日志）分组，设置固定在底部。
+Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一个独立 Go 工程。主窗口默认显示[系统概览](design/overview.jpg)。侧边栏按「常用」（概览、代理）、「管理」（订阅、分流规则、DNS）和「监测」（连接、网络分析、日志）分组，设置固定在底部。
 
 ## 当前目录
 
@@ -18,6 +18,8 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | [Wayline/Features/ServiceSelection](../Wayline/Features/ServiceSelection/) | 概览、代理、订阅与规则编辑器共用的选线工作区。SelectionSession 管理内存批次、复测与失效，SelectionAdoption 复用规则草稿、手选和验证入口 |
 | Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览中排随窗口宽度重排，订阅与配置卡片按来源数量显示详情或列表 |
 | Wayline/Features/Connections | 原生连接表格、筛选与分流详情。OverviewModel 共享 ConnectionStore，正式运行从 RuntimeSession 发布连接快照，预览注入 WaylineMock 的 MockConnections，模拟记录仅存于内存 |
+| [网络分析](../Wayline/Features/Analysis/) | [总览](../Wayline/Features/Analysis/AnalysisOverview.swift)和应用、网站、服务、出口的[列表](../Wayline/Features/Analysis/AnalysisDirectory.swift)与[详情](../Wayline/Features/Analysis/ApplicationProfile.swift)共用[时间与组合查询](../Wayline/Features/Analysis/AnalysisQuery.swift)。连接行与应用分组可打开应用档案，规则操作复用连接页的草稿与确认流程 |
+| [网络统计记录](requirements/network-analysis.md#采集与存储方案) | [TrafficMonitor](../Wayline/App/TrafficMonitor.swift) 从 LocalProxy 的后台采样接收增量，在 [TrafficHistory](../Packages/WaylineKit/Sources/WaylinePersistence/TrafficHistory.swift) 中合并、提交和查询。仅在用户开启后创建独立的 `NetworkHistory/traffic.sqlite`。开发版和正式版各用自己的 AppPaths 根目录，隔离预览仅用内存。统计库与记录偏好不进入配置备份 |
 | Wayline/Features/Logs | 会话日志、筛选工具栏和底部详情。AppSession 接收本地事件，正式会话接入内核状态事件和经过凭据过滤的 Mihomo 日志，预览注入模拟连接，WaylineApplication 的 LogJournal 维护有界缓冲和筛选分组，ApplicationLog、LogChanges 和 LogRecord 定义事件、变更分类和历史游标。LogDisk 合并写入并串行调度，WaylinePersistence 的 ApplicationLogs 实现匿名化、轮换和分页回读 |
 | Wayline/Features/DNS | [DNS 管理](dns.md)的五个分页、诊断与编辑弹窗。DNSModel 协调 DNSFiles、DNSProcess 和系统服务租约。独立保护使用 WaylineCore 的 `dns` 子命令，TUN 通过私有 Controller 读取和管理主内核内的会话 DNS。 |
 | Wayline/Features/Settings | [设置中心](settings-center.md)的八个页面和设置项搜索定位。AppSession 持有本地代理、网络接管和内核编辑器。CaptureEditor 统一校验和保存共用绕过、系统代理与 TUN 参数。AppEnvironment 注入 SettingsFiles |

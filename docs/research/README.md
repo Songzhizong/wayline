@@ -4,6 +4,7 @@
 
 | 研究 | 已观察 | 仍需验证 |
 | --- | --- | --- |
+| [五项产品体验问题](product-experience.md) | 核对首次联网、网络状态、服务选线、分流管理与故障诊断的现有入口和操作衔接 | 用户能否判断当前状态、操作影响和下一步 |
 | [网络与 OpenVPN](macos-network.md) | 本机 VPN 两轮路由建立与撤销、回环 DNS 与 DIRECT 对照 | 真实分域、企业出口、TUN 共存及断线保护 |
 | [原生 TUN 实机验收](tun-validation.md) | 正式版单内核切换、显式 TCP 连续性、UDP 往返、TCP/UDP 53 劫持、Proxifier 对照与[系统解析绕行](tun-validation.md#系统解析绕过-tun) | [第一阶段剩余项目](../tun-plan.md#首版验收) |
 | [TUN 描述符交付](#tun-描述符交付) | utun 创建、普通用户 Mihomo 默认栈启停、IPv4 地址及 MTU 配置、单目标选路、回环收发、正常恢复、运行中故障、启动中断、Helper 重启、租约过期与路由归属冲突、[应用内单目标验证](#tun-应用运行时单目标验证) | 常驻服务集成、默认路由及真实外部出口 |
@@ -15,6 +16,9 @@
 | --- | --- |
 | [构建与导入](build-validation.md) | 早期 SDK、架构、导入与分发基线 |
 | [服务库首包发布与在线更新](service-library-validation.md) | 正式数据签名、两次分支写入、客户端在线验签、候选切换与损坏回退 |
+| [网络分析采集与历史存储](network-analysis.md) | Mihomo v1.19.36 快照漏采、TCP 关闭观察、UDP 与内部流量对照、SQLite 300 万条模拟输入 |
+| [网络分析专项代码评审](network-analysis-review.md) | 采集、存储、五页交互的缺陷与修复验证边界 |
+| [网络分析专项性能验证](network-analysis-performance.md) | 39 组隔离对照、重复关闭去重、10 万条磁盘回放与 60 秒提交选择。已保存[第一阶段基线](network-analysis-performance.md#第一阶段集成前基线)及[第二阶段 SQLite 验证](network-analysis-performance.md#第二阶段-sqlite-写入验证)，[开发阶段性能对照和未通过项](network-analysis-performance.md#第六阶段应用性能验收) |
 | [服务选线回环原型](service-selection-prototype.md) | 跨订阅固定出口的临时适配器、原生隧道重试、SSH 会话隔离和取消后的资源释放 |
 | [设置中心](settings-validation.md) | 搜索性能、凭据、窗口、端口与异常恢复 |
 | [本地代理与内核实验](runtime-validation.md) | 配置切换耗时、回环收包、进程归属与域名映射 |

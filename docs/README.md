@@ -10,6 +10,7 @@
 | 查看开发顺序、优先级和需求状态 | [Wayline 后续开发计划](requirements/README.md) | [近期开发顺序](requirements/README.md#近期开发顺序) · [需求专题](requirements/README.md#需求专题) |
 | 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
+| 从应用追踪流量、网站、服务与出口 | [网络分析中心](requirements/network-analysis.md) | [记录与清理](settings-center.md#网络分析记录) · [统计口径](requirements/network-analysis.md#统计口径) · [开发与验收状态](requirements/README.md#031-网络分析中心) |
 | 核对原应用新连接命中的规则和实际出口 | [分流验证](configuration-and-proxies.md#分流验证) | [判断依据](requirements/routing-verification.md#三类证据) · [版本集成验收](requirements/routing-verification.md#版本集成验收) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
@@ -45,6 +46,8 @@
 
 [设计稿目录](design/)按[设计稿管理约定](../AGENTS.md#设计稿管理)维护。采纳设计稿不代表功能已上线。
 
+- [首次使用引导](design/first-run.jpg)展示添加配置和选择接入方式两个步骤。
+- [系统服务授权弹框](design/service-access.jpg)展示安装前的权限说明和授权后的操作。
 - [README 首图](design/readme-hero.png)采用 MacBook 内左侧概览与右侧展开的快捷菜单，正文截图沿用同一套壁纸。
 - 公共控件以[基础组件规范](design/basic-components.jpg)为准，所有协议的服务器表单沿用[添加代理服务器](design/proxy-server-editor.jpg)的层级和布局。
 - [字段校验气泡](design/field-validation.jpg)仅用于输入错误的定位和浮层形式。实际错误外环与气泡用色按[反馈规范](wayline-ui.md#布局与交互)收敛。
@@ -53,7 +56,8 @@
 - [侧栏更新按钮](design/sidebar-update.jpg)在设置行右侧依次显示下载、进度和重启安装。
 - [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
 - [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
-- 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态](design/overview-status.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
+- 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态（接入方式与电源光晕）](design/overview-status.jpg)、[服务可用性与选线](design/overview-services.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
+- [网络分析中心](requirements/network-analysis.md)已完成 0.3.1 功能开发和[隔离回归](acceptance.md#031-整体回归记录)。关窗内存与关闭记录时的 CPU 仍超限，详见[发布前验收](requirements/README.md#031-发布前验收)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[应用网络档案](design/network-analysis-apps.jpg)、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。
 - [连接列表详细模式](design/connections.jpg)展示应用名旁的连接数、无常驻底色的分组行和缩进的双行明细。另见[规则操作入口](design/connections-rule-menu.jpg)、[从连接创建规则](design/connections-create-rule.jpg)、[加入已有规则](design/connections-add-to-rule.jpg)和[拦截目标](design/connections-block-target.jpg)。
 - 旧版配置来源包括[顶栏操作](design/subscriptions-toolbar.jpg)、[单配置通栏](design/subscriptions-single.jpg)、[多配置网格与当前配置高亮](design/subscriptions.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
 - 新版[订阅管理](requirements/subscriptions.md)已实现主页面、五类原始资源的只读详情与引用跳转、旧数据管理、更新差异、个人影响分析、本地导入预览、删除影响预览、替换预览、版本恢复、节点健康度、完整检测快照和用量与到期提醒。下列设计稿同时包含仍待实现的场景。
@@ -65,7 +69,7 @@
   - 更新记录包括[列表](design/subscriptions-history.jpg)、[原位展开](design/subscriptions-history-expanded.jpg)、[资源变更](design/subscriptions-changes.jpg)、[字段对比](design/subscriptions-change-detail.jpg)和[脱敏配置差异](design/subscriptions-change-yaml.jpg)。
   - 影响与恢复包括[个人影响列表](design/subscriptions-impacts.jpg)、[引用路径与修复](design/subscriptions-impact-detail.jpg)、[恢复上一版本](design/subscriptions-restore.jpg)和[恢复受阻](design/subscriptions-restore-blocked.jpg)。
 - [服务选线](requirements/service-selection.md)已采纳十个场景，运行边界见[服务选线](local-runtime.md#服务选线)。
-  - 核心流程包括[候选出口选择](design/service-selection.jpg)、[检测结果对比](design/service-selection-results.jpg)和[为服务设置分流](design/service-selection-apply.jpg)。最快响应只在符合预期的候选中比较。
+  - 核心流程包括[候选出口选择](design/service-selection.jpg)、[检测结果对比](design/service-selection-results.jpg)和[组成员独立启用](design/service-selection-apply.jpg)。最快响应只在符合预期的候选中比较。
   - 检测状态包括[检测进行中](design/service-selection-running.jpg)、[检测详情](design/service-selection-detail.jpg)和[全部检测异常](design/service-selection-failed.jpg)。
   - 选择与适配包括[检测目标设置](design/service-selection-target.jpg)（可搜索、单选）、[批量加入与筛选](design/service-selection-batch.jpg)、[切换策略组确认](design/service-selection-switch.jpg)和[窄窗口](design/service-selection-compact.jpg)。
 - 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。

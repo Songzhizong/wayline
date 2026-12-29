@@ -67,6 +67,8 @@ In **Connections**, expand an app and select a connection to see the rule it mat
 
 After changing a rule, click **Verify Routing** in **Routing Rules**, then make a new connection from the original app. Wayline checks the new connection against the rule and marks the result as unknown if there isn’t enough evidence. [How routing verification works](docs/configuration-and-proxies.md#分流验证)
 
+**Network Analytics (0.3.1, unreleased).** Compare traffic by app, website, service, or exit. Recording is off by default. To keep local history, go to **Settings → Advanced → Analytics**. Turn on **Record website details** separately to save domains and IP addresses. Stopping recording leaves existing history intact until it expires or you clear it.
+
 ## Everyday use on macOS
 
 - **Menu bar and search.** Switch subscriptions or nodes, toggle rules, and check transfer rates from the menu bar. Press **⌘K** in the main window to find features and resources.
@@ -88,9 +90,9 @@ After changing a rule, click **Verify Routing** in **Routing Rules**, then make 
 
    </details>
 
-2. Open **Subscriptions**. Choose **Add Subscription** to paste a subscription URL or press **⌘O** to import a local YAML file. Check that the profile is marked **In use**. To switch, hover over another subscription and click **Use**.
-3. Choose **Start Local Proxy** from the menu bar. In a proxy-aware app, enter `127.0.0.1` and the HTTP, SOCKS5, or mixed port shown in Wayline’s settings. You can skip helper installation for this setup.
-4. Visit a site in that app and check its route in **Connections**. To include apps that follow macOS proxy settings, install and authorize WaylineHelper, then enable the [system proxy](docs/system-proxy.md).
+2. On first launch, add a subscription, import a local YAML file, or restore a backup. If you skip setup, open **Subscriptions** to add a profile or press **⌘O** to import a file. Check that the profile is marked **In use**.
+3. Choose how to connect. For apps that follow macOS proxy settings, choose [System Proxy](docs/system-proxy.md), authorize WaylineHelper, then turn it on in **Overview**. For local use without admin access, start the local proxy and enter `127.0.0.1` and the HTTP, SOCKS5, or mixed port from Wayline’s settings in your app.
+4. Visit a site in that app and check its route in **Connections**.
 
 Wayline follows the system language by default. Choose English or Simplified Chinese in **Settings → General** and relaunch the app to switch languages. In **Settings → About**, check for updates or enable daily checks. Updates download only when you request them. See [updating Wayline](docs/distribution.md#在线升级) in Simplified Chinese.
 
