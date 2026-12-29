@@ -24,7 +24,11 @@ struct ProxiesView: View {
     @ViewState private var nodeDetail: ProxyMember?
     @ViewState private var members: SourceEditorRequest?
 
+    @ViewState private var mine = false
     @ViewState private var page: PersonalPage?
+    @ViewState private var configuredScroll = ProxyScrollOffsets()
+    @ViewState private var personalScroll = ProxyScrollOffsets()
+    private var offsets: ProxyScrollOffsets { mine ? personalScroll : configuredScroll }
     @ViewState private var sheet: PersonalSheet?
     private var personal: PersonalModel { model.personal }
     private func present(_ action: PersonalAction) {
@@ -35,18 +39,17 @@ struct ProxiesView: View {
     private func completed(_ action: PersonalAction) {
         switch action {
         case .edit(.groups, let index, let copy):
-            if index == nil || copy { page = .groups }
-        case .edit, .link: page = .servers
-        case .chain: page = .chains
+            if index == nil || copy, let added = personal.value.groups.last { open(PersonalLibrary.key(added.id)) }
+        case .edit, .link: show(.servers)
+        case .chain: show(.chains)
         case .remove(let id, _):
             model.settings.updateState { state in
                 let key = PersonalLibrary.key(id)
                 state.mockSelections["personal"]?[key] = nil
                 state.recentChoices?["personal"]?[key] = nil
             }
-            if page == nil, model.browsing[model.profile] == PersonalLibrary.key(id) {
-                page = .groups
-                model.browsing[model.profile] = nil
+            if model.browsing["personal"] == PersonalLibrary.key(id) {
+                model.browsing["personal"] = nil
             }
         }
     }
@@ -56,7 +59,7 @@ struct ProxiesView: View {
             Button(String(localized: "添加代理服务器…", table: "Proxies")) { present(.edit(.nodes, nil)) }
             Button(String(localized: "引用配置节点…", table: "Proxies")) { present(.link(nil)) }
             Button(String(localized: "新建代理链…", table: "Proxies")) { present(.chain(nil)) }
-            Button(String(localized: "新建个人策略组…", table: "Proxies")) { present(.edit(.groups, nil)) }
+            if layout.compact { createGroup }
             Divider()
             Button(String(localized: "重新读取我的代理", table: "Proxies")) { personal.reload() }
         } label: {
@@ -70,12 +73,10 @@ struct ProxiesView: View {
         let data = route.selection
         // Browsing starts at the first configured group. The primary ID is the
         // runtime fallback outlet and should not silently decide the page focus.
-        let browsed = model.browsing[data.profile]
-        let configured = data.groups.filter { !$0.id.hasPrefix("personal:") }
-        let current = data.groups.first { $0.id == browsed } ?? configured.first
-        let displayedPage = page ?? (current == nil ? .servers : nil)
-        let personalDetail = current?.id.hasPrefix("personal:") == true
-        let active = displayedPage ?? (personalDetail ? .groups : nil)
+        let groups = mine ? personal.groups : data.groups.filter { !$0.id.hasPrefix("personal:") }
+        let browsed = model.browsing[mine ? "personal" : data.profile]
+        let resource = mine ? page : nil
+        let current = resource == nil ? groups.first { $0.id == browsed } ?? groups.first : nil
         let compact = layout.compact
         VStack(spacing: 0) {
             if model.mode == .global && !layout.inlineExit {
@@ -94,24 +95,28 @@ struct ProxiesView: View {
             }
             HStack(spacing: 0) {
                 if !compact {
-                    groupList(route, configured: configured, current: current, active: active)
-                        .frame(width: layout.groupWidth)
+                    VStack(spacing: theme.metrics.medium) {
+                        segments.padding(.horizontal, theme.metrics.medium)
+                        groupList(route, groups: groups, current: current, resource: resource)
+                    }.padding(.top, theme.metrics.large).frame(width: layout.groupWidth)
                     Divider()
                 }
                 VStack(spacing: 0) {
                     if compact {
-                        compactSelection(configured, current: current, active: active)
+                        compactSelection(groups, current: current, resource: resource)
                     }
-                    if displayedPage == .groups {
-                        PersonalGroupList(model: model, route: route, present: present, open: open,
-                                          commands: personalCommands)
-                    } else if let page = displayedPage {
-                        PersonalList(model: model, page: page, present: present).id(page)
+                    if let resource {
+                        PersonalList(model: model, page: resource, present: present, offsets: offsets)
+                            .id(resource)
                     } else if let current {
                         NodesView(model: model, route: route, group: current, browse: open,
-                                  personalCommands: personalCommands(current),
-                                  backToGroups: personalDetail ? { page = .groups } : nil)
-                            .id(model.profile)
+                                  personalCommands: personalCommands(current, route: route), offsets: offsets)
+                            .id(current.id)
+                    } else {
+                        WaylineEmptyState(title: String(localized: "暂无策略组", table: "Proxies"),
+                            detail: mine ? String(localized: "将服务器和代理链加入策略组，即可在分流规则中选择该组作为出口。", table: "Proxies") : nil) {
+                            if mine { createGroup.buttonStyle(.waylinePrimary) }
+                        }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -136,8 +141,8 @@ struct ProxiesView: View {
         .onChange(of: model.nodeJump, initial: true) { _, node in
             guard let node else { return }
             model.nodeJump = nil
-            if personal.catalog?.servers.contains(where: { $0.id == node.id }) == true { page = .servers }
-            else if personal.catalog?.chains.contains(where: { $0.id == node.id }) == true { page = .chains }
+            if personal.catalog?.servers.contains(where: { $0.id == node.id }) == true { show(.servers) }
+            else if personal.catalog?.chains.contains(where: { $0.id == node.id }) == true { show(.chains) }
             nodeDetail = .node(node)
         }
         .onChange(of: model.proxyJump, initial: true) { _, jump in
@@ -147,65 +152,85 @@ struct ProxiesView: View {
         }
     }
 
-    private func compactSelection(_ configured: [ProxyGroup], current: ProxyGroup?, active: PersonalPage?) -> some View {
-        HStack(spacing: theme.metrics.small) {
-            destinations(active: active)
-                .fixedSize(horizontal: true, vertical: false)
-            addMenu
-            Spacer(minLength: 0)
-            if !configured.isEmpty {
+    private var segments: some View {
+        WaylineSegments(title: String(localized: "代理分组", table: "Proxies"),
+                        values: [false, true], selection: $mine) {
+            $0 ? String(localized: "我的代理") : String(localized: "当前配置")
+        }
+    }
+
+    private var createGroup: some View {
+        Button(String(localized: "新建个人策略组…", table: "Proxies"), systemImage: "plus") {
+            present(.edit(.groups, nil))
+        }.disabled(personal.busy || personal.document == nil || personal.failure != nil)
+    }
+
+    private func compactSelection(_ groups: [ProxyGroup], current: ProxyGroup?, resource: PersonalPage?) -> some View {
+        let resources: [(String, String)] = mine ? PersonalPage.allCases.map { ($0.rawValue, $0.localizedTitle) } : []
+        let choices = resources + groups.map { ($0.id, $0.name) }
+        return HStack(spacing: theme.metrics.small) {
+            segments.frame(width: 220)
+            if !choices.isEmpty {
                 WaylinePicker(title: String(localized: "代理分组", table: "Proxies"),
-                              selection: Binding(get: { active == nil ? current?.id ?? "" : "" }, set: { open($0) }),
-                              choices: configured.map { ($0.id, $0.name) }, style: .compact,
-                              fillsWidth: false, placeholder: String(localized: "当前配置"))
+                              selection: Binding(get: { resource?.rawValue ?? current?.id ?? "" }, set: { id in
+                                  if mine, let entry = PersonalPage(rawValue: id) { show(entry) }
+                                  else { open(id) }
+                              }), choices: choices, style: .compact, placeholder: String(localized: "暂无策略组", table: "Proxies"))
             }
+            if mine { addMenu }
         }.padding(.horizontal, theme.metrics.medium).padding(.top, theme.metrics.small)
     }
 
-    private func open(_ group: String) {
-        page = nil
-        model.browsing[model.profile] = group
+    private func show(_ entry: PersonalPage) {
+        mine = true
+        page = entry
     }
 
-    private func groupList(_ route: GlobalRoute, configured: [ProxyGroup], current: ProxyGroup?, active: PersonalPage?) -> some View {
+    private func open(_ group: String) {
+        mine = group.hasPrefix("personal:")
+        if mine { page = nil }
+        model.browsing[model.global.selection.scope(for: group)] = group
+    }
+
+    private func groupList(_ route: GlobalRoute, groups: [ProxyGroup], current: ProxyGroup?, resource: PersonalPage?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Group {
-                HStack { section(String(localized: "我的代理")); Spacer(); addMenu }
-                destinations(active: active)
-                theme.materials.divider.frame(height: 1).padding(.vertical, theme.metrics.medium)
-                section(String(localized: "当前配置"))
-            }.padding(.horizontal, theme.metrics.medium)
+            if mine {
+                Group {
+                    HStack { section(String(localized: "代理资源", table: "Proxies")); Spacer(); addMenu }
+                    ForEach(PersonalPage.allCases) { entry in
+                        Button { show(entry) } label: {
+                            HStack {
+                                entry.icon(size: 20)
+                                Text(entry.localizedTitle).font(theme.fonts.secondaryNavigation).lineLimit(1)
+                                Spacer()
+                                WaylineCountBadge(entry.count(in: personal.value), inline: true)
+                            }.padding(.horizontal, 10).frame(minHeight: theme.metrics.list.regular)
+                        }.buttonStyle(.waylineRow)
+                            .waylineListRow(selected: resource == entry, radius: theme.metrics.fieldRadius)
+                            .accessibilityAddTraits(resource == entry ? .isSelected : [])
+                    }
+                    theme.materials.divider.frame(height: 1).padding(.vertical, theme.metrics.medium)
+                    HStack {
+                        section(String(localized: "个人策略组"))
+                        Spacer()
+                        createGroup.labelStyle(.iconOnly).buttonStyle(.waylineIcon).controlSize(.small)
+                            .help(String(localized: "新建个人策略组…", table: "Proxies"))
+                    }
+                }.padding(.horizontal, theme.metrics.medium)
+            }
             WaylineScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(configured) { group in row(group, route: route, current: current) }
-                    if configured.isEmpty {
-                        WaylineEmptyState(title: String(localized: "暂无策略组", table: "Proxies"),
-                                          size: .compact).padding(theme.metrics.small)
-                    }
+                    ForEach(groups) { group in row(group, route: route, current: current) }
                 }
                 .padding(.horizontal, theme.metrics.medium)
                 .padding(.bottom, theme.metrics.large)
             }
-        }.padding(.top, theme.metrics.large)
-    }
-
-    private func destinations(active: PersonalPage?) -> some View {
-        ForEach(PersonalPage.allCases) { entry in
-            Button { page = entry } label: {
-                HStack {
-                    entry.icon(size: 20)
-                    Text(layout.compact ? entry.compactTitle : entry.localizedTitle)
-                        .font(theme.fonts.secondaryNavigation).lineLimit(1)
-                    if !layout.compact { Spacer() }
-                    WaylineCountBadge(entry.count(in: personal.value), inline: true)
-                }.padding(.horizontal, layout.compact ? 6 : 10).frame(minHeight: theme.metrics.list.regular)
-            }.buttonStyle(.waylineRow)
-                .waylineListRow(selected: active == entry, radius: theme.metrics.fieldRadius)
-                .accessibilityAddTraits(active == entry ? .isSelected : [])
+            .modifier(ProxyScrollMemory(offsets: offsets, key: mine ? "personal" : model.profile, sidebar: true))
+            .id(mine ? "personal" : model.profile)
         }
     }
 
-    private func personalCommands(_ group: ProxyGroup) -> AnyView? {
+    private func personalCommands(_ group: ProxyGroup, route: GlobalRoute) -> AnyView? {
         if let source = model.current, let row = source.definitions.first(where: { $0.values["id"] == group.id }) {
             return AnyView(Button(String(localized: "管理成员…", table: "Proxies")) {
                 Task {
@@ -222,10 +247,18 @@ struct ProxiesView: View {
         guard let i = personal.value.groups.firstIndex(where: { PersonalLibrary.key($0.id) == group.id }) else { return nil }
         let id = personal.value.groups[i].id
         return AnyView(Group {
+            globalExit(group, route: route)
+            Divider()
             Button(String(localized: "编辑个人策略组…", table: "Proxies")) { present(.edit(.groups, i)) }
             Button(String(localized: "复制个人策略组…", table: "Proxies")) { present(.edit(.groups, i, copy: true)) }
             Button(String(localized: "删除个人策略组…", table: "Proxies"), role: .destructive) { present(.remove(id, group.name)) }
         })
+    }
+
+    private func globalExit(_ group: ProxyGroup, route: GlobalRoute) -> some View {
+        let profile = route.selection.profile
+        return Button("设为全局出口") { model.chooseExit("group:" + group.id, for: profile, from: profile) }
+            .disabled(!route.resolve("group:" + group.id).usable)
     }
 
     private func section(_ label: String) -> some View {
@@ -234,26 +267,27 @@ struct ProxiesView: View {
 
     private func row(_ group: ProxyGroup, route: GlobalRoute, current: ProxyGroup?) -> some View {
         let data = route.selection
-        let member = data.selected(group)
-        let value = member.map(group.displayName) ?? data.selectionLabel(group)
+        let member = mine ? nil : data.selected(group)
+        let value = mine ? String(localized: "\(group.mode.localizedTitle) · \(group.members.count) 个成员", table: "Nodes")
+                         : member.map(group.displayName) ?? data.selectionLabel(group)
         let label = member.map { MemberIdentity($0, personal: personal).label(in: group) } ?? MemberLabel(value)
-        let active = page == nil && group.id == current?.id
+        let active = group.id == current?.id
         return Button { open(group.id) } label: {
             HStack(spacing: theme.metrics.small) {
                 // Only separate an existing leading emoji for alignment. Keep the full grapheme
                 // (including variation selectors, joined sequences and flags) from the source.
-                let prefix = group.name.first.flatMap { character in
+                let prefix = mine ? nil : group.name.first.flatMap { character in
                     character.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
                         ? character : nil
                 }
-                if let prefix {
+                if mine { PersonalGroupIcon(mode: group.mode) }
+                else if let prefix {
                     Text(verbatim: String(prefix)).font(theme.fonts.rowIcon).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: prefix == nil ? group.name : String(group.name.dropFirst()))
                         .font(theme.fonts.secondaryNavigation)
-                    label
-                        .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    label.font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10)
@@ -265,9 +299,8 @@ struct ProxiesView: View {
             .help(group.name + " · " + value)
             .waylineListRow(selected: active, radius: theme.metrics.fieldRadius)
             .contextMenu {
-                Button("设为全局出口") { model.chooseExit("group:" + group.id, for: data.profile, from: data.profile) }
-                    .disabled(!route.resolve("group:" + group.id).usable)
-                personalCommands(group)
+                if !mine { globalExit(group, route: route) }
+                personalCommands(group, route: route)
             }
     }
 }

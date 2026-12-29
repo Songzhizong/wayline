@@ -1242,42 +1242,79 @@ private extension MenuSessionTests {
     }
 
     static func checkPersonalGroups(in window: NSWindow, capture: (NSView, String) throws -> Void) async throws {
-        var environment = AppEnvironment.preview
-        environment.previewLibrary = {
-            var library = PersonalLibrary()
-            library.groups = [.init(yaml: "{name: Sample, type: select, proxies: [DIRECT, REJECT]}")]
-            return library
-        }
-        let session = AppSession(environment: environment)
-        let model = session.overview
-        try await waitFor("个人组未载入") { model.personal.groups.count == 1 }
-        let group = model.personal.groups[0]
         for (appearance, width) in [(NSAppearance.Name.aqua, 1040.0), (.darkAqua, 574.0)] {
+            let layout = ProxyLayout(width: width)
+            let count = layout.compact ? 1 : 18
+            var environment = AppEnvironment.preview
+            environment.previewLibrary = {
+                var library = PersonalLibrary()
+                library.groups = (1...count).map { .init(yaml: "{name: Sample \($0), type: select, proxies: [DIRECT, REJECT]}") }
+                return library
+            }
+            let session = AppSession(environment: environment)
+            let model = session.overview
+            try await waitFor("个人组未载入") { model.personal.groups.count == count }
+            let group = model.personal.groups[count / 2]
+            model.settings.updateState { $0.proxyListLayout = true }
+            model.browsing[model.profile] = "auto"
             model.proxyJump = group.id
-            let host = NSHostingView(rootView: ProxiesView(model: model, layout: ProxyLayout(width: width))
+            let host = NSHostingView(rootView: ProxiesView(model: model, layout: layout)
                 .background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard))
             window.appearance = NSAppearance(named: appearance)
             window.contentView = host
-            window.setContentSize(.init(width: width, height: 540))
-            try await waitFor("未打开个人组成员") { model.proxyJump == nil && model.browsing[model.profile] == group.id }
-            try await Task.sleep(for: .milliseconds(250))
-            guard let back = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33),
-                host.performKeyEquivalent(with: back) else { throw Failure("无法从个人组成员返回列表") }
+            window.setContentSize(.init(width: width, height: layout.compact ? 540 : 440))
+            try await waitFor("未打开个人组成员") { model.proxyJump == nil && model.browsing["personal"] == group.id }
             try await Task.sleep(for: .milliseconds(250))
             host.layoutSubtreeIfNeeded()
-            guard host.bounds.width <= width + 1, !host.performKeyEquivalent(with: back) else {
-                throw Failure("返回后仍在成员页或策略组列表超出窗口")
+            guard host.bounds.width <= width + 1 else { throw Failure("个人组超出窗口") }
+            if layout.compact {
+                try capture(host, "personal-groups-574")
+                let library = model.personal.value
+                try await model.personal.save(.remove(library.groups[0].id), revision: library.revision)
+                try await waitFor("最后一个个人组未移除") { model.personal.groups.isEmpty }
+                try await Task.sleep(for: .milliseconds(250))
+                try capture(host, "personal-groups-empty")
+                continue
             }
-            try checkScrollEdge(host, "个人策略组列表")
-            try capture(host, "personal-groups-\(Int(width))")
+
+            func switchTo(_ mine: Bool) async throws {
+                let metrics = WaylineTheme.standard.metrics
+                let point = host.convert(NSPoint(x: layout.groupWidth * (mine ? 0.75 : 0.25),
+                    y: metrics.large + metrics.segmentHeight / 2), to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            func sidebar() throws -> NSScrollView {
+                try checkScrollEdge(host, "策略组侧栏", inset: width - layout.groupWidth)
+            }
+            func scroll(_ view: NSScrollView, to y: CGFloat) async throws {
+                guard let document = view.documentView, document.bounds.height - view.contentSize.height >= y else {
+                    throw Failure("测试滚动距离超出视口，请检查样例高度")
+                }
+                view.contentView.scroll(to: NSPoint(x: 0, y: y))
+                view.reflectScrolledClipView(view.contentView)
+                try await Task.sleep(for: .milliseconds(180))
+                guard abs(view.contentView.bounds.minY - y) <= 1 else { throw Failure("策略组测试内容未滚动") }
+            }
+            try await scroll(sidebar(), to: 320)
+            try capture(host, "personal-groups-1040")
+            try await switchTo(false)
+            guard try sidebar().contentView.bounds.minY == 0 else { throw Failure("当前配置沿用了个人组滚动位置") }
+            try await scroll(checkScrollEdge(host, "配置组成员"), to: 80)
+            try await switchTo(true)
+            try capture(host, "personal-groups-restored")
+            let restored = try sidebar().contentView.bounds.minY
+            guard abs(restored - 320) <= 1 else { throw Failure("个人组滚动位置未恢复，实测 \(restored)") }
+            try await switchTo(false)
+            let detail = try checkScrollEdge(host, "配置组成员")
+            try capture(host, "configured-groups-restored")
+            guard abs(detail.contentView.bounds.minY - 80) <= 1, model.browsing[model.profile] == "auto",
+                  model.browsing["personal"] == group.id else { throw Failure("切回配置组未恢复选择或成员滚动位置，实测 \(detail.contentView.bounds.minY)") }
         }
-        let library = model.personal.value
-        try await model.personal.save(.remove(library.groups[0].id), revision: library.revision)
-        try await waitFor("最后一个个人组未移除") { model.personal.groups.isEmpty }
-        try await Task.sleep(for: .milliseconds(250))
-        if let host = window.contentView { try capture(host, "personal-groups-empty") }
     }
 
     private static func serverFormLayouts() throws {

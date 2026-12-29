@@ -102,7 +102,7 @@ struct SearchResult: Identifiable {
         }
         for group in model.proxies.groups {
             if seen.insert(group.id).inserted {
-                add(.resources, .group(group.id), group.name, PersonalPage.groups.localizedTitle)
+                add(.resources, .group(group.id), group.name, String(localized: "个人策略组"))
             }
             for member in group.members {
                 if let node = member.node { appendNode(node, group.name) }

@@ -715,23 +715,6 @@
         }
       }
     },
-    "profiles.groups.short" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Groups"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "策略组"
-          }
-        }
-      }
-    },
     "代理集合" : {
       "extractionState" : "manual",
       "localizations" : {

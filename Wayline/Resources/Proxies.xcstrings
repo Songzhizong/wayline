@@ -545,23 +545,6 @@
         }
       }
     },
-    "personal.chains.short" : {
-      "comment" : "Short label for proxy chains in the compact proxy navigation.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chains"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代理链"
-          }
-        }
-      }
-    },
     "profiles.picker.label" : {
       "comment" : "Label for choosing one profile as the source of a proxy node.",
       "localizations" : {
@@ -2766,36 +2749,19 @@
         }
       }
     },
-    "%lld 个策略组 · 跨配置使用" : {
+    "代理资源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groups: %lld · All profiles"
+            "value" : "Proxy Resources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个策略组 · 跨配置使用"
-          }
-        }
-      }
-    },
-    "返回策略组列表" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Back to Proxy Groups"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "返回策略组列表"
+            "value" : "代理资源"
           }
         }
       }

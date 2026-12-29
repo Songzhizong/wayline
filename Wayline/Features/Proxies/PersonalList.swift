@@ -12,7 +12,6 @@ struct PersonalListHeader: View {
         switch page {
         case .servers: String(localized: "\(count) 台服务器 · 跨配置使用", table: "Proxies")
         case .chains: String(localized: "\(count) 条代理链 · 跨配置使用", table: "Proxies")
-        case .groups: String(localized: "\(count) 个策略组 · 跨配置使用", table: "Proxies")
         }
     }
 
@@ -37,6 +36,7 @@ struct PersonalList: View {
     let model: OverviewModel
     let page: PersonalPage
     let present: (PersonalAction) -> Void
+    var offsets: ProxyScrollOffsets?
     @ViewState private var batchTarget = ChainTarget(choice: .individual)
     @ViewState private var compactServers = false
     @ViewState private var query = ""
@@ -100,7 +100,7 @@ struct PersonalList: View {
                                 .waylineListRow(.detailed, separator: node.id != rows.last?.id)
                         }
                     }.waylineListContainer()
-                }
+                }.modifier(ProxyScrollMemory(offsets: offsets, key: page.rawValue))
             } else {
                 VStack(spacing: 0) {
                     if !model.nodes.measuring {
@@ -143,7 +143,8 @@ struct PersonalList: View {
                             .contextMenu { actions(node) }
                     }
                 }
-            }.frame(maxHeight: CGFloat(rows.count) * theme.metrics.list.server)
+            }.modifier(ProxyScrollMemory(offsets: offsets, key: page.rawValue))
+            .frame(maxHeight: CGFloat(rows.count) * theme.metrics.list.server)
         }
         .waylineListContainer()
         .frame(maxHeight: .infinity, alignment: .top)

@@ -4,7 +4,7 @@ import WaylineApplication
 import WaylinePersistence
 
 enum PersonalPage: String, Identifiable, CaseIterable {
-    case servers = "代理服务器", chains = "代理链", groups = "策略组"
+    case servers = "代理服务器", chains = "代理链"
     var id: Self { self }
     @MainActor private static let serverImage = image(named: "PersonalServer")
     @MainActor private static let chainImage = image(named: "PersonalChain")
@@ -14,38 +14,20 @@ enum PersonalPage: String, Identifiable, CaseIterable {
     }
 
     @MainActor @ViewBuilder func icon(size: CGFloat) -> some View {
-        if self == .groups {
-            Image(systemName: "square.3.layers.3d")
-                .font(.system(size: size * 0.85, weight: .semibold))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.indigo, .purple, .blue)
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            let artwork = self == .servers ? Self.serverImage : Self.chainImage
-            let fallback = self == .servers ? "server.rack" : "link"
-            (artwork.map { Image(nsImage: $0) } ?? Image(systemName: fallback))
-                .renderingMode(.original)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        }
-    }
-
-    var compactTitle: String {
-        switch self {
-        case .servers: String(localized: "服务器")
-        case .chains: String(localized: "personal.chains.short", defaultValue: "Chains", table: "Proxies")
-        case .groups: String(localized: "profiles.groups.short", defaultValue: "Groups", table: "Subscriptions")
-        }
+        let artwork = self == .servers ? Self.serverImage : Self.chainImage
+        let fallback = self == .servers ? "server.rack" : "link"
+        (artwork.map { Image(nsImage: $0) } ?? Image(systemName: fallback))
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     func count(in library: PersonalLibrary) -> Int {
         switch self {
         case .servers: library.servers.count + library.links.count
         case .chains: library.chains.count
-        case .groups: library.groups.count
         }
     }
 
@@ -53,7 +35,6 @@ enum PersonalPage: String, Identifiable, CaseIterable {
         switch self {
         case .servers: String(localized: "添加服务器")
         case .chains: String(localized: "新建代理链", table: "Proxies")
-        case .groups: String(localized: "新建策略组", table: "Proxies")
         }
     }
 
@@ -61,7 +42,6 @@ enum PersonalPage: String, Identifiable, CaseIterable {
         switch self {
         case .servers: .edit(.nodes, nil)
         case .chains: .chain(nil)
-        case .groups: .edit(.groups, nil)
         }
     }
 }

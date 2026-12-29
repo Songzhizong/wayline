@@ -11,7 +11,7 @@ struct NodesView: View {
     let group: ProxyGroup
     let browse: (String) -> Void
     var personalCommands: AnyView?
-    var backToGroups: (() -> Void)?
+    var offsets: ProxyScrollOffsets?
     @FocusState private var searchFocused: Bool
     @ViewState private var filter = MemberFilter()
     @ViewState private var status: NodesViewModel.MeasurementStatus?
@@ -94,13 +94,6 @@ struct NodesView: View {
                         if loading { WaylineLoadingState(String(localized: "正在整理成员", table: "Nodes"), style: .local, delayed: true) }
                     }
             }
-            .onChange(of: group.id) {
-                filter = MemberFilter()
-                status = nil
-                detail = nil
-                locateSelection = false
-                if let first = group.displayMembers.first { proxy.scrollTo(first.id, anchor: .top) }
-            }
             .onChange(of: locateSelection && !loading) { _, ready in
                 guard ready else { return }
                 if let choice { proxy.scrollTo(choice.id, anchor: .center) }
@@ -154,7 +147,7 @@ struct NodesView: View {
                         .id(member.id)
                     }
                 }.padding(.horizontal, theme.metrics.large).padding(.bottom, theme.metrics.large)
-            }
+            }.modifier(ProxyScrollMemory(offsets: offsets, key: group.id))
         }
     }
 
@@ -188,14 +181,11 @@ struct NodesView: View {
 
     private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool, members: [ProxyMember]) -> some View {
         HStack(alignment: .top) {
-            if let backToGroups {
-                let title = String(localized: "返回策略组列表", table: "Proxies")
-                Button(title, systemImage: "chevron.left", action: backToGroups)
-                    .labelStyle(.iconOnly).buttonStyle(.waylineIcon)
-                    .keyboardShortcut("[", modifiers: .command).help(title)
-            }
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
-                Text(verbatim: group.name).font(theme.fonts.contentTitle).help(group.name)
+                HStack(spacing: theme.metrics.small) {
+                    if group.id.hasPrefix("personal:") { PersonalGroupIcon(mode: group.mode) }
+                    Text(verbatim: group.name).font(theme.fonts.contentTitle).help(group.name)
+                }
                 let info = Text("\(group.mode.localizedTitle) · \(group.members.count) 个成员", tableName: "Nodes")
                     .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 if let choice {
