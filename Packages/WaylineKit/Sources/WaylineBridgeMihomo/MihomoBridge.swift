@@ -133,7 +133,7 @@ public struct MihomoBridge: CoreBridge {
             let group = chain.dropFirst().last.flatMap { output.names.reverse[$0]?.first }
                 .flatMap { $0.hasPrefix("group:") && labels[$0] != nil ? $0 : nil }
             return .init(.proxy, name, groupID: group.map { String($0.dropFirst("group:".count)) },
-                         group: group.flatMap { labels[$0] }, hops: hops, region: region)
+                         group: group.flatMap { labels[$0] }, hops: hops, region: region, identity: id)
         }
     }
     public struct Active: CoreState {
@@ -678,6 +678,23 @@ public struct MihomoBridge: CoreBridge {
             }
         }
         return hits
+    }
+
+    public func resetTraffic(_ token: UUID?, in live: Active) async throws {
+        try await live.controller.resetTraffic(token)
+    }
+
+    public func closedTraffic(_ token: UUID, after cursor: UInt64, in live: Active) async throws -> ClosedTraffic {
+        let batch = try await live.controller.closedTraffic(token, after: cursor)
+        // A closed socket may already have a different owner.
+        let processes = ConnectionProcesses(listeners: live.candidate.listeners, lookup: { _ in [:] })
+        return try ClosedTraffic(cursor: batch.cursor, rows: batch.rows.map { item in
+            guard let ended = item.ended.flatMap(Self.connectionStart) else { throw RuntimeFailure.communication }
+            let flow = CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
+                Self.observe(item, live, date: ended, processes: processes)
+            }
+            return (flow, ended)
+        })
     }
 
     public func snapshot(_ live: Active, eventsAfter eventID: UInt64) async throws -> CoreSnapshot {

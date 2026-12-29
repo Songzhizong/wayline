@@ -52,6 +52,7 @@ type runtimePlan struct {
 }
 type localRuntime struct {
 	C.Tunnel
+	traffic      *trafficWindow
 	delayOnly    bool
 	tunSession   string
 	dynamic      bool
@@ -615,6 +616,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		_ = controller.Close()
 		// Close interrupts sockets but does not join a running ApplyConfig.
 		rt.gate.Lock()
+		rt.clearTraffic()
 		rt.unmountDaily()
 		rt.gate.Unlock()
 	}()

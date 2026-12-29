@@ -325,6 +325,18 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		w.WriteHeader(403)
 		return
 	}
+	if path == "/wayline/traffic" && r.Method == http.MethodGet {
+		// Keep slow readers out of the forwarding and configuration gate.
+		rt.gate.RLock()
+		window := rt.traffic
+		rt.gate.RUnlock()
+		if !rt.ready.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		window.readTraffic(w, r)
+		return
+	}
 	if path == "/wayline/tun/dns/probe" && r.Method == http.MethodPost {
 		rt.probeTUNDNS(w, r)
 		return
@@ -364,7 +376,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			dst, limit = &selection, 4096
 		} else if path == "/wayline/tun/dns" {
 			dst, limit = &policy, maxConfig
-		} else if path == "/wayline/tun" || path == "/wayline/tun/stop" {
+		} else if path == "/wayline/traffic" || path == "/wayline/tun" || path == "/wayline/tun/stop" {
 			limit = 64
 		} else if path != "/configs" {
 			w.WriteHeader(403)
@@ -389,6 +401,9 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		return
 	}
 	switch r.Method + " " + path {
+	case "PUT /wayline/traffic":
+		rt.resetTraffic(w, input.Payload)
+		return
 	case "GET /wayline/events":
 		var after uint64
 		if value := r.URL.Query().Get("after"); value != "" {

@@ -122,6 +122,24 @@ private actor ProbeBridge: CoreBridge {
 
     func checkService(_ target: ServiceTarget, in state: MockBridge.State) async throws -> ServiceResult { throw VendorError.unexpected }
 
+    private var holdTraffic = false
+    func suspendTraffic() { holdTraffic = true }
+    private var recording: UUID?
+    private var closures: ClosedTraffic?
+    func resetTraffic(_ token: UUID?, in state: MockBridge.State) async throws {
+        recording = token
+        closures = ClosedTraffic(cursor: 0, rows: [])
+    }
+    func deliver(_ batch: ClosedTraffic?) { closures = batch }
+    func closedTraffic(_ token: UUID, after cursor: UInt64, in state: MockBridge.State) async throws -> ClosedTraffic {
+        guard token == recording, let closures else { throw VendorError.unexpected }
+        if holdTraffic {
+            entered.finish()
+            for await _ in gate {}
+        }
+        return closures
+    }
+
     private var observations: [CoreObservation]?
     func publish(_ rows: [CoreObservation]) { observations = rows }
 
@@ -335,4 +353,81 @@ func replacementFailureCannotRestoreAfterAuthorizationChanges(validChecks: Int) 
             await #expect(throws: RuntimeFailure.unavailable) { try await probe(.current) }
         }
     }
+}
+
+@Test func recordingCombinesLiveAndFinalCountersWithoutReplayingClosures() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    let state = try await session.apply(input)
+    await bridge.publish([])
+    #expect(try await session.sample().traffic == nil)
+    try await session.setTrafficRecording(true)
+    let start = Date()
+    func flow(_ id: UUID, _ bytes: Int, _ date: Date, _ name: String? = nil) -> CoreObservation {
+        CoreObservation(id: id, uploaded: bytes, downloaded: bytes * 2) {
+            Connection(id: id, session: state.sessionStarted, started: date, process: .init(name: name),
+                       host: nil, ip: nil, port: 80, transport: "TCP", inbound: "HTTP", capture: "",
+                       domainSource: nil, origin: .personal, rule: "", exit: .direct,
+                       revision: state.revision, profile: "")
+        }
+    }
+    let id = UUID()
+    await bridge.publish([flow(id, 80, start, "Example")])
+    let first = try #require(try await session.sample().traffic)
+    #expect(first.deltas.first?.uploaded == 80 && first.deltas.first?.isNew == true)
+    await bridge.publish([flow(id, 60, start)])
+    let stale = try #require(try await session.sample().traffic)
+    #expect(stale.deltas.isEmpty && stale.incomplete)
+    let short = flow(UUID(), 7, .now)
+    await bridge.publish([])
+    await bridge.deliver(nil)
+    #expect(try await session.sample().traffic?.incomplete == true)
+    await bridge.deliver(ClosedTraffic(cursor: 2, rows: [(flow(id, 100, start), .now), (short, .now)]))
+    let final = try #require(try await session.sample().traffic)
+    #expect(final.deltas.map(\.uploaded) == [20, 7])
+    #expect(final.deltas.map(\.downloaded) == [40, 14])
+    #expect(final.deltas.map(\.isNew) == [false, true])
+    #expect(final.deltas.first?.connection.process.name == "Example")
+    #expect(final.deltas.last?.connection.process.name == nil)
+    #expect(try await session.sample().traffic?.deltas.isEmpty == true)
+    await bridge.publish([flow(id, 80, start)])
+    #expect(try await session.sample().traffic?.deltas.isEmpty == true)
+    await bridge.publish([flow(id, 100, start)])
+    let last = flow(UUID(), 12, .now)
+    await bridge.deliver(ClosedTraffic(cursor: 6, rows: [(last, .now)]))
+    let gap = try #require(try await session.sample().traffic)
+    #expect(gap.incomplete && gap.dropped == 3 && gap.deltas.map(\.uploaded) == [12])
+    try await session.setTrafficRecording(true)
+    let reset = try #require(try await session.sample().traffic)
+    #expect(reset.recording != first.recording && reset.incomplete && reset.deltas.isEmpty)
+    await bridge.publish([flow(id, 105, start)])
+    await bridge.deliver(ClosedTraffic(cursor: 1, rows: [(flow(id, 110, start), .now)]))
+    let overlap = try #require(try await session.sample().traffic)
+    #expect(overlap.deltas.map(\.uploaded) == [10] && overlap.deltas.first?.isNew == false)
+    try await session.setTrafficRecording(false)
+    #expect(try await session.sample().traffic == nil)
+    try await session.setTrafficRecording(true)
+    _ = try await session.apply(input, restart: true)
+    #expect(try await session.sample().traffic == nil)
+    await session.stop()
+}
+
+@Test func disablingRecordingInvalidatesAnInFlightRead() async throws {
+    let bridge = ProbeBridge()
+    let session = RuntimeSession(bridge: bridge)
+    let input = try RuntimeConfiguration(configuration: combine(mode: .direct), documents: [:],
+                                         library: .init(), settings: .init(), target: .localOnly)
+    _ = try await session.apply(input)
+    try await session.setTrafficRecording(true)
+    await bridge.suspendTraffic()
+    let pending = Task { try await session.sample() }
+    for await _ in bridge.waiting {}
+    try await session.setTrafficRecording(false)
+    bridge.release.finish()
+    let sample = try await pending.value
+    #expect(sample.traffic == nil && sample.rows.count == 1)
+    #expect(try await session.sample().traffic == nil)
+    await session.stop()
 }

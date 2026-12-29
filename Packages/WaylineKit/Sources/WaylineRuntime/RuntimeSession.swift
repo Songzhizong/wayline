@@ -6,7 +6,13 @@ import WaylineRuntimeAPI
 
 public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     private let bridge: Bridge
-    private var active: Bridge.State?
+    private var resettingTraffic = false
+    private var traffic: TrafficRecording?
+    private var active: Bridge.State? {
+        didSet {
+            if oldValue?.status.session != active?.status.session { traffic = nil }
+        }
+    }
     private var operation = UUID()
     private var pending: Task<RuntimeStatus, Error>?
     private var installing = false
@@ -241,9 +247,24 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         guard let live = active, !changing else { throw RuntimeFailure.unavailable }
         for id in ids where connections.positions[id] != nil {
             guard active?.status.session == live.status.session else { throw CancellationError() }
+            // Native Leave can precede the last in-flight write on forced close.
+            traffic?.forced.insert(id)
             do { try await bridge.close(id, in: live) }
             catch { throw RuntimeFailure.sanitized(error) }
         }
+    }
+
+    public func setTrafficRecording(_ enabled: Bool) async throws {
+        guard !changing, !resettingTraffic else { throw CancellationError() }
+        guard let live = active else { throw RuntimeFailure.unavailable }
+        resettingTraffic = true
+        defer { resettingTraffic = false }
+        let token = enabled ? UUID() : nil
+        traffic = nil
+        do { try await bridge.resetTraffic(token, in: live) }
+        catch { throw RuntimeFailure.sanitized(error) }
+        guard active?.status.session == live.status.session else { throw CancellationError() }
+        if let token { traffic = TrafficRecording(token: token, since: Date()) }
     }
 
     public func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample {
@@ -261,14 +282,26 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
     }
 
     private func readSample(_ live: Bridge.State, eventsAfter id: UInt64) async throws -> RuntimeSample {
+        let recording = traffic?.token
+        let started = Date()
         let snapshot = try await bridge.snapshot(live, eventsAfter: id)
+        var closed: ClosedTraffic?
+        if let traffic, recording == traffic.token, active?.status.session == live.status.session {
+            closed = try? await bridge.closedTraffic(traffic.token, after: traffic.cursor, in: live)
+        }
         let date = Date()
         guard active?.status.revision == live.status.revision, !changing else { throw CancellationError() }
         let elapsed = max(0.001, date.timeIntervalSince(lastSample))
         connections.update(snapshot.rows, elapsed: elapsed)
         lastSample = date
+        var batch: TrafficBatch?
+        if let recording, recording == traffic?.token {
+            batch = traffic?.consume(active: connections.rows, positions: connections.positions,
+                                     closed: closed, started: started)
+        }
         return RuntimeSample(status: live.status, rows: connections.rows,
-                             events: snapshot.events, upload: snapshot.upload, download: snapshot.download)
+                             events: snapshot.events, upload: snapshot.upload, download: snapshot.download,
+                             traffic: batch)
     }
 }
 

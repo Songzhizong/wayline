@@ -1,0 +1,15 @@
+--- a/tunnel/statistic/manager.go
++++ b/tunnel/statistic/manager.go
+@@ -43,0 +44,3 @@
++// Capture the active recording window before removal. Nil while disabled.
++var WaylineObserver atomic.Pointer[func(*TrackerInfo)]
++
+@@ -45 +48,7 @@
+-	m.connections.Delete(c.ID())
++	if observe := WaylineObserver.Load(); observe != nil {
++		if removed, ok := m.connections.LoadAndDelete(c.ID()); ok {
++			(*observe)(removed.Info())
++		}
++	} else {
++		m.connections.Delete(c.ID())
++	}

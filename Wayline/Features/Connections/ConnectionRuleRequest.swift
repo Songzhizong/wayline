@@ -13,12 +13,6 @@ struct ConnectionRuleMenu: View {
 }
 
 struct ConnectionRuleRequest: Identifiable {
-    private static let domains: RuleDomainScopes = {
-        let list = Bundle.main.url(forResource: "PublicSuffixList", withExtension: "txt")
-            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        return RuleDomainScopes(list: list ?? "")
-    }()
-
     let id = UUID()
     let action: ConnectionRuleAction
     let item: Connection
@@ -34,7 +28,7 @@ struct ConnectionRuleRequest: Identifiable {
         revision = library.ruleSet.revision
         rules = library.editableRules
         candidates = rules.flatMap { $0.isGroup ? $0.members : [$0] }
-        let hosts = item.host.map { Self.domains.choices(for: $0) } ?? []
+        let hosts = item.host.map { RuleDomainScopes.bundled.choices(for: $0) } ?? []
         let ip = item.ip.flatMap { ServerRegion.isIP($0) ? RuleAddressRange.exact($0) : nil }
         if action == .join, let ip, !hosts.contains(ip) {
             ranges = hosts + [ip]

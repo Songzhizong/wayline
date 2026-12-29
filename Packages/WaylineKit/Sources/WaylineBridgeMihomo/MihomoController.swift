@@ -224,6 +224,7 @@ struct MihomoController: Sendable {
 
     struct Connection: Decodable, Sendable {
         let id: UUID
+        var ended: String?
         let start, rule, rulePayload: String
         let chains: [String]?
         let upload, download: Int64
@@ -432,6 +433,20 @@ struct MihomoController: Sendable {
     func rules() async throws -> [Rule] {
         struct Rules: Decodable { let rules: [Rule] }
         return try await get("/rules", Rules.self).rules
+    }
+
+    struct Closures: Decodable {
+        let cursor: UInt64
+        let rows: [Connection]
+    }
+
+    func resetTraffic(_ token: UUID?) async throws {
+        _ = try await request("/wayline/traffic", method: "PUT",
+                              body: JSONEncoder().encode(["payload": token?.uuidString ?? ""]))
+    }
+
+    func closedTraffic(_ token: UUID, after cursor: UInt64) async throws -> Closures {
+        try await get("/wayline/traffic?token=\(token.uuidString)&after=\(cursor)", Closures.self)
     }
 
     func connections() async throws -> Snapshot { try await get("/connections", Snapshot.self) }

@@ -24,6 +24,68 @@ import WaylineRuntime
         return (fd, Int(UInt16(bigEndian: a.sin_port)))
     }
 
+    static func verifyShortFlow(_ session: RuntimeSession<MihomoBridge>, port: Int) async throws {
+        let (server, target) = try reserve()
+        defer { close(server) }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let history = TrafficHistory(root: root)
+        var preferences = TrafficPreferences()
+        preferences.enabled = true
+        try await history.configure(preferences)
+        let epoch = try await history.begin()
+        try await session.setTrafficRecording(true)
+        let before = try await session.sample()
+        let catalog = PersonalLibrary().services
+        if let first = before.traffic { try await history.append(first, epoch: epoch, catalog: catalog) }
+        guard before.traffic?.deltas.isEmpty == true else { throw RuntimeFailure.mismatch }
+        do {
+            let client = socket(AF_INET, SOCK_STREAM, 0)
+            defer { close(client) }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = UInt16(port).bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let connected = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            let host = "127.0.0.1:\(target)"
+            let request = "CONNECT \(host) HTTP/1.1\r\nHost: \(host)\r\n\r\nhello"
+            var waiting = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+            guard connected == 0, request.withCString({ write(client, $0, request.utf8.count) }) == request.utf8.count,
+                  poll(&waiting, 1, 5000) > 0 else { throw RuntimeFailure.unavailable }
+            let peer = accept(server, nil, nil)
+            defer { close(peer) }
+            waiting.fd = peer
+            var buffer = [UInt8](repeating: 0, count: 5)
+            guard peer >= 0, poll(&waiting, 1, 5000) > 0, read(peer, &buffer, 5) == 5,
+                  buffer == Array("hello".utf8) else { throw RuntimeFailure.communication }
+        }
+        // Do not poll while the short flow is active.
+        try await Task.sleep(for: .milliseconds(200))
+        let sample = try await session.sample()
+        guard let batch = sample.traffic, !batch.incomplete, batch.deltas.count == 1,
+              let item = batch.deltas.first, item.isNew, item.uploaded == 5,
+              item.connection.port == target, item.connection.ended != nil, item.connection.process.pid == nil,
+              item.connection.exit.result == .direct, !sample.rows.contains(where: { $0.id == item.connection.id }),
+              try await session.sample().traffic?.deltas.isEmpty == true else { throw RuntimeFailure.mismatch }
+        try await session.setTrafficRecording(false)
+        guard try await session.sample().traffic == nil else { throw RuntimeFailure.mismatch }
+        try await history.append(batch, epoch: epoch, catalog: catalog)
+        try await history.append(batch, epoch: epoch, catalog: catalog)
+        try await history.finish()
+        let restored = TrafficHistory(root: root)
+        let status = try await restored.load()
+        let start = Date(timeIntervalSince1970: floor(item.connection.started.timeIntervalSince1970 / 3600) * 3600)
+        let report = try await restored.report(from: start, to: start.addingTimeInterval(7200), by: .result)
+        guard !status.hasGaps, report.rows.count == 1, let direct = report.rows.first,
+              direct.key == Connection.Result.direct.rawValue, direct.connections == 1, direct.uploaded == 5
+        else { throw RuntimeFailure.mismatch }
+        print("PASS closed-only loopback traffic, attribution, SQLite recovery, replay and opt-out")
+    }
+
     static func verifyRouting(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
                               _ rule: PersonalRule, _ target: String, _ port: Int, _ server: Int32, expectedExit: String? = nil, mixed: Bool = false) async throws {
         let baseline = try await session.ruleHits(revision: status.revision)
@@ -343,6 +405,12 @@ import WaylineRuntime
                 library: library, settings: settings, target: .localOnly, login: login.map { (credentialID, $0) }, networkRevision: network, dnsPrimary: source.defaultOutlet)
         }
         do {
+            if CommandLine.arguments.contains("--traffic") {
+                _ = try await session.apply(input(port, .direct))
+                try await verifyShortFlow(session, port: port)
+                await session.stop()
+                return
+            }
             if CommandLine.arguments.contains("--benchmark") {
                 let cases = try [("start", input(port, .rule)), ("select", input(port, .rule, ProxyMember.reject.id)),
                                  ("reload", input(port, .direct))]
@@ -637,6 +705,7 @@ import WaylineRuntime
                 precondition(revoked == nil)
             }
             _ = try await session.apply(input(port, .direct))
+            try await verifyShortFlow(session, port: port)
             async let first: Void = session.stop()
             async let second: Void = session.stop()
             _ = await (first, second)

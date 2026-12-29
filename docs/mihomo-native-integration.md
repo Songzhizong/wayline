@@ -22,6 +22,16 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 - **选卡与连接。** [接口查找器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/sing_tun/server.go#L620)避开自身设备，选卡失败时返回无效接口。[拨号器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/dialer/dialer.go#L98)优先采用显式接口。锁定版的 TCP 和 UDP 拨号仅在未指定接口时调用自动选卡器。[SOCKS5 出站](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outbound/socks5.go#L212)也会传递显式接口。为防节点拨号重新进入本次隧道，挂载及替换配置时只排除与本次设备同名的显式绑定。验证固定网卡冲突、DIRECT、节点和 DNS 实际拨号，覆盖新建及已存在的连接。只对确认失效的会话补充定向清理。
 - **DNS。** 日常 TUN 显式使用 `DNSMode = native`，保留 `DNSHijack = any:53`。[系统 DNS 登记](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/tun_darwin.go#L488)和[入站查询劫持](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/sing_tun/dns.go#L21)分别控制。会话语义见[DNS 管理](dns.md#tun-会话与独立保护)，验收见[最小可行性验证](tun-plan.md#最小可行性验证)。
 
+## 连接关闭补采
+
+Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](../WaylineCore/mihomo-traffic.patch)沿用原生连接表的移除操作，只在首次成功移除时通知观察者。TCP、UDP 的字节计数、读写与底层关闭仍由原生 Tracker 执行。未启用时没有分析缓冲或额外请求。
+
+- [WaylineCore](../WaylineCore/traffic.go) 在移除前取得当前记录窗口，在移除成功后复制累计计数、时刻和归属证据。排除 INNER，不保留套接字、来源端口或入站认证。每个窗口最多保留 4,096 条，覆盖最早的记录。私有 Controller 的 PUT /wayline/traffic 使用新 UUID 重置窗口，空字符串停用。GET 携带窗口 UUID 和已消费游标，按顺序返回剩余记录和末尾游标。序列化及发送在锁外执行。
+- [RuntimeSession](../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift) 先读活跃快照，再取关闭记录。[合并逻辑](../Packages/WaylineKit/Sources/WaylineRuntime/TrafficRecording.swift) 按游标排除重读，游标增量超出返回条数的部分记入 dropped。读取失败保留原游标，下一轮重试。移除与入队之间允许相差一轮。用户强制断开时原生写入可能在移除后才完成，该批标为 incomplete，不凭空补齐尾段。
+- 会话切换、停用或重新开始记录会作废旧窗口。启用前已存在的连接以首次有效样本建立基线，不回填之前的字节和新建数。已确认的连接沿用首次归属。关闭时才发现的连接仅用当时证据，不反查已释放的端口。
+
+回归时运行 [Go Tracker 与私有接口测试](../WaylineCore/traffic_test.go)、[Swift 会话测试](../Packages/WaylineKit/Tests/WaylineKitTests/RuntimeBridgeTests.swift)和[签名内核回环测试](../Tests/RuntimeSessionTests.swift)。后者可在测试程序的内核路径参数后追加 `--traffic` 单独运行。首次移除由上游行为决定，升级时复核重复关闭、强制断开和 UDP 回收顺序。参见[阶段记录](research/network-analysis-performance.md#第一阶段集成前基线)。
+
 ## 服务选线
 
 [回环原型](research/service-selection-prototype.md)复现了取消后隧道仍在重试、服务名额未释放的问题。[请求级补丁](../WaylineCore/mihomo-service.patch)叠加于 TCP 拨号预算补丁，仅允许内部 INNER TCP 请求带入私有代理及取消上下文。缺少私有路径时拒绝保留标记，普通连接仍按原方式选路。按当前分流检测时保留原生逐跳匹配、选址和重试。规则解析和延迟握手首写受本次拨号上下文约束。[手选组补丁](../WaylineCore/mihomo-selector.patch)仅对比较请求跳过会唤醒惰性健康检查的 Touch，普通流量保留原行为。动态组的成员查询可能改变选路，无法安全观察时拒绝这项参考。

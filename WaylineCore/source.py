@@ -13,6 +13,8 @@ import tempfile
 
 # Each digest pins the input to that step, including prior patches to the same file.
 PATCHES = [
+    ("tunnel/statistic/manager.go", "508daa254d05b6414e899e4eb154cb3b83572d6223e5662da9463728cb588886",
+     Path(__file__).resolve().with_name("mihomo-traffic.patch")),
     ("adapter/outbound/util.go", "c42807c260a16bacc2cce5d9a1195cb38f76d8b6791a7c5c5c4fd9bfbf0a7d4b",
      Path(__file__).resolve().with_name("mihomo-udp-resolver.patch")),
     ("adapter/outbound/shadowsocks.go", "6ed8703378c3e3ac6f924ce9e36210c85883cb5457b42185f45701ffe066b267",

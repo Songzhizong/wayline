@@ -17,6 +17,17 @@ public struct CoreObservation: Sendable {
     }
 }
 
+/// Rows are contiguous and end at cursor. A missing prefix means overflow.
+public struct ClosedTraffic: Sendable {
+    public let cursor: UInt64
+    public let rows: [(flow: CoreObservation, ended: Date)]
+
+    public init(cursor: UInt64, rows: [(CoreObservation, Date)]) {
+        self.cursor = cursor
+        self.rows = rows
+    }
+}
+
 public struct CoreSnapshot: Sendable {
     public let rows: [CoreObservation]
     public let events: [CoreEvent]
@@ -78,10 +89,16 @@ public protocol CoreBridge: CoreDefinition {
     func checkService(_ target: ServiceTarget, in state: State) async throws -> ServiceResult
     func ruleHits(in state: State) async throws -> [UUID: UInt64]
     func ruleStatistics(in state: State) async throws -> [UUID: RuleHits]
+    func resetTraffic(_ token: UUID?, in state: State) async throws
+    func closedTraffic(_ token: UUID, after cursor: UInt64, in state: State) async throws -> ClosedTraffic
     func snapshot(_ state: State, eventsAfter eventID: UInt64) async throws -> CoreSnapshot
 }
 
 public extension CoreBridge {
+    func resetTraffic(_ token: UUID?, in state: State) async throws { throw RuntimeFailure.unavailable }
+    func closedTraffic(_ token: UUID, after cursor: UInt64, in state: State) async throws -> ClosedTraffic {
+        throw RuntimeFailure.unavailable
+    }
     func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, in state: State) async throws -> ServiceProbe {
         throw RuntimeFailure.unavailable
     }

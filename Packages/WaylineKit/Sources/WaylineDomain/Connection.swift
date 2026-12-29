@@ -10,6 +10,7 @@ public struct Connection: Identifiable, Sendable {
         case fallback = "默认兜底", mode = "代理模式", kernel = "内核内部", unknown = "未知"
     }
     public struct Exit: Equatable, Sendable {
+        public let identity: String?
         public let result: Result
         public let name: String
         public let groupID: String?
@@ -18,7 +19,8 @@ public struct Connection: Identifiable, Sendable {
         /// Captured with the exit, independently of the destination and later policy selections.
         public let region: ServerRegion?
         public init(_ result: Result, _ name: String, groupID: String? = nil, group: String? = nil,
-                    hops: [String] = [], region: ServerRegion? = nil) {
+                    hops: [String] = [], region: ServerRegion? = nil, identity: String? = nil) {
+            self.identity = identity
             self.result = result
             self.name = name
             self.groupID = groupID

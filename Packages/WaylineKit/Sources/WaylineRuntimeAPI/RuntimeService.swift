@@ -86,13 +86,47 @@ public struct CoreEvent: Sendable {
     }
 }
 
+public struct TrafficDelta: Sendable {
+    /// Attribution and cumulative counters at observation time.
+    public let connection: Connection
+    public let uploaded, downloaded: Int
+    public let isNew: Bool
+
+    package init(connection: Connection, uploaded: Int, downloaded: Int, isNew: Bool) {
+        self.connection = connection
+        self.uploaded = uploaded
+        self.downloaded = downloaded
+        self.isNew = isNew
+    }
+}
+
+public struct TrafficBatch: Sendable {
+    public let sequence: UInt64
+    public let recording: UUID
+    public let deltas: [TrafficDelta]
+    public let dropped: UInt64
+    public let incomplete: Bool
+
+    package init(recording: UUID, sequence: UInt64, deltas: [TrafficDelta], dropped: UInt64, incomplete: Bool) {
+        self.sequence = sequence
+        self.recording = recording
+        self.deltas = deltas
+        self.dropped = dropped
+        self.incomplete = incomplete
+    }
+}
+
 public struct RuntimeSample: Sendable {
     public let status: RuntimeStatus
     public let rows: [Connection]
     public let events: [CoreEvent]
     public let upload, download: Int64
 
-    package init(status: RuntimeStatus, rows: [Connection], events: [CoreEvent], upload: Int64, download: Int64) {
+    public let traffic: TrafficBatch?
+
+    package init(status: RuntimeStatus, rows: [Connection], events: [CoreEvent], upload: Int64, download: Int64,
+                 traffic: TrafficBatch? = nil) {
+        self.traffic = traffic
         self.status = status
         self.rows = rows
         self.events = events
@@ -115,10 +149,13 @@ public protocol RuntimeService: ProxyEngine {
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64]
     func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits]
+    /// Start a fresh window (also used for clear), or discard it. Scoped to the current core session.
+    func setTrafficRecording(_ enabled: Bool) async throws
     func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample
 }
 
 public extension RuntimeService {
+    func setTrafficRecording(_ enabled: Bool) async throws { throw RuntimeFailure.unavailable }
     func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe {
         throw RuntimeFailure.unavailable
     }
