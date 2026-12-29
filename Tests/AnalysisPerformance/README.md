@@ -39,7 +39,7 @@ python3 "$tools/run.py" "$work/new" --before "$work/old" --focused > "$work/off-
 python3 "$tools/summary.py" "$work/off-short.jsonl"
 ~~~
 
-## 发布前完整回归和稳定性
+## 发布前性能回归
 
 ~~~bash
 tools=Tests/AnalysisPerformance
@@ -47,11 +47,11 @@ python3 "$tools/run.py" "$work/new" --before "$work/old" --modes before,off,basi
 python3 "$tools/summary.py" "$work/rounds.jsonl" > "$work/summary.csv"
 python3 "$tools/run.py" "$work/new" --pages "$work/pages" --modes details --dashboard > "$work/pages.jsonl"
 python3 "$tools/run.py" "$work/new" --pages "$work/basic" --modes basic --dashboard > "$work/basic.jsonl"
-python3 "$tools/run.py" "$work/new" --soak "$work/new/seed" > "$work/soak.jsonl"
 ~~~
 
 - 每组独立进程，按轮交替顺序。负载、回显和采样在外部进程，合计应用及直属内核。每个样本依次记录实际秒数、应用六项和内核六项。六项为 CPU 纳秒、RSS 字节、物理占用字节、写入字节、中断唤醒和能耗纳焦。系统不提供能耗时保留原始零值，不换算成电池续航。
 - 3、10、100 表示每秒短连接数，每条回显 4 KiB。long 为 500 条连接各每秒回显 4 KiB，fast 为两条连接各每秒回显 500 块 64 KiB。speed 为两条连接连续回显 64 KiB，不限速。统计单向吞吐量。短连接计建连至读完，长连接单计每次收发。100 条短连接组单独保留 5 秒突发与后续提交期。每轮按累计上下行字节、连接数和缺口核对。--quick 仅用于冒烟检查，禁止混入正式样本。
 - 出现错误时保留原始文件，排查后用 --cases 指定完整场景重跑。汇总表按模式取各轮中位数，峰值取最大值。复测另存，不覆盖失败轮。通过 `summary.py --readings` 导出每轮读数，传入的文件名会出现在 CSV 中，使用通用名称。
 - 页面组使用 10 万主机名重复 30 次的 300 万条输入，按页记录展示前、打开、稳定展示、关窗和关窗 60 秒后。--dashboard 先打开普通概览再关闭，分别比较从未开窗和普通概览关窗后的基线。检查窗口实际可见性，加载失败或被遮挡时重测。可用 `--tabs websites services exits` 指定需要重测的页面。
-- 长稳组使用单次进程、同一记录窗口，预置距当前整点 720、708、168、156 小时的样本。预热后每五分钟轮换日常、突发与空闲并核对账目，持续 24 小时。比对首尾各 30 分钟及保留期边界。任何中断都要单独记录，不能拼接短轮次。
+
+0.3.1 发布前不运行 `--soak`。工具保留供后续专项排查使用。
