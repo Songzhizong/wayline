@@ -15,7 +15,7 @@
 | 01 | [原生计数与关闭补采](network-analysis.md#活跃快照与关闭记录) | 已留存[集成前基线](../research/network-analysis-performance.md#第一阶段集成前基线)。已接通首次移除交付、批次去重和缺口标记，默认关闭。见[验证范围](../mihomo-native-integration.md#连接关闭补采) |
 | 02 | [系统 SQLite 与分时汇总](network-analysis.md#分时聚合与查询) | 已实现功能总开关、关闭介绍页、联合查询与小时汇总、60 秒批量提交、[记录开关与清理](network-analysis.md#记录与隐私)、7 天精度切换和默认 30 天保留。见[恢复测试](network-analysis.md#分时聚合与查询)与[写入回放](../research/network-analysis-performance.md#第二阶段-sqlite-写入验证) |
 | 03 | [总览](network-analysis.md#总览)与[应用网络档案](network-analysis.md#应用) | 已接入趋势选区、组合筛选、应用排行和档案，可查看目标、出口、命中规则与异常。跨页联动见第四阶段 |
-| 04 | [网站](network-analysis.md#网站)、[服务](network-analysis.md#服务)与[出口](network-analysis.md#出口) | 已接入网站、服务和出口分析。从目标反查应用、从服务查看域名、从节点查看使用来源。跨页携带条件，支持返回。见[关联查询测试](../../Tests/AnalysisNavigationTests.swift) |
+| 04 | [网站](network-analysis.md#网站)、[服务](network-analysis.md#服务)与[出口](network-analysis.md#出口) | 已接入网站、服务和出口分析。从目标反查应用、从服务查看域名、从节点查看使用来源。跨页携带条件。见[关联查询测试](../../Tests/AnalysisNavigationTests.swift) |
 | 05 | [集成验收](network-analysis.md#验收场景) | 五页数字、隐私开关、数据缺口、双语界面与高基数查询见[实测范围](network-analysis.md#第五阶段五页集成验收) |
 | 06 | [正式应用性能验收](network-analysis.md#性能验收标准) | [开发阶段复测](../research/network-analysis-performance.md#第六阶段应用性能验收)已结束，关窗 RSS 和关闭记录时的日常 CPU 仍超限。见[发布前验收](#031-发布前验收) |
 | 07 | [版本整体回归](../acceptance.md#031-整体回归记录) | 隔离功能回归通过，已修复运行时队列容量假设和 Dock 测试事件循环。发布前仍需复核并行改动合入后的候选版本 |

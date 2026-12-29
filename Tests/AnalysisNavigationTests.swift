@@ -66,18 +66,14 @@ private extension MenuSessionTests {
         guard state.query.field == .host, website.total == target.bytes, website.apps.identifiedCount == 1 else {
             throw Failure("网站跳转遗漏来源")
         }
-        state.back()
-        guard state.query.filters.isEmpty, state.query.selected == app.key, state.position == app.key,
-              state.search == "Safari", state.query.period == .week else { throw Failure("未恢复应用位置") }
-        state.back()
+        state.query.filters.removeAll()
         state.open(.service, key: "github")
         let service = try await history.analysis(state.query, now: now)
         guard let site = service.details.first, site.key == "example.org" else { throw Failure("主域名归并错误") }
         state.open(.site, key: site.key, from: "github")
         let subset = try await history.analysis(state.query, now: now)
         guard subset.total == site.bytes, subset.targets.identifiedCount > 0 else { throw Failure("网站范围错误") }
-        state.back()
-        state.back()
+        state.query.filters.removeAll()
         state.open(.path, key: node.key)
         let exit = try await history.analysis(state.query, now: now)
         guard let first = exit.apps.rows.first, exit.total == node.bytes, exit.total == exit.proxy,
@@ -99,9 +95,6 @@ private extension MenuSessionTests {
         state.open(.target, key: "192.0.2.12", from: app.key)
         guard state.query.field == .ip, state.query.filters[.target] == ["192.0.2.12"],
               state.query.filters[.app] == [app.key], state.query.zoom == zoom else { throw Failure("纯 IP 范围扩大") }
-        state.query.filters.removeAll()
-        state.back()
-        guard state.query.zoom == zoom, state.query.selected == app.key else { throw Failure("选区未恢复") }
         state.reset()
         state.query.period = .week
         if let root = ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] {
@@ -111,7 +104,7 @@ private extension MenuSessionTests {
         state.search = "Safari"
         await session.traffic.change(TrafficPreferences())
         guard !session.traffic.enabled, session.traffic.usage?.earliest != nil,
-              !session.traffic.needsPreparation(UUID()), !state.canGoBack, state.query.field == .total,
+              !session.traffic.needsPreparation(UUID()), state.query.field == .total,
               state.search.isEmpty, state.query.selected == nil else { throw Failure("关闭网络分析后未退出档案") }
         var preferences = TrafficPreferences()
         preferences.enabled = true
@@ -122,8 +115,8 @@ private extension MenuSessionTests {
         state.open(.host, key: "site0.example.org")
         state.query.siteSearch = "example"
         await session.traffic.change(clear: .websites)
-        guard !state.canGoBack, state.query.siteSearch.isEmpty, state.query.selected == nil,
-              state.query.field == .total else { throw Failure("未清除导航历史") }
+        guard state.query.siteSearch.isEmpty, state.query.selected == nil,
+              state.query.field == .total else { throw Failure("未重置分析页面") }
         state.query.period = .week
         let cleared = try await history.analysis(state.query, now: now)
         guard cleared.total == overview.total, cleared.targets.identifiedCount == 0 else { throw Failure("清除影响基础统计") }
@@ -203,7 +196,7 @@ private extension MenuSessionTests {
         guard let back = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33),
-            window.performKeyEquivalent(with: back), state.query.field == .service else { throw Failure("返回快捷键不可用") }
+            !window.performKeyEquivalent(with: back) else { throw Failure("仍响应返回快捷键") }
         window.setContentSize(.init(width: 1140, height: 740))
         state.open(.site)
         state.query.siteSearch = "no-match.example.org"

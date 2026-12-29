@@ -25,19 +25,8 @@ final class AnalysisNavigation {
     var position: String?
     var detailPosition: String?
     var category: RoutingService.Category?
-    private struct Location {
-        let query: AnalysisQuery
-        let search: String
-        let sort: AppSort
-        let category: RoutingService.Category?
-        let position, detailPosition: String?
-    }
-    private var history = [Location]()
-    var canGoBack: Bool { !history.isEmpty }
 
     func open(_ field: TrafficDimension, key: String? = nil, from source: String? = nil) {
-        history.append(Location(query: query, search: search, sort: sort, category: category,
-                                position: position, detailPosition: detailPosition))
         if let source {
             // The empty source also exists on direct and rejected connections outside the exits tab.
             if query.field == .owner && source.isEmpty { query.filter(.result, Connection.Result.proxy.rawValue) }
@@ -66,18 +55,7 @@ final class AnalysisNavigation {
         category = nil
     }
 
-    func back() {
-        guard let prior = history.popLast() else { return }
-        query = prior.query
-        search = prior.search
-        sort = prior.sort
-        category = prior.category
-        position = prior.position
-        detailPosition = prior.detailPosition
-    }
-
     func reset() {
-        history.removeAll()
         query = AnalysisQuery()
         connections = nil
         search = ""
@@ -255,10 +233,6 @@ private struct AnalysisReportsView: View {
         }
         .toolbar {
             WaylinePageHeader(page: .analysis, compact: width < 770) {
-                if state.canGoBack {
-                    Button(analysisText("返回"), systemImage: "chevron.left") { state.back() }
-                        .labelStyle(.iconOnly).keyboardShortcut("[", modifiers: .command)
-                }
                 if width < 850 {
                     Menu(analysisText(query.tab.rawValue)) {
                         ForEach(AnalysisTab.allCases, id: \.self) { tab in
