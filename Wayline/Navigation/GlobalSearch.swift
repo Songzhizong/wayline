@@ -51,7 +51,7 @@ struct SearchResult: Identifiable {
         }
         let aliases: [Destination: [String]] = [
             .overview: ["Overview"], .proxies: ["Proxies", "Proxy"], .subscriptions: ["Subscriptions", "订阅"],
-            .rules: ["Routing Rules"], .connections: ["Connections"], .logs: ["Logs"], .settings: ["Settings"]
+            .rules: ["Routing Rules"], .connections: ["Connections"], .analysis: ["Network Analytics", "流量", "应用档案"], .logs: ["Logs"], .settings: ["Settings"]
         ]
         for page in Destination.allCases {
             let names = [page.rawValue] + aliases[page, default: []]

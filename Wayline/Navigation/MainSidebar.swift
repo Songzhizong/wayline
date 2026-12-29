@@ -3,12 +3,13 @@ import SwiftUI
 enum Destination: String, CaseIterable, Identifiable {
     case overview = "概览", proxies = "代理"
     case subscriptions = "配置来源", rules = "分流规则", dns = "DNS"
-    case connections = "连接", logs = "日志"
+    case connections = "连接", analysis = "网络分析", logs = "日志"
     case settings = "设置"
 
     var id: Self { self }
     var localizedTitle: String {
         switch self {
+        case .analysis: analysisText(rawValue)
         case .proxies: String(localized: "navigation.proxies", defaultValue: "Proxies", table: "Navigation")
         case .subscriptions: String(localized: "navigation.profiles", defaultValue: "Subscriptions", table: "Navigation")
         default: NSLocalizedString(rawValue, comment: "")
@@ -20,6 +21,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .overview: "gauge.with.dots.needle.50percent"
         case .proxies: "square.3.layers.3d"
         case .connections: "waveform.path.ecg"
+        case .analysis: "chart.bar.xaxis"
         case .logs: "doc.text"
         case .subscriptions: "tray.full"
         case .dns: "globe"
@@ -36,6 +38,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .rules: .purple
         case .dns: .cyan
         case .connections: .green
+        case .analysis: .indigo
         case .logs: Color.blue.mix(with: .gray, by: 0.6)
         case .settings: .gray
         }
@@ -72,7 +75,7 @@ struct MainSidebar: View {
                 entries([.overview, .proxies])
             }
             Section("管理") { entries([.subscriptions, .rules, .dns]) }
-            Section(String(localized: "监测", table: "Navigation")) { entries([.connections, .logs]) }
+            Section(String(localized: "监测", table: "Navigation")) { entries([.connections, .analysis, .logs]) }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)

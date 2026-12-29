@@ -153,6 +153,8 @@ public struct SettingItem: Identifiable, Sendable {
 
         .init(.service, .advanced, "系统服务", "Wayline 系统服务", "Helper 授权状态 特权服务 网络恢复"),
 
+        .init(.networkHistory, .advanced, "网络分析", "记录网络统计", "流量 历史 traffic analytics"),
+        .init(.websiteHistory, .advanced, "网络分析", "记录网站访问明细", "域名 IP website"),
         .init(.appLevel, .advanced, "日志与诊断", "应用日志级别", "debug info warning error silent"),
         .init(.kernelLevel, .advanced, "日志与诊断", "内核日志级别", "log-level debug info warning error silent"),
         .init(.disk, .advanced, "日志与诊断", "保存日志到磁盘"),

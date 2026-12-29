@@ -24,7 +24,12 @@ struct ConnectionsView: View {
     @ViewState private var closing = Set<UUID>()
     @ViewState private var feedback: WaylineStatus?
     @FocusState private var searching: Bool
-    private var source: [Connection] { history ? store.recent : store.active }
+    private func scoped(_ rows: [Connection]) -> [Connection] {
+        guard let scope = session.analysis.connections else { return rows }
+        return rows.filter(scope.matches)
+    }
+
+    private var source: [Connection] { scoped(history ? store.recent : store.active) }
 
     var body: some View {
         // The runtime keeps publishing while the window is closed. Keep the page's
@@ -32,13 +37,14 @@ struct ConnectionsView: View {
         ZStack {
             if !session.panel.activity.closed { content }
         }
-        .onDisappear { model.local?.paused = false }
+        .onDisappear { model.local?.paused = false; session.analysis.connections = nil }
     }
 
     private var content: some View {
         let date = store.sampledAt
-        let activeCount = filter.tabCount(store.active)
-        let recentCount = filter.tabCount(store.recent)
+        let activeCount = filter.tabCount(scoped(store.active))
+        let recentCount = filter.tabCount(scoped(store.recent))
+        let scope = session.analysis.connections
         let matching = source.filter { filter.matches($0, ignoringResult: true) }
         let rows: [ConnectionRow] = matching.filter { filter.result == nil || $0.exit.result == filter.result }
             .map { ConnectionRow($0, date: date) }.sorted(using: order)
@@ -49,6 +55,10 @@ struct ConnectionsView: View {
             let inspectorWidth = min(360, max(300, frame.size.width * 0.31))
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
+                    if let scope {
+                        Button(scope.label, systemImage: "xmark.circle.fill") { session.analysis.connections = nil }
+                            .buttonStyle(.waylineGhost).padding(.top, 6)
+                    }
                     if let feedback {
                         feedbackBanner(feedback).padding(.horizontal, theme.metrics.large)
                     }
@@ -321,8 +331,20 @@ struct ConnectionsView: View {
         }
     }
 
+    @ViewBuilder private func profile(_ item: Connection) -> some View {
+        if !item.isInternal, let key = item.process.bundleID ?? item.process.path {
+            Button(analysisText("查看应用档案"), systemImage: "chart.bar.xaxis") {
+                session.analysis.reset()
+                session.analysis.position = key
+                session.analysis.query = AnalysisQuery(field: .app, selected: key)
+                navigate(.analysis)
+            }
+        }
+    }
+
     @ViewBuilder private func groupMenu(_ row: ConnectionRow, rows: [ConnectionRow]) -> some View {
         let process = row.item.process
+        profile(row.item)
         Button(expanded.contains(row.groupID) ? String(localized: "收起分组", table: "Connections")
                : String(localized: "展开分组", table: "Connections")) {
             expanded.formSymmetricDifference([row.groupID])
@@ -349,6 +371,7 @@ struct ConnectionsView: View {
                 Button(String(localized: "在访达中显示应用", table: "Connections")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundle)]) }
             }
             Divider()
+            profile(item)
             if !item.isInternal {
                 ConnectionRuleMenu { openRule($0, item: item) }
                 if item.host != nil || item.ip != nil {

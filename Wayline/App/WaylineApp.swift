@@ -9,6 +9,8 @@ import WaylinePersistence
 @MainActor
 final class AppSession {
     let dns: DNSModel
+    let traffic: TrafficMonitor
+    var analysis: AnalysisNavigation { traffic.analysis }
     let logs: LogJournal
     var logOperation = UUID()
     let navigation = SettingsNavigation()
@@ -47,6 +49,7 @@ final class AppSession {
         installation = environment.installation
         softwareUpdate = environment.makeSoftwareUpdate(environment.installation?.preview == false)
         maintenance = environment.maintenance
+        traffic = TrafficMonitor(history: environment.history, runtime: environment.runtime)
         logs = LogJournal(repository: environment.maintenance)
         let settings = SettingsStore(repository: environment.settingsRepository, checker: environment.portChecker,
                                      services: environment.networkServices)
@@ -79,6 +82,7 @@ final class AppSession {
         overview.personal.configure(environment.personalFiles, sources: subscriptions, preview: environment.previewLibrary)
         if let engine = environment.runtime {
             let local = LocalProxy(engine, overview, subscriptions, logs, capture: environment.capture)
+            local.traffic = traffic
             overview.local = local
             if let bridge = environment.tunBridge {
                 local.connectTUN(bridge, dns: dns)
@@ -259,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if session.overview.local?.capture?.uncertain != true {
                 session.overview.settings.recordNormalExit(previous)
             }
+            await session.traffic.stop()
             session.log(.terminated)
             if let disk = session.logs.disk, !(await disk.finish()) {
                 NSLog(String(localized: "Wayline 应用日志退出写入超时，部分事件可能未保存"))
@@ -344,7 +349,21 @@ struct WaylineApp: App {
         if let count = UserDefaults.standard.object(forKey: "MockSubscriptionCount") as? String,
            let number = Int(count), (0...3).contains(number) {
             session = AppSession(environment: .subscriptionPreview(number))
-            if CommandLine.arguments.contains("-OpenLogs") {
+            if CommandLine.arguments.contains("-OpenAnalysis") {
+                initialPage = .analysis
+                #if DEBUG
+                if let tab = AnalysisTab.allCases.first(where: { CommandLine.arguments.contains("-Analysis" + String(describing: $0).capitalized) }) {
+                    session.analysis.query.field = tab.field
+                    session.analysis.query.detail = tab == .apps ? .target : tab == .services ? .site : .app
+                }
+                if !CommandLine.arguments.contains("-AnalysisEmpty") {
+                    Task { [monitor = session.traffic] in
+                        try await monitor.history.previewAnalytics()
+                        await monitor.refresh()
+                    }
+                }
+                #endif
+            } else if CommandLine.arguments.contains("-OpenLogs") {
                 session.previewLogs()
                 initialPage = .logs
             } else if CommandLine.arguments.contains("-OpenDNS") {

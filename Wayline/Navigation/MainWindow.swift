@@ -360,6 +360,10 @@ struct MainWindow: View {
             frequentPages
         case .subscriptions:
             SubscriptionsView(store: subscriptions).environment(model)
+        case .analysis:
+            if !session.panel.activity.closed {
+                AnalysisPage(session: session, width: detailWidth) { page = $0 }
+            }
         case .connections:
             ConnectionsView(session: session) { page = $0 }
         case .dns:

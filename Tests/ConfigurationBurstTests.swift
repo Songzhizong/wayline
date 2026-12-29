@@ -6,7 +6,20 @@ import WaylinePersistence
     enum Boundary { case beforeInstall, afterInstall, comparison }
     nonisolated let base: any RuntimeService
     nonisolated var core: any CoreDefinition.Type { base.core }
-    var status: RuntimeStatus? { get async { await base.status } }
+    var status: RuntimeStatus? {
+        get async {
+            if let trafficSample { return trafficSample.status }
+            return await base.status
+        }
+    }
+    var trafficSample: RuntimeSample?
+    var rejectStop = false
+    var recordingChanges = [Bool]()
+    func setTrafficRecording(_ enabled: Bool) async throws {
+        guard trafficSample != nil else { return try await base.setTrafficRecording(enabled) }
+        recordingChanges.append(enabled)
+        if !enabled && rejectStop { throw CancellationError() }
+    }
     var boundary: Boundary?
     var release: CheckedContinuation<Void, Never>?
     var submissions = 0
@@ -42,7 +55,8 @@ import WaylinePersistence
 
     func stop() async { await base.stop(); stops += 1 }
     func sample(eventsAfter id: UInt64, session: UUID?) async throws -> RuntimeSample {
-        try await base.sample(eventsAfter: id, session: session)
+        if let trafficSample { return trafficSample }
+        return try await base.sample(eventsAfter: id, session: session)
     }
     func close(_ ids: Set<UUID>) async throws { try await base.close(ids) }
     var measured = [String]()

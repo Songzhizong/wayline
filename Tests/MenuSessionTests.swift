@@ -91,6 +91,11 @@ private struct MenuSessionTests {
 
     static func runChecks() async {
         do {
+            if CommandLine.arguments.contains("--analysis") {
+                try await analysisChecks()
+                print("PASS analysis")
+                return
+            }
             if CommandLine.arguments.contains("--overview") {
                 _ = NSApplication.shared
                 try await overviewChecks()
@@ -629,6 +634,30 @@ private struct MenuSessionTests {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
+        let analysis = NSHostingView(rootView: AdvancedSettingsView(session: session)
+            .environment(session.feedback).environment(\.settingLocation, SettingLocation(field: .networkHistory, level: nil))
+            .waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor)))
+        analysis.sizingOptions = []
+        window.contentView = analysis
+        for (appearance, width) in [(NSAppearance.Name.aqua, 780.0), (.darkAqua, 580.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 540))
+            if width == 580 {
+                guard var prefs = session.traffic.usage?.preferences else { throw Failure("未加载网络统计偏好") }
+                prefs.enabled = true
+                prefs.websites = true
+                await session.traffic.change(prefs)
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            window.selectNextKeyView(nil)
+            analysis.layoutSubtreeIfNeeded()
+            guard !session.traffic.failed, session.traffic.usage?.preferences.enabled == (width == 580),
+                  let rep = analysis.bitmapImageRepForCachingDisplay(in: analysis.bounds) else { throw Failure("无法验证网络分析设置") }
+            analysis.cacheDisplay(in: analysis.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("analysis-\(Int(width)).png"))
+        }
+        window.contentView = host
         try await proxyRecoveryNotices(window, folder: folder)
         window.contentView = host
         for (appearance, width) in [(NSAppearance.Name.aqua, 780.0), (.darkAqua, 620.0)] {

@@ -38,6 +38,7 @@ final class LocalProxy {
     }
     private(set) var message: String?
     private(set) var applying = false
+    @ObservationIgnored weak var traffic: TrafficMonitor?
     var paused = false
     @ObservationIgnored weak var verification: VerificationRun?
 
@@ -777,8 +778,15 @@ final class LocalProxy {
                 continue
             }
             do {
+                if let traffic, traffic.needsPreparation(status?.session) {
+                    await traffic.prepare(status?.session, catalog: model.personal.value.services)
+                }
+                let interval = traffic?.epoch
                 let sample = try await engine.sample(eventsAfter: eventID, session: previous?.0)
                 guard !Task.isCancelled else { return }
+                if interval != nil {
+                    traffic?.receive(sample, started: interval, catalog: model.personal.value.services)
+                }
                 if model.power.capturing, !applying, ContinuousClock.now >= nextCheck {
                     nextCheck = .now.advanced(by: .seconds(3))
                     if model.power.usingSystem { await capture?.reconcile(sample.status.listeners) }
@@ -884,7 +892,8 @@ final class LocalProxy {
         if let capture, let item = capture.replacement { capture.dismiss(item) }
         await detachTUN()
         await revocation?.value
-        await engine.stop()
+        if let traffic { await traffic.stop { await engine.stop() } }
+        else { await engine.stop() }
         guard token == stopID else { return }
         tearingDown = false
         model?.connections.publish([])

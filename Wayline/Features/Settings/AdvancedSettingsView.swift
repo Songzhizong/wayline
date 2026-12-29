@@ -5,7 +5,7 @@ import WaylinePersistence
 import UniformTypeIdentifiers
 
 enum AdvancedSection: String, CaseIterable {
-    case service = "系统服务", logs = "日志与诊断", storage = "数据管理", backups = "备份与恢复"
+    case service = "系统服务", logs = "日志与诊断", analysis = "网络分析", storage = "数据管理", backups = "备份与恢复"
 }
 
 private enum MaintenanceAction: String, Identifiable {
@@ -52,6 +52,7 @@ struct AdvancedSettingsView: View {
                     switch section {
                     case .service: service
                     case .logs: logging
+                    case .analysis: TrafficSettingsView(monitor: session.traffic)
                     case .storage: storage
                     case .backups: backup
                     }

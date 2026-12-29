@@ -9,6 +9,7 @@ import WaylineBridgeMihomo
 import WaylinePersistence
 
 struct AppEnvironment: Sendable {
+    var history = TrafficHistory(root: nil)
     var dnsFiles: DNSFiles?
     var dnsHelper: HelperClient?
     var installation: AppInstallation?
@@ -81,7 +82,7 @@ struct AppEnvironment: Sendable {
                                    protectedCore: protectedCore, loadCountry: { country.snapshot() })
         bridge.beforeListenerStop = { await capture.suspendForCoreStop() }
         let runtime = RuntimeSession(bridge: bridge)
-        var environment = Self(dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
+        var environment = Self(history: TrafficHistory(root: paths.root), dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
                     exitPath: MacLANAddresses.exitPath, service: NodeService(nodes: [],
                                          repository: JSONFavorites(directory: paths.data),
                                          engine: runtime),
