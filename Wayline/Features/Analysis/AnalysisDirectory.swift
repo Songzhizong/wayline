@@ -63,7 +63,7 @@ extension AnalysisLabels {
             RoutingLogo(service: model.personal.value.services.service(key), size: size)
         case .path:
             ServerRegionIcon(region: region(key), size: size)
-        case .site, .host, .subdomain:
+        case .site, .host, .subdomain, .target:
             if let ids = icons[key], ids.count == 1, let id = ids.first,
                let service = model.personal.value.services.service(id) {
                 RoutingLogo(service: service, size: size)
@@ -79,7 +79,6 @@ extension AnalysisLabels {
 }
 
 struct AnalysisDirectory: View {
-    @Environment(\.wayline) private var theme
     @Bindable var state: AnalysisNavigation
     let items: TrafficReport
     let selected: TrafficSummary?
@@ -144,7 +143,8 @@ struct AnalysisDirectory: View {
                     ForEach(RoutingService.Category.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
                 }.labelsHidden().pickerStyle(.menu)
             } else {
-                Text(analysisText(page.rawValue) + "  " + count.formatted()).foregroundStyle(.secondary)
+                Text(analysisText(page.rawValue)).font(.headline)
+                Text(count.formatted()).foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
             Menu("↓ " + analysisText(state.sort.rawValue)) {
@@ -160,12 +160,14 @@ struct AnalysisDirectory: View {
 
     var body: some View {
         let matches = rows
-        WaylineCard(height: .fill) {
-            modes
-            WaylineSearchField(title: placeholder, query: search)
-            controls(page == .websites ? items.identifiedCount : matches.count)
-            WaylineScrollView(parentInset: theme.metrics.cardInset) {
-                LazyVStack(spacing: 4) {
+        VStack(spacing: 10) {
+            VStack(spacing: 12) {
+                modes
+                WaylineSearchField(title: placeholder, query: search)
+                controls(page == .websites ? items.identifiedCount : matches.count)
+            }.padding(.horizontal, 14).padding(.top, 16)
+            WaylineScrollView {
+                LazyVStack(spacing: 1) {
                     if matches.isEmpty {
                         if !search.wrappedValue.isEmpty || state.category != nil {
                             Text(analysisText("无匹配结果")).foregroundStyle(.secondary)
@@ -182,17 +184,17 @@ struct AnalysisDirectory: View {
                         }
                     }
                     ForEach(matches, id: \.key) { row in
-                        entry(row, maximum: matches.first.map(state.sort.value) ?? 0)
+                        entry(row)
                     }
                     if page == .websites && items.identifiedCount > matches.count {
                         Button(analysisText("显示更多")) { state.query.siteLimit += 100 }
                     }
-                }.scrollTargetLayout().disabled(loading)
+                }.scrollTargetLayout().padding(.horizontal, 8).padding(.bottom, 12).disabled(loading)
             }.scrollPosition(id: $state.position)
-        }.padding(.vertical, 16)
+        }
     }
 
-    private func entry(_ row: TrafficSummary, maximum: Int) -> some View {
+    private func entry(_ row: TrafficSummary) -> some View {
         let name = labels.name(field, row.key)
         return Button {
             state.query.selected = row.key
@@ -201,19 +203,17 @@ struct AnalysisDirectory: View {
         } label: {
             HStack(spacing: 9) {
                 labels.icon(field, row.key, size: 30)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(name).font(.headline).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 3)
-                        Text(state.sort.label(row)).font(.callout).monospacedDigit().fixedSize()
+                        Text(state.sort.label(row)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                     }
                     if page == .services || field == .path {
                         Text(labels.subtitle(field, row.key)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    } else if state.sort != .recent {
-                        TrafficBar(value: state.sort.value(row), maximum: maximum)
                     }
                 }
-            }.padding(9).contentShape(Rectangle())
+            }.padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
                 .background(Color.accentColor.opacity(selected?.key == row.key ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).help(name).accessibilityAddTraits(selected?.key == row.key ? .isSelected : [])
     }

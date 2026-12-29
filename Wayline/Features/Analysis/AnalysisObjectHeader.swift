@@ -139,17 +139,19 @@ struct ExitRankings: View {
     var body: some View {
         if compact {
             ranking(.app, snapshot.apps.rows).id("apps")
+            Divider()
             ranking(.service, snapshot.services).id("services")
         } else {
             HStack(alignment: .top, spacing: 14) {
                 ranking(.app, snapshot.apps.rows)
+                Divider()
                 ranking(.service, snapshot.services)
-            }.id("apps")
+            }.fixedSize(horizontal: false, vertical: true).id("apps")
         }
     }
 
     private func ranking(_ field: TrafficDimension, _ rows: [TrafficSummary]) -> some View {
-        WaylineCard {
+        VStack(alignment: .leading, spacing: 10) {
             Text(analysisText(field == .app ? "使用应用" : "访问服务")).font(.headline)
             ForEach(rows.prefix(5), id: \.key) { item in
                 Button {

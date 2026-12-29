@@ -44,13 +44,14 @@ struct AnalysisProfile: View {
 
     var body: some View {
         @Bindable var navigation = state
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
             if !compact || state.query.selected == nil {
                 AnalysisDirectory(state: state, items: snapshot.items, selected: snapshot.selected, labels: labels, loading: loading,
                                   recordsWebsites: session.traffic.usage?.preferences.websites == true,
                                   hasGaps: !snapshot.timeline.gaps.isEmpty)
-                    .frame(width: compact ? nil : max(274, width * 0.28))
+                    .frame(width: compact ? nil : max(248, width * 0.27))
             }
+            if !compact { Divider() }
             if !compact || state.query.selected != nil {
                 VStack(alignment: .leading, spacing: 0) {
                     WaylineScrollView {
@@ -61,7 +62,7 @@ struct AnalysisProfile: View {
                             if let row = snapshot.selected {
                                 profile(row)
                             } else {
-                                WaylineCard {
+                                VStack(spacing: 10) {
                                     Text(analysisText(!snapshot.timeline.gaps.isEmpty ? "记录有缺口" :
                                                       state.query.siteSearch.isEmpty && state.query.filters.isEmpty ? "此范围暂无记录" : "无匹配结果"))
                                     if !state.query.siteSearch.isEmpty {
@@ -74,17 +75,17 @@ struct AnalysisProfile: View {
                                     } else {
                                         Button(analysisText("返回列表")) { state.query.selected = nil }
                                     }
-                                }
+                                }.frame(maxWidth: .infinity).padding(.top, 40)
                             }
-                        }.scrollTargetLayout(isEnabled: page == .exits).padding(.vertical, 16).padding(.trailing, 16)
-                    }.padding(.trailing, -16).scrollPosition(id: $navigation.detailPosition)
+                        }.scrollTargetLayout(isEnabled: page == .exits).padding(.vertical, 16).padding(.horizontal, 18)
+                    }.scrollPosition(id: $navigation.detailPosition)
                     if page == .exits {
                         Label(analysisText("仅统计本机流量，套餐用量以订阅方为准。"), systemImage: "info.circle")
-                            .font(.callout).foregroundStyle(.secondary).padding(.bottom, 10)
+                            .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.bottom, 10)
                     }
                 }.frame(maxWidth: .infinity).disabled(loading)
             }
-        }.padding(.horizontal, 16)
+        }
         .sheet(item: $editor) { request in
             if request.action == .create {
                 PersonalRuleEditor(model: model, request: request.editor) { _ in editor = nil }
@@ -96,27 +97,21 @@ struct AnalysisProfile: View {
 
     @ViewBuilder private func profile(_ row: TrafficSummary) -> some View {
         let process = labels.processes[row.key] ?? Connection.Process()
-        WaylineCard {
+        VStack(alignment: .leading, spacing: 14) {
             if page == .apps { header(row, process) }
             else { AnalysisObjectHeader(state: state, labels: labels, row: row, snapshot: snapshot, navigate: navigate) }
             Divider()
             metrics(row)
-            if page != .exits {
-                Divider()
-                AnalysisTrend(snapshot: snapshot) { state.query.zoom = $0 }.frame(height: 174)
-            }
         }.id("metrics")
+        AnalysisTrend(snapshot: snapshot, bars: page == .exits) { state.query.zoom = $0 }
+            .frame(height: 192).id("trend")
+        Divider()
         if page == .exits {
-            WaylineCard {
-                AnalysisTrend(snapshot: snapshot, bars: true) { state.query.zoom = $0 }.frame(height: 192)
-            }.id("trend")
             ExitRankings(state: state, snapshot: snapshot, labels: labels, key: row.key, compact: width < 970)
         } else {
-            WaylineCard {
-                tabs
-                if field == .result { exceptions }
-                else { table(process) }
-            }
+            tabs.frame(maxWidth: 480)
+            if field == .result { exceptions }
+            else { table(process) }
         }
     }
 
@@ -147,28 +142,33 @@ struct AnalysisProfile: View {
 
     private func metrics(_ row: TrafficSummary) -> some View {
         let count = snapshot.targets.identifiedCount
-        return HStack(spacing: 8) {
+        return HStack(spacing: 16) {
             metric(page == .exits ? "本机流量" : "总流量", trafficSize(row.bytes))
+            Divider()
             switch page {
             case .apps:
                 metric("代理流量", trafficSize(row.proxyBytes ?? 0))
+                Divider()
                 metric("访问目标", count > 0 ? count.formatted() : analysisText("未记录"))
             case .exits:
                 metric("下载", trafficSize(row.downloaded))
+                Divider()
                 metric("上传", trafficSize(row.uploaded))
             default:
                 metric("代理占比", trafficShare(row.proxyBytes ?? 0, of: row.bytes))
+                Divider()
                 metric(page == .services ? "使用应用" : "访问应用", snapshot.apps.identifiedCount.formatted())
             }
+            Divider()
             if page == .services { metric("实际出口", snapshot.paths.formatted()) }
             else { metric("新建连接", row.connections.formatted()) }
-        }
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(analysisText(title)).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold()).monospacedDigit()
+            Text(value).font(.title.bold()).monospacedDigit()
         }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -234,11 +234,11 @@ struct AnalysisProfile: View {
                         }
                     } label: {
                         HStack {
-                            if field == .app || field == .site || field == .service || field == .path {
+                            if field == .target || field == .app || field == .site || field == .service || field == .path {
                                 labels.icon(field, item.key, size: 20)
                             }
                             columns(name, trafficSize(item.bytes), item.connections.formatted(), share, date, narrow)
-                        }.padding(.vertical, 10).contentShape(Rectangle())
+                        }.padding(.vertical, 7).contentShape(Rectangle())
                     }.buttonStyle(.plain).help([name, share, date].joined(separator: " · "))
                     .contextMenu {
                         if field == .target && !item.key.isEmpty { actions(process, target: item.key) }
@@ -255,7 +255,7 @@ struct AnalysisProfile: View {
 
     private func columns(_ name: String, _ bytes: String, _ count: String, _ share: String, _ date: String, _ narrow: Bool) -> some View {
         HStack {
-            Text(name).frame(maxWidth: .infinity, alignment: .leading)
+            Text(name).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
             Text(bytes).frame(width: 88, alignment: .trailing)
             Text(count).frame(width: 82, alignment: .trailing)
             Text(share).frame(width: 84, alignment: .trailing)
