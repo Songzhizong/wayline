@@ -2,7 +2,7 @@ import Foundation
 import WaylineDomain
 import WaylineRuntimeAPI
 
-/// Each worker owns one sequential DNS child. A separate measurement core may
+/// Each standalone run owns one multiplexed DNS child. A separate measurement core may
 /// provide its own private dial socket without publishing any live route names.
 public struct DNSMeasurement: Sendable {
     let routes: DNSRoutes
@@ -31,18 +31,49 @@ public struct DNSMeasurement: Sendable {
         return result
     }
 
+    private static func concurrencyLimit(_ value: Int) -> Int {
+        let range = KernelSettings.SpeedTest.concurrencyRange
+        return min(range.upperBound, max(range.lowerBound, value))
+    }
+
+    @MainActor
+    public static func runServers(_ servers: [DNSServer], concurrency: Int,
+                                  probe: @MainActor @Sendable ([DNSServer]) async throws -> [DNSRecord],
+                                  receive: (DNSServer, DNSRecord) -> Void) async throws {
+        let limit = concurrencyLimit(concurrency)
+        // Both standalone and TUN probes accept at most 32 servers per request.
+        let requestLimit = 32
+        for start in stride(from: 0, to: servers.count, by: limit) {
+            try Task.checkCancellation()
+            let batch = servers.dropFirst(start).prefix(limit)
+            let rows: [DNSRecord]
+            if batch.count > requestLimit {
+                async let first = probe(Array(batch.prefix(requestLimit)))
+                async let second = probe(Array(batch.dropFirst(requestLimit)))
+                rows = try await first + second
+            } else {
+                rows = try await probe(Array(batch))
+            }
+            try Task.checkCancellation()
+            for (server, row) in zip(batch, rows) { receive(server, row) }
+        }
+    }
+
     public typealias Probe = @Sendable (String, DNSRequest) async throws -> DNSResponse
 
     public func run(_ ids: [String], server: DNSServer, config: DNSSettings, network: DNSNetwork,
-                    probe: Probe? = nil, receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Bool) async {
-        let workers = (0..<min(5, ids.count)).map { _ in
-            probe == nil ? DNSProcess(probeDirectory: directory, protectedCore: protectedCore) : nil
+                    concurrency: Int, probe: Probe? = nil, receive: @escaping @MainActor @Sendable (String, DNSRecord?) -> Bool) async {
+        let limit = Self.concurrencyLimit(concurrency)
+        guard let probe else {
+            let worker = DNSProcess(probeDirectory: directory, protectedCore: protectedCore)
+            await worker.measure(ids, server: server, config: config, network: network,
+                                 routes: routes, limit: limit, receive: receive)
+            return
         }
-        await withTaskGroup(of: (Int, String, DNSRecord?).self) { group in
+        await withTaskGroup(of: (String, DNSRecord?).self) { group in
             var queue = ids.makeIterator()
-            func schedule(_ slot: Int) {
+            func schedule() {
                 guard !Task.isCancelled, let id = queue.next() else { return }
-                let worker = workers[slot]
                 group.addTask {
                     var target = server
                     target.route = id
@@ -50,33 +81,18 @@ public struct DNSMeasurement: Sendable {
                                              routes: DNSRoutes(names: routes.names[id].map { [id: $0] } ?? [:], version: routes.version))
                     request.domain = "example.com"
                     request.tests = [target]
-                    do {
-                        let result: DNSResponse
-                        if let probe { result = try await probe(id, request) }
-                        else if let worker { result = try await worker.send(request) }
-                        else { return (slot, id, nil) }
-                        let row = result.records?.first
-                        return (slot, id, row?.route == id ? row : nil)
-                    } catch {
-                        await worker?.stop()
-                        return (slot, id, nil)
-                    }
+                    let row = try? await probe(id, request).records?.first
+                    return (id, row?.route == id ? row : nil)
                 }
             }
-            for slot in workers.indices { schedule(slot) }
-            while let (slot, id, row) = await group.next() {
-                guard !Task.isCancelled else { continue }
-                // The owner checks both the live graph and network snapshot
-                // before publishing a result or starting another query.
-                guard await receive(id, row) else {
+            for _ in 0..<min(limit, ids.count) { schedule() }
+            while let (id, row) = await group.next() {
+                guard !Task.isCancelled, await receive(id, row) else {
                     group.cancelAll()
                     break
                 }
-                schedule(slot)
+                schedule()
             }
-        }
-        await withTaskGroup(of: Void.self) { group in
-            for worker in workers { group.addTask { await worker?.stop() } }
         }
     }
 }

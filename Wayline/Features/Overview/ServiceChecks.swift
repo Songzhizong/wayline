@@ -56,11 +56,12 @@ final class ServiceChecks {
 
     // Keep the previous failures available for a targeted retest after a route change.
     func lastFailures(in targets: [ServiceTarget]) -> [ServiceTarget] {
-        targets.filter { results[$0.id].map { $0.state != .normal } ?? false }
+        targets.filter { results[$0.id]?.isServiceIssue == true }
     }
 
     func run(_ model: OverviewModel, targets: [ServiceTarget]) {
         guard model.canCheck, pending.isEmpty, !targets.isEmpty else { return }
+        let limit = model.settings.settings.kernel.speedTest.concurrencyLimit
         let engine = model.local?.engine
         let version = model.local?.status?.revision
         pending = Set(targets.map(\.id))
@@ -80,7 +81,7 @@ final class ServiceChecks {
                                                     .init(.tlsReply, 41), .init(.tls, 17), .init(.send, 1), .init(.headers, 29)])]))
                     }
                 }
-                for _ in 0..<ServiceSelection.overviewConcurrency { if let item = queue.next() { enqueue(item) } }
+                for _ in 0..<limit { if let item = queue.next() { enqueue(item) } }
                 for await (item, result) in group {
                     guard !Task.isCancelled, let self, let model else { group.cancelAll(); return }
                     guard model.canCheck, model.local?.status?.revision == version else {

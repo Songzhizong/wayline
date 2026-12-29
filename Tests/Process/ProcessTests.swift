@@ -6,6 +6,7 @@ import Foundation
 struct ProcessTests {
     static func main() async throws {
         let args = CommandLine.arguments
+        if args[1] == "--concurrency" { return try await concurrency(args) }
         let root = URL(fileURLWithPath: args[1])
         let core = URL(fileURLWithPath: args[2]).standardizedFileURL
         let port = Int(args[3])!

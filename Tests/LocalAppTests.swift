@@ -183,14 +183,21 @@ private extension MenuSessionTests {
         }
         try menu.verifyLocal()
         guard let webPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试网站端口") }
-        let sites = (1...6).map { ServiceTarget("Local \($0)", "http://127.0.0.1:\(webPort)/\($0)") }
-        guard model.saveTargets(sites) else { throw Failure("检测目标保存失败") }
-        model.checks.run(model, targets: model.targets)
-        try await waitFor("批量检测超时") { model.checks.pending.isEmpty }
-        guard model.checks.results.count == 6,
-              model.checks.results.values.allSatisfy({ $0.code == 204 && $0.exit == "直连" }) else {
-            throw Failure("服务检测未确认直连出口")
+        for limit in [2, 6] {
+            let sites = (1...6).map { ServiceTarget("Local \($0)", "http://127.0.0.1:\(webPort)/checks/\(limit)/\($0)") }
+            guard model.settings.update({ $0.kernel.speedTest.concurrency = limit }),
+                  model.saveTargets(sites) else { throw Failure("检测目标保存失败") }
+            guard model.isCurrent(model.generation, store: session.subscriptions), model.canCheck else {
+                throw Failure("并发数量变更使运行配置失效")
+            }
+            model.checks.run(model, targets: model.targets)
+            try await waitFor("批量检测超时") { model.checks.pending.isEmpty }
+            guard model.checks.results.count == 6,
+                  model.checks.results.values.allSatisfy({ $0.code == 204 && $0.exit == NSLocalizedString(Connection.Result.direct.rawValue, comment: "") }) else {
+                throw Failure("服务检测未确认直连出口（并发 \(limit)）")
+            }
         }
+        let sites = model.targets
         try FileHandle.standardOutput.write(contentsOf: Data("LISTENING\n".utf8))
         try await waitFor("未观察到真实回环连接") {
             model.connections.active.contains { $0.exit.result == .direct && $0.uploaded > 0 }

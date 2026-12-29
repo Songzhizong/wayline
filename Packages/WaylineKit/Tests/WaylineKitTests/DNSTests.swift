@@ -1,12 +1,65 @@
 import Foundation
 import Testing
-import WaylineBridgeMihomo
+@testable import WaylineBridgeMihomo
 import WaylineDomain
 import WaylinePersistence
 @testable import WaylineProxyService
 @testable import WaylineSystemProxy
 
 struct DNSTests {
+    private static func records(_ batch: [DNSServer]) -> [DNSRecord] {
+        batch.map {
+            DNSRecord(name: "example.com", kind: "A", rule: "", source: $0.id, route: "direct",
+                      transport: "DoH", status: "NOERROR", address: "192.0.2.12", ms: 10, time: 0,
+                      ttl: 60, hit: false, builtinRule: nil, failure: nil, failureCode: nil, probe: nil)
+        }
+    }
+
+    @MainActor @Test(arguments: [1, 5, 32, 33, 48, 64])
+    func serverMeasurementBatches(limit: Int) async throws {
+        let servers = (0..<100).map { DNSServer(String($0)) }
+        var requests = [Int]()
+        var completed = [String]()
+        var active = 0
+        var peak = 0
+        try await DNSMeasurement.runServers(servers, concurrency: limit) { batch in
+            requests.append(batch.count)
+            active += batch.count
+            defer { active -= batch.count }
+            peak = max(peak, active)
+            if limit > 32 && requests.count <= 2 {
+                // Let both requests start, then finish the second half first.
+                for _ in 0..<100 where requests.count < 2 { await Task.yield() }
+                if batch.first?.id == "0" {
+                    for _ in 0..<100 where active > 32 { await Task.yield() }
+                    #expect(active == 32)
+                }
+            }
+            return Self.records(batch)
+        } receive: { server, row in
+            #expect(server.id == row.source)
+            completed.append(server.id)
+        }
+        #expect(peak == limit)
+        #expect(requests.allSatisfy { (1...32).contains($0) })
+        #expect(completed == servers.map(\.id))
+        if limit == 48 { #expect(requests.sorted() == [4, 16, 16, 32, 32]) }
+        if limit == 64 { #expect(requests.sorted() == [4, 32, 32, 32]) }
+    }
+
+    @MainActor @Test func serverMeasurementStopsOnCancellation() async {
+        var requests = 0
+        let task = Task {
+            try await DNSMeasurement.runServers([DNSServer(), DNSServer()], concurrency: 1) { batch in
+                requests += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+                return Self.records(batch)
+            } receive: { _, _ in Issue.record("Cancelled measurement published a result") }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(requests == 1)
+    }
+
     @Test func independentProtectionIsLocalToThisInstallation() throws {
         let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

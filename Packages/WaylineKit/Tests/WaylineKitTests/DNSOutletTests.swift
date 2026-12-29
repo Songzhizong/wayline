@@ -2,10 +2,38 @@ import Foundation
 import Testing
 import WaylineApplication
 import WaylineDomain
-import WaylineBridgeMihomo
+@testable import WaylineBridgeMihomo
 import WaylineRuntimeAPI
 
 struct DNSOutletTests {
+    private actor ProbeCounter {
+        var active = 0
+        var peak = 0
+
+        func probe() async throws -> DNSResponse {
+            active += 1
+            defer { active -= 1 }
+            peak = max(peak, active)
+            try await Task.sleep(for: .milliseconds(50))
+            throw CancellationError()
+        }
+    }
+
+    @MainActor @Test(arguments: [1, 2, 8, 64])
+    func measurementRespectsConcurrency(limit: Int) async {
+        let ids = (0..<10).map(String.init)
+        let counter = ProbeCounter()
+        let measurement = DNSMeasurement(liveRoutes: DNSRoutes(names: [:], version: "test"))
+        var completed = [String]()
+        await measurement.run(ids, server: DNSServer(), config: DNSSettings(), network: DNSNetwork(),
+                              concurrency: limit, probe: { _, _ in try await counter.probe() }) { id, _ in
+            completed.append(id)
+            return true
+        }
+        #expect(await counter.peak == min(limit, ids.count))
+        #expect(completed.sorted() == ids.sorted())
+    }
+
     private func sources() throws -> [ConfigurationCatalog] {
         try ["A","B"].map { key in
             let doc = try compilationDocument("""
@@ -139,5 +167,51 @@ struct DNSOutletTests {
         #expect(Set(plan.versions.keys) == Set(catalogs.map(\.id)))
         #expect(Set(plan.dependencies.keys) == ids)
         #expect(DNSOutlet.independent(ids, in: [catalogs[0]]).count == 1)
+    }
+}
+
+@Test func tunDNSControllerAdmitsFullMeasurementBatch() async throws {
+    // Hold every connection open so queued requests cannot reuse an earlier slot.
+    let directory = URL(fileURLWithPath: "/private/tmp").appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                            attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appending(path: "probe.sock").path
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+    let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+    try #require(listener >= 0)
+    defer { close(listener) }
+    let bound = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    let count = KernelSettings.SpeedTest.concurrencyRange.upperBound
+    try #require(bound == 0 && listen(listener, Int32(count)) == 0)
+    let api = MihomoController(socketPath: path, pid: getpid())
+    let routes = DNSRoutes(names: [:], version: "test")
+    let session = UUID()
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        var peers = [Int32]()
+        defer {
+            group.cancelAll()
+            for peer in peers { close(peer) }
+        }
+        for _ in 0..<count {
+            group.addTask {
+                let query = DNSRequest("measure", config: DNSSettings(), network: DNSNetwork(), routes: routes)
+                _ = try? await api.probeDNS(session, routes: routes, revision: 1, query: query)
+            }
+        }
+        for _ in 0..<count {
+            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+            try #require(poll(&ready, 1, 5000) > 0, "Only \(peers.count) simultaneous DNS probes")
+            let peer = accept(listener, nil, nil)
+            try #require(peer >= 0)
+            peers.append(peer)
+        }
     }
 }

@@ -23,11 +23,12 @@ public struct KernelSettings: Codable, Equatable, Sendable {
     }
     public var serviceIntervalDays: ServiceInterval?
 
-    // Scheduling an offline catalog check does not change Mihomo's configuration.
+    // Catalog scheduling and batch concurrency do not change Mihomo’s configuration.
     public var runtimeSettings: Self {
         var copy = self
         copy.automaticServices = nil
         copy.serviceIntervalDays = nil
+        copy.speedTest.concurrency = SpeedTest().concurrency
         return copy
     }
 
@@ -78,6 +79,9 @@ public struct KernelSettings: Codable, Equatable, Sendable {
         public var timeout = 5
         public static let concurrencyRange = 1...64
         public var concurrency = 32
+        public var concurrencyLimit: Int {
+            min(Self.concurrencyRange.upperBound, max(Self.concurrencyRange.lowerBound, concurrency))
+        }
         package var concurrencyVersion: Int? = 3
         public var automatic = false
         public var intervalMinutes = 30

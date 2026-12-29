@@ -683,7 +683,7 @@ func TestServiceSelectionAvailable(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	n := cap(rt.services)
-	if n < 64+3 {
+	if n < 64+64 {
 		t.Fatal("insufficient capacity for selection and overview")
 	}
 	ch := make(chan comparisonResult, n)

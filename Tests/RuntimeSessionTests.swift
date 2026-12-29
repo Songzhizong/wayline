@@ -143,7 +143,8 @@ import WaylineRuntime
     // Two independent catalogs deliberately use the same display name.
     static func comparePaths(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
                              _ loaded: SourceDocument, _ listener: Int32) async throws {
-        let capacity = KernelSettings.SpeedTest.concurrencyRange.upperBound + ServiceSelection.overviewConcurrency
+        let limit = KernelSettings.SpeedTest.concurrencyRange.upperBound
+        let capacity = 2 * limit
         let (other, port) = try reserve(backlog: Int32(capacity))
         defer { close(other) }
         let second = try SourceOverrides().merge(SourceYAML.document("""
@@ -234,12 +235,13 @@ import WaylineRuntime
 
         // Occupy all shared service workers. A queued cancellation must finish
         // without waiting for, or sending anything after, the active CONNECTs.
-        let pending = (0..<capacity).map { _ in Task { try await compare(.fixed(ids[1])) } }
+        let pending = (0..<limit).map { _ in Task { _ = try await compare(.fixed(ids[1])) } }
+            + (0..<limit).map { _ in Task { [ordinary] in _ = try await session.checkService(ordinary, revision: status.revision) } }
         defer { for task in pending { task.cancel() } }
         var peers = [Int32]()
         defer { for peer in peers { close(peer) } }
-        for _ in pending {
-            let peer = try connection(other)
+        for i in pending.indices {
+            let peer = try connection(i < limit ? other : listener)
             peers.append(peer)
             guard try request(peer).hasPrefix("CONNECT 127.0.0.1:9 ") else { throw RuntimeFailure.mismatch }
         }
@@ -490,7 +492,7 @@ import WaylineRuntime
             await probe.close()
             precondition(delay == nil)
             // A real client, kept open through sampling, independent of the core's internal probes.
-            let (server, destination) = try reserve()
+            let (server, destination) = try reserve(backlog: Int32(KernelSettings.SpeedTest.concurrencyRange.upperBound))
             defer { close(server) }
             var rule = PersonalRule()
             rule.name = "示例规则"

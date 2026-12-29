@@ -461,7 +461,7 @@ struct DNSOutletPanel: View {
 
     private func timing(_ id: String, _ name: String) -> some View {
         DNSOutletLatency(name: name, pending: tests.pending.contains(id), sample: tests.samples[id],
-                         speed: model.overview?.settings.settings.kernel.speedTest ?? KernelSettings().speedTest) { run([id]) }
+                         speed: model.speedTest) { run([id]) }
             .disabled(tests.running || selecting).frame(width: 100, alignment: .trailing)
     }
 

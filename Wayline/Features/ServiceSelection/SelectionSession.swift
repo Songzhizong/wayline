@@ -89,8 +89,7 @@ private struct SelectionBasis {
 @Observable @MainActor
 final class SelectionSession {
     private var concurrency: Int {
-        let range = KernelSettings.SpeedTest.concurrencyRange
-        return min(range.upperBound, max(range.lowerBound, model.settings.settings.kernel.speedTest.concurrency))
+        model.settings.settings.kernel.speedTest.concurrencyLimit
     }
     @ObservationIgnored private var batchConcurrency = 0
 

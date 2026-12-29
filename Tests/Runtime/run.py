@@ -250,12 +250,21 @@ def dns_routes():
             def query(version, route, expected):
                 before = len(lab.dns_paths)
                 server = dict(Transport='TCP', Route='sample', Address=f'{HOST}:{lab.dns}')
-                request = dict(Op='measure', Config={}, Domain='example.com', Kind='A', Tests=[server],
-                               Routes={'sample': route}, Version=version)
-                worker.stdin.write(json.dumps(request).encode() + b'\n')
-                worker.stdin.flush()
-                assert select.select([worker.stdout], [], [], 7)[0], 'DNS worker timeout'
-                row, = json.loads(worker.stdout.readline())['Records']
+                request = dict(Op='measureStream', Config={}, Domain='example.com', Kind='A',
+                               Tests=[server], Version=version)
+                with subprocess.Popen(worker.args, cwd=links, env=env, stdin=subprocess.PIPE, bufsize=0,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as stream:
+                    for frame in (request, dict(index=7, route='sample', proxy=route),
+                                  dict(index=8, route='unmapped')):
+                        stream.stdin.write(json.dumps(frame).encode() + b'\n')
+                    stream.stdin.flush()
+                    responses = []
+                    for _ in range(2):
+                        assert select.select([stream.stdout], [], [], 7)[0], 'DNS worker timeout'
+                        responses.append(json.loads(stream.stdout.readline()))
+                    records = {item['Index']: item['Records'][0] for item in responses}
+                    assert records[8]['Route'] == 'unmapped' and not records[8]['Address']
+                    row = records[7]
                 assert row['Route'] == 'sample'
                 attempt, = row['Probe']['Attempts']
                 if expected:

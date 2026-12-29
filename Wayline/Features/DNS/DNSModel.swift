@@ -147,6 +147,8 @@ final class DNSModel {
 
     var preview: Bool { files == nil }
     var local: LocalProxy? { overview?.local }
+    var speedTest: KernelSettings.SpeedTest { overview?.settings.settings.kernel.speedTest ?? KernelSettings().speedTest }
+
     var outlets: [String:String] { local?.outlets ?? [:] }
     var routes: [String:String] {
         _ = local?.status // Refresh the displayed mapping when the session changes.

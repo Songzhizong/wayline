@@ -23,7 +23,7 @@ public struct ServiceComparison: Sendable {
         }
     }
 
-    public enum Issue: Sendable { case busy, unsupported, invalidPath, interrupted }
+    public enum Issue: Sendable { case busy, localResource, unsupported, invalidPath, interrupted }
     public let result: ServiceResult?
     public let hops: [Hop]
     public let issue: Issue?

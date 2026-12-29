@@ -180,6 +180,11 @@ public struct DNSResponse: Decodable, Sendable {
 // One owner per child. Probes get their own short-lived process and cannot
 // hold up the system resolver's lease renewal or its shutdown.
 public actor DNSProcess {
+    // Each child uses synchronous pipes. Keep launch and poll off Swift's
+    // cooperative executor without allowing overlapping exchanges on a child.
+    private nonisolated let io = DispatchSerialQueue(label: "Wayline.dns.process")
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { io.asUnownedSerialExecutor() }
+
     private var child: Child?
     private var ownsListeners = false
     private let probeDirectory: String?
@@ -190,6 +195,7 @@ public actor DNSProcess {
     }
 
     init(probeDirectory: String?, protectedCore: ProtectedCore?) {
+        _ = ControllerResources.prepare
         self.probeDirectory = probeDirectory
         self.protectedCore = protectedCore
     }
@@ -210,7 +216,7 @@ public actor DNSProcess {
 
     func send(_ request: DNSRequest, tunGrant: TUNGrant?) async throws -> DNSResponse {
         try Task.checkCancellation()
-        if request.op == "start" || request.op == "probe" || (["measure", "https"].contains(request.op) && child == nil) {
+        if request.op == "start" || request.op == "probe" || (request.op == "https" && child == nil) {
             try launch(tunGrant)
             ownsListeners = request.op == "start"
         }
@@ -234,7 +240,7 @@ public actor DNSProcess {
         let timeout: Int = switch request.op {
         case "probe": request.https ? 20 : 15
         case "check": 15
-        case "measure", "https": 7
+        case "https": 7
         default: 4
         }
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
@@ -257,6 +263,101 @@ public actor DNSProcess {
             if response.last == 10 { return try JSONDecoder().decode(DNSResponse.self, from: response) }
         }
         throw failure
+    }
+
+    // A fresh child belongs to this run only. Keep both pipes moving even when
+    // the sender fills the input pipe while a large reply fills the output pipe.
+    func measure(_ ids: [String], server: DNSServer, config: DNSSettings, network: DNSNetwork,
+                 routes: DNSRoutes, limit: Int,
+                 receive: @MainActor @Sendable (String, DNSRecord?) -> Bool) async {
+        struct Job: Encodable {
+            let index: Int
+            let route: String
+            let proxy: String?
+        }
+        struct Reply: Decodable {
+            let index: Int
+            let records: [DNSRecord]?
+            enum CodingKeys: String, CodingKey {
+                case index = "Index", records = "Records"
+            }
+        }
+        guard !ids.isEmpty, !Task.isCancelled else { return }
+        var next = 0
+        var pending = [Int: ContinuousClock.Instant]()
+        let failure = CoreProcessError.unavailable
+        do {
+            try launch(nil)
+            guard let child else { throw failure }
+            var header = DNSRequest("measureStream", config: config, network: network,
+                                    routes: DNSRoutes(names: [:], version: routes.version))
+            header.domain = "example.com"
+            header.tests = [server]
+            let encoder = JSONEncoder()
+            var outgoing = try encoder.encode(header)
+            var outgoingIndex: Int?
+            outgoing.append(10)
+            var incoming = Data()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            var writeDeadline = ContinuousClock.now.advanced(by: .seconds(7))
+            while !outgoing.isEmpty || next < ids.count || !pending.isEmpty {
+                try Task.checkCancellation()
+                if outgoing.isEmpty && pending.count < limit && next < ids.count {
+                    let id = ids[next]
+                    outgoing = try encoder.encode(Job(index: next, route: id, proxy: routes.names[id]))
+                    outgoing.append(10)
+                    writeDeadline = .now.advanced(by: .seconds(7))
+                    outgoingIndex = next
+                    next += 1
+                }
+                let now = ContinuousClock.now
+                guard (outgoing.isEmpty || now < writeDeadline), !pending.values.contains(where: { $0 <= now })
+                else { throw failure }
+                var fds = [pollfd(fd: child.output.fileDescriptor, events: Int16(POLLIN), revents: 0),
+                           pollfd(fd: outgoing.isEmpty ? -1 : child.input.fileDescriptor, events: Int16(POLLOUT), revents: 0)]
+                let ready = poll(&fds, 2, 80)
+                if ready < 0 && errno != EINTR { throw failure }
+                if ready <= 0 { continue }
+                if fds[1].revents != 0 {
+                    let fd = fds[1].fd
+                    let n = outgoing.withUnsafeBytes { Darwin.write(fd, $0.baseAddress!, $0.count) }
+                    if n > 0 {
+                        outgoing.removeFirst(n)
+                        // Only a complete, newline-terminated job can be processed.
+                        if outgoing.isEmpty, let index = outgoingIndex {
+                            pending[index] = writeDeadline
+                            outgoingIndex = nil
+                        }
+                    } else if errno != EAGAIN && errno != EINTR { throw failure }
+                }
+                if fds[0].revents == 0 { continue }
+                let n = Darwin.read(fds[0].fd, &buffer, buffer.count)
+                if n < 0 && (errno == EAGAIN || errno == EINTR) { continue }
+                guard n > 0 else { throw failure }
+                incoming.append(contentsOf: buffer.prefix(n))
+                while let end = incoming.firstIndex(of: 10) {
+                    let reply = try JSONDecoder().decode(Reply.self, from: incoming[..<end])
+                    incoming.removeSubrange(...end)
+                    guard pending.removeValue(forKey: reply.index) != nil else { throw failure }
+                    let id = ids[reply.index]
+                    let row = reply.records?.first
+                    try Task.checkCancellation()
+                    guard await receive(id, row?.route == id ? row : nil) else {
+                        await stop()
+                        return
+                    }
+                }
+                guard incoming.count < 8 << 20 else { throw failure }
+            }
+        } catch {
+            await stop()
+            // Leave unsent outlets untested. Only fail outstanding requests.
+            for index in pending.keys.sorted() {
+                guard !Task.isCancelled, await receive(ids[index], nil) else { break }
+            }
+            return
+        }
+        await stop()
     }
 
     public func stop() async {

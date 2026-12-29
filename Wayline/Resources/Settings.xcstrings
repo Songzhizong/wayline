@@ -14733,19 +14733,19 @@
         }
       }
     },
-    "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。" : {
+    "节点测速、服务选线、服务可用性检测、DNS 服务器测速和查询出口测速各自使用此并发上限。保存后从下次检测生效。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Node speed tests and service selection each use this limit independently. Changes apply to the next batch after you save."
+            "value" : "This limit applies separately to node tests, service selection, service availability checks, DNS server tests, and DNS query route tests. Changes apply to the next run after saving."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。"
+            "value" : "节点测速、服务选线、服务可用性检测、DNS 服务器测速和查询出口测速各自使用此并发上限。保存后从下次检测生效。"
           }
         }
       }

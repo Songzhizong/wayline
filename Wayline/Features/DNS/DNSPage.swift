@@ -233,19 +233,19 @@ struct DNSPage: View {
     func test(_ servers: [DNSServer]) {
         guard !testing, !servers.isEmpty else { return }
         let context = model.probeContext
+        let concurrency = model.speedTest.concurrency
         measurement = Task {
             defer { if !Task.isCancelled { measurement = nil } }
             do {
-                for start in stride(from: 0, to: servers.count, by: 8) {
-                    guard !Task.isCancelled, context == model.probeContext else { return }
-                    let batch = Array(servers.dropFirst(start).prefix(8))
-                    let rows = try await model.probe("example.com", servers: batch, testingServers: true)
-                    try Task.checkCancellation()
-                    for (server,row) in zip(batch,rows) {
-                        let sample = row.status == "NOERROR" && !row.address.isEmpty ? row.ms : -1
-                        samples[server.id] = Array(((samples[server.id] ?? []) + [sample]).suffix(10))
-                    }
+                try await DNSMeasurement.runServers(servers, concurrency: concurrency) { batch in
+                    guard context == model.probeContext else { throw CancellationError() }
+                    return try await model.probe("example.com", servers: batch, testingServers: true)
+                } receive: { server, row in
+                    guard context == model.probeContext else { return }
+                    let sample = row.status == "NOERROR" && !row.address.isEmpty ? row.ms : -1
+                    samples[server.id] = Array(((samples[server.id] ?? []) + [sample]).suffix(10))
                 }
+                guard context == model.probeContext else { return }
                 model.clearMeasurementNotice()
             } catch is DNSOutletUnavailable {
                 guard !Task.isCancelled, context == model.probeContext, model.local?.applying == true else { return }

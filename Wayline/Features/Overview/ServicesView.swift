@@ -33,7 +33,8 @@ struct ServicesView: View {
                         let results = model.targets.compactMap { checks.stale.contains($0.id) ? nil : checks.results[$0.id] }
                         let count = results.filter { $0.state == .normal }.count
                         if count > 0 { WaylineStatusBadge(.init(String(localized: "\(count) 项正常", table: "Overview"), .success), size: .compact).fixedSize() }
-                        if count < results.count { WaylineStatusBadge(.init(String(localized: "\(results.count - count) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
+                        let issues = results.filter(\.isServiceIssue).count
+                        if issues > 0 { WaylineStatusBadge(.init(String(localized: "\(issues) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
                     }
                 }.font(theme.fonts.caption).frame(height: 23)
                 WaylineScrollView(parentInset: theme.metrics.cardInset) {
@@ -81,7 +82,10 @@ struct ServicesView: View {
         let settings = model.settings
         return Menu {
             let failures = checks.lastFailures(in: model.targets)
-            let untested = model.targets.filter { checks.results[$0.id] == nil }
+            let untested = model.targets.filter {
+                let state = checks.results[$0.id]?.state
+                return state == nil || state == .localResource
+            }
             Button(String(localized: "重测上次异常服务", table: "Overview")) {
                 checks.run(model, targets: failures)
             }.disabled(!model.canCheck || !checks.pending.isEmpty || failures.isEmpty)
@@ -158,7 +162,7 @@ private struct ServiceTile: View {
     var body: some View {
         HStack(spacing: 6) {
             details
-            if let result, result.state != .normal {
+            if result?.isServiceIssue == true {
                 Button(selectionText("选线"), action: compare)
                     .buttonStyle(.waylinePrimary).controlSize(.small)
                     .fixedSize().help(selectionText("为此服务选线"))

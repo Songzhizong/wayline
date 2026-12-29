@@ -50,6 +50,55 @@ func (cmd *dnsCommand) measureContext(parent context.Context) dnsResult {
 	return dnsResult{Records: cmd.probeContext(parent), OK: true}
 }
 
+// Only a fresh standalone child accepts this stream. EOF revokes all
+// outstanding queries, including dials relayed to the proxy core.
+func (cmd *dnsCommand) serveMeasurements(in *bufio.Scanner, enc *json.Encoder) {
+	if len(cmd.Tests) != 1 {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var group sync.WaitGroup
+	defer group.Wait()
+	defer cancel()
+	var writer sync.Mutex
+	slots := make(chan struct{}, 64)
+	for in.Scan() {
+		var job struct {
+			Index        int
+			Route, Proxy string
+		}
+		if json.Unmarshal(in.Bytes(), &job) != nil || (job.Proxy != "" && cmd.Version == "") {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			defer func() { <-slots }()
+			// The policy and network snapshot are read-only. Each query owns
+			// its server, route map, diagnostics and five-second deadline.
+			q := *cmd
+			q.Op = "measure"
+			q.Tests = []dnsServer{cmd.Tests[0]}
+			q.Tests[0].Route = job.Route
+			q.Config.Routes = map[string]string{job.Route: job.Proxy}
+			result := q.measureContext(ctx)
+			writer.Lock()
+			defer writer.Unlock()
+			if ctx.Err() == nil && enc.Encode(struct {
+				Index int
+				dnsResult
+			}{job.Index, result}) != nil {
+				cancel()
+			}
+		}()
+	}
+}
+
 func (cmd *dnsCommand) probe() []dnsEntry {
 	return cmd.probeContext(context.Background())
 }
@@ -313,6 +362,7 @@ func serveDNS(out io.Writer, session string) {
 	in.Buffer(nil, 2<<20)
 	enc := json.NewEncoder(out)
 	port := 0
+	first := true
 	for in.Scan() {
 		var cmd dnsCommand
 		if json.Unmarshal(in.Bytes(), &cmd) != nil {
@@ -349,12 +399,13 @@ func serveDNS(out io.Writer, session string) {
 			return
 		}
 		cmd.Config.Canary = cmd.Canary
-		if cmd.Op == "measure" {
-			if enc.Encode(cmd.measure()) != nil {
-				return
+		if cmd.Op == "measureStream" {
+			if first && session == "" {
+				cmd.serveMeasurements(in, enc)
 			}
-			continue
+			return
 		}
+		first = false
 		if cmd.Op == "https" {
 			if cmd.Follow || enc.Encode(cmd.verifyHTTPS(context.Background(), nil, 0)) != nil {
 				return

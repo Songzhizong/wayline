@@ -40,6 +40,7 @@ extension MihomoBridge {
         try Task.checkCancellation()
         let report: MihomoController.Report
         do { report = try await live.controller.compare(check) }
+        catch ControllerError.descriptorLimit { return .init(.localResource) }
         catch ControllerError.rejected(503) { return .init(.busy) }
         catch ControllerError.rejected(403) { return .init(.unsupported) }
         catch ControllerError.rejected(400) { return .init(.invalidPath) }

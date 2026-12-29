@@ -53,6 +53,7 @@ extension SelectionRow {
         if state == .stale { return selectionText("来源、依赖或运行环境已变化，请重新检测。") }
         if let issue { return issue }
         switch report?.issue {
+        case .localResource: return NSLocalizedString(ServiceResult.State.localResource.rawValue, comment: "")
         case .busy: return selectionText("本地检测名额已满，请稍后重试。")
         case .unsupported: return selectionText("动态路径可能改变选路，请选择固定成员")
         case .invalidPath: return selectionText("依赖缺失或无法独立构建")

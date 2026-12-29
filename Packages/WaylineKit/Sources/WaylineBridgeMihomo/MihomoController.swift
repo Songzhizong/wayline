@@ -4,7 +4,7 @@ import WaylineApplication
 import WaylineDomain
 
 enum ControllerError: Error, Sendable {
-    case unavailable, invalidResponse, invalidRequest, rejected(Int)
+    case unavailable, descriptorLimit, invalidResponse, invalidRequest, rejected(Int)
 }
 
 // Only known stages, reasons and bounded route fields may reach the UI.
@@ -160,6 +160,20 @@ public struct TUNRouteDiagnostic: LocalizedError {
     }
 }
 
+// The desktop launch limit may be 256. Concurrent curl handles, cancellation
+// descriptors and DNS pipes share the process budget. Never change the hard limit.
+enum ControllerResources {
+    static let prepare: Void = {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        let desired = min(limit.rlim_max, 2048)
+        guard limit.rlim_cur < desired else { return }
+        limit.rlim_cur = desired
+        // Failure is not a reason to block startup. Report actual socket exhaustion.
+        _ = setrlimit(RLIMIT_NOFILE, &limit)
+    }()
+}
+
 /// The socket and peer belong to one child. Requests never follow redirects or
 /// inherit the system proxy. Only TUN startup accepts a fixed diagnostic on failure.
 struct MihomoController: Sendable {
@@ -168,6 +182,7 @@ struct MihomoController: Sendable {
     let managed: Bool
 
     init(socketPath: String, pid: Int32, managed: Bool = false) {
+        _ = ControllerResources.prepare
         self.socketPath = socketPath
         self.pid = pid
         self.managed = managed
@@ -476,16 +491,12 @@ struct MihomoController: Sendable {
     }
 
     // Reserve workers for monitoring, stop and selection during batch tests.
-    // Match the separate request limits in WaylineCore/run.go.
-    private static let delayQueue = workers(64)
-    private static let dnsProbeQueue = workers(5)
-    private static let serviceQueue = workers(KernelSettings.SpeedTest.concurrencyRange.upperBound + ServiceSelection.overviewConcurrency)
-    private static let queue = workers(6)
-    private static func workers(_ limit: Int) -> OperationQueue {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = limit
-        return queue
-    }
+    private static let batchLimit = KernelSettings.SpeedTest.concurrencyRange.upperBound
+    private static let delayQueue = ControllerWorkers(batchLimit)
+    private static let dnsProbeQueue = ControllerWorkers(batchLimit)
+    // Overview and selection may each run a full batch. Match serviceCapacity in WaylineCore.
+    private static let serviceQueue = ControllerWorkers(2 * batchLimit)
+    private static let queue = ControllerWorkers(6)
 
     private func request(_ path: String, method: String = "GET", body: Data = Data(),
                          timeout: Int = 3000) async throws -> Data {
@@ -493,10 +504,10 @@ struct MihomoController: Sendable {
         let transfer = Transfer(drain: path == "/wayline/compare")
         let result: (Int, Data) = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                let queue: OperationQueue
-                if path.contains("/delay?") || path == "/wayline/endpoint" { queue = Self.delayQueue }
+                let queue: ControllerWorkers
+                if path.contains("/delay?") || path == "/wayline/endpoint" || path == "/wayline/probe" { queue = Self.delayQueue }
                 else if path == "/wayline/tun/dns/probe" { queue = Self.dnsProbeQueue }
-                else if method == "POST" { queue = Self.serviceQueue }
+                else if path == "/wayline/check" || path == "/wayline/compare" { queue = Self.serviceQueue }
                 else { queue = Self.queue }
                 transfer.enqueue(on: queue) {
                     guard !transfer.cancelled else { continuation.resume(returning: (0, Data())); return }
@@ -525,9 +536,30 @@ struct MihomoController: Sendable {
             if result.0 == 503, let diagnostic = TUNRouteDiagnostic(result.1) { throw diagnostic }
             throw TUNStartupFailure.diagnostic(status: result.0, body: result.1)
         }
+        if result.0 == -EMFILE || result.0 == -ENFILE { throw ControllerError.descriptorLimit }
         guard result.0 > 0 else { throw ControllerError.unavailable }
         guard result.0 == (method == "GET" || method == "POST" ? 200 : 204) else { throw ControllerError.rejected(result.0) }
         return result.1
+    }
+}
+
+// curl blocks until the response arrives. Concurrent OperationQueues share a
+// worker pool that stalled at 64 open requests in the loopback test. Admit work
+// on one serial queue per category, so only that queue can wait for a slot.
+private final class ControllerWorkers: Sendable {
+    private let admission = DispatchQueue(label: "Wayline.controller.admission")
+    private let slots: DispatchSemaphore
+
+    init(_ limit: Int) { slots = DispatchSemaphore(value: limit) }
+
+    func submit(_ work: @escaping @Sendable () -> Void) {
+        admission.async { [slots] in
+            slots.wait()
+            DispatchQueue(label: "Wayline.controller.request").async {
+                defer { slots.signal() }
+                work()
+            }
+        }
     }
 }
 
@@ -546,13 +578,13 @@ private final class Transfer: @unchecked Sendable {
 
     var cancelled: Bool { lock.withLock { stopped } }
 
-    func enqueue(on queue: OperationQueue, _ work: @escaping @Sendable () -> Void) {
+    func enqueue(on queue: ControllerWorkers, _ work: @escaping @Sendable () -> Void) {
         let cancelled = lock.withLock {
             if !stopped { queued = work }
             return stopped
         }
         if cancelled { work() }
-        else { queue.addOperation { self.take()?() } }
+        else { queue.submit { self.take()?() } }
     }
 
     private func take() -> (@Sendable () -> Void)? {

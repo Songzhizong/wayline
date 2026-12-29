@@ -1,6 +1,7 @@
 #include "WaylineHTTP.h"
 #include <curl/curl.h>
 #include <pthread.h>
+#include <errno.h>
 #include <sys/un.h>
 
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -30,12 +31,15 @@ static int check(void *arg, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t
 struct peer {
     int pid;
     int fd;
+    int error;
 };
 
 static curl_socket_t open_local(void *context, curlsocktype type, struct curl_sockaddr *address) {
     struct peer *peer = context;
     if (address->family != AF_UNIX) return CURL_SOCKET_BAD;
-    return peer->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    peer->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (peer->fd < 0) peer->error = errno;
+    return peer->fd;
 }
 
 static int verify(void *context, char *a, char *b, int c, int d) {
@@ -59,7 +63,7 @@ long wayline_http(int pid, const char *socket_path, const char *url, const char 
     struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
     if (!headers) goto end;
     SET(CURLOPT_UNIX_SOCKET_PATH, socket_path);
-    struct peer peer = { pid, -1 };
+    struct peer peer = { pid, -1, 0 };
     struct progress progress = { &peer.fd, length, context, cancelled };
     SET(CURLOPT_OPENSOCKETDATA, &peer);
     SET(CURLOPT_OPENSOCKETFUNCTION, open_local);
@@ -82,6 +86,7 @@ long wayline_http(int pid, const char *socket_path, const char *url, const char 
     }
     if (!cancelled(context, -1) && curl_easy_perform(handle) == CURLE_OK)
         curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+    if (!status && (peer.error == EMFILE || peer.error == ENFILE)) status = -peer.error;
 end:
     curl_easy_cleanup(handle);
     curl_slist_free_all(headers);

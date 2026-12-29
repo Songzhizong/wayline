@@ -127,6 +127,7 @@ public struct ServiceResult: Sendable, Equatable {
     public enum State: String, Sendable {
         case normal = "请求成功", reachable = "网络连通", forbidden = "访问受限", login = "需要认证"
         case timeout = "超时", tls = "证书错误", connection = "连接失败", redirect = "重定向失败"
+        case localResource = "本机资源不足"
         case unexpected = "响应异常", unavailable = "出口不可用", failed = "检测失败"
     }
     public enum ResponseSpeed: String, Sendable {
@@ -139,6 +140,9 @@ public struct ServiceResult: Sendable, Equatable {
         if milliseconds < 1000 { return .normal }
         return milliseconds < 3000 ? .slow : .verySlow
     }
+
+    // A local resource failure gives no evidence about the service or its route.
+    public var isServiceIssue: Bool { state != .normal && state != .localResource }
 
     public var passed: Bool {
         state == .normal || state == .reachable

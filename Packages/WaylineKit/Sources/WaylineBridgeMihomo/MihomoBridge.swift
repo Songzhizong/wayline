@@ -64,7 +64,7 @@ public struct MihomoBridge: CoreBridge {
             output = result
             listeners = input.settings.proxy
             login = input.login?.value
-            kernel = input.settings.kernel
+            kernel = input.settings.kernel.runtimeSettings
             networkRevision = input.networkRevision
             var routes = result.names.forward.filter {
                 labels[$0.key] != nil && input.configuration.dependencies[$0.key] != nil
@@ -196,7 +196,7 @@ public struct MihomoBridge: CoreBridge {
                 throw RuntimeFailure.scope
             }
             let previous = active?.candidate
-            let canSelect = previous?.listeners == input.settings.proxy && previous?.kernel == input.settings.kernel
+            let canSelect = previous?.listeners == input.settings.proxy && previous?.kernel == input.settings.kernel.runtimeSettings
             let next = try Candidate(input, profile: profile, labels: labels,
                                      previous: canSelect ? previous?.output : nil) {
                 if let current = active?.candidate.output.country { return current.data }
@@ -578,7 +578,7 @@ public struct MihomoBridge: CoreBridge {
         // These controller rejections precede the actual request through the proxy.
         catch ControllerError.invalidRequest, ControllerError.rejected(400), ControllerError.rejected(403) {
             throw RuntimeFailure.invalid
-        } catch ControllerError.rejected(404), ControllerError.rejected(503) {
+        } catch ControllerError.descriptorLimit, ControllerError.rejected(404), ControllerError.rejected(503) {
             throw RuntimeFailure.unavailable
         } catch { throw RuntimeFailure.sanitized(error) }
     }
@@ -602,8 +602,13 @@ public struct MihomoBridge: CoreBridge {
         else if let value = names.forward[target.outlet],
                 value == "DIRECT" || live.candidate.labels[target.outlet] != nil { proxy = value }
         else { return ServiceResult(.unavailable) }
-        let report = try await live.controller.check(.init(address: target.address, method: target.method,
-            proxy: proxy, timeout: target.timeout, generation: live.generation, follow: target.follow))
+        let report: MihomoController.Report
+        do {
+            report = try await live.controller.check(.init(address: target.address, method: target.method,
+                proxy: proxy, timeout: target.timeout, generation: live.generation, follow: target.follow))
+        } catch ControllerError.descriptorLimit {
+            return ServiceResult(.localResource)
+        }
         let outlet = live.candidate.connectionExit([report.exit], known: true)
         return Self.serviceResult(report, target: target, outlet: outlet, rule: Self.checkedRule(report.rule, report.payload, report.chain, live))
     }

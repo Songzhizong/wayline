@@ -38,7 +38,7 @@ import (
 )
 
 const _ = tunnel.WaylineTCPDialTimeout
-const serviceCapacity = 64 + 3 // One selection batch plus overview checks.
+const serviceCapacity = 64 + 64 // One selection batch plus one overview batch.
 const maxConfig = 16 << 20
 const loopback = "127.0.0.1"
 

@@ -286,7 +286,7 @@ struct KernelSettingsView: View {
         Group {
             WaylineSettingsSection(String(localized: "通用设置", table: "Settings"), icon: SettingsIcon.advanced) {
                 step(.concurrency, String(localized: "并发测速数量"), $editor.draft.speedTest.concurrency, KernelSettings.SpeedTest.concurrencyRange, String(localized: "个", table: "Settings")).setting(.concurrency)
-                note(String(localized: "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。", table: "Settings"))
+                note(String(localized: "节点测速、服务选线、服务可用性检测、DNS 服务器测速和查询出口测速各自使用此并发上限。保存后从下次检测生效。", table: "Settings"))
             }
             WaylineSettingsSection(String(localized: "节点测速", table: "Settings"), icon: SettingsIcon.latency) {
                 WaylineFormField(title: String(localized: "测速地址"), help: String(localized: "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。", table: "Settings")) {

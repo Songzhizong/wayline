@@ -79,9 +79,10 @@ import WaylinePersistence
 @Test func speedTestResultInvalidationUsesEffectiveRequest() {
     let saved = KernelSettings()
     var draft = saved
+    draft.speedTest.concurrency = 1
+    #expect(draft.runtimeSettings == saved.runtimeSettings)
     draft.speedTest.url = " " + KernelSettings.SpeedTest.defaultURL + " "
     draft.speedTest.scope = .all
-    draft.speedTest.concurrency = 1
     #expect(draft.hasSameMeasurementSettings(as: saved))
     draft.speedTest.timeout += 1
     #expect(!draft.hasSameMeasurementSettings(as: saved))

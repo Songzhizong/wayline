@@ -61,6 +61,7 @@ extension DNSModel {
         let probe = tunMode ? tunProbe : nil
         let config = try measurementSettings(config, network: state)
         guard local?.measurementReady != false else { throw DNSIssue(String(localized: "出口不可用")) }
+        let concurrency = speedTest.concurrency
         let live = routeSnapshot
         let generation = overview?.generation
         let network = local?.networkRevision
@@ -82,7 +83,8 @@ extension DNSModel {
             let liveProbe: DNSMeasurement.Probe? = probe.map { send in
                 { @Sendable _, request in try await send(live, context.revision, request, nil) }
             }
-            await measurement.run(loaded.sorted(), server: server, config: config, network: state, probe: liveProbe, receive: deliver)
+            await measurement.run(loaded.sorted(), server: server, config: config, network: state,
+                                  concurrency: concurrency, probe: liveProbe, receive: deliver)
         }
         try Task.checkCancellation()
         guard current() else { return }
@@ -93,7 +95,8 @@ extension DNSModel {
             if let probe {
                 let adapters = try await Task.detached { try DNSMeasurement.compiledProxies(input, ids: extra) }.value
                 guard current() else { return }
-                await measurement.run(extra.sorted(), server: server, config: config, network: state, probe: { id, request in
+                await measurement.run(extra.sorted(), server: server, config: config, network: state,
+                                      concurrency: concurrency, probe: { id, request in
                     guard let adapter = adapters[id] else { throw DNSOutletUnavailable() }
                     return try await probe(live, context.revision, request, adapter)
                 }, receive: deliver)
@@ -101,7 +104,8 @@ extension DNSModel {
             }
             let session = try await makeDNSMeasurement(input)
             if current() {
-                await session.run(extra.sorted(), server: server, config: config, network: state, receive: deliver)
+                await session.run(extra.sorted(), server: server, config: config, network: state,
+                                  concurrency: concurrency, receive: deliver)
             }
             await session.close()
         }

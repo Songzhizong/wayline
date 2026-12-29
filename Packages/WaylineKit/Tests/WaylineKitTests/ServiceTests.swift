@@ -32,6 +32,11 @@ import WaylineMock
         #expect(result.httpStatus == nil)
         #expect(result.responseSpeed == nil)
     }
+    let exhausted = ServiceResult(.localResource)
+    #expect(!exhausted.passed && !exhausted.isServiceIssue)
+    #expect(exhausted.responseSpeed == nil && exhausted.httpStatus == nil)
+    #expect(!ServiceResult(.normal).isServiceIssue)
+    #expect(ServiceResult(.reachable).isServiceIssue)
     for failure in [ServiceResult.State.timeout, .tls, .connection, .redirect, .failed] {
         #expect(!ServiceResult(failure, milliseconds: 5000).passed)
     }

@@ -1,7 +1,7 @@
 """Signed isolated UI harness. A real client and target verify a live rule edit."""
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Barrier, Lock, Thread
 import secrets
 import select
 import socket
@@ -40,6 +40,12 @@ def client():
     s.sendall(f'CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n'.encode() + token)
     return s
 
+# Keep each wave open until its expected peers arrive on the real loopback listener.
+waves = {limit: Barrier(limit, timeout=3) for limit in (2, 6)}
+active = {limit: 0 for limit in waves}
+peaks = active.copy()
+lock = Lock()
+
 class Website(BaseHTTPRequestHandler):
     def do_CONNECT(self):
         # A synthetic proxy pair on one socket. Never opens outbound connections.
@@ -64,12 +70,20 @@ class Website(BaseHTTPRequestHandler):
             self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
 
     def do_HEAD(self):
+        if self.path.startswith("/checks/"):
+            limit = int(self.path.split("/")[2])
+            with lock:
+                active[limit] += 1
+                peaks[limit] = max(peaks[limit], active[limit])
+            try:
+                waves[limit].wait()
+            finally:
+                with lock:
+                    active[limit] -= 1
         self.send_response(204)
         self.end_headers()
 
-    def do_GET(self):
-        self.send_response(204)
-        self.end_headers()
+    do_GET = do_HEAD
 
     def log_message(self, *args):
         pass
@@ -84,6 +98,8 @@ with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as targ
     app = subprocess.Popen([sys.argv[1], '--local-runtime', str(website.server_port), str(second), str(address[1])], stdout=subprocess.PIPE)
     try:
         marker(b'LISTENING')
+        assert peaks == {2: 2, 6: 6}, peaks
+        print('PASS overview service concurrency', peaks)
         with client() as old, target.accept()[0] as incoming:
             incoming.settimeout(5)
             assert incoming.recv(len(token), socket.MSG_WAITALL) == token

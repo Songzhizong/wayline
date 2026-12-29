@@ -85,7 +85,7 @@ extension SelectionSession {
 
     func suggestions(from pool: [SelectionChoice], more: Bool) -> [SelectionChoice] {
         let previous = model.checks.results[target.id]
-        let failed = !model.checks.stale.contains(target.id) && previous?.state != .normal && previous != nil
+        let failed = !model.checks.stale.contains(target.id) && previous?.isServiceIssue == true
         let originalKey = failed ? catalog.first(where: { $0.id == original })?.key : nil
         var used = Set(selected.map(\.key))
         var eligible = pool.filter { !$0.reference && $0.exit != nil && $0.reason == nil && !used.contains($0.key) }
