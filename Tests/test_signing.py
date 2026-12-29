@@ -18,20 +18,19 @@ class ReleasePlanTests(unittest.TestCase):
     def test_first_rotation_is_shared_by_push_and_manual_retry(self):
         for event, ref in [("push", "tags/v0.1.6"), ("workflow_dispatch", "tags/v0.1.6"),
                            ("workflow_dispatch", "heads/main")]:
-            self.assertEqual(self.plan(event, "refs/" + ref, "main", "0.1.6", "18", False),
-                             ("v0.1.6", True, True))
+            self.assertEqual(self.plan(event, "refs/" + ref, "main", "0.1.6", "18"),
+                             ("v0.1.6", True))
 
-    def test_later_tags_require_explicit_manual_helper_change(self):
-        for event, allow, expected in [("push", False, False), ("push", True, False),
-                                       ("workflow_dispatch", True, True), ("workflow_dispatch", False, False)]:
-            self.assertEqual(self.plan(event, "refs/tags/v0.1.10", "main", "0.1.10", "22", allow),
-                             ("v0.1.10", False, expected))
+    def test_later_tags_keep_the_signer_on_push_and_retry(self):
+        for event in ("push", "workflow_dispatch"):
+            self.assertEqual(self.plan(event, "refs/tags/v0.1.10", "main", "0.1.10", "22"),
+                             ("v0.1.10", False))
 
     def test_unrelated_refs_do_not_authorize_signing(self):
         for event, ref in [("push", "heads/main"), ("push", "tags/v0.1.7"), ("push", "tags/v0.1.6-rc1"),
                            ("workflow_dispatch", "heads/topic"), ("pull_request", "tags/v0.1.6")]:
             with self.assertRaises(SystemExit):
-                self.plan(event, "refs/" + ref, "main", "0.1.6", "18", False)
+                self.plan(event, "refs/" + ref, "main", "0.1.6", "18")
 
 
 class SigningTests(unittest.TestCase):

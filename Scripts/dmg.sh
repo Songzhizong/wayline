@@ -121,11 +121,7 @@ cmp "$stage/$base-Install.txt" "$work/mount/安装说明.txt"
 cmp "$stage/install.tiff" "$work/mount/.background/install.tiff"
 verify_app "$work/mount/Wayline.app"
 if [[ -z "$local_slice" ]]; then
-    ./Scripts/verify-helper-update.sh "$prior_base-$chip.dmg" "$work/mount/Wayline.app" "$leaf" "$slice" || {
-        status=$?
-        [[ $status == 3 ]] || exit "$status"
-        touch "$stage/helper-change"
-    }
+    ./Scripts/verify-helper-update.sh "$prior_base-$chip.dmg" "$work/mount/Wayline.app" "$leaf" "$slice"
 fi
 hdiutil detach -quiet "$work/mount"
 mounted=false
@@ -137,7 +133,6 @@ else
     package_slice arm64
     package_slice x86_64
 fi
-[[ ! -e "$stage/helper-change" ]] || exit 1
 (
     cd "$stage"
     for item in *.dmg *.tar.gz; do

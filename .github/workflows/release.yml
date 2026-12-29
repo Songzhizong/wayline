@@ -3,11 +3,6 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
-    inputs:
-      allow_helper_change:
-        description: "确认 Helper 变化及管理员重新授权"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -25,7 +20,6 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       rotate: ${{ steps.version.outputs.rotate }}
-      helper: ${{ steps.version.outputs.helper }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -35,13 +29,14 @@ jobs:
         id: version
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          ALLOW_HELPER: ${{ inputs.allow_helper_change || false }}
         run: python3 -I Scripts/release-plan.py
 
   package:
     needs: plan
-    name: Sign ${{ needs.plan.outputs.tag }} (rotate signer = ${{ needs.plan.outputs.rotate }}, allow Helper change = ${{ needs.plan.outputs.helper }})
+    name: Sign ${{ needs.plan.outputs.tag }} (rotate signer = ${{ needs.plan.outputs.rotate }})
     environment: release-signing
+    outputs:
+      reauthorize: ${{ steps.images.outputs.reauthorize_arm64 }}:${{ steps.images.outputs.reauthorize_x86_64 }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -73,13 +68,13 @@ jobs:
           ./Scripts/test-release-signing.sh
           python3 -m pip install --target .build/dmg-tools --only-binary=:all: --require-hashes -r Configuration/DiskImage/requirements.txt
       - name: Build, sign and verify both disk images
+        id: images
         shell: bash
         env:
           WAYLINE_BUILD_IDENTITY: ${{ vars.WAYLINE_RELEASE_FINGERPRINT }}
           WAYLINE_SIGNING_P12: ${{ secrets.WAYLINE_SIGNING_P12 }}
           WAYLINE_SIGNING_PASSWORD: ${{ secrets.WAYLINE_SIGNING_PASSWORD }}
           WAYLINE_PREVIOUS_FINGERPRINT: ${{ vars.WAYLINE_PREVIOUS_FINGERPRINT }}
-          WAYLINE_ALLOW_HELPER_CHANGE: ${{ needs.plan.outputs.helper }}
           ROTATE: ${{ needs.plan.outputs.rotate }}
           WAYLINE_BASELINE_DIR: ${{ github.workspace }}/.build/baseline
         run: |
@@ -88,8 +83,8 @@ jobs:
             for chip in Apple-Silicon Intel; do
               test -f "$WAYLINE_BASELINE_DIR/Wayline-0.1.5-17-$chip.dmg"
             done
+            [[ "$WAYLINE_PREVIOUS_FINGERPRINT" != "$WAYLINE_BUILD_IDENTITY" ]]
             [[ "$WAYLINE_PREVIOUS_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]
-            [[ "$WAYLINE_PREVIOUS_FINGERPRINT" != "$WAYLINE_BUILD_IDENTITY" && "$WAYLINE_ALLOW_HELPER_CHANGE" == true ]]
           else
             unset WAYLINE_PREVIOUS_FINGERPRINT
           fi
@@ -136,7 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           ROTATE: ${{ needs.plan.outputs.rotate }}
-          HELPER: ${{ needs.plan.outputs.helper }}
+          REAUTHORIZE: ${{ needs.package.outputs.reauthorize }}
         run: |
           set -euo pipefail
           cd dist
@@ -155,9 +150,18 @@ jobs:
             if [[ "$ROTATE" == true ]]; then
               echo '**本版更换签名证书，旧版无法在线升级。请先用旧版恢复网络、移除已安装的系统服务并退出，再手动安装新版，按提示重新授权。**'
               echo
-            elif [[ "$HELPER" == true ]]; then
-              echo '系统代理用户请做好重新授权的准备。'
-              echo
+            else
+              case "$REAUTHORIZE" in
+                true:true)  scope="两种架构" ;;
+                true:false) scope="仅 Apple Silicon" ;;
+                false:true) scope="仅 Intel" ;;
+                false:false) scope="" ;;
+                *) echo "缺少有效的双架构系统服务检查结果" >&2; exit 1 ;;
+              esac
+              if [[ -n "$scope" ]]; then
+                echo "**系统服务更新（$scope）**：从上一正式版升级时，已安装系统服务的用户需要按提示重新授权。"
+                echo
+              fi
             fi
             if [[ -s release-notes.md ]]; then
               cat release-notes.md

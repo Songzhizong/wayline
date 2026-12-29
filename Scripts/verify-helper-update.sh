@@ -53,7 +53,6 @@ fi
 summary="$arch · $(basename "$prior") · $result (Helper $before → $after, Core $core_before → $core_after)"
 echo "$summary"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "- $summary" >> "$GITHUB_STEP_SUMMARY"; fi
-if "$changed" && [[ "${WAYLINE_ALLOW_HELPER_CHANGE:-false}" != true ]]; then
-    echo '发现未预期的服务变化。请核对差异后再打包。' >&2
-    exit 3
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    echo "reauthorize_$arch=$changed" >> "$GITHUB_OUTPUT"
 fi

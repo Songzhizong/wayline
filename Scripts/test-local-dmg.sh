@@ -79,8 +79,31 @@ export WAYLINE_LOCAL_BUILD="$(plutil -extract CFBundleVersion raw "$info")"
     plutil -replace WaylineLocalBuild -string "$WAYLINE_LOCAL_STAMP" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
     sign "$WAYLINE_LOCAL_STAGE/Wayline.app"
     ./Scripts/dmg.sh --local "$2"
+    cp "$1/fixture" "$1/new-helper"
+    codesign -f --options runtime --timestamp=none -i local.wayline.helper -s "$WAYLINE_BUILD_IDENTITY" "$1/new-helper"
 ' test "$root" "$arch"
 unset WAYLINE_SIGNING_PASSWORD WAYLINE_SIGNING_P12
-./Scripts/verify-helper-update.sh "$(cat "$root/stage/image-path")" "$root/Wayline.app" "$WAYLINE_BUILD_IDENTITY" "$arch"
-"$root/test-install" "$root" "$(cat "$root/stage/image-path")" "$arch" "$WAYLINE_BUILD_IDENTITY" \
+image="$(cat "$root/stage/image-path")"
+check_update() {
+    GITHUB_OUTPUT="$root/output" ./Scripts/verify-helper-update.sh "$image" "$1" "$WAYLINE_BUILD_IDENTITY" "$arch"
+    grep -Fxq "reauthorize_$arch=$2" "$root/output"
+    rm "$root/output"
+}
+check_update "$root/Wayline.app" false  # Only WaylineCore differs.
+candidate="$root/stage/Wayline.app"
+check_update "$candidate" false
+helper="$candidate/Contents/Helpers/WaylineHelper"
+mv "$helper" "$root/original-helper"
+mv "$root/new-helper" "$helper"
+check_update "$candidate" true
+mv -f "$root/original-helper" "$helper"
+plist="$candidate/Contents/Resources/local.wayline.helper.plist"
+echo >> "$plist"
+check_update "$candidate" true
+rm "$plist"
+if ./Scripts/verify-helper-update.sh "$image" "$candidate" "$WAYLINE_BUILD_IDENTITY" "$arch"; then
+    echo "Missing launchd configuration passed verification" >&2
+    exit 1
+fi
+"$root/test-install" "$root" "$image" "$arch" "$WAYLINE_BUILD_IDENTITY" \
     "$WAYLINE_LOCAL_VERSION" "$WAYLINE_LOCAL_BUILD" "$WAYLINE_LOCAL_STAMP"
