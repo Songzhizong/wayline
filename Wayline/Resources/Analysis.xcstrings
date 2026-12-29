@@ -647,23 +647,6 @@
         }
       }
     },
-    "尚未记录网络统计" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No network history yet"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未记录网络统计"
-          }
-        }
-      }
-    },
     "已移除" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1718,23 +1701,6 @@
         }
       }
     },
-    "记录已关闭 · 管理记录" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recording off · Manage history"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记录已关闭 · 管理记录"
-          }
-        }
-      }
-    },
     "记录有缺口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1918,6 +1884,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认兜底"
+          }
+        }
+      }
+    },
+    "实验性功能" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验性功能"
+          }
+        }
+      }
+    },
+    "了解流量去向" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See where your traffic goes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "了解流量去向"
+          }
+        }
+      }
+    },
+    "按应用查看流量变化，了解访问了哪些服务、使用了哪些出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explore usage by app, see which services you reach and trace traffic to each exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按应用查看流量变化，了解访问了哪些服务、使用了哪些出口。"
+          }
+        }
+      }
+    },
+    "统计仅保存在本机，默认保留 30 天。网站明细需单独开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Statistics stay on this Mac for 30 days by default. Website details require separate opt-in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统计仅保存在本机，默认保留 30 天。网站明细需单独开启。"
+          }
+        }
+      }
+    },
+    "历史数据仍按原保留期清理。重新开启后可查看，网站明细需单独开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved history expires as scheduled. Turn analytics on to view it. Website details remain off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史数据仍按原保留期清理。重新开启后可查看，网站明细需单独开启。"
+          }
+        }
+      }
+    },
+    "分析设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analytics Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分析设置"
           }
         }
       }

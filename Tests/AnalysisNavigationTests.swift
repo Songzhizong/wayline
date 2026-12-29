@@ -45,6 +45,12 @@ private extension MenuSessionTests {
         let history = session.traffic.history
         let state = session.analysis
         let now = Date()
+        await session.traffic.refresh()
+        guard !session.traffic.enabled, !session.traffic.needsPreparation(UUID()),
+              session.traffic.usage?.preferences.websites == false else { throw Failure("网络分析默认状态错误") }
+        if let root = ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] {
+            try await captureAnalysis(session, folder: root)
+        }
         try await history.previewAnalytics(now: now)
         await session.traffic.refresh()
         state.query.period = .week
@@ -101,6 +107,18 @@ private extension MenuSessionTests {
         if let root = ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] {
             try await captureAnalysis(session, folder: root)
         }
+        state.open(.app, key: app.key)
+        state.search = "Safari"
+        await session.traffic.change(TrafficPreferences())
+        guard !session.traffic.enabled, session.traffic.usage?.earliest != nil,
+              !session.traffic.needsPreparation(UUID()), !state.canGoBack, state.query.field == .total,
+              state.search.isEmpty, state.query.selected == nil else { throw Failure("关闭网络分析后未退出档案") }
+        var preferences = TrafficPreferences()
+        preferences.enabled = true
+        await session.traffic.change(preferences)
+        guard session.traffic.enabled, session.traffic.usage?.preferences.websites == false else {
+            throw Failure("重新开启网络分析时恢复了网站明细开关")
+        }
         state.open(.host, key: "site0.example.org")
         state.query.siteSearch = "example"
         await session.traffic.change(clear: .websites)
@@ -144,6 +162,14 @@ private extension MenuSessionTests {
             let file = URL(fileURLWithPath: folder).appending(path: name + ".png")
             try bitmap.representation(using: .png, properties: [:])?.write(to: file)
         }
+        if !session.traffic.enabled {
+            for width in [1140, 900] {
+                window.appearance = NSAppearance(named: width == 1140 ? .aqua : .darkAqua)
+                window.setContentSize(.init(width: width, height: width == 1140 ? 740 : 560))
+                try await capture("welcome-\(width)")
+            }
+            return
+        }
         for (field, key, width) in [(TrafficDimension.total, "", 1370), (.app, "com.apple.Safari", 1370),
                                     (.site, "example.org", 1370), (.service, "github", 1370), (.path, "", 1370),
                                     (.total, "", 900), (.app, "com.apple.Safari", 900), (.site, "example.org", 900),
@@ -186,10 +212,10 @@ private extension MenuSessionTests {
         state.query.filter(.app, "org.example.missing")
         try await capture("filtered-1140")
         await session.traffic.change(TrafficPreferences())
-        state.reset()
-        state.query.period = .week
         try await capture("paused-1140")
-        await session.traffic.change(clear: .websites)
+        var basic = TrafficPreferences()
+        basic.enabled = true
+        await session.traffic.change(basic, clear: .websites)
         state.query.period = .week
         state.open(.site)
         try await capture("private-1140")

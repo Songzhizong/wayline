@@ -332,7 +332,7 @@ struct ConnectionsView: View {
     }
 
     @ViewBuilder private func profile(_ item: Connection) -> some View {
-        if !item.isInternal, let key = item.process.bundleID ?? item.process.path {
+        if session.traffic.enabled, !item.isInternal, let key = item.process.bundleID ?? item.process.path {
             Button(analysisText("查看应用档案"), systemImage: "chart.bar.xaxis") {
                 session.analysis.reset()
                 session.analysis.position = key

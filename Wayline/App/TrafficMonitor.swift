@@ -11,6 +11,7 @@ final class TrafficMonitor {
     let analysis = AnalysisNavigation()
     private let runtime: (any RuntimeService)?
     private(set) var usage: TrafficUsage?
+    var enabled: Bool { usage?.preferences.enabled == true }
     private(set) var busy = false
     private(set) var failed = false
     private(set) var session: UUID?
@@ -37,7 +38,7 @@ final class TrafficMonitor {
     }
 
     private func update(_ status: TrafficUsage) {
-        if let prior = usage?.earliest, (status.earliest ?? .distantFuture) > prior {
+        if enabled && !status.preferences.enabled || (status.earliest ?? .distantFuture) > (usage?.earliest ?? .distantFuture) {
             analysis.reset()
         }
         usage = status
@@ -109,7 +110,7 @@ final class TrafficMonitor {
     }
 
     func needsPreparation(_ current: UUID?) -> Bool {
-        current != nil && session != current && !busy && !failed && usage?.preferences.enabled == true
+        current != nil && session != current && !busy && !failed && enabled
     }
 
     func prepare(_ current: UUID?, catalog: @autoclosure () -> RoutingServices) async {

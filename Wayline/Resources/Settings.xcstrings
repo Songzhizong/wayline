@@ -687,19 +687,19 @@
         }
       }
     },
-    "停止记录网络统计？" : {
+    "关闭网络分析？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stop recording network statistics?"
+            "value" : "Turn off Network Analytics?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停止记录网络统计？"
+            "value" : "关闭网络分析？"
           }
         }
       }
@@ -908,36 +908,36 @@
         }
       }
     },
-    "记录网络统计" : {
+    "启用网络分析" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Record network statistics"
+            "value" : "Enable Network Analytics"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "记录网络统计"
+            "value" : "启用网络分析"
           }
         }
       }
     },
-    "仅在本机保存应用、服务、出口和规则的流量统计，默认保留 30 天。" : {
+    "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep traffic statistics for apps, services, exits and rules on this Mac for 30 days by default."
+            "value" : "Experimental, off by default. App, service, exit and rule statistics stay on this Mac. Default retention is 30 days."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在本机保存应用、服务、出口和规则的流量统计，默认保留 30 天。"
+            "value" : "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。"
           }
         }
       }

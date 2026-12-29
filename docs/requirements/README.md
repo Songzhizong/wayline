@@ -1,6 +1,6 @@
 # Wayline 后续开发计划
 
-**0.3.1 开发收尾已完成，待发布前验收。** [网络分析中心](network-analysis.md)涵盖 32「历史流量与排行」和 01「应用网络档案」。采集、存储、记录管理和五页联动已实现，[专项代码评审与修复](../research/network-analysis-review.md)及[隔离功能回归](../acceptance.md#031-整体回归记录)已完成。关窗内存和关闭记录时的 CPU 仍超限，两项需求保留「待验收」。[发布前清单](#031-发布前验收)记录尚未通过及未执行的检查。29「规则组出口与概览联动」继续暂缓。
+**0.3.1 开发收尾已完成，待发布前验收。** [网络分析中心](network-analysis.md)是默认关闭的实验性功能，涵盖 32「历史流量与排行」和 01「应用网络档案」。采集、存储、记录管理和五页联动已实现，[专项代码评审与修复](../research/network-analysis-review.md)及[隔离功能回归](../acceptance.md#031-整体回归记录)已完成。关窗内存和关闭记录时的 CPU 仍超限，两项需求保留「待验收」。[发布前清单](#031-发布前验收)记录尚未通过及未执行的检查。29「规则组出口与概览联动」继续暂缓。
 
 [0.3.0 已发布](../releases/0.3.0.md)。已交付功能的补充验收沿用各专题记录，见[服务库](service-library.md#剩余工作)、[分流验证](routing-verification.md#版本集成验收)、[规则命中统计](routing-hits.md#验收场景)和[SSH 代理](ssh-proxy.md#wayline-验收场景)。
 
@@ -13,7 +13,7 @@
 | 顺序 | 交付范围 | 完成条件 |
 | ---: | --- | --- |
 | 01 | [原生计数与关闭补采](network-analysis.md#活跃快照与关闭记录) | 已留存[集成前基线](../research/network-analysis-performance.md#第一阶段集成前基线)。已接通首次移除交付、批次去重和缺口标记，默认关闭。见[验证范围](../mihomo-native-integration.md#连接关闭补采) |
-| 02 | [系统 SQLite 与分时汇总](network-analysis.md#分时聚合与查询) | 已实现联合查询与小时汇总、60 秒批量提交、[记录开关与清理](network-analysis.md#记录与隐私)、7 天精度切换和默认 30 天保留。见[恢复测试](network-analysis.md#分时聚合与查询)与[写入回放](../research/network-analysis-performance.md#第二阶段-sqlite-写入验证) |
+| 02 | [系统 SQLite 与分时汇总](network-analysis.md#分时聚合与查询) | 已实现功能总开关、关闭介绍页、联合查询与小时汇总、60 秒批量提交、[记录开关与清理](network-analysis.md#记录与隐私)、7 天精度切换和默认 30 天保留。见[恢复测试](network-analysis.md#分时聚合与查询)与[写入回放](../research/network-analysis-performance.md#第二阶段-sqlite-写入验证) |
 | 03 | [总览](network-analysis.md#总览)与[应用网络档案](network-analysis.md#应用) | 已接入趋势选区、组合筛选、应用排行和档案，可查看目标、出口、命中规则与异常。跨页联动见第四阶段 |
 | 04 | [网站](network-analysis.md#网站)、[服务](network-analysis.md#服务)与[出口](network-analysis.md#出口) | 已接入网站、服务和出口分析。从目标反查应用、从服务查看域名、从节点查看使用来源。跨页携带条件，支持返回。见[关联查询测试](../../Tests/AnalysisNavigationTests.swift) |
 | 05 | [集成验收](network-analysis.md#验收场景) | 五页数字、隐私开关、数据缺口、双语界面与高基数查询见[实测范围](network-analysis.md#第五阶段五页集成验收) |

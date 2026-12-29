@@ -169,6 +169,19 @@ struct AnalysisPage: View {
     let session: AppSession
     let width: CGFloat
     let navigate: (Destination) -> Void
+    var body: some View {
+        if session.traffic.enabled {
+            AnalysisReportsView(session: session, width: width, navigate: navigate)
+        } else {
+            AnalysisWelcome(session: session)
+        }
+    }
+}
+
+private struct AnalysisReportsView: View {
+    let session: AppSession
+    let width: CGFloat
+    let navigate: (Destination) -> Void
     @ViewState private var snapshot: AnalysisSnapshot?
     @ViewState private var loaded: AnalysisQuery?
     @ViewState private var completed: ContinuousClock.Instant?
@@ -200,20 +213,18 @@ struct AnalysisPage: View {
 
     private struct Request: Equatable {
         let query: AnalysisQuery
-        let hidden, busy, enabled: Bool
+        let hidden, busy: Bool
         let earliest: Date?
         let retry: Int
     }
 
     var body: some View {
         let request = Request(query: query, hidden: hidden, busy: monitor.busy,
-                              enabled: monitor.usage?.preferences.enabled == true, earliest: monitor.usage?.earliest, retry: retry)
+                              earliest: monitor.usage?.earliest, retry: retry)
         VStack(spacing: 0) {
             conditions
             if failed || monitor.failed {
                 Label(analysisText("网络统计不可用"), systemImage: "exclamationmark.triangle")
-            } else if !request.enabled && request.earliest != nil {
-                Button(analysisText("记录已关闭 · 管理记录")) { session.navigation.show(.networkHistory) }.buttonStyle(.link).padding(.top, 10)
             }
             if !request.busy, let earliest = request.earliest, let snapshot, earliest > snapshot.range.start,
                earliest < snapshot.range.end, !snapshot.items.rows.isEmpty {
@@ -222,7 +233,7 @@ struct AnalysisPage: View {
             }
             if request.busy {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let snapshot, (!snapshot.items.rows.isEmpty || query.tab == .websites && (request.enabled || request.earliest != nil)), loaded?.field == query.field {
+            } else if let snapshot, (!snapshot.items.rows.isEmpty || query.tab == .websites), loaded?.field == query.field {
                 Group {
                     if query.tab != .overview {
                         AnalysisProfile(session: session, snapshot: snapshot, labels: labels, width: width, loading: loaded != query, navigate: navigate)
@@ -234,8 +245,7 @@ struct AnalysisPage: View {
             } else if snapshot?.items.rows.isEmpty == true || failed || monitor.failed {
                 let filtered = !query.filters.isEmpty
                 let gap = snapshot?.timeline.gaps.isEmpty == false
-                let empty = request.enabled || request.earliest != nil ? "此范围暂无记录" : "尚未记录网络统计"
-                WaylineEmptyState(title: analysisText(gap ? "记录有缺口" : filtered ? "无匹配结果" : empty),
+                WaylineEmptyState(title: analysisText(gap ? "记录有缺口" : filtered ? "无匹配结果" : "此范围暂无记录"),
                                   symbol: "chart.bar.xaxis", detail: analysisText(query.tab == .websites ? "网站明细仅在开启后记录" : "仅统计经 Wayline 的流量。网站明细需单独开启。")) {
                     Button(analysisText("管理记录")) { session.navigation.show(.networkHistory) }
                     if failed { Button(analysisText("重试")) { retry += 1 } }
@@ -284,7 +294,7 @@ struct AnalysisPage: View {
         // Auto-selecting the first result restarts this task. Query duration and historical
         // range end are unrelated to the time since the last successful refresh.
         if loaded == request.query, !failed, let completed, completed.duration(to: .now) < .seconds(1) {
-            if !request.enabled || request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
+            if request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
         }
         repeat {
@@ -312,7 +322,7 @@ struct AnalysisPage: View {
                 if !Task.isCancelled { failed = true; snapshot = nil }
                 return
             }
-            if !request.enabled || request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
+            if request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
             try? await Task.sleep(for: .seconds(30))
         } while !Task.isCancelled
     }

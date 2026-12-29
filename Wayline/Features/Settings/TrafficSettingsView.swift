@@ -12,7 +12,7 @@ struct TrafficSettingsView: View {
 
         var title: String {
             switch self {
-            case .stop: String(localized: "停止记录网络统计？", table: "Settings")
+            case .stop: String(localized: "关闭网络分析？", table: "Settings")
             case .shorten(let value) where value.days == 1: String(localized: "仅保留最近 1 天？", table: "Settings")
             case .shorten(let value): String(localized: "仅保留最近 \(value.days) 天？", table: "Settings")
             case .clear(.today): String(localized: "清除今天的统计？", table: "Settings")
@@ -66,8 +66,8 @@ struct TrafficSettingsView: View {
     var body: some View {
         Group {
             WaylineSettingsSection(String(localized: "网络分析", table: "Settings"), icon: SettingsIcon.network) {
-                let basic = String(localized: "记录网络统计", table: "Settings")
-                WaylineSettingsRow(title: basic, detail: String(localized: "仅在本机保存应用、服务、出口和规则的流量统计，默认保留 30 天。", table: "Settings")) {
+                let basic = String(localized: "启用网络分析", table: "Settings")
+                WaylineSettingsRow(title: basic, detail: String(localized: "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。", table: "Settings")) {
                     Toggle(basic, isOn: update(\.enabled)).waylineSwitch()
                 }.setting(.networkHistory)
                 let detail = String(localized: "记录网站访问明细", table: "Settings")

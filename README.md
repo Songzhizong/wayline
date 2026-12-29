@@ -67,7 +67,7 @@ In **Connections**, expand an app and select a connection to see the rule it mat
 
 After changing a rule, click **Verify Routing** in **Routing Rules**, then make a new connection from the original app. Wayline checks the new connection against the rule and marks the result as unknown if there isn’t enough evidence. [How routing verification works](docs/configuration-and-proxies.md#分流验证)
 
-**Network Analytics (0.3.1, unreleased).** Compare traffic by app, website, service, or exit. Recording is off by default. To keep local history, go to **Settings → Advanced → Analytics**. Turn on **Record website details** separately to save domains and IP addresses. Stopping recording leaves existing history intact until it expires or you clear it.
+**Experimental Network Analytics (0.3.1, unreleased).** Compare traffic by app, website, service, or exit. The feature is off by default. Enable it from the welcome screen or **Settings → Advanced → Analytics**. Statistics stay on this Mac. Turn on **Record website details** separately to save domains and IP addresses. Turning analytics off hides reports and stops collection. History remains until it expires or you clear it.
 
 ## Everyday use on macOS
 
