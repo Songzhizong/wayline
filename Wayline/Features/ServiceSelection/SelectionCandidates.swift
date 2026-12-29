@@ -23,6 +23,7 @@ struct SelectionCandidates: View {
     private var model: OverviewModel { run.model }
     private var scopes: [(String, String)] {
         var result = [("all", selectionText("全部来源"))]
+        if model.current != nil { result.append(("active", selectionText("当前配置与我的代理"))) }
         if run.initialIDs != nil { result.append(("scope", selectionText("带入的范围"))) }
         if let group = run.group { result.append(("group", group.name)) }
         result += [("stars", selectionText("收藏")), ("recent", selectionText("本组最近使用")), ("nodes", selectionText("全部节点"))]
@@ -44,32 +45,8 @@ struct SelectionCandidates: View {
         }
     }
 
-    private var recent: [String] {
-        guard let group = run.group, group.mode == .select else { return [] }
-        return model.proxies.recentChoices(in: group.id).compactMap { entry in
-            group.member(id: entry.id).flatMap { model.globalID(for: $0) }
-        }
-    }
-
-    private func ordered(_ ids: [String]) -> [SelectionChoice] {
-        let byID = Dictionary(run.catalog.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var seen = Set<String>()
-        return ids.compactMap { seen.insert($0).inserted ? byID[$0] : nil }
-    }
-
     private var filtered: [SelectionChoice] {
-        let source: [SelectionChoice]
-        switch run.scope {
-        case "scope": source = ordered(run.initialIDs ?? [])
-        case "group", "inside":
-            let group = run.scope == "group" ? run.group : model.proxies.groups.first { $0.id == browsing }
-            source = ordered(group?.members.compactMap { model.globalID(for: $0) } ?? [])
-        case "recent": source = ordered(recent)
-        case "stars": source = run.catalog.filter { model.nodes.favorites.contains($0.id) }
-        case "nodes": source = run.catalog.filter { !$0.reference }
-        case "all": source = run.catalog
-        default: source = run.catalog.filter { $0.owner == run.scope }
-        }
+        let source = run.choices(in: run.scope, browsing: browsing)
         var list = source.filter { item in
             if favorites && !model.nodes.favorites.contains(item.id) { return false }
             if !regions.isEmpty && !regions.contains(region(item)) { return false }
@@ -103,6 +80,9 @@ struct SelectionCandidates: View {
                 if !narrow { Divider() }
                 chosen.frame(maxWidth: narrow ? .infinity : 312).selectionPane(hidden: narrow && !selectedTab)
             }.waylineCardSurface(.dialogList)
+        }
+        .onChange(of: list.map(\.id), initial: true) { _, ids in
+            if !run.showingResults { run.filteredIDs = Set(ids) }
         }
         .alert(selectionText("按常规延迟加入前 N 个"), isPresented: $custom) {
             TextField("N", text: $count)
@@ -142,7 +122,8 @@ struct SelectionCandidates: View {
                 }.font(theme.fonts.caption).padding(.horizontal, 12)
             }
             if list.isEmpty {
-                WaylineEmptyState(title: selectionText("没有匹配的出口"), symbol: "network", reset: .init { clear(); run.scope = "all" })
+                WaylineEmptyState(title: selectionText("没有匹配的出口"), symbol: "network",
+                                  size: short ? .compact : .full, reset: .init { clear(); run.scope = "all" })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 WaylineScrollView {
@@ -229,6 +210,12 @@ struct SelectionCandidates: View {
                 Spacer()
                 Button("清空") { run.selected = [] }.buttonStyle(.waylineGhost).disabled(run.selected.isEmpty)
             }.padding(.horizontal, 12)
+            if run.automatic {
+                Text(selectionText(run.selected.allSatisfy { run.delay($0.id) != nil } ?
+                    "已按常规延迟自动选择" : "已自动选择候选出口"))
+                    .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+            }
             WaylineScrollView {
                 LazyVStack(spacing: 0) {
                     if run.selected.isEmpty {
@@ -238,6 +225,10 @@ struct SelectionCandidates: View {
                         HStack {
                             ChoiceLabel(item: item, model: model, subtitle: true)
                             Spacer(minLength: 0)
+                            if !item.reference, let delay = run.delay(item.id) {
+                                Text(verbatim: "\(delay) ms").font(theme.fonts.compactBody)
+                                    .monospacedDigit().foregroundStyle(theme.colors.muted).fixedSize()
+                            }
                             Button(selectionText("移除"), systemImage: "minus.circle") { run.toggle(item) }
                                 .labelStyle(.iconOnly).buttonStyle(.waylineIcon)
                         }.padding(.vertical, 7)
@@ -291,9 +282,9 @@ struct SelectionCandidates: View {
         }
     }
     private func batch(_ list: [SelectionChoice]) -> some View {
-        let current = run.additions(ordered([run.currentID].compactMap { $0 }))
+        let current = run.additions(run.ordered([run.currentID].compactMap { $0 }))
         let stars = run.additions(run.catalog.filter { !$0.reference && model.nodes.favorites.contains($0.id) })
-        let history = run.additions(ordered(recent).filter { !$0.reference })
+        let history = run.additions(run.ordered(run.recent).filter { !$0.reference })
         let matches = run.additions(list.filter { !$0.reference })
         return WaylineFilterMenu(title: selectionText("批量加入")) {
             addButton("加入当前节点", "plus", current)

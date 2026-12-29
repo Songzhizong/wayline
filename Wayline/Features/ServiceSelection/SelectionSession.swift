@@ -108,7 +108,15 @@ final class SelectionSession {
     var original: String
     var scope: String
     var catalog: [SelectionChoice] = []
-    var selected: [SelectionChoice] = []
+    var selected: [SelectionChoice] = [] {
+        didSet { if selected.map(\.key) != oldValue.map(\.key) { automatic = false } }
+    }
+    var automatic = false
+    var filteredIDs: Set<String>?
+    var saving = false
+    var confirming: RuleSheet?
+    var inspecting = false
+    var suggestedID: String?
     var current = false
     var rows: [SelectionRow] = []
     var selection = Set<String>()
@@ -133,8 +141,9 @@ final class SelectionSession {
     var sources: [UUID] { model.configurations.map(\.snapshotID) }
     var revision: UUID? { model.local?.verifiedRevision }
     var ready: Bool { model.local == nil || (model.canCheck && revision != nil && !model.waitingForNetwork) }
+    var linkedGroup: String?
     var group: ProxyGroup? {
-        let id = request.group ?? model.primaryID
+        let id = request.group ?? linkedGroup ?? model.primaryID
         return model.proxies.groups.first { $0.id == id }
     }
     var currentID: String? {
@@ -147,7 +156,6 @@ final class SelectionSession {
     var round: [SelectionRow] { fixed.filter { $0.batch == batch } }
     var fastest: SelectionRow? { running ? nil : bestSoFar }
     var bestSoFar: SelectionRow? {
-        guard !mixed else { return nil }
         return fixed.filter(\.matches).min { ($0.result?.milliseconds ?? .max) < ($1.result?.milliseconds ?? .max) }
     }
     var chosen: SelectionRow? { selection.count == 1 ? rows.first { selection.contains($0.id) } : nil }
@@ -191,9 +199,11 @@ final class SelectionSession {
             original = exit == .direct ? ProxyMember.direct.id : catalog.first { $0.exit == exit }?.id ??
                 token.map { id in model.proxies.groups.contains(where: { $0.id == id }) ? "group:" + id : id } ?? ""
         }
-        let ids = request.selected.isEmpty && request.group != nil ? [currentID].compactMap { $0 } : request.selected
-        let lookup = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        add(ids.compactMap { lookup[$0] })
+        if !request.selected.isEmpty {
+            add(ordered(request.selected))
+        } else if request.draft == nil {
+            prepareCandidates()
+        }
         if request.quick {
             let eligible = catalog.filter { !$0.reference && $0.exit != nil && $0.reason == nil }
             let ranked = eligible.map { (choice: $0, delay: delay($0.id) ?? Int.max) }
@@ -325,8 +335,12 @@ final class SelectionSession {
             selection = []
             showingResults = false
         }
+        let retarget = target.address != item.address || self.service != service
         target = item
         self.service = service
+        if retarget && automatic && request.scope == nil && request.group == nil && request.source == nil {
+            prepareCandidates()
+        }
     }
 
     func requestRun(_ ids: [String], confirmed: Bool = false) {
@@ -348,6 +362,8 @@ final class SelectionSession {
             return SelectionRow(choice: item, batch: batch)
         }
         queue = rows.filter { wanted.contains($0.id) && $0.state == .waiting }.map(\.id)[...]
+        if let suggestedID, selection == [suggestedID] { selection = [] }
+        suggestedID = nil
         selection.formIntersection(rows.map(\.id))
         message = nil
         showingResults = true
@@ -386,6 +402,10 @@ final class SelectionSession {
             preparation = nil
             running = false
             stopping = false
+            if selection.isEmpty, let fastest {
+                suggestedID = fastest.id
+                selection = [fastest.id]
+            }
         }
     }
 

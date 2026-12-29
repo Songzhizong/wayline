@@ -90,6 +90,17 @@ SWIFT
             sed '/^@main$/d' "$file" > "$work/WaylineApp.swift" ;;
         Wayline/Features/MenuBar/WaylineMenu.swift)
             cat "$file" Tests/MenuSessionTests.swift Tests/DNSHandoffTests.swift Tests/SoftwareUpdateTests.swift Tests/ServerSessionTests.swift Tests/ServiceSelectionSessionTests.swift Tests/LocalAppTests.swift Tests/SystemCaptureTests.swift Tests/ConfigurationBurstTests.swift > "$work/WaylineMenu.swift" ;;
+        Wayline/Features/Overview/ServiceChecks.swift)
+            cp "$file" "$work/ServiceChecks.swift"
+            cat >> "$work/ServiceChecks.swift" <<'SWIFT'
+
+extension ServiceChecks {
+    func previewRestrictedService(_ target: ServiceTarget) {
+        results[target.id] = ServiceResult(.reachable, milliseconds: 280, code: 403)
+    }
+}
+SWIFT
+            ;;
         Wayline/Features/Overview/OverviewModel.swift)
             sed '/let rules = ruleCache/i\
             Self.testCompositionCount += 1

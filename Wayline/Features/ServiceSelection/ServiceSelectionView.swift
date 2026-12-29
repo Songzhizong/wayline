@@ -60,6 +60,10 @@ struct ServiceSelectionView: View {
         .frame(minWidth: 494, idealWidth: min(m.workspaceWidth, max(520, viewport.width - 48)), maxWidth: .infinity,
                minHeight: 448, idealHeight: min(m.workspaceHeight, max(470, viewport.height - 24)), maxHeight: .infinity)
         .dialogSurface()
+        .disabled(run.saving)
+        .interactiveDismissDisabled(run.saving)
+        .sheet(item: $run.confirming) { change in SelectionDetach(run: run, change: change) }
+        .sheet(isPresented: $run.inspecting) { ServiceLibrary(model: run.model, inspect: run.service) }
         .sheet(isPresented: $run.editingTarget, onDismiss: { settingsExpanded = false }) {
             SelectionTarget(run: run, expanded: settingsExpanded)
         }
@@ -111,11 +115,15 @@ struct ServiceSelectionView: View {
             if !narrow { Text(run.target.address).foregroundStyle(theme.colors.muted).truncationMode(.middle) }
             Spacer(minLength: 0)
             Text(run.target.selectionSummary).font(theme.fonts.compactBody).fixedSize()
-            Button(selectionText("检测设置"), systemImage: "slider.horizontal.3") {
+            Button {
                 settingsExpanded = true
                 run.editingTarget = true
-            }
-                .buttonStyle(.waylineGhost).labelStyle(.iconOnly).help(selectionText("检测设置"))
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "slider.horizontal.3")
+                    if !narrow { Text(selectionText("检测设置")) }
+                }
+            }.buttonStyle(.waylineGhost).accessibilityLabel(selectionText("检测设置")).help(selectionText("检测设置"))
         }.lineLimit(1).padding(.horizontal, 12).padding(.vertical, 6).waylineCardSurface(.compact)
             .disabled(run.running || run.saved != nil)
     }
@@ -133,7 +141,9 @@ struct ServiceSelectionView: View {
             }.map(\.id)
             DialogActions(enabled: run.ready && run.items.contains(where: { $0.reason == nil }) &&
                           ServiceSelection.host(run.target) != nil, cancel: { dismiss() },
-                          primary: remaining.isEmpty && !run.rows.isEmpty ? selectionText("查看结果") : selectionText("开始检测")) {
+                          primary: remaining.isEmpty && !run.rows.isEmpty ? selectionText("查看结果") :
+                            remaining.isEmpty ? selectionText("开始检测") :
+                            String(format: selectionText("开始检测 %d 个出口"), remaining.count)) {
                 searching = false
                 if remaining.isEmpty {
                     let ids = Set(run.items.map(\.id))

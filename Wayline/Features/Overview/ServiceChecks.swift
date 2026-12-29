@@ -56,7 +56,7 @@ final class ServiceChecks {
 
     // Keep the previous failures available for a targeted retest after a route change.
     func lastFailures(in targets: [ServiceTarget]) -> [ServiceTarget] {
-        targets.filter { results[$0.id]?.passed == false }
+        targets.filter { results[$0.id].map { $0.state != .normal } ?? false }
     }
 
     func run(_ model: OverviewModel, targets: [ServiceTarget]) {

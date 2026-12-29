@@ -31,7 +31,7 @@ struct ServicesView: View {
                     Spacer(minLength: 0)
                     if model.canCheck && checks.pending.isEmpty {
                         let results = model.targets.compactMap { checks.stale.contains($0.id) ? nil : checks.results[$0.id] }
-                        let count = results.filter { $0.passed }.count
+                        let count = results.filter { $0.state == .normal }.count
                         if count > 0 { WaylineStatusBadge(.init(String(localized: "\(count) 项正常", table: "Overview"), .success), size: .compact).fixedSize() }
                         if count < results.count { WaylineStatusBadge(.init(String(localized: "\(results.count - count) 项异常", table: "Overview"), .warning), size: .compact).fixedSize() }
                     }
@@ -156,6 +156,17 @@ private struct ServiceTile: View {
     }
 
     var body: some View {
+        HStack(spacing: 6) {
+            details
+            if let result, result.state != .normal {
+                Button(selectionText("选线"), action: compare)
+                    .buttonStyle(.waylinePrimary).controlSize(.small)
+                    .fixedSize().help(selectionText("为此服务选线"))
+            }
+        }
+    }
+
+    private var details: some View {
         Button {
             if result == nil && model.canCheck && model.checks.pending.isEmpty {
                 model.checks.run(model, targets: [target])
@@ -172,7 +183,7 @@ private struct ServiceTile: View {
                 if pending {
                     WaylineLoadingState(String(localized: "检测中"), style: .inline)
                 } else if let result {
-                    let title = result.passed ? "\(result.milliseconds) ms" : result.accessTitle
+                    let title = result.state == .normal && (200...299).contains(result.code) ? "\(result.milliseconds) ms" : result.selectionStatus
                     WaylineStatusBadge(.init(title, result.state.accessTone), style: .inline, marker: .dot,
                                        size: .compact).fixedSize()
                 } else {
@@ -209,7 +220,7 @@ private struct ServiceTile: View {
                 }
                 if let result {
                     WaylineInfoRow(String(localized: "检测结果", table: "Overview")) {
-                        WaylineStatusBadge(.init(result.accessTitle, result.state.accessTone), style: .text)
+                        WaylineStatusBadge(.init(result.selectionStatus, result.state.accessTone), style: .text)
                     }
                     if let status = result.httpStatus { WaylineInfoRow(String(localized: "HTTP 状态", table: "Overview"), value: status) }
                     if result.responseSpeed != nil {
@@ -301,7 +312,8 @@ extension ServiceSample.Phase {
 extension ServiceResult.State {
     var accessTone: WaylineStatusTone {
         switch self {
-        case .normal, .reachable: .success
+        case .normal: .success
+        case .reachable: .warning
         case .forbidden, .login: .warning
         default: .error
         }
