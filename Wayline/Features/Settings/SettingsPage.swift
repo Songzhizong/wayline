@@ -11,6 +11,7 @@ private extension SettingsCategory {
         case .appearance: .init(symbol: "paintpalette.fill", color: .purple, compact: true)
         case .proxy: .localProxy
         case .capture: .init(symbol: "network", color: .blue, compact: true)
+        case .testing: .init(symbol: "speedometer", color: .green, compact: true)
         case .core: .init(symbol: "cpu", color: .orange, compact: true)
         case .advanced: .init(symbol: "switch.2", color: .indigo, compact: true)
         case .about: .init(symbol: "info.circle", color: .cyan, compact: true)
@@ -284,7 +285,7 @@ struct SettingsPage: View {
     private var navigation: some View {
         List(selection: $selected) {
             section(String(localized: "应用"), [.general, .appearance])
-            section(String(localized: "网络"), [.proxy, .capture, .core])
+            section(String(localized: "网络"), [.proxy, .capture, .core, .testing])
             section(String(localized: "其他"), [.advanced, .about])
         }
         .listStyle(.sidebar)
@@ -325,6 +326,7 @@ struct SettingsPage: View {
         case .advanced: AdvancedSettingsView(session: session)
         case .general: GeneralSettingsView(startup: session.startup, dock: session.dock, language: session.language)
         case .core: KernelSettingsView(editor: session.kernelEditor, model: model)
+        case .testing: KernelSettingsView(editor: session.kernelEditor, model: model, testingPage: true)
         case .capture:
             NetworkCaptureView(model: model, editor: session.captureEditor) {
                 session.navigation.show(.ports)

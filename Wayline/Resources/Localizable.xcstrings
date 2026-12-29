@@ -1076,7 +1076,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Low delay upper limit"
+            "value" : "Maximum low latency"
           }
         },
         "zh-Hans" : {
@@ -9320,7 +9320,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "High delay lower limit"
+            "value" : "Minimum high latency"
           }
         },
         "zh-Hans" : {
@@ -9463,6 +9463,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接管网络需要批准系统服务。"
+          }
+        }
+      }
+    },
+    "测速与检测" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed & Checks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速与检测"
           }
         }
       }

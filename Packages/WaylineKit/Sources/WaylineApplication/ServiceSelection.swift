@@ -2,6 +2,8 @@ import Foundation
 import WaylineDomain
 
 public enum ServiceSelection {
+    public static let overviewConcurrency = 3
+
     public static func service(for target: ServiceTarget, in services: RoutingServices) -> String? {
         guard let id = ServiceTarget.serviceIDs[target.address], let host = host(target),
               services.entries[id]?.contains(where: { $0.matches(host) }) == true else { return nil }

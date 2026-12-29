@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WaylineApplication
 import WaylineDomain
 import WaylineRuntimeAPI
 
@@ -79,7 +80,7 @@ final class ServiceChecks {
                                                     .init(.tlsReply, 41), .init(.tls, 17), .init(.send, 1), .init(.headers, 29)])]))
                     }
                 }
-                for _ in 0..<3 { if let item = queue.next() { enqueue(item) } }
+                for _ in 0..<ServiceSelection.overviewConcurrency { if let item = queue.next() { enqueue(item) } }
                 for await (item, result) in group {
                     guard !Task.isCancelled, let self, let model else { group.cancelAll(); return }
                     guard model.canCheck, model.local?.status?.revision == version else {

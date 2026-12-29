@@ -45,7 +45,8 @@ public struct SettingsDiagnostic: Identifiable, Equatable, Sendable {
             case .startup: "通用"
             case .ports, .lan: "本地代理"
             case .system, .services, .bypass, .routing, .ipv6, .tun: "网络接管"
-            case .connection, .interface, .sniffing, .testing, .geography: "内核设置"
+            case .connection, .interface, .sniffing, .geography: "内核设置"
+            case .testing: "测速与检测"
             case .recovery: "高级"
             }
         }

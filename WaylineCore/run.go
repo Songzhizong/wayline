@@ -38,6 +38,7 @@ import (
 )
 
 const _ = tunnel.WaylineTCPDialTimeout
+const serviceCapacity = 64 + 3 // One selection batch plus overview checks.
 const maxConfig = 16 << 20
 const loopback = "127.0.0.1"
 
@@ -518,7 +519,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		}
 	}()
 	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, managed: managed,
-		delays: make(chan struct{}, 64), services: make(chan struct{}, 6)}
+		delays: make(chan struct{}, 64), services: make(chan struct{}, serviceCapacity)}
 	cfg, p, code := runtimeConfigWithLogs(buf, &rt.events)
 	if code != "" {
 		return code

@@ -464,7 +464,7 @@ struct MihomoController: Sendable {
     // Match the separate request limits in WaylineCore/run.go.
     private static let delayQueue = workers(64)
     private static let dnsProbeQueue = workers(5)
-    private static let serviceQueue = workers(6)
+    private static let serviceQueue = workers(KernelSettings.SpeedTest.concurrencyRange.upperBound + ServiceSelection.overviewConcurrency)
     private static let queue = workers(6)
     private static func workers(_ limit: Int) -> OperationQueue {
         let queue = OperationQueue()

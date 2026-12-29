@@ -1,6 +1,6 @@
 /// Stable field identifiers shared by validation, diagnostics and navigation.
 public enum SettingID: CaseIterable, Sendable {
-    case appearanceDefaults, proxyDefaults, listDefaults, systemDefaults, tunDefaults, kernelDefaults
+    case appearanceDefaults, proxyDefaults, listDefaults, systemDefaults, tunDefaults, kernelDefaults, testingDefaults
     case login, silent, language, dock, confirmQuit
     case startup
     case scheme, transparency, bits, scale

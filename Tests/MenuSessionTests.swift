@@ -648,7 +648,7 @@ private struct MenuSessionTests {
             session.kernelEditor.draft.processMode = .off
             session.kernelEditor.draft.speedTest.timeout = width == 620 ? 8 : 5
             for field in [SettingID.fingerprint, .process, .measure, .engine] {
-                let kernel = NSHostingView(rootView: KernelSettingsView(editor: session.kernelEditor, model: model)
+                let kernel = NSHostingView(rootView: KernelSettingsView(editor: session.kernelEditor, model: model, testingPage: field == .measure)
                     .environment(session.feedback).environment(\.settingLocation, SettingLocation(field: field, level: nil))
                     .waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor)))
                 kernel.sizingOptions = []

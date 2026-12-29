@@ -157,7 +157,7 @@ func selectionRuntime(t *testing.T, defs ...map[string]any) *localRuntime {
 	}
 	before := len(cfg.Proxies)
 	rt := serviceTestRuntime(t, cfg)
-	rt.services = make(chan struct{}, 6)
+	rt.services = make(chan struct{}, serviceCapacity)
 	initial := map[string]C.Proxy{}
 	for n, p := range tunnel.Proxies() {
 		initial[n] = p
@@ -463,7 +463,7 @@ func TestServiceSelectionGeneration(t *testing.T) {
 	}
 	defer closeProviders(cfg)
 	rt := serviceTestRuntime(t, cfg)
-	rt.services = make(chan struct{}, 6)
+	rt.services = make(chan struct{}, serviceCapacity)
 	s := selectionSpec("", "http://127.0.0.1:9/")
 	s.Reference = true
 	if r := rt.compareControl(t.Context(), s); r.Exit != "wl_a" || len(r.Hops) != 1 {
@@ -683,6 +683,9 @@ func TestServiceSelectionAvailable(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	n := cap(rt.services)
+	if n < 64+3 {
+		t.Fatal("insufficient capacity for selection and overview")
+	}
 	ch := make(chan comparisonResult, n)
 	for range n {
 		go func() { ch <- rt.runComparison(ctx, selectionSpec("wl_slow", "http://127.0.0.1:9/"), rows(p.def), nil) }()

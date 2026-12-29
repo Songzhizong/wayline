@@ -73,7 +73,7 @@ struct ServiceSelectionView: View {
             Button(selectionText("继续检测")) { run.requestRun(ids, confirmed: true) }
         } message: { ids in
             Text(String(format: selectionText("将发起 %d 项检测，可能消耗较多流量。若全部超时，请求约需 %d 秒，另计排队、准备和清理时间。"),
-                        ids.count, ((ids.count + 2) / 3) * run.target.timeout))
+                        ids.count, run.estimatedTimeoutSeconds(for: ids.count)))
         }
         .onAppear { run.startQuickSelection() }
         .onChange(of: run.sources) { run.reload() }

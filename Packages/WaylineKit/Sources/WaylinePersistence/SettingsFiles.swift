@@ -261,10 +261,13 @@ public struct SettingsFiles: SettingsRecoveryRepository {
                 speed.fastMilliseconds = wasDefault ? defaults.fastMilliseconds : fast
                 speed.slowMilliseconds = wasDefault ? defaults.slowMilliseconds : slow
             }
-            var legacy = defaults
-            legacy.concurrency = 5
-            if speed.url == "https://www.gstatic.com/generate_204" { legacy.url = speed.url }
-            if test["concurrencyVersion"] == nil && speed == legacy { speed.concurrency = defaults.concurrency }
+            if test["concurrencyVersion"] == nil || speed.concurrencyVersion == 2 {
+                var legacy = defaults
+                legacy.concurrency = test["concurrencyVersion"] == nil ? 5 : 20
+                speed.concurrencyVersion = defaults.concurrencyVersion
+                if speed.url == "https://www.gstatic.com/generate_204" { legacy.url = speed.url }
+                if speed == legacy { speed.concurrency = defaults.concurrency }
+            }
             settings.kernel.speedTest = speed
         }
         // Older configurations may have disabled every port before retention existed.

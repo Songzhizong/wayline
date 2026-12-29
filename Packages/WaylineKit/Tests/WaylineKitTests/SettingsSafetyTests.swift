@@ -105,12 +105,12 @@ private struct ScratchSettings {
     drafts.capture.system.draft.socks = true
     drafts.kernel.draft.speedTest.url = "invalid"
     #expect(drafts.capture.issue != nil)
-    #expect(drafts.changed == [.proxy, .capture, .core])
+    #expect(drafts.changed == [.proxy, .capture, .testing])
     do {
         try drafts.saveAll()
         Issue.record("Expected validation failure")
     } catch {
-        #expect(error.page == .core && error.kernelSection == .testing)
+        #expect(error.page == .testing && error.kernelSection == .testing)
     }
     #expect(drafts.changed.count == 3)
     #expect(try Data(contentsOf: disk.url) == before)

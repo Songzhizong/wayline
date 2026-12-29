@@ -88,6 +88,18 @@ private struct SelectionBasis {
 
 @Observable @MainActor
 final class SelectionSession {
+    private var concurrency: Int {
+        let range = KernelSettings.SpeedTest.concurrencyRange
+        return min(range.upperBound, max(range.lowerBound, model.settings.settings.kernel.speedTest.concurrency))
+    }
+    @ObservationIgnored private var batchConcurrency = 0
+
+    func estimatedTimeoutSeconds(for count: Int) -> Int {
+        let limit = concurrency
+        let rounds = (count + limit - 1) / limit
+        return rounds * target.timeout
+    }
+
     let model: OverviewModel
     let request: SelectionRequest
     let generalTarget: ServiceTarget?
@@ -323,6 +335,7 @@ final class SelectionSession {
         invalidate()
         let wanted = Set(ids)
         let previous = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        batchConcurrency = concurrency
         batch = UUID()
         basis = SelectionBasis(session: model.local?.status?.session, network: model.local?.networkRevision,
                                version: revision, revisions: sourceRevisions,
@@ -364,7 +377,7 @@ final class SelectionSession {
         // No-op applications may briefly suspend verification without
         // replacing the live graph. Keep undispatched items in order.
         if !stopping && !queue.isEmpty && model.local?.applying == true { return }
-        while !stopping && active.count < 3, let id = queue.popFirst() {
+        while !stopping && active.count < batchConcurrency, let id = queue.popFirst() {
             guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].state == .waiting else { continue }
             rows[index].state = .preparing
             active[id] = Task { await execute(index, token: batch) }

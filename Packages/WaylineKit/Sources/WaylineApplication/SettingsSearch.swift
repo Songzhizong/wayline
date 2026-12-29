@@ -3,7 +3,7 @@ import WaylineDomain
 
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case general = "通用", appearance = "外观", proxy = "本地代理", capture = "网络接管"
-    case core = "内核设置", advanced = "高级", about = "关于"
+    case core = "内核设置", testing = "测速与检测", advanced = "高级", about = "关于"
     public var id: Self { self }
     public var draftPage: SettingsDrafts.Page? { SettingsDrafts.Page(rawValue: rawValue) }
 }
@@ -127,18 +127,6 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.force, .core, "流量识别", "强制嗅探", "force-domain"),
         .init(.skip, .core, "流量识别", "跳过嗅探", "skip-domain"),
 
-        .init(.url, .core, "测速", "测速地址", "延迟测试地址 健康检查"),
-        .init(.timeout, .core, "测速", "超时时间", "延迟测试"),
-        .init(.concurrency, .core, "测速", "并发测速数量"),
-        .init(.scope, .core, "测速", "测速范围", "当前方案已选节点 全部节点 收藏节点"),
-        .init(.measure, .core, "测速", "测速"),
-        .init(.automatic, .core, "测速", "定时测速", "自动测速"),
-        .init(.testInterval, .core, "测速", "测速间隔", "自动测速"),
-        .init(.launch, .core, "测速", "启动后测速"),
-        .init(.network, .core, "测速", "网络变化后重新测速"),
-        .init(.fast, .core, "测速", "低延迟上限", "延迟颜色阈值"),
-        .init(.slow, .core, "测速", "高延迟下限", "延迟颜色阈值"),
-
         .init(.geoUpdate, .core, "地理数据库", "自动更新", "geo-auto-update GeoIP DB-IP MetaCubeX 检查更新 数据版本"),
         .init(.geoInterval, .core, "地理数据库", "更新间隔", "geo-update-interval"),
         .init(.geoIP, .core, "地理数据库", "GeoIP 下载地址", "自定义下载地址"),
@@ -149,6 +137,19 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.engine, .core, "管理", "本地代理内核", "内核管理 运行状态 版本 架构 重启 停止"),
         .init(.check, .core, "管理", "检查当前草稿", "参数检查 检查配置"),
         .init(.preview, .core, "管理", "查看已保存设置", "脱敏预览"),
+
+        .init(.testingDefaults, .testing, "测速与检测", "恢复测速与检测默认设置", "恢复默认设置 重置测速"),
+        .init(.url, .testing, "节点测速", "测速地址", "延迟测试地址 健康检查"),
+        .init(.timeout, .testing, "节点测速", "超时时间", "延迟测试"),
+        .init(.concurrency, .testing, "通用设置", "并发测速数量", "服务选线 服务检测 并发数量 concurrency service selection"),
+        .init(.scope, .testing, "节点测速", "测速范围", "当前方案已选节点 全部节点 收藏节点"),
+        .init(.measure, .testing, "节点测速", "测速"),
+        .init(.automatic, .testing, "自动测速", "定时测速", "自动测速"),
+        .init(.testInterval, .testing, "自动测速", "测速间隔", "自动测速"),
+        .init(.launch, .testing, "自动测速", "启动后测速"),
+        .init(.network, .testing, "自动测速", "网络变化后重新测速"),
+        .init(.fast, .testing, "延迟颜色阈值", "低延迟上限", "延迟颜色阈值"),
+        .init(.slow, .testing, "延迟颜色阈值", "高延迟下限", "延迟颜色阈值"),
 
         .init(.service, .advanced, "系统服务", "Wayline 系统服务", "Helper 授权状态 特权服务 网络恢复"),
 

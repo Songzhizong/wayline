@@ -60,19 +60,35 @@ public final class KernelEditor {
     public var changed: Bool { differs(from: store.settings.kernel) }
     public var isDefault: Bool { !differs(from: KernelSettings()) }
 
-    private func differs(from saved: KernelSettings) -> Bool {
+    public var coreChanged: Bool { differs(from: store.settings.kernel, ignoringSpeed: true) }
+    public var coreIsDefault: Bool { !differs(from: KernelSettings(), ignoringSpeed: true) }
+
+    private func differs(from saved: KernelSettings, ignoringSpeed: Bool = false) -> Bool {
         // Compare text-backed fields by their raw input, not the last loaded values.
         var parameters = draft
+        if ignoringSpeed { parameters.speedTest = saved.speedTest }
         parameters.sniffer.forceDomains = saved.sniffer.forceDomains
         parameters.sniffer.skipDomains = saved.sniffer.skipDomains
         return parameters != saved || force != saved.sniffer.forceDomains.joined(separator: "\n")
             || skip != saved.sniffer.skipDomains.joined(separator: "\n")
     }
 
+    public func loadCore(_ value: KernelSettings) {
+        var core = value
+        core.speedTest = draft.speedTest
+        load(core)
+    }
+
     public func load(_ value: KernelSettings) {
         draft = value
         force = value.sniffer.forceDomains.joined(separator: "\n")
         skip = value.sniffer.skipDomains.joined(separator: "\n")
+    }
+
+    func coreDraft() -> KernelSettings {
+        var value = draft
+        value.speedTest = store.settings.kernel.speedTest
+        return value
     }
 
     func validated(forSave: Bool = false) throws -> KernelSettings {

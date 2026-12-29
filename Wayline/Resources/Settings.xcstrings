@@ -650,7 +650,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There are unsaved changes on the %lld page"
+            "value" : "Unsaved changes on %lld pages"
           }
         },
         "zh-Hans" : {
@@ -2276,7 +2276,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After saving, apply to the menu bar, proxy and my proxy. Low delay is green, intermediate interval is orange, and high delay, timeout and failure are red."
+            "value" : "These colors apply to the menu bar, Proxies, and My Proxies. Low latency is green, medium is orange, and high latency, timeouts, and failures are red."
           }
         },
         "zh-Hans" : {
@@ -2327,7 +2327,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save the current page"
+            "value" : "Save Current Page"
           }
         },
         "zh-Hans" : {
@@ -5733,30 +5733,13 @@
         }
       }
     },
-    "延迟测试" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Latency Test"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "延迟测试"
-          }
-        }
-      }
-    },
     "延迟颜色阈值" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delay color threshold"
+            "value" : "Latency Color Thresholds"
           }
         },
         "zh-Hans" : {
@@ -7148,7 +7131,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Give up the change"
+            "value" : "Discard Changes"
           }
         },
         "zh-Hans" : {
@@ -11082,7 +11065,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatic latency tests"
+            "value" : "Automatic Speed Tests"
           }
         },
         "zh-Hans" : {
@@ -12586,19 +12569,19 @@
         }
       }
     },
-    "通用、外观、本地代理、网络接管、内核和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。" : {
+    "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "General, appearance, local proxy, network takeover, kernel and advanced preferences will be restored to the default values. Retain login items, proxy authentication, running selection, collection, configuration source and \"My proxy\" data. Write the setting file immediately after confirmation."
+            "value" : "General, appearance, local proxy, network takeover, kernel, Speed & Checks, and advanced preferences will be restored to the default values. Retain login items, proxy authentication, running selection, collection, configuration source and \"My proxy\" data. Write the setting file immediately after confirmation."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通用、外观、本地代理、网络接管、内核和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。"
+            "value" : "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。"
           }
         }
       }
@@ -13482,6 +13465,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本地代理运行时按所选范围自动测速。策略组健康检查独立运行。"
+          }
+        }
+      }
+    },
+    "通用设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用设置"
+          }
+        }
+      }
+    },
+    "节点测速" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Node Speed Tests"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "节点测速"
+          }
+        }
+      }
+    },
+    "恢复测速与检测默认设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Speed & Checks to Defaults"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复测速与检测默认设置"
+          }
+        }
+      }
+    },
+    "将恢复并发数量、节点测速、自动测速和延迟颜色阈值。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset concurrency, node speed tests, automatic tests, and latency color thresholds."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将恢复并发数量、节点测速、自动测速和延迟颜色阈值。"
+          }
+        }
+      }
+    },
+    "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Node speed tests and service selection each use this limit independently. Changes apply to the next batch after you save."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。"
           }
         }
       }

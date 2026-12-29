@@ -223,16 +223,17 @@ extension SettingsDrafts {
                 invalidFields[.tun] = (error as? TUNSettings.Issue)?.field
             }
         }
-        if let source = kernelSource, source.baseline.kernel == store.settings.kernel {
+        if !scope.uses(.testing), let source = kernelSource, source.baseline.kernel == store.settings.kernel {
             value.kernel = source.settings.kernel
             kernelIssue = source.kernelIssue
             kernelTarget = source.kernelTarget
             invalidFields[.kernel] = source.invalidFields[.kernel]
         } else {
-            if scope.uses(.core) { value.kernel = kernel.draft }
+            if scope.uses(.core) { value.kernel = kernel.coreDraft() }
+            if scope.uses(.testing) { value.kernel.speedTest = kernel.draft.speedTest }
             do {
                 let k = value.kernel
-                value.kernel = try scope.uses(.core) ? kernel.validated() :
+                value.kernel = try scope.uses(.core) ? k.validated(force: kernel.force, skip: kernel.skip) :
                     k.validated(force: k.sniffer.forceDomains.joined(separator: "\n"),
                                 skip: k.sniffer.skipDomains.joined(separator: "\n"))
             } catch {

@@ -4,7 +4,7 @@ import WaylineDomain
 @MainActor
 public final class SettingsDrafts {
     public enum Page: String, CaseIterable, Sendable {
-        case proxy = "本地代理", capture = "网络接管", core = "内核设置"
+        case proxy = "本地代理", capture = "网络接管", core = "内核设置", testing = "测速与检测"
     }
 
     public struct Failure: Error {
@@ -36,7 +36,8 @@ public final class SettingsDrafts {
         switch page {
         case .proxy: proxy.changed
         case .capture: capture.changed
-        case .core: kernel.changed
+        case .core: kernel.coreChanged
+        case .testing: kernel.draft.speedTest != store.settings.kernel.speedTest
         }
     }
 
@@ -64,7 +65,14 @@ public final class SettingsDrafts {
                 switch page {
                 case .proxy: value.proxy = try proxy.candidate(forSave: true)
                 case .capture: value = try capture.validated(over: value)
-                case .core: value.kernel = try kernel.validated(forSave: true)
+                case .core:
+                    value.kernel = try kernel.coreDraft().validated(force: kernel.force, skip: kernel.skip,
+                                                                    preserving: store.settings.kernel)
+                    value.kernel.speedTest = store.settings.kernel.speedTest
+                case .testing:
+                    var candidate = KernelSettings()
+                    candidate.speedTest = kernel.draft.speedTest
+                    value.kernel.speedTest = try candidate.validated(force: "", skip: "", preserving: store.settings.kernel).speedTest
                 }
             } catch {
                 let field: SettingID?
@@ -113,7 +121,8 @@ public final class SettingsDrafts {
             switch page {
             case .proxy: proxy.load(store.settings.proxy)
             case .capture: capture.discard()
-            case .core: kernel.load(store.settings.kernel)
+            case .core: kernel.loadCore(store.settings.kernel)
+            case .testing: kernel.draft.speedTest = store.settings.kernel.speedTest
             }
         }
     }

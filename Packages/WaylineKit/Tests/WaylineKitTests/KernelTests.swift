@@ -153,18 +153,28 @@ import WaylinePersistence
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let files = SettingsFiles(directory: root)
     let url = root.appending(path: "settings.json")
-    for (old, expected) in [(3, 3), (5, 20), (32, 32)] {
+    #expect(try files.loadSettings().kernel.speedTest.concurrency == 32)
+    for (old, expected) in [(3, 3), (5, 32), (20, 20), (32, 32)] {
         try Data(#"{"schemaVersion":1,"kernel":{"speedTest":{"concurrency":\#(old)}}}"#.utf8).write(to: url)
         #expect(try files.loadSettings().kernel.speedTest.concurrency == expected)
     }
     try Data(#"{"schemaVersion":1,"kernel":{"speedTest":{"concurrency":5,"url":"https://www.gstatic.com/generate_204"}}}"#.utf8).write(to: url)
     let legacy = try files.loadSettings().kernel.speedTest
-    #expect(legacy.concurrency == 20)
+    #expect(legacy.concurrency == 32)
     #expect(legacy.effectiveURL == "https://www.gstatic.com/generate_204")
+    for (old, timeout, expected) in [(20, 5, 32), (20, 10, 20), (5, 5, 5), (64, 5, 64)] {
+        try Data(#"{"schemaVersion":1,"kernel":{"speedTest":{"concurrencyVersion":2,"concurrency":\#(old),"timeout":\#(timeout)}}}"#.utf8).write(to: url)
+        let speed = try files.loadSettings().kernel.speedTest
+        #expect(speed.concurrency == expected)
+        #expect(speed.timeout == timeout)
+    }
     var settings = try files.loadSettings()
-    settings.kernel.speedTest.concurrency = 5
-    try files.saveSettings(settings, login: nil)
-    #expect(try files.loadSettings().kernel.speedTest.concurrency == 5)
+    settings.kernel.speedTest.timeout = 5
+    for value in [5, 20] {
+        settings.kernel.speedTest.concurrency = value
+        try files.saveSettings(settings, login: nil)
+        #expect(try files.loadSettings().kernel.speedTest.concurrency == value)
+    }
 }
 
 @Test func latencyThresholdBoundaries() {

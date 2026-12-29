@@ -11,7 +11,7 @@ import WaylineDomain
 
 @MainActor private func compare(_ display: SettingsPresentation, _ drafts: SettingsDrafts) {
     #expect(display.changed == drafts.changed)
-    for scope in [DiagnosticInput.Scope.saved, .page(.proxy), .page(.capture), .page(.core), .combined] {
+    for scope in [DiagnosticInput.Scope.saved, .page(.proxy), .page(.capture), .page(.core), .page(.testing), .combined] {
         let fresh = drafts.diagnosticInput(scope)
         let snapshot = display.snapshot(scope)
         #expect(snapshot.input == fresh)

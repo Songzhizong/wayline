@@ -5,7 +5,7 @@ private extension MenuSessionTests {
         var environment = AppEnvironment.preview
         environment.previewLibrary = {
             var library = PersonalLibrary()
-            for i in 1...22 {
+            for i in 1...48 {
                 library.servers.append(.init(yaml: "{name: 示例节点 \(i), type: socks5, server: 192.0.2.12, port: \(9000+i)}"))
             }
             let services = try PersonalFiles.bundledServices()
@@ -28,7 +28,7 @@ private extension MenuSessionTests {
               let member = model.personal.value.editableRules.rule(id: group.members[0].id) else {
             throw Failure("selection sample group")
         }
-        guard run.service == "claude", !run.running, run.items.isEmpty, choices.count == 22 else {
+        guard run.service == "claude", !run.running, run.items.isEmpty, choices.count == 48 else {
             throw Failure("selection initial scope")
         }
         let quick = SelectionSession(model, .init(draft: group, quick: true))
@@ -56,28 +56,39 @@ private extension MenuSessionTests {
         fallback.stop(close: true)
         try await waitFor("quick selection early stop") { !fallback.running }
         guard early.isCurrent() else { throw Failure("quick selection invalid after closing") }
+        model.settings.update { $0.kernel.speedTest.concurrency = 7 }
+        let custom = SelectionSession(model, .init(target: target))
+        custom.add(choices)
+        custom.requestRun(custom.items.map(\.id), confirmed: true)
+        guard custom.rows.count(where: { $0.state == .preparing }) == 7,
+              custom.estimatedTimeoutSeconds(for: 48) == 7 * target.timeout else { throw Failure("custom concurrency") }
+        custom.stop(close: true)
+        try await waitFor("custom selection stop") { !custom.running }
+        model.settings.update { $0.kernel.speedTest.concurrency = 32 }
         run.add(choices)
         run.add(choices)
         run.requestRun(run.items.map(\.id))
-        guard run.confirmation?.count == 22, !run.running, run.rows.isEmpty else { throw Failure("selection cost") }
+        guard run.confirmation?.count == 48,
+              run.estimatedTimeoutSeconds(for: 48) == 2 * target.timeout,
+              run.estimatedTimeoutSeconds(for: 32) == target.timeout,
+              !run.running, run.rows.isEmpty else { throw Failure("selection cost") }
         run.confirmation = nil
-        run.selected = Array(choices.prefix(6))
         run.current = true
-        run.requestRun(run.items.map(\.id))
-        guard run.rows.filter({ $0.state == .preparing }).count == 3,
-              run.rows.filter(\.pending).count == 4 else { throw Failure("selection concurrency") }
+        run.requestRun(run.items.map(\.id), confirmed: true)
+        guard run.rows.filter({ $0.state == .preparing }).count == 32,
+              run.rows.filter(\.pending).count == 17 else { throw Failure("selection concurrency") }
         try await waitFor("selection first response") { run.rows.first?.matches == true }
         run.stop()
         try await waitFor("selection stop") { !run.running }
         guard run.rows.first?.matches == true, run.rows.last?.state == .waiting,
               run.rows.contains(where: { $0.state == .cancelled }) else { throw Failure("selection cancellation") }
         let first = run.rows[0].batch
-        run.requestRun(run.rows.filter(\.pending).map(\.id))
+        run.requestRun(run.rows.filter(\.pending).map(\.id), confirmed: true)
         try await waitFor("selection resume") { !run.running }
         guard run.rows.first?.batch == first, run.mixed, run.fastest == nil else { throw Failure("selection mixed times") }
-        run.requestRun(run.items.map(\.id))
+        run.requestRun(run.items.map(\.id), confirmed: true)
         try await waitFor("selection all") { !run.running }
-        guard !run.mixed, run.fastest?.result?.milliseconds == 320, run.fixed.count == 6,
+        guard !run.mixed, run.fastest?.result?.milliseconds == 320, run.fixed.count == 48,
               run.rows.last?.result?.milliseconds == 1280, model.nodes.delays == delays,
               model.personal.value.ruleSet.revision == before else { throw Failure("selection ranking or isolation") }
 
@@ -139,8 +150,8 @@ private extension MenuSessionTests {
         var changed = target
         changed.method = "HEAD"
         run.setTarget(changed, service: nil)
-        guard run.rows.isEmpty, run.selected.count == 6, !run.showingResults else { throw Failure("selection changed request") }
-        run.requestRun(run.items.map(\.id))
+        guard run.rows.isEmpty, run.selected.count == 48, !run.showingResults else { throw Failure("selection changed request") }
+        run.requestRun(run.items.map(\.id), confirmed: true)
         run.stop(close: true)
         try await waitFor("selection close") { !run.running }
         guard !run.valid(choices[1]), !run.rows.contains(where: { $0.result != nil }) else {

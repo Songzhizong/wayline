@@ -152,7 +152,7 @@ import WaylineDomain
     let search = SettingsSearch(drafts: searchDrafts())
     let hits = Set(search.results("恢复默认").map(\.id))
     #expect(hits.isSuperset(of: [.appearanceDefaults, .proxyDefaults, .listDefaults,
-                                 .systemDefaults, .tunDefaults, .kernelDefaults]))
+                                 .systemDefaults, .tunDefaults, .kernelDefaults, .testingDefaults]))
     #expect(search.results("重置列表").first?.id == .listDefaults)
     #expect(search.results("恢复全部默认设置").first?.id == .kernelDefaults)
     #expect(search.results("恢复布局").isEmpty)
@@ -162,4 +162,33 @@ import WaylineDomain
     let search = SettingsSearch(drafts: searchDrafts())
     #expect(Set(search.results("examplecore", coreName: "ExampleCore").map(\.id)) == [.engine, .environment])
     #expect(search.results("examplecore", coreName: "Mock").isEmpty)
+}
+
+@Test @MainActor func separateTestingDraft() throws {
+    let drafts = searchDrafts()
+    let editor = drafts.kernel
+    let initial = editor.store.settings.kernel
+    let display = SettingsPresentation(drafts: drafts)
+    #expect(display.results("服务选线").first?.item.category == .testing)
+    #expect(SettingItem[.concurrency].category == .testing)
+    editor.draft.speedTest.concurrency = 7
+    editor.draft.geo.geoIP = "invalid"
+    #expect(display.changed == [.core, .testing])
+    try drafts.save(.testing)
+    #expect(editor.store.settings.kernel.speedTest.concurrency == 7)
+    #expect(editor.store.settings.kernel.geo == initial.geo)
+    #expect(editor.draft.geo.geoIP == "invalid" && display.changed == [.core])
+    editor.draft.speedTest.concurrency = 0
+    editor.loadCore(KernelSettings())
+    #expect(editor.draft.speedTest.concurrency == 0)
+    #expect(display.failure(for: .testing)?.field == .concurrency)
+    #expect(display.problems(.testing).contains { $0.field(for: .testing) == .concurrency })
+    editor.draft.tcpConcurrent.toggle()
+    try drafts.save(.core)
+    #expect(editor.store.settings.kernel.speedTest.concurrency == 7)
+    #expect(editor.draft.speedTest.concurrency == 0 && display.changed == [.testing])
+    editor.draft.speedTest.concurrency = 64
+    editor.draft.tcpConcurrent.toggle()
+    try drafts.saveAll()
+    #expect(display.changed.isEmpty && editor.store.settings.kernel.speedTest.concurrency == 64)
 }

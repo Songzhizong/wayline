@@ -3,7 +3,7 @@ import WaylineDomain
 import WaylineApplication
 
 enum KernelSection: String, CaseIterable {
-    case connection = "连接", sniffing = "流量识别", testing = "测速", geography = "地理数据库", management = "管理"
+    case connection = "连接", sniffing = "流量识别", geography = "地理数据库", management = "管理"
 }
 
 struct KernelSettingsView: View {
@@ -12,6 +12,7 @@ struct KernelSettingsView: View {
     @Environment(SettingsFeedback.self) private var feedback
     @Bindable var editor: KernelEditor
     let model: OverviewModel
+    var testingPage = false
     @FocusState private var focusedStep: SettingID?
     @ViewState private var section = KernelSection.connection
     @ViewState private var preview = false
@@ -21,18 +22,60 @@ struct KernelSettingsView: View {
     @ViewState private var result = ""
 
     var body: some View {
+        if testingPage { testingSettings } else { coreSettings }
+    }
+
+    private var testingSettings: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("测速与检测").font(theme.fonts.contentTitle)
+                Spacer()
+                SettingsDefaultsButton(
+                    field: .testingDefaults, isDefault: editor.draft.speedTest == KernelSettings().speedTest,
+                    detail: String(localized: "将恢复并发数量、节点测速、自动测速和延迟颜色阈值。", table: "Settings"),
+                    overwrite: feedback.presentation.changed.contains(.testing) ?
+                        String(localized: "本页尚未保存的修改将被覆盖。", table: "Settings") : nil
+                ) {
+                    focusedStep = nil
+                    editor.draft.speedTest = KernelSettings().speedTest
+                }
+            }.padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.large)
+            WaylineScrollView {
+                VStack(alignment: .leading, spacing: theme.metrics.cardGap) {
+                    testing
+                }.padding(theme.metrics.large)
+            }
+            if feedback.presentation.changed.contains(.testing) || feedback.presentation.changed.count > 1 {
+                DraftActions(page: .testing, discard: {
+                    focusedStep = nil
+                    editor.draft.speedTest = editor.store.settings.kernel.speedTest
+                }) {
+                    focusedStep = nil
+                    feedback.saveCurrent(.testing)
+                }
+            }
+        }
+        .font(theme.fonts.body)
+        .onChange(of: editor.draft.speedTest.automatic) { _, enabled in
+            if !enabled && focusedStep == .testInterval { focusedStep = nil }
+        }
+        .onChange(of: editor.draft.speedTest) { result = "" }
+        .onChange(of: editor.store.settings.kernel.speedTest) { focusedStep = nil }
+    }
+
+    private var coreSettings: some View {
         VStack(spacing: 0) {
             VStack(spacing: theme.metrics.medium) {
                 HStack {
                     Text("内核设置").font(theme.fonts.contentTitle)
                     Spacer()
                     SettingsDefaultsButton(
-                        field: .kernelDefaults, isDefault: editor.isDefault,
+                        field: .kernelDefaults, isDefault: editor.coreIsDefault,
                         detail: String(localized: "将恢复全部内核分类的参数，包括自定义地址和列表。保存后应用到本地代理。", table: "Settings"),
-                        overwrite: editor.changed ? String(localized: "所有内核分类中尚未保存的修改将被覆盖。", table: "Settings") : nil
+                        overwrite: editor.coreChanged ? String(localized: "所有内核分类中尚未保存的修改将被覆盖。", table: "Settings") : nil
                     ) {
                         focusedStep = nil
-                        editor.load(KernelSettings())
+                        editor.loadCore(KernelSettings())
                     }
                 }
                 WaylineSegments(title: String(localized: "内核分类", table: "Settings"), values: KernelSection.allCases, selection: $section) { $0.localizedTitle }
@@ -42,7 +85,6 @@ struct KernelSettingsView: View {
                     switch section {
                     case .connection: connection
                     case .sniffing: identification
-                    case .testing: testing
                     case .geography: geography
                     case .management: management
                     }
@@ -55,10 +97,6 @@ struct KernelSettingsView: View {
         .onChange(of: editor.draft.keepAlive) { _, enabled in
             if !enabled && (focusedStep == .idle || focusedStep == .interval) { focusedStep = nil }
         }
-        .onChange(of: editor.draft.speedTest.automatic) { _, enabled in
-            if !enabled && focusedStep == .testInterval { focusedStep = nil }
-        }
-        .onChange(of: editor.draft.speedTest) { result = "" }
         .onChange(of: editor.store.settings.kernel) { focusedStep = nil }
         .onChange(of: location, initial: true) { _, destination in
             guard let destination, let match = KernelSection(rawValue: destination.item.group) else { return }
@@ -83,7 +121,7 @@ struct KernelSettingsView: View {
     private var actions: some View {
         DraftActions(page: .core, discard: {
             focusedStep = nil
-            editor.load(editor.store.settings.kernel)
+            editor.loadCore(editor.store.settings.kernel)
         }) {
             focusedStep = nil
             feedback.saveCurrent(.core)
@@ -246,20 +284,23 @@ struct KernelSettingsView: View {
 
     private var testing: some View {
         Group {
-            WaylineSettingsSection(String(localized: "延迟测试", table: "Settings"), icon: SettingsIcon.latency) {
+            WaylineSettingsSection(String(localized: "通用设置", table: "Settings"), icon: SettingsIcon.advanced) {
+                step(.concurrency, String(localized: "并发测速数量"), $editor.draft.speedTest.concurrency, KernelSettings.SpeedTest.concurrencyRange, String(localized: "个", table: "Settings")).setting(.concurrency)
+                note(String(localized: "节点测速和服务选线各自最多同时检测此数量的节点。保存后从下一批检测开始生效。", table: "Settings"))
+            }
+            WaylineSettingsSection(String(localized: "节点测速", table: "Settings"), icon: SettingsIcon.latency) {
                 WaylineFormField(title: String(localized: "测速地址"), help: String(localized: "留空使用默认地址。自定义 HTTP(S) 地址不能包含凭据或片段。", table: "Settings")) {
                     WaylineTextField(title: String(localized: "测速地址"), text: $editor.draft.speedTest.url,
                                      prompt: KernelSettings.SpeedTest.defaultURL,
-                                     issue: feedback.presentation.failure(for: .core).flatMap { $0.field == .url ? $0.message : nil })
+                                     issue: feedback.presentation.failure(for: .testing).flatMap { $0.field == .url ? $0.message : nil })
                 }.padding(.top, theme.metrics.medium).setting(.url)
                 step(.timeout, String(localized: "超时时间"), $editor.draft.speedTest.timeout, 1...60, String(localized: "秒")).setting(.timeout)
-                step(.concurrency, String(localized: "并发测速数量"), $editor.draft.speedTest.concurrency, KernelSettings.SpeedTest.concurrencyRange, String(localized: "个", table: "Settings")).setting(.concurrency)
                 picker(String(localized: "测速范围", table: "Settings"), $editor.draft.speedTest.scope,
                        [(.profile, String(localized: "当前配置已选节点", table: "Settings")), (.all, String(localized: "全部节点")), (.favorites, String(localized: "收藏节点"))]).setting(.scope)
                 HStack {
                     Button("测速") { Task { await measure() } }
                         .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(measuring)
-                    .disabled(feedback.presentation.rows(for: .core).contains { $0.id == .kernel && $0.level == .error })
+                    .disabled(feedback.presentation.rows(for: .testing).contains { $0.targets.contains(.testing) && $0.level == .error })
                     note(result.isEmpty ? String(localized: "可直接试测当前地址和超时，无需保存。个人代理和代理链优先使用各自的测速设置。", table: "Settings") : result)
                 }.setting(.measure).padding(.top, theme.metrics.small)
             }
@@ -451,7 +492,15 @@ struct KernelSettingsView: View {
                 }
             }.setting(.engine)
             WaylineSettingsSection(String(localized: "参数检查", table: "Settings"), icon: SettingsIcon.validation, spacing: theme.metrics.medium) {
-                Button(String(localized: "检查当前草稿", table: "Settings")) { checkMessage = editor.issue ?? processConflict; check = true }.setting(.check)
+                Button(String(localized: "检查当前草稿", table: "Settings")) {
+                    var core = editor.draft
+                    core.speedTest = KernelSettings().speedTest
+                    do {
+                        _ = try core.validated(force: editor.force, skip: editor.skip)
+                        checkMessage = processConflict
+                    } catch { checkMessage = error.localizedDescription }
+                    check = true
+                }.setting(.check)
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
                 Button(String(localized: "查看已保存设置（脱敏）", table: "Settings")) { preview = true }.setting(.preview)
                     .buttonStyle(.waylineSecondary).controlSize(.regular)

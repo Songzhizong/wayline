@@ -13,7 +13,7 @@ private enum MaintenanceAction: String, Identifiable {
     var id: Self { self }
     var detail: String {
         switch self {
-        case .reset: String(localized: "通用、外观、本地代理、网络接管、内核和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。", table: "Settings")
+        case .reset: String(localized: "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。", table: "Settings")
         case .logs: String(localized: "删除磁盘上的应用和内核日志，保留本次会话记录和订阅更新历史。", table: "Settings")
         case .delays: String(localized: "移除当前会话的节点测速结果，保留节点和收藏。", table: "Settings")
         case .traffic: String(localized: "清空当前概览中的历史流量曲线，不中断代理。", table: "Settings")

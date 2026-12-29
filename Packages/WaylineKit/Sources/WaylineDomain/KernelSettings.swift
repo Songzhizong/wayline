@@ -77,8 +77,8 @@ public struct KernelSettings: Codable, Equatable, Sendable {
 
         public var timeout = 5
         public static let concurrencyRange = 1...64
-        public var concurrency = 20
-        private var concurrencyVersion: Int? = 2
+        public var concurrency = 32
+        package var concurrencyVersion: Int? = 3
         public var automatic = false
         public var intervalMinutes = 30
         public var onLaunch = false
