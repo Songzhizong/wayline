@@ -73,6 +73,12 @@ private struct MenuSessionTests {
     }
 
     static func main() {
+        // NSApplication.run must own the outer event loop. Starting it inside a
+        // main-actor task blocks dispatch of the task that verifies Dock reopen.
+        if CommandLine.arguments.contains("--dock-reopen") {
+            dockReopen()
+            return
+        }
         // AppKit can stop the main run loop when a control animation ends.
         // Only the completed test task may signal success.
         Task { @MainActor in
@@ -107,10 +113,6 @@ private struct MenuSessionTests {
                 try await networkRecovery()
                 try await dnsProtectionChecks(session, local: local)
                 print("PASS TUN startup errors after rollback")
-                return
-            }
-            if CommandLine.arguments.contains("--dock-reopen") {
-                dockReopen()
                 return
             }
             if CommandLine.arguments.contains("--configuration-burst"),

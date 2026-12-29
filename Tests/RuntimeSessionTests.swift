@@ -9,7 +9,7 @@ import WaylineRuntime
 @testable import WaylinePersistence
 
 @main enum SessionTests {
-    static func reserve() throws -> (Int32, Int) {
+    static func reserve(backlog: Int32 = 16) throws -> (Int32, Int) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         var a = sockaddr_in()
         a.sin_family = sa_family_t(AF_INET)
@@ -17,7 +17,7 @@ import WaylineRuntime
         var size = socklen_t(MemoryLayout.size(ofValue: a))
         let bound = withUnsafeMutablePointer(to: &a) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0 && listen(fd, 16) == 0
+                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0 && listen(fd, backlog) == 0
             }
         }
         guard bound else { throw RuntimeFailure.unavailable }
@@ -81,7 +81,8 @@ import WaylineRuntime
     // Two independent catalogs deliberately use the same display name.
     static func comparePaths(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
                              _ loaded: SourceDocument, _ listener: Int32) async throws {
-        let (other, port) = try reserve()
+        let capacity = KernelSettings.SpeedTest.concurrencyRange.upperBound + ServiceSelection.overviewConcurrency
+        let (other, port) = try reserve(backlog: Int32(capacity))
         defer { close(other) }
         let second = try SourceOverrides().merge(SourceYAML.document("""
         proxies: [{name: Sample, type: http, server: 127.0.0.1, port: \(port)}]
@@ -170,8 +171,8 @@ import WaylineRuntime
         print("PASS concurrent loaded, unloaded, two-hop and ordinary requests with separate identities")
 
         // Occupy all shared service workers. A queued cancellation must finish
-        // without waiting for, or sending anything after, the six CONNECTs.
-        let pending = (0..<6).map { _ in Task { try await compare(.fixed(ids[1])) } }
+        // without waiting for, or sending anything after, the active CONNECTs.
+        let pending = (0..<capacity).map { _ in Task { try await compare(.fixed(ids[1])) } }
         defer { for task in pending { task.cancel() } }
         var peers = [Int32]()
         defer { for peer in peers { close(peer) } }
@@ -204,7 +205,7 @@ import WaylineRuntime
         var extra = pollfd(fd: other, events: Int16(POLLIN), revents: 0)
         guard elapsed < .seconds(2), poll(&extra, 1, 100) == 0, DNSChannel.snapshot() == snapshot,
               await session.status?.revision == status.revision else { throw RuntimeFailure.mismatch }
-        print("PASS queued cancellation, six disconnected CONNECTs and immediate six-slot reuse in \(elapsed)")
+        print("PASS queued cancellation, \(capacity) disconnected CONNECTs and immediate slot reuse in \(elapsed)")
     }
 
     static func testServerProbe(_ probe: NodeMeasurement) async throws {
