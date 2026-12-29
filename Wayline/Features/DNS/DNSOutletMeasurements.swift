@@ -13,9 +13,30 @@ extension DNSModel {
         return nil
     }
 
+    func loadedGroup(_ id: String) -> DNSOutlet? {
+        guard let name = outlets[id] else { return nil }
+        return DNSOutlet.loaded(id: id, name: name, catalogs: overview?.configurations ?? [], regions: [:], chains: [])
+    }
+
     var outletCandidates: [DNSOutlet] {
+        let builtIns = [
+            DNSOutlet(id: "direct", name: String(localized: "直连"), sourceID: "", source: "", region: .unknown, kind: .builtIn),
+            DNSOutlet(id: "main", name: String(localized: "跟随主要出口"), sourceID: "", source: "", region: .unknown, kind: .builtIn)
+        ]
+        return builtIns + proxyOutlets
+    }
+
+    private var proxyOutlets: [DNSOutlet] {
         if preview {
-            return ["HK","HK","JP","JP","SG","US"].enumerated().map { index, code in
+            let personal = String(localized: "我的代理")
+            return [
+                DNSOutlet(id: "group:personal:sample", name: String(localized: "示例策略组 A", table: "DNS"),
+                          sourceID: "personal", source: personal, region: .unknown, kind: .group),
+                DNSOutlet(id: "group:A:sample", name: String(localized: "示例策略组 B", table: "DNS"),
+                          sourceID: "A", source: String(localized: "示例订阅 \("A")", table: "DNS"), region: .unknown, kind: .group),
+                DNSOutlet(id: "personal:chain", name: String(localized: "示例代理链", table: "DNS"),
+                          sourceID: "personal", source: personal, region: .unknown, kind: .chain)
+            ] + ["HK","HK","JP","JP","SG","US"].enumerated().map { index, code in
                 let key = index.isMultiple(of: 2) ? "A" : "B"
                 let number = String(format: "%02d", index + 1)
                 return DNSOutlet(id: "sample-\(index)", name: String(localized: "示例节点 \(number)", table: "DNS"),
@@ -127,13 +148,7 @@ final class DNSOutletMeasurements {
         rows = model.outletCandidates
         if !initialized && !rows.isEmpty {
             initialized = true
-            if let saved = model.outletFilters[server.id] {
-                filter = saved
-            } else if let current = rows.first(where: { $0.id == server.route }) {
-                filter.sources = [current.sourceID]
-            } else if server.route == "main", let source = model.overview?.current?.key {
-                filter.sources = [source]
-            }
+            if let saved = model.outletFilters[server.id] { filter = saved }
         }
         filter.reconcile(rows)
         selected.formIntersection(rows.map(\.id))
@@ -147,7 +162,7 @@ final class DNSOutletMeasurements {
 
     func start(_ ids: Set<String>, model: DNSModel, server: DNSServer, config: DNSSettings) {
         guard !running, !ids.isEmpty else { return }
-        if !ids.isSubset(of: ["direct", "main"]) { order.beginMeasurement() }
+        order.beginMeasurement()
         error = nil
         for id in ids { samples.removeValue(forKey: id) }
         total = ids.count

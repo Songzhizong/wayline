@@ -3,14 +3,22 @@ import WaylineDomain
 
 /// A route ID identifies the source and resource, even for identical display names.
 public struct DNSOutlet: Identifiable, Sendable, Equatable {
+    public enum Kind: Sendable { case builtIn, group, node, chain }
+    public let kind: Kind
     public let id, name, sourceID, source: String
     public let region: ServerRegion
-    public init(id: String, name: String, sourceID: String, source: String, region: ServerRegion) {
+    public init(id: String, name: String, sourceID: String, source: String, region: ServerRegion, kind: Kind = .node) {
+        self.kind = kind
         self.id = id
         self.name = name
         self.sourceID = sourceID
         self.source = source
         self.region = region
+    }
+
+    public var sourceTitle: String {
+        if kind == .group && sourceID == "personal" { return String(localized: "个人策略组") }
+        return source
     }
 
     public var regionID: String {
@@ -28,6 +36,18 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
         })
     }
 
+    public static func loaded(id: String, name: String, catalogs: [ConfigurationCatalog],
+                              regions: [String:ServerRegion], chains: Set<String>) -> Self {
+        let group = id.hasPrefix("group:")
+        let resource = group ? String(id.dropFirst("group:".count)) : id
+        let source = catalogs.first { resource.hasPrefix($0.key + ":") }
+        let personal = !group || resource.hasPrefix("personal:")
+        let label = source?.label ?? (personal ? String(localized: "我的代理") : String(localized: "策略组"))
+        return Self(id: id, name: name, sourceID: source?.key ?? (personal ? "personal" : "groups"),
+                    source: label, region: group ? .unknown : regions[id] ?? .identify(name: name),
+                    kind: group ? .group : chains.contains(id) ? .chain : .node)
+    }
+
     public static func candidates(in catalogs: [ConfigurationCatalog], loaded: [String:String],
                                   regions: [String:ServerRegion], chains: Set<String>) -> [Self] {
         var rows = [Self]()
@@ -39,28 +59,11 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
             }
         }
         for (id, name) in loaded where seen.insert(id).inserted {
-            let group = id.hasPrefix("group:")
-            let source = catalogs.first { id.hasPrefix($0.key + ":") }
-            let label: String
-            let key: String
-            if let source {
-                label = source.label
-                key = source.key
-            } else if group {
-                label = String(localized: "策略组")
-                key = "groups"
-            } else if chains.contains(id) {
-                label = String(localized: "代理链")
-                key = "chains"
-            } else {
-                label = String(localized: "我的代理")
-                key = "personal"
-            }
-            rows.append(Self(id: id, name: name, sourceID: key, source: label,
-                             region: group ? .unknown : regions[id] ?? .identify(name: name)))
+            rows.append(Self.loaded(id: id, name: name, catalogs: catalogs, regions: regions, chains: chains))
         }
         return rows.sorted { a, b in
             if a.sourceID != b.sourceID {
+                if a.sourceID == "personal" || b.sourceID == "personal" { return a.sourceID == "personal" }
                 return a.source == b.source ? a.sourceID < b.sourceID : a.source.localizedStandardCompare(b.source) == .orderedAscending
             }
             return a.name == b.name ? a.id < b.id : a.name.localizedStandardCompare(b.name) == .orderedAscending
@@ -69,6 +72,7 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
 }
 
 public struct DNSOutletFilter: Sendable, Equatable {
+    public var kind: DNSOutlet.Kind?
     public var sources = Set<String>()
     public var regions = Set<String>()
     public var favoritesOnly = false
@@ -78,16 +82,18 @@ public struct DNSOutletFilter: Sendable, Equatable {
     public func matches(_ rows: [DNSOutlet], favorites: Set<String>) -> [DNSOutlet] {
         let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return rows.filter {
+            (kind == nil || kind == $0.kind) &&
             (sources.isEmpty || sources.contains($0.sourceID)) &&
-            (regions.isEmpty || regions.contains($0.regionID)) &&
+            (regions.isEmpty || ($0.kind != .builtIn && regions.contains($0.regionID))) &&
             (!favoritesOnly || favorites.contains($0.id)) &&
-            (text.isEmpty || $0.name.localizedCaseInsensitiveContains(text) || $0.source.localizedCaseInsensitiveContains(text))
+            (text.isEmpty || $0.name.localizedCaseInsensitiveContains(text) || $0.source.localizedCaseInsensitiveContains(text) ||
+             $0.sourceTitle.localizedCaseInsensitiveContains(text))
         }
     }
 
     public mutating func reconcile(_ rows: [DNSOutlet]) {
         sources.formIntersection(rows.map(\.sourceID))
-        regions.formIntersection(rows.map(\.regionID))
+        regions.formIntersection(rows.filter { $0.kind != .builtIn }.map(\.regionID))
     }
 }
 

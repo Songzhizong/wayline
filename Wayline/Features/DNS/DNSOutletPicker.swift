@@ -12,10 +12,14 @@ struct DNSOutletPicker: View {
 
     private var current: String {
         switch server.route {
-        case "direct": String(localized: "直连")
-        case "main": String(localized: "跟随主要出口")
-        default: model.sourceNodeName(server.route) ?? model.outlets[server.route] ??
-            (model.preview ? tests.rows.first { $0.id == server.route }?.name : nil) ?? String(localized: "出口不可用")
+        case "direct": return String(localized: "直连")
+        case "main": return String(localized: "跟随主要出口")
+        default:
+            if model.preview, let row = tests.rows.first(where: { $0.id == server.route }) { return row.summary }
+            if server.route.hasPrefix("group:"), let row = model.loadedGroup(server.route) {
+                return row.summary
+            }
+            return model.sourceNodeName(server.route) ?? model.outlets[server.route] ?? String(localized: "出口不可用")
         }
     }
 
@@ -47,12 +51,26 @@ struct DNSOutletPicker: View {
     }
 }
 
+private extension DNSOutlet {
+    var summary: String { source.isEmpty ? name : sourceTitle + "  /  " + name }
+
+    var symbol: String {
+        switch kind {
+        case .builtIn: id == "direct" ? "globe" : "arrow.left.arrow.right"
+        case .node: "paperplane"
+        case .chain: "link"
+        case .group: "square.3.layers.3d"
+        }
+    }
+}
+
 struct DNSOutletPanel: View {
     @Environment(\.wayline) private var theme
     @FocusState private var searchFocused: Bool
     @ViewState private var position = ScrollPosition()
     @ViewState private var pressedRows: [DNSOutlet]?
-    private let sourceWidth: CGFloat = 166
+    @ViewState private var selecting = false
+    private let sourceWidth: CGFloat = 156
     let model: DNSModel
     let draft: DNSSettings
     @Binding var server: DNSServer
@@ -74,6 +92,7 @@ struct DNSOutletPanel: View {
         .onDisappear {
             model.outletFilters[server.id] = tests.filter
             tests.stop()
+            tests.selected.removeAll()
         }
         .task {
             while !Task.isCancelled {
@@ -83,7 +102,7 @@ struct DNSOutletPanel: View {
         }
     }
 
-    private var header: some View {
+    private func header(_ rows: [DNSOutlet]) -> some View {
         HStack(spacing: theme.metrics.large) {
             Button(String(localized: "返回", table: "DNS"), systemImage: "chevron.left", action: close)
                 .buttonStyle(.waylineSecondary).keyboardShortcut(.cancelAction).fixedSize()
@@ -102,42 +121,87 @@ struct DNSOutletPanel: View {
                 .lineLimit(1).help(target)
             }
             Spacer(minLength: 0)
+            if tests.running {
+                ProgressView().controlSize(.small)
+                Text("\(tests.total - tests.pending.count) / \(tests.total)").monospacedDigit()
+                Button("停止") { tests.stop() }.buttonStyle(.waylineSecondary)
+            } else if !directOnly {
+                actions(rows)
+            }
         }
     }
 
+    @ViewBuilder private func actions(_ rows: [DNSOutlet]) -> some View {
+        if selecting {
+            Button("取消") { selecting = false; tests.selected.removeAll() }.buttonStyle(.waylineSecondary)
+            Button(String(localized: "测速 (\(tests.selected.count))", table: "DNS"), systemImage: "speedometer") {
+                position.scrollTo(edge: .top)
+                run(tests.selected)
+                selecting = false
+                tests.selected.removeAll()
+            }.buttonStyle(.waylinePrimary).disabled(tests.selected.isEmpty)
+        } else {
+            let untested = rows.filter { tests.samples[$0.id] == nil }
+            let failed = rows.filter { tests.samples[$0.id].map { $0.ms == nil } == true }
+            HStack(spacing: 2) {
+                Button(String(localized: "测速当前列表", table: "DNS"), systemImage: "speedometer") {
+                    measure(rows)
+                }.buttonStyle(.waylinePrimary)
+                Menu {
+                    Button(String(localized: "选择部分出口测速", table: "DNS")) { selecting = true }
+                    Button(String(localized: "仅测未测速项", table: "DNS")) { measure(untested) }
+                        .disabled(untested.isEmpty)
+                    Button(String(localized: "重测失败项", table: "DNS")) { measure(failed) }
+                        .disabled(failed.isEmpty)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylinePrimary)
+                .accessibilityLabel("更多操作")
+            }.fixedSize().disabled(rows.isEmpty)
+        }
+    }
+
+    private func measure(_ rows: [DNSOutlet]) {
+        position.scrollTo(edge: .top)
+        run(Set(rows.map(\.id)))
+    }
+
     private func page(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : theme.metrics.medium) {
-            header
+        let rows = pressedRows ?? tests.visible(favorites: model.favoriteOutlets)
+        return VStack(alignment: .leading, spacing: compact ? 6 : theme.metrics.medium) {
+            header(rows)
             if model.preview {
                 Text("模拟模式未接管网络，无法执行真实查询。", tableName: "DNS")
                     .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
             }
-            if !directOnly { filters }
-            VStack(spacing: 0) {
-                pinned("direct", String(localized: "直连"), "globe")
-                if !directOnly {
-                    theme.listDivider.padding(.leading, 36)
-                    pinned("main", String(localized: "跟随主要出口"), "arrow.left.arrow.right")
-                }
-            }
-            .background(theme.colors.field, in: RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.colors.line) }
             if directOnly {
+                if let direct = tests.rows.first(where: { $0.id == "direct" }) {
+                    node(direct, in: [direct])
+                }
                 Text(server.id == draft.node
                      ? String(localized: "代理节点域名须使用直连 DNS，避免循环依赖。", table: "DNS")
                      : String(localized: "UDP 与 DoQ 目前仅支持直连。", table: "DNS"))
                     .foregroundStyle(theme.colors.muted)
                 Spacer(minLength: 0)
             } else {
-                table(pressedRows ?? tests.visible(favorites: model.favoriteOutlets))
+                currentRoute
+                WaylineSearchField(title: String(localized: "搜索出口名称或来源", table: "DNS"),
+                                   query: $tests.filter.search, focus: $searchFocused, autofocus: true)
+                    .background { Button("查找") { searchFocused = true }.keyboardShortcut("f").hidden() }
+                HStack(spacing: 0) {
+                    sidebar
+                    Divider()
+                    VStack(spacing: 0) {
+                        filters(rows.count)
+                        table(rows)
+                    }
+                }.waylineListContainer()
+                .onChange(of: tests.filter) { position.scrollTo(edge: .top) }
             }
-            if let error = tests.error {
+            if let error = tests.error, !model.preview {
                 Text(error).foregroundStyle(theme.colors.error).font(theme.fonts.compactBody)
                     .fixedSize(horizontal: false, vertical: true).lineLimit(3).help(error)
-            }
-            if !directOnly || tests.running {
-                DialogDivider()
-                footer
             }
         }
         .padding(.horizontal, theme.metrics.section)
@@ -145,36 +209,113 @@ struct DNSOutletPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var filters: some View {
-        VStack(spacing: 10) {
-            HStack {
-                WaylineSearchField(title: String(localized: "搜索节点", table: "DNS"),
-                                   query: $tests.filter.search, focus: $searchFocused, autofocus: true)
-                    .background { Button("查找") { searchFocused = true }.keyboardShortcut("f").hidden() }
-                Button(String(localized: "仅收藏", table: "DNS"), systemImage: tests.filter.favoritesOnly ? "star.fill" : "star") {
-                    tests.filter.favoritesOnly.toggle()
+    private var currentRoute: some View {
+        let current = tests.rows.first { $0.id == server.route }
+        return HStack(spacing: 10) {
+            Image(systemName: current == nil ? "exclamationmark.triangle" : "checkmark.circle.fill")
+                .foregroundStyle(current == nil ? theme.colors.error : theme.colors.accent)
+            Text("当前出口", tableName: "DNS").foregroundStyle(theme.colors.muted)
+            if let current {
+                Text(verbatim: current.summary).fontWeight(.medium).truncationMode(.middle).help(current.summary)
+                if tests.samples[current.id] != nil || tests.pending.contains(current.id) {
+                    timing(current.id, current.name)
                 }
-                .buttonStyle(.waylineSecondary)
-                .accessibilityAddTraits(tests.filter.favoritesOnly ? .isSelected : [])
+            } else { Text("出口不可用").foregroundStyle(theme.colors.error) }
+            Spacer(minLength: 0)
+            if selecting {
+                Button(String(localized: "清空选择", table: "DNS")) { tests.selected.removeAll() }
+                    .buttonStyle(.waylineGhost).disabled(tests.selected.isEmpty)
+            } else if let date = tests.samples.values.map(\.date).max() {
+                Text("上次测速 \(date.formatted(date: .omitted, time: .standard))", tableName: "DNS")
+                    .foregroundStyle(theme.colors.muted).font(theme.fonts.compactBody)
             }
+        }.lineLimit(1)
+    }
+
+    private var sources: [DNSOutlet] {
+        var seen = Set<String>()
+        return tests.rows.filter { !$0.sourceID.isEmpty && seen.insert($0.sourceID).inserted }
+    }
+
+    private var sidebar: some View {
+        WaylineScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                section(String(localized: "常用", table: "DNS"))
+                item(String(localized: "全部出口", table: "DNS"), "globe")
+                item(String(localized: "我的收藏", table: "DNS"), "star", favorites: true)
+                section(String(localized: "出口类型", table: "DNS"))
+                item(String(localized: "策略组"), "square.3.layers.3d", kind: .group)
+                item(String(localized: "代理节点", table: "DNS"), "paperplane", kind: .node)
+                item(String(localized: "代理链"), "link", kind: .chain)
+                if !sources.isEmpty {
+                    section(String(localized: "来源"))
+                    ForEach(sources) { row in
+                        item(row.source, row.sourceID == "personal" ? "person" : "folder", source: row.sourceID)
+                    }
+                }
+            }.padding(8)
+        }.frame(width: 184).background(theme.colors.muted.opacity(0.07))
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(theme.fonts.compactBody.weight(.semibold)).foregroundStyle(theme.colors.muted)
+            .padding(.horizontal, 7).padding(.top, 8).padding(.bottom, 3)
+    }
+
+    private func item(_ name: String, _ symbol: String, kind: DNSOutlet.Kind? = nil,
+                      favorites: Bool = false, source: String? = nil) -> some View {
+        let filter = tests.filter
+        let active = filter.kind == kind && filter.favoritesOnly == favorites &&
+            (source.map { filter.sources == [$0] } ?? (kind != nil || favorites || filter.sources.count != 1))
+        return Button {
+            tests.filter = .init()
+            tests.filter.search = filter.search
+            tests.filter.kind = kind
+            tests.filter.favoritesOnly = favorites
+            if let source { tests.filter.sources = [source] }
+        } label: {
             HStack(spacing: 8) {
-                Text("来源").fixedSize()
-                menu(group: \.sourceID, name: { $0.source }, selected: $tests.filter.sources,
-                     title: String(localized: "来源"), all: String(localized: "全部来源"))
-                Text("地区").fixedSize()
+                Image(systemName: symbol).frame(width: 18)
+                Text(verbatim: name).lineLimit(1).minimumScaleFactor(0.9).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
+            .foregroundStyle(active ? Color.white : theme.colors.ink)
+            .background(active ? theme.colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        }.buttonStyle(.plain).help(name).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var category: String {
+        if tests.filter.favoritesOnly { return String(localized: "我的收藏", table: "DNS") }
+        switch tests.filter.kind {
+        case .group: return String(localized: "策略组")
+        case .chain: return String(localized: "代理链")
+        case .node: return String(localized: "代理节点", table: "DNS")
+        default: return String(localized: "全部出口", table: "DNS")
+        }
+    }
+
+    private func filters(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(category).fontWeight(.semibold)
+            Text(verbatim: String(count)).foregroundStyle(theme.colors.muted)
+            Spacer(minLength: 0)
+            menu(group: \.sourceID, name: { $0.source }, selected: $tests.filter.sources,
+                 title: String(localized: "来源"), all: String(localized: "全部来源"))
+            if tests.filter.kind != .group && tests.filter.kind != .chain {
                 menu(group: \.regionID, name: { $0.region.regionLabel }, selected: $tests.filter.regions,
                      title: String(localized: "地区"), all: String(localized: "全部地区", table: "DNS"))
-                Spacer(minLength: 0)
-                Button(String(localized: "重置筛选", table: "DNS")) { tests.filter = .init() }
-                    .buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
             }
-        }
+        }.padding(8).lineLimit(1)
     }
 
     private func menu(group: KeyPath<DNSOutlet,String>, name: (DNSOutlet) -> String,
                       selected: Binding<Set<String>>, title: String, all: String) -> some View {
-        let groups = Dictionary(grouping: tests.rows) { $0[keyPath: group] }
-        let names = groups.mapValues { name($0[0]) }
+        var labels = [String: String]()
+        for row in tests.rows where row.kind != .builtIn && labels[row[keyPath: group]] == nil {
+            labels[row[keyPath: group]] = name(row)
+        }
+        let names = labels
         let keys = names.keys.sorted { names[$0, default: ""].localizedStandardCompare(names[$1, default: ""]) == .orderedAscending }
         let count = selected.wrappedValue.count
         let value = count == 0 ? all : count == 1 ? selected.wrappedValue.first.flatMap { names[$0] } ?? all :
@@ -184,7 +325,7 @@ struct DNSOutletPanel: View {
             Divider()
             ForEach(keys, id: \.self) { key in
                 Toggle(isOn: membership(key, in: selected)) {
-                    Text(verbatim: "\(names[key] ?? "")   (\(groups[key]?.count ?? 0))")
+                    Text(verbatim: names[key] ?? "")
                 }
             }
         } label: { Text(verbatim: value) }
@@ -211,30 +352,35 @@ struct DNSOutletPanel: View {
         VStack(spacing: 0) {
             WaylineTableHeader {
                 HStack(spacing: 10) {
-                    Toggle(sources: rows.map { membership($0.id, in: $tests.selected) }, isOn: \.self) {
-                        Text("全选当前结果", tableName: "DNS")
-                    }
-                    .waylineCheckbox(.compact).labelsHidden().disabled(rows.isEmpty || tests.running)
-                    .help(String(localized: "全选当前结果", table: "DNS"))
-                    Text("节点名称").frame(maxWidth: .infinity, alignment: .leading)
+                    if selecting {
+                        Toggle(sources: rows.map { membership($0.id, in: $tests.selected) }, isOn: \.self) {
+                            Text("全选当前结果", tableName: "DNS")
+                        }
+                        .waylineCheckbox(.compact).labelsHidden().disabled(rows.isEmpty || tests.running)
+                        .help(String(localized: "全选当前结果", table: "DNS"))
+                    } else { Color.clear.frame(width: 16, height: 1) }
+                    Text("出口名称", tableName: "DNS").frame(maxWidth: .infinity, alignment: .leading)
                     Text("来源").frame(width: sourceWidth, alignment: .leading)
                     Button {
                         tests.order.toggle()
                         position.scrollTo(edge: .top)
                     } label: {
                         HStack(spacing: 4) {
-                            Text("延迟", tableName: "Nodes")
+                            Text("DNS 耗时", tableName: "DNS")
                             Image(systemName: tests.order == .original ? "arrow.up.arrow.down" :
                                   tests.order == .fastestFirst ? "arrow.up" : "arrow.down").accessibilityHidden(true)
                         }
-                    }.buttonStyle(.plain).frame(width: 91, alignment: .trailing)
+                    }.buttonStyle(.plain).foregroundStyle(tests.order == .original ? theme.colors.muted : theme.colors.accent).frame(width: 100, alignment: .trailing)
                         .accessibilityValue(sortDescription).help(sortDescription)
                 }
                 .padding(.horizontal, 10)
             }
             if rows.isEmpty {
-                WaylineEmptyState(title: tests.rows.isEmpty ? String(localized: "暂无可选项") : String(localized: "没有匹配项"),
-                                  size: .compact).frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack {
+                    WaylineEmptyState(title: String(localized: "没有匹配项"), size: .compact)
+                    Button(String(localized: "重置筛选", table: "DNS")) { tests.filter = .init() }
+                        .buttonStyle(.waylineGhost)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 WaylineScrollView {
                     LazyVStack(spacing: 0) {
@@ -247,51 +393,65 @@ struct DNSOutletPanel: View {
                 .scrollPosition($position)
                 .frame(maxHeight: .infinity)
             }
-        }.waylineListContainer()
+        }
     }
 
-    private func pinned(_ id: String, _ label: String, _ symbol: String) -> some View {
-        HStack(spacing: 10) {
-            Button { choose(id) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark").foregroundStyle(theme.colors.accent)
-                        .opacity(server.route == id ? 1 : 0).frame(width: 16)
-                    Image(systemName: symbol).foregroundStyle(server.route == id ? theme.colors.accent : theme.colors.muted)
-                    Text(label)
-                    Spacer()
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityAddTraits(server.route == id ? .isSelected : [])
-            timing(id, label)
+    private func details(_ row: DNSOutlet) -> String? {
+        guard row.kind == .group else { return nil }
+        if model.preview {
+            let mode: ProxyGroup.Mode = row.sourceID == "personal" ? .automatic : .select
+            let number = mode == .automatic ? "03" : "04"
+            return mode.localizedTitle + " · " + String(localized: "示例节点 \(number)", table: "DNS")
         }
-        .padding(.horizontal, 10).frame(height: 36)
-        .background(server.route == id ? theme.colors.accent.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        guard let selection = model.overview?.proxies,
+              let group = selection.groups.first(where: { "group:" + $0.id == row.id }) else { return nil }
+        if let member = selection.selected(group) {
+            return group.mode.localizedTitle + " · " + group.displayName(member)
+        }
+        return String(localized: "\(group.mode.localizedTitle) · \(group.members.count) 个成员", table: "Nodes")
     }
 
     private func node(_ row: DNSOutlet, in rows: [DNSOutlet]) -> some View {
-        HStack(spacing: 10) {
-            Toggle(isOn: membership(row.id, in: $tests.selected)) {
-                Text("勾选测速 · \(row.name) · \(row.source)", tableName: "DNS")
-            }.waylineCheckbox(.compact).labelsHidden().disabled(tests.running)
-            Button { choose(row.id) } label: {
+        let chosen = server.route == row.id
+        let checked = membership(row.id, in: $tests.selected)
+        let detail = details(row)
+        return HStack(spacing: 10) {
+            if selecting {
+                Toggle(isOn: checked) {
+                    Text("勾选测速 · \(row.name) · \(row.sourceTitle)", tableName: "DNS")
+                }.waylineCheckbox(.compact).labelsHidden().disabled(tests.running)
+            }
+            Button {
+                if selecting { checked.wrappedValue.toggle() } else { choose(row.id) }
+            } label: {
                 HStack(spacing: 10) {
-                    HStack(spacing: 5) {
-                        MemberLabel(row.name, region: row.id.hasPrefix("group:") ? nil : row.region, size: 19)
-                        if server.route == row.id { Image(systemName: "checkmark").foregroundStyle(theme.colors.accent) }
+                    if !selecting {
+                        Image(systemName: "checkmark").foregroundStyle(theme.colors.accent)
+                            .opacity(chosen ? 1 : 0).frame(width: 16)
+                    }
+                    Image(systemName: row.symbol).foregroundStyle(theme.colors.accent).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: row.name).fontWeight(.medium)
+                        if let detail {
+                            Text(verbatim: detail).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: row.source).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(theme.colors.muted).frame(width: sourceWidth, alignment: .leading)
-                }.contentShape(Rectangle())
+                    if !directOnly {
+                        Text(verbatim: row.sourceTitle.isEmpty ? "—" : row.sourceTitle)
+                            .foregroundStyle(theme.colors.muted).minimumScaleFactor(0.9).frame(width: sourceWidth, alignment: .leading)
+                    }
+                }.lineLimit(1).truncationMode(.middle).contentShape(Rectangle())
             }
             .buttonStyle(OutletSelectionStyle { pressed in
                 // Keep the clicked route under the pointer while new replies arrive.
                 pressedRows = pressed && tests.running ? rows : nil
             })
-            .help(row.name + " · " + row.source)
-            .accessibilityAddTraits(server.route == row.id ? .isSelected : [])
+            .help([row.summary, detail].compactMap { $0 }.joined(separator: "\n"))
+            .accessibilityAddTraits(chosen ? .isSelected : [])
             timing(row.id, row.name)
         }
-        .padding(.horizontal, 10).frame(height: 35)
-        .background(server.route == row.id ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 10).frame(minHeight: detail == nil ? 35 : 48)
+        .background(chosen ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func choose(_ id: String) {
@@ -302,7 +462,7 @@ struct DNSOutletPanel: View {
     private func timing(_ id: String, _ name: String) -> some View {
         DNSOutletLatency(name: name, pending: tests.pending.contains(id), sample: tests.samples[id],
                          speed: model.overview?.settings.settings.kernel.speedTest ?? KernelSettings().speedTest) { run([id]) }
-            .disabled(tests.running).frame(width: 91, alignment: .trailing)
+            .disabled(tests.running || selecting).frame(width: 100, alignment: .trailing)
     }
 
     private func run(_ ids: Set<String>) {
@@ -315,26 +475,6 @@ struct DNSOutletPanel: View {
         tests.start(ids, model: model, server: target, config: config)
     }
 
-    private var footer: some View {
-        HStack(spacing: 12) {
-            if tests.running {
-                ProgressView().controlSize(.small)
-                Text("\(tests.total - tests.pending.count) / \(tests.total)").monospacedDigit()
-                Spacer()
-                Button("停止") { tests.stop() }.buttonStyle(.waylineSecondary)
-            } else {
-                Text("已选 \(tests.selected.count) 个节点", tableName: "DNS")
-                Button(String(localized: "清空选择", table: "DNS")) { tests.selected.removeAll() }
-                    .buttonStyle(.waylineGhost).controlSize(.small).disabled(tests.selected.isEmpty)
-                Spacer()
-                Button(String(localized: "测速 (\(tests.selected.count))", table: "DNS"), systemImage: "speedometer") {
-                    position.scrollTo(edge: .top)
-                    run(tests.selected)
-                }.buttonStyle(.waylinePrimary).disabled(tests.selected.isEmpty)
-                    .help(String(localized: "同时测量选中节点的 DNS 查询耗时", table: "DNS"))
-            }
-        }
-    }
 }
 
 private struct OutletSelectionStyle: ButtonStyle {
@@ -372,9 +512,9 @@ private struct DNSOutletLatency: View {
                     }
                 } else {
                     if hover {
-                        Label(String(localized: "测速"), systemImage: "speedometer").foregroundStyle(theme.colors.accent)
+                        Label(String(localized: "测速", table: "DNS"), systemImage: "speedometer").foregroundStyle(theme.colors.accent)
                     } else {
-                        Text("未测速").foregroundStyle(theme.colors.muted)
+                        Text("测速", tableName: "DNS").foregroundStyle(theme.colors.accent)
                     }
                 }
             }.font(theme.fonts.compactBody.weight(.medium)).lineLimit(1)

@@ -46,6 +46,40 @@ struct DNSOutletTests {
         #expect(filter.matches(rows, favorites: [second]).isEmpty)
     }
 
+    @Test func outletTypeAndOwnerAreIndependent() throws {
+        let catalogs = try sources()
+        let group = "group:" + catalogs[0].key + ":test"
+        let personal = "group:personal:test"
+        let chain = "personal:chain"
+        let rows = DNSOutlet.candidates(in: catalogs, loaded: [group: "Same", personal: "Same", chain: "Chain"],
+                                        regions: [:], chains: [chain])
+        var filter = DNSOutletFilter()
+        filter.kind = .group
+        #expect(Set(filter.matches(rows, favorites: []).map(\.id)) == [group, personal])
+        filter.sources = ["personal"]
+        #expect(filter.matches(rows, favorites: []).map(\.id) == [personal])
+        filter.kind = .chain
+        #expect(filter.matches(rows, favorites: []).map(\.id) == [chain])
+        filter.kind = .group
+        filter.sources = [catalogs[0].key]
+        filter.search = "same"
+        #expect(filter.matches(rows, favorites: []).map(\.id) == [group])
+        filter.search = "B"
+        #expect(filter.matches(rows, favorites: []).isEmpty)
+        filter = .init()
+        let direct = DNSOutlet(id: "direct", name: "Direct", sourceID: "", source: "", region: .unknown, kind: .builtIn)
+        let all = [direct] + rows
+        #expect(filter.matches(all, favorites: []).first == direct)
+        let results = [direct.id: 18, group: 9, personal: 32]
+        let ranked = DNSOutletOrder.fastestFirst.sorted(all) { results[$0] }
+        #expect(ranked.prefix(3).map(\.id) == [group, direct.id, personal])
+        filter.regions = ["unknown"]
+        #expect(!filter.matches(all, favorites: []).contains(direct))
+        filter.regions = []
+        filter.kind = .node
+        #expect(filter.matches(all, favorites: []).count == 4)
+    }
+
     @Test func latencyOrderUpdatesAsRepliesArrive() throws {
         let rows = DNSOutlet.candidates(in: try sources(), loaded: [:], regions: [:], chains: [])
         let ids = rows.map(\.id)

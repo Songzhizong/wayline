@@ -78,8 +78,13 @@ struct DNSEditor: View {
         .onDisappear { cancelTest() }
     }
 
+    private var editorSize: DialogSize {
+        if case .server = panel { return .editor }
+        return .large
+    }
+
     private var editor: some View {
-        FrostDialog(size: .large,title: editorTitle,subtitle: model.readOnly ? model.restriction : subtitle,symbol: symbol,
+        FrostDialog(size: editorSize, title: editorTitle,subtitle: model.readOnly ? model.restriction : subtitle,symbol: symbol,
                     leadingAction: resetAction,
                     error: error,busy: testing || saving,enabled: !model.readOnly,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {

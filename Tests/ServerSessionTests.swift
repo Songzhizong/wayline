@@ -1741,6 +1741,38 @@ private extension MenuSessionTests {
             try await waitFor("网络变化后仍显示旧 DNS 结果") { tests.error == nil && tests.pending.isEmpty }
         }
 
+        var target = server
+        target.id = "preview-outlet"
+        target.transport = "DoH"
+        target.route = "group:personal:sample"
+        tests.load(model: dns, server: target)
+        tests.filter = .init()
+        let candidates = tests.visible(favorites: dns.favoriteOutlets)
+        guard Set(candidates.map(\.id)).isSuperset(of: ["direct", "main", target.route, "group:A:sample"]) else {
+            throw Failure("全部出口缺少内置或策略组出口")
+        }
+        let panel = NSHostingView(rootView: DNSOutletPanel(model: dns, draft: dns.settings,
+            server: .constant(target), tests: tests, close: {}).waylineTheme(.standard))
+        panel.sizingOptions = []
+        window.contentView = panel
+        for (appearance, height) in [(NSAppearance.Name.aqua, 580.0), (.darkAqua, 380.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: 800, height: height))
+            tests.filter = .init()
+            try await Task.sleep(for: .milliseconds(180))
+            panel.layoutSubtreeIfNeeded()
+            try capture(panel, "dns-outlets-\(Int(height))")
+            tests.filter.kind = .group
+            tests.filter.sources = ["personal"]
+            guard tests.visible(favorites: dns.favoriteOutlets).map(\.id) == [target.route] else {
+                throw Failure("个人策略组筛选不准确")
+            }
+            tests.filter.search = "no-match"
+            try await Task.sleep(for: .milliseconds(150))
+            try capture(panel, "dns-outlets-empty-\(Int(height))")
+        }
+        print("PASS DNS outlet sources, personal group filter and compact layout")
+
         let sample = """
         {"Name":"example.org","Kind":"A","Rule":"","Source":"A","Route":"direct","Transport":"TCP",
          "Status":"NOERROR","Address":"192.0.2.12","MS":4,"Time":0,"TTL":30,"Hit":false,
