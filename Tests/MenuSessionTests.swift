@@ -100,6 +100,7 @@ private struct MenuSessionTests {
             if CommandLine.arguments.contains("--dns-handoff") {
                 _ = NSApplication.shared
                 try await networkRecovery()
+                try await serviceRequests()
                 try await dnsHandoff()
                 return
             }
@@ -1136,7 +1137,7 @@ private struct MenuSessionTests {
         environment.repository = try SubscriptionFiles.libraryPreview(samples)
         let session = AppSession(environment: environment)
         let model = session.overview
-        let panel = OverviewProfile(model: model, store: session.subscriptions, open: {})
+        let panel = OverviewProfile(model: model, store: session.subscriptions, openGuide: {}, open: {})
         try await waitFor("概览未载入四个可用来源") { model.choices.count == 5 && model.current != nil }
         for index in [2, 1, 3] {
             model.profile = samples[index].id.uuidString
@@ -1164,7 +1165,7 @@ private struct MenuSessionTests {
             if count == 4 { overview.profile = samples[3].id.uuidString }
             if count == 2 { overview.mode = .global }
             let view = OverviewView(model: overview, activity: preview.panel.activity, openRules: {}, openPorts: {},
-                                    subscriptions: preview.subscriptions, openProfile: {}, openConnections: { _ in })
+                                    subscriptions: preview.subscriptions, openGuide: {}, openProfile: {}, openConnections: { _ in })
             let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
             host.sizingOptions = []
             window.contentView = host
@@ -1224,7 +1225,7 @@ private struct MenuSessionTests {
             window.contentView?.layoutSubtreeIfNeeded()
         }
         let view = OverviewView(model: model, activity: session.panel.activity, openRules: {}, openPorts: {},
-                                subscriptions: session.subscriptions, openProfile: {}, openConnections: { _ in })
+                                subscriptions: session.subscriptions, openGuide: {}, openProfile: {}, openConnections: { _ in })
         let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
         window.contentView = host
         window.orderBack(nil)

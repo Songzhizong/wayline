@@ -53,12 +53,22 @@ struct MainWindow: View {
     }
 
     @ViewState private var search = GlobalSearch()
+    @ViewState private var setupStart: CaptureMode?
+
+    // Allow port and configuration prompts to present after the guide has closed.
+    private func startFromGuide() {
+        guard let mode = setupStart else { return }
+        setupStart = nil
+        guard model.canChooseSetupMode else { return }
+        model.settings.startCapture(mode)
+    }
 
     private func openResult(_ row: SearchResult) {
         search.query = ""
         NSApp.keyWindow?.makeFirstResponder(nil)
         switch row.id {
         case .page: break
+        case .guide: session.navigation.showingGuide = true; return
         case .setting(let id): session.navigation.show(id)
         case .subscription(let id): model.subscriptionJump = .init(id: id, token: nil)
         case .resource(let id, let token): model.subscriptionJump = .init(id: id, token: token)
@@ -223,13 +233,20 @@ struct MainWindow: View {
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             }
         }
+        .sheet(isPresented: Binding(get: { model.serviceAccess?.showing == true },
+                                    set: { if !$0, model.serviceAccess?.showing == true { model.serviceAccess?.cancel() } }),
+               onDismiss: { model.serviceAccess?.dismissed() }) {
+            if let access = model.serviceAccess { ServiceAccessDialog(access: access) }
+        }
+        .sheet(isPresented: Bindable(session.navigation).showingGuide, onDismiss: startFromGuide) {
+            FirstRunView(session: session, startAfterDismissal: $setupStart, manual: true)
+        }
         .sheet(isPresented: Binding(get: { session.installation?.presenting == true },
                                     set: { session.installation?.presenting = $0 }), onDismiss: {
             page = subscriptions.items.isEmpty ? .subscriptions : .overview
+            startFromGuide()
         }) {
-            if let installation = session.installation {
-                FirstRunView(session: session, installation: installation)
-            }
+            FirstRunView(session: session, startAfterDismissal: $setupStart)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Let AppKit finish its activation event before reconciling external state.
@@ -362,7 +379,7 @@ struct MainWindow: View {
             if page == .overview || activity.retainedPage == .overview {
                 OverviewView(model: model, activity: activity, openRules: { page = .rules },
                              openPorts: { session.navigation.show(.ports); page = .settings },
-                             subscriptions: subscriptions, openProfile: {
+                             subscriptions: subscriptions, openGuide: { session.navigation.showingGuide = true }, openProfile: {
                                  page = .subscriptions
                              }, openConnections: { id in model.connectionJump = id; page = .connections })
                     .pageVisible(page == .overview)

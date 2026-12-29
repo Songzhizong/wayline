@@ -5,12 +5,12 @@ import WaylineDomain
 enum SearchTarget: Hashable {
     case page(Destination), setting(SettingID), subscription(UUID)
     case resource(UUID, String), group(String), node(String)
-    case rule(UUID), service(String)
+    case rule(UUID), service(String), guide
 
     var page: Destination {
         switch self {
         case .page(let page): page
-        case .setting: .settings
+        case .setting, .guide: .settings
         case .subscription, .resource: .subscriptions
         case .group, .node: .proxies
         case .rule, .service: .rules
@@ -58,6 +58,9 @@ struct SearchResult: Identifiable {
             add(.pages, .page(page), page.localizedTitle, String(localized: "页面", table: "Navigation"),
                 fallback: names.compactMap(query.match).min { $0.rawValue < $1.rawValue })
         }
+        let guideNames = ["使用引导", "首次设置", "欢迎使用", "新手引导", "Setup Guide", "Getting Started", "Welcome", "Onboarding"]
+        add(.settings, .guide, String(localized: "使用引导", table: "Settings"), String(localized: "通用"),
+            fallback: guideNames.compactMap(query.match).min { $0.rawValue < $1.rawValue })
         let shortcuts: [(SettingID, String, String, String)] = [
             (.capture, String(localized: "系统代理"), "系统代理", "System Proxy"),
             (.ports, String(localized: "本地代理"), "本地代理", "Local Proxy")

@@ -1,24 +1,31 @@
 import SwiftUI
 import WaylineApplication
+import WaylineDomain
 import WaylineSystemProxy
 
 struct FirstRunView: View {
     @Environment(\.wayline) private var theme
     let session: AppSession
-    let installation: AppInstallation
+    @Environment(\.dismiss) private var dismiss
+    @Binding var startAfterDismissal: CaptureMode?
+    var manual = false
+    private var installation: AppInstallation? { session.installation }
+    private var prepared: Bool { installation?.servicePrepared ?? (capture?.canActivate == true || capture?.needsApproval == true) }
     @ViewState private var working = false
     @ViewState private var error: String?
+    @ViewState private var authorizing = false
+    @ViewState private var target: CaptureMode?
     private var capture: SystemCapture? { session.overview.local?.capture }
     private var connected: Bool { capture?.connected == true }
-    private var pending: Bool { capture?.needsApproval == true && installation.servicePrepared }
-    private var running: Bool { installation.busy || capture?.managing == true }
+    private var pending: Bool { capture?.needsApproval == true && prepared }
+    private var running: Bool { installation?.busy == true || capture?.managing == true }
     private var locked: Bool { working || running }
-    private var failure: String? { installation.message ?? (pending || connected ? nil : capture?.warning) }
+    private var failure: String? { installation?.message ?? (pending || connected ? nil : capture?.warning) }
     private var autoFinish: Bool { connected && !locked && error == nil }
 
     private var title: String {
         if capture?.management == .reinstall { return String(localized: "正在重新安装服务", table: "Settings") }
-        if installation.authorizing { return String(localized: "正在安装或启动系统服务", table: "Settings") }
+        if installation?.authorizing == true { return String(localized: "正在安装或启动系统服务", table: "Settings") }
         if running { return String(localized: "正在检查服务连接", table: "Settings") }
         if connected { return String(localized: "系统服务已就绪", table: "Settings") }
         if failure != nil { return String(localized: "系统服务设置未完成", table: "Settings") }
@@ -27,8 +34,12 @@ struct FirstRunView: View {
     }
 
     private var subtitle: String {
-        if installation.reauthorizing, failure == nil, !pending {
+        if installation?.reauthorizing == true, failure == nil, !pending {
             return String(localized: "需要重新验证系统服务。验证成功后，Wayline 将按你设置的代理启动策略运行。", table: "Settings")
+        }
+        if authorizing && (running || connected) {
+            return target == nil ? String(localized: "服务验证后，代理将保持停止。", table: "Settings")
+                : String(localized: "服务验证成功后将自动开启所选代理。", table: "Settings")
         }
         if running { return String(localized: "完成验证后将自动继续。此时不会接管网络。", table: "Settings") }
         if connected { return String(localized: "服务已连接。你可以从菜单栏开启系统代理或 TUN。", table: "Settings") }
@@ -40,7 +51,7 @@ struct FirstRunView: View {
     }
 
     private var shouldActivate: Bool {
-        installation.servicePrepared && capture?.canActivate == true
+        prepared && capture?.canActivate == true
     }
 
     private var primary: String {
@@ -49,12 +60,28 @@ struct FirstRunView: View {
         if pending { return String(localized: "前往系统设置", table: "Settings") }
         if capture?.canReinstall == true { return String(localized: "重新安装") }
         if shouldActivate { return String(localized: "启动服务", table: "Settings") }
-        if !installation.servicePrepared && capture?.lastFailure == nil { return String(localized: "安装并授权", table: "Settings") }
+        if !prepared && capture?.lastFailure == nil { return String(localized: "安装并授权", table: "Settings") }
         if failure != nil { return String(localized: "重新尝试") }
-        return installation.servicePrepared ? String(localized: "检查连接") : String(localized: "安装并授权", table: "Settings")
+        return prepared ? String(localized: "检查连接") : String(localized: "安装并授权", table: "Settings")
     }
 
     var body: some View {
+        if (manual || installation?.firstLaunch == true) && !authorizing {
+            SetupGuide(session: session, manual: manual, prepared: prepared, error: error, serviceAction: primary) { mode in
+                error = nil
+                target = mode
+                if connected || session.overview.local == nil { finish(.system); return }
+                authorizing = true
+                if capture?.lastFailure != .incompatibleProtocol { submit() }
+            } skip: {
+                if manual { dismiss() } else { finish(.local) }
+            }
+        } else {
+            authorization
+        }
+    }
+
+    private var authorization: some View {
         DialogLayout(size: .standard) {
             VStack(spacing: theme.metrics.cardGap) {
                 WaylineBrandLogo(size: 64)
@@ -67,8 +94,13 @@ struct FirstRunView: View {
         } footer: {
             DialogFooter(error: error) {
                 HStack(spacing: theme.metrics.medium) {
-                    if !running && !connected {
-                        Button { finish(.local) } label: { Text("稍后设置", tableName: "Settings").frame(minWidth: 110) }
+                    if !running && (manual || !connected) {
+                        Button {
+                            if manual { installation?.stopApprovalWatch(); dismiss() }
+                            else { finish(.local) }
+                        } label: {
+                            Text(manual ? String(localized: "取消") : String(localized: "稍后设置", table: "Settings")).frame(minWidth: 110)
+                        }
                             .buttonStyle(.waylineSecondary).controlSize(.large).keyboardShortcut(.cancelAction)
                             .disabled(locked)
                     }
@@ -81,11 +113,11 @@ struct FirstRunView: View {
             }
         }
         .interactiveDismissDisabled()
-        .task(id: pending) { if pending { installation.awaitApprovalIfNeeded(session) } }
+        .task(id: pending) { if pending { installation?.awaitApprovalIfNeeded(session) } }
         .task(id: autoFinish) {
             guard autoFinish else { return }
             do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
-            if autoFinish && installation.presenting { finish(.system) }
+            if autoFinish && (manual || installation?.presenting == true) { finish(.system) }
         }
     }
 
@@ -106,7 +138,7 @@ struct FirstRunView: View {
                     .buttonStyle(.waylineGhost).controlSize(.small)
             }.setupRow(theme.colors.warning)
         } else {
-            Label(installation.servicePrepared ? String(localized: "服务已安装，请检查连接", table: "Settings") : String(localized: "安装服务需要管理员确认，完成后自动核验连接", table: "Settings"), systemImage: "checkmark.shield.fill")
+            Label(prepared ? String(localized: "服务已安装，请检查连接", table: "Settings") : String(localized: "安装服务需要管理员确认，完成后自动核验连接", table: "Settings"), systemImage: "checkmark.shield.fill")
                 .setupRow(theme.colors.accent)
         }
     }
@@ -114,19 +146,43 @@ struct FirstRunView: View {
     private func submit() {
         guard !locked else { return }
         if connected { finish(.system); return }
-        if pending { installation.openApproval(session); return }
-        let action: SystemCapture.Action = capture?.canReinstall == true ? .reinstall : shouldActivate ? .activate : .register
+        if pending {
+            if let installation { installation.openApproval(session) }
+            else { session.startup.openLoginItems() }
+            return
+        }
+        let action: SystemCapture.Action
+        if capture?.canReinstall == true { action = .reinstall }
+        else if shouldActivate { action = .activate }
+        else if manual && prepared { action = .check }
+        else { action = .register }
         working = true
         error = nil
         Task {
             defer { working = false }
-            await installation.manageService(action, in: session)
+            if let installation { await installation.manageService(action, in: session) }
+            else { await capture?.manage(action) }
         }
     }
 
     private func finish(_ mode: SetupMode) {
         do {
-            try installation.finishSetup(mode, in: session)
+            let preferred = mode == .system ? target : nil
+            if manual {
+                let model = session.overview
+                guard model.canChooseSetupMode else { dismiss(); return }
+                if model.local != nil {
+                    guard connected, capture?.uncertain != true, capture?.needsApproval != true, !running else { return }
+                }
+                if installation?.mode == .local || (preferred != nil && preferred != model.capture) {
+                    try model.saveSetupPreference(.system, preferred: preferred)
+                }
+                startAfterDismissal = preferred
+                dismiss()
+            } else if let installation, installation.presenting {
+                try installation.finishSetup(mode, in: session, preferred: preferred)
+                if !installation.presenting { startAfterDismissal = preferred }
+            }
         } catch { self.error = String(localized: "无法保存设置，请检查应用数据目录权限。", table: "Settings") }
     }
 }

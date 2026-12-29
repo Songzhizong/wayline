@@ -324,7 +324,7 @@ struct SettingsPage: View {
     @ViewBuilder private var detail: some View {
         switch selected {
         case .advanced: AdvancedSettingsView(session: session)
-        case .general: GeneralSettingsView(startup: session.startup, dock: session.dock, language: session.language)
+        case .general: GeneralSettingsView(openGuide: { session.navigation.showingGuide = true }, startup: session.startup, dock: session.dock, language: session.language)
         case .core: KernelSettingsView(editor: session.kernelEditor, model: model)
         case .testing: KernelSettingsView(editor: session.kernelEditor, model: model, testingPage: true)
         case .capture:

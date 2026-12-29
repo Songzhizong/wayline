@@ -35,6 +35,7 @@ struct SettingsTransferView: View {
     let session: AppSession
     let files: MaintenanceFiles
     let mode: TransferMode
+    var onRestored: (() -> Void)? = nil
     @ViewState private var password = ""
     @ViewState private var confirmation = ""
     @ViewState private var includeState = true
@@ -455,6 +456,7 @@ struct SettingsTransferView: View {
             }
             if pending.containsFavorites { Task { await session.overview.nodes.reloadFavorites() } }
             success = mode == .restore && !legacyJSON ? String(localized: "数据已恢复。", table: "Settings") : String(localized: "已恢复设置。", table: "Settings")
+            onRestored?()
             self.pending = nil
             error = nil
         } catch MaintenanceFiles.RestoreFailure.incompatibleResources {

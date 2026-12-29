@@ -134,6 +134,7 @@ struct GlobalSearchResults: View {
         Button { open(row) } label: {
             HStack(alignment: .top, spacing: 7) {
                 switch row.id {
+                case .guide: WaylineSymbolTile(symbol: "book", color: .blue)
                 case .setting(.capture): WaylineSymbolTile(symbol: "display", color: .blue)
                 case .setting(.ports): WaylineSymbolTile.localProxy
                 case .resource, .group, .node: WaylineSymbolTile(symbol: Destination.proxies.icon, color: .indigo)

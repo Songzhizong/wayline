@@ -84,7 +84,7 @@ private extension MenuSessionTests {
         let proxy = ProxySettings()
         environment.portChecker = MockPortChecker([proxy.mixedPort.port: .occupied])
         let session = AppSession(environment: environment)
-        let view = NSHostingView(rootView: FirstRunView(session: session, installation: installation).waylineTheme(.standard))
+        let view = NSHostingView(rootView: FirstRunView(session: session, startAfterDismissal: .constant(nil)).waylineTheme(.standard))
         let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
                              styleMask: [.titled], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -96,8 +96,123 @@ private extension MenuSessionTests {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
                 characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
               view.performKeyEquivalent(with: escape) else { throw Failure("首次设置无法使用 Esc 稍后设置") }
-        try await waitFor("稍后设置未进入本地模式") { !installation.presenting && installation.mode == .local }
+        try await waitFor("稍后设置未结束首次引导") { !installation.presenting && installation.mode == .local }
         guard session.overview.settings.settings.proxy == proxy else { throw Failure("稍后设置修改了代理端口") }
+        for term in ["使用引导", "首次设置", "欢迎使用", "新手引导", "Setup Guide", "Getting Started"] {
+            guard SearchResult.results(term, session: session).contains(where: { $0.id == .guide }) else {
+                throw Failure("搜索无法重新打开使用引导")
+            }
+        }
+        panel.contentView = NSHostingView(rootView: MainWindow(session: session).waylineTheme(.standard))
+        session.navigation.showingGuide = true
+        try await waitFor("稍后设置后无法重新打开引导") { panel.attachedSheet != nil }
+        try await Task.sleep(for: .milliseconds(350))
+        guard let sheet = panel.attachedSheet,
+              let cancel = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
+              sheet.contentView?.performKeyEquivalent(with: cancel) == true else { throw Failure("使用引导无法关闭") }
+        try await waitFor("关闭使用引导后仍在显示") { panel.attachedSheet == nil && !session.navigation.showingGuide }
+        guard !installation.presenting, installation.mode == .local, session.overview.guideChoice == .system,
+              session.overview.settings.settings.proxy == proxy else { throw Failure("查看引导改变了已有设置") }
+    }
+
+    static func keepProxyOffChecks() async throws {
+        var environment = AppEnvironment.subscriptionPreview(1)
+        let installation = AppInstallation(preview: true)
+        environment.installation = installation
+        let session = AppSession(environment: environment)
+        try installation.finishSetup(.local, in: session)
+        let model = session.overview
+        guard model.settings.update({ $0.captureMode = CaptureMode.tun.rawValue }) else { throw Failure("未能预设 TUN") }
+        let profiles = session.subscriptions.items.map(\.id)
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 970, height: 700),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = NSHostingView(rootView: MainWindow(session: session).waylineTheme(.standard))
+        panel.orderBack(nil)
+        session.navigation.showingGuide = true
+        try await waitFor("接入引导未打开") { panel.attachedSheet != nil }
+        try await Task.sleep(for: .milliseconds(350))
+        guard !profiles.isEmpty, let sheet = panel.attachedSheet else { throw Failure("引导缺少配置") }
+        // Select the third row, then confirm with Return.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: 160, y: 150), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            NSApp.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36),
+              sheet.contentView?.performKeyEquivalent(with: enter) == true else { throw Failure("无法确认暂不开启") }
+        try await waitFor("暂不开启未关闭引导") { panel.attachedSheet == nil }
+        guard model.capture == .tun, installation.mode == .system, model.power.phase == .stopped,
+              session.subscriptions.items.map(\.id) == profiles else { throw Failure("暂不开启未完成设置，或改变了偏好、配置或运行状态") }
+    }
+
+    static func firstConnectionChecks() async throws {
+        for target in [CaptureMode.system, .tun, nil] {
+            let installation = AppInstallation(preview: true)
+            let client = IsolatedCaptureClient()
+            let service = SystemCapture(client: client)
+            var environment = AppEnvironment.isolatedRuntime(capture: service)
+            environment.subscriptions = AppEnvironment.subscriptionPreview(1).subscriptions
+            environment.installation = installation
+            let session = AppSession(environment: environment)
+            try await waitFor("首次设置未核验隔离服务") { service.connected && !service.managing }
+            let model = session.overview
+            let listeners = model.settings.settings.proxy
+            guard installation.firstLaunch, installation.presenting else { throw Failure("首次安装跳过了引导") }
+            let power = model.power
+            var starts = [CaptureMode]()
+            power.connectLocal {} stop: {}
+            power.acquire = { starts.append(.system) }
+            power.launchTUN = { starts.append(.tun) }
+            power.release = {}
+            power.releaseTUN = {}
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 970, height: 700),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            defer { panel.close() }
+            panel.contentView = NSHostingView(rootView: MainWindow(session: session).waylineTheme(.standard))
+            panel.orderBack(nil)
+            try await waitFor("首次引导未显示") { panel.attachedSheet != nil }
+            try await Task.sleep(for: .milliseconds(350))
+            guard let sheet = panel.attachedSheet else { throw Failure("首次引导意外关闭") }
+            func confirm() async throws {
+                guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36),
+                      sheet.contentView?.performKeyEquivalent(with: enter) == true else { throw Failure("无法继续首次引导") }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            try await confirm()
+            guard power.phase == .stopped else { throw Failure("未确认接入方式时已启动代理") }
+            if target != .system {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: 160, y: target == .tun ? 218 : 150),
+                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                    NSApp.sendEvent(event)
+                }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            try await confirm()
+            try await waitFor("未完成引导或未启动所选代理") {
+                panel.attachedSheet == nil && (target == nil || power.capturing)
+            }
+            guard !installation.presenting, installation.mode == .system, model.capture == (target ?? .system),
+                  starts == [target].compactMap({ $0 }), power.phase == (target == nil ? .stopped : .running),
+                  model.settings.settings.proxy == listeners, await client.maintenance.isEmpty,
+                  await client.operations.isEmpty, await client.tunOperations.isEmpty else {
+                throw Failure("引导未按选择启动，或重复安装服务")
+            }
+            power.stop()
+            await power.waitUntilStopped()
+        }
     }
 
     static func updateAuthorizationChecks() async throws {
@@ -135,7 +250,8 @@ private extension MenuSessionTests {
         mismatched.checkLaunchService(.eligible(UUID()), arguments: launch)
         let pending = installation()
         pending.checkLaunchService(.pending(id), arguments: launch)
-        guard mismatched.startupTiming == .disabled, pending.startupTiming == .afterAuthorization else {
+        guard !mismatched.firstLaunch, !pending.firstLaunch,
+              mismatched.startupTiming == .disabled, pending.startupTiming == .afterAuthorization else {
             throw Failure("未区分服务身份变化和等待后台批准")
         }
         let unknown = SystemCapture(client: IsolatedCaptureClient(registration: .unconfirmed(id)))
@@ -146,6 +262,12 @@ private extension MenuSessionTests {
         guard unconfirmed.overview.power.phase == .stopped else { throw Failure("后台权限未确认时提前启动") }
         // Older versions could retain the initial local choice even after enabling capture.
         try setup.finish(.local)
+        // This fixture mocks power only. Finish the initial composition while stopped so
+        // it cannot try to reload an engine that the fixture never launched.
+        try await waitFor("更新前初始配置未就绪") {
+            before.overview.effective != nil &&
+                before.overview.isCurrent(before.overview.generation, store: before.subscriptions)
+        }
         before.overview.power.toggle()
         try await waitFor("更新前未开启模拟代理") { before.overview.power.capturing }
         try await original.testPreparation(before, hadService: true)
@@ -166,7 +288,7 @@ private extension MenuSessionTests {
         panel.contentView = NSHostingView(rootView: MainWindow(session: reopened))
         panel.orderBack(nil)
         try await waitFor("更新后没有等待授权") {
-            panel.attachedSheet != nil && next.reauthorizing && service.lastFailure == .installation && !service.managing
+            panel.attachedSheet != nil && !next.firstLaunch && next.reauthorizing && service.lastFailure == .installation && !service.managing
         }
         await client.cancelNextInstall()
         await service.manage(.register)
@@ -199,6 +321,8 @@ private extension MenuSessionTests {
 
     static func softwareUpdateChecks() async throws {
         try await deferFirstSetupChecks()
+        try await keepProxyOffChecks()
+        try await firstConnectionChecks()
         try await updateAuthorizationChecks()
         try replacementChecks()
         let cache = URL.temporaryDirectory.appending(path: UUID().uuidString)

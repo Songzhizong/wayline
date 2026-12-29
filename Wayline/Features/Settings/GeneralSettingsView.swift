@@ -43,6 +43,7 @@ private extension AppSettings.General.DockIcon {
 struct GeneralSettingsView: View {
     @Environment(\.wayline) private var theme
     @Environment(\.scenePhase) private var phase
+    let openGuide: () -> Void
     let startup: StartupPreferences
     let dock: DockPreferences
     let language: LanguagePreferences
@@ -86,6 +87,13 @@ struct GeneralSettingsView: View {
                     row(String(localized: "退出前确认", table: "Settings"),
                         String(localized: "代理服务或独立 DNS 保护运行时，退出 Wayline 前询问。", table: "Settings"),
                         binding(\.confirmQuit)).setting(.confirmQuit)
+                }
+                WaylineSettingsSection(String(localized: "使用引导", table: "Settings"), icon: WaylineSectionIcon("book", .blue)) {
+                    WaylineSettingsRow(title: String(localized: "setup.welcome.title", defaultValue: "Welcome to Wayline", table: "Settings"),
+                                       detail: String(localized: "了解如何添加配置和选择网络接入方式。", table: "Settings")) {
+                        Button(String(localized: "重新打开引导", table: "Settings"), action: openGuide)
+                            .buttonStyle(.waylineSecondary)
+                    }
                 }
                 Text("更改自动保存。静默启动和代理启动策略在下次启动时生效。\(SimulationNotice.network)", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary)

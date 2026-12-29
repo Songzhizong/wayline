@@ -9,6 +9,7 @@ struct OverviewView: View {
     let openRules, openPorts: () -> Void
 
     let subscriptions: SubscriptionStore
+    let openGuide: () -> Void
     let openProfile: () -> Void
     let openConnections: (UUID?) -> Void
 
@@ -35,7 +36,7 @@ struct OverviewView: View {
                 } else {
                     VStack(spacing: gap) {
                         HStack(spacing: gap) {
-                            WaylineCard(height: .fill) { StatusView(model: model, compact: statusWidth < 365, paused: paused) }
+                            WaylineCard(height: .fill) { StatusView(model: model, compact: statusWidth < 365, paused: paused, occluded: activity.occluded) }
                                 .frame(width: statusWidth)
                             WaylineCard(height: .fill) {
                                 if !activity.closed {
@@ -53,7 +54,7 @@ struct OverviewView: View {
                                                         paused: paused || activity.occluded)
                                 }
                             }
-                            WaylineCard(height: .fill) { OverviewProfile(model: model, store: subscriptions, open: openProfile) }
+                            WaylineCard(height: .fill) { OverviewProfile(model: model, store: subscriptions, openGuide: openGuide, open: openProfile) }
                                 .frame(width: narrow ? (width - gap) * 0.52 : rightWidth)
                         }.frame(height: middle)
 

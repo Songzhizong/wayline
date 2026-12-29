@@ -7,6 +7,7 @@ struct OverviewProfile: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
     let store: SubscriptionStore
+    let openGuide: () -> Void
     let open: () -> Void
     @ViewState private var adding = false
     @ViewState private var importAfterAdding = false
@@ -72,7 +73,7 @@ struct OverviewProfile: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
             Image(systemName: "square.3.layers.3d").font(theme.fonts.featureSymbol).foregroundStyle(theme.colors.accent)
             Text(store.errorMessage ?? String(localized: "暂无配置", table: "Overview"))
                 .lineLimit(2).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
@@ -82,6 +83,8 @@ struct OverviewProfile: View {
                 Button(String(localized: "导入本地文件…", table: "Subscriptions")) { importing = true }
                     .buttonStyle(.waylineSecondary).waylineLoading(store.importing)
             }.controlSize(.small)
+            Button(String(localized: "打开使用引导 ›", table: "Settings"), action: openGuide)
+                .buttonStyle(.waylineGhost).controlSize(.small)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $adding, onDismiss: {

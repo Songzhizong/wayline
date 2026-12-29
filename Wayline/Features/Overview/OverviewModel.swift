@@ -55,10 +55,7 @@ final class OverviewModel {
     }
     var capture: CaptureMode {
         get { CaptureMode(rawValue: settings.settings.captureMode) ?? .system }
-        set {
-            settings.selectCapture(newValue)
-            if newValue == .system { try? installation?.remember(.system) }
-        }
+        set { settings.selectCapture(newValue) }
     }
 
     // A verified session keeps its switch while waiting for a network.
@@ -81,8 +78,9 @@ final class OverviewModel {
 
     private func setCapture(_ mode: CaptureMode, enabled: Bool) {
         guard canToggle(mode), enabled != settings.isActive(mode) else { return }
-        if enabled { settings.startCapture(mode) }
-        else { settings.stopCapture(mode) }
+        if !enabled { settings.stopCapture(mode) }
+        else if let serviceAccess { serviceAccess.request(.proxy(mode)) }
+        else { settings.startCapture(mode) }
     }
 
     var canChangeCapture: Bool {
@@ -107,6 +105,24 @@ final class OverviewModel {
     private var loading: Task<Void, Never>?
     private(set) var generation = UUID()
     var installation: AppInstallation?
+    var serviceAccess: ServiceAccess?
+
+    var canChooseSetupMode: Bool {
+        canChangeCapture && !running && !power.capturing && !power.retainingLocal
+    }
+
+    var guideChoice: CaptureMode? {
+        if power.retainingLocal { return nil }
+        if power.usingSystem != power.usingTUN { return power.usingTUN ? .tun : .system }
+        return capture
+    }
+
+    func saveSetupPreference(_ mode: SetupMode, preferred: CaptureMode?) throws {
+        if let preferred, capture != preferred, !settings.update({ $0.captureMode = preferred.rawValue }) {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try installation?.remember(mode)
+    }
     var local: LocalProxy?
     // A listening local proxy does not by itself route system traffic.
     var exitLookupPath: ExitLookupPath? {
@@ -534,7 +550,7 @@ final class OverviewModel {
 
     var powerAction: String {
         if settings.checkingPorts { return String(localized: "取消检测") }
-        if power.localRuntime && (!power.supportsSystem || installation?.mode == .local && capture == .system && !power.capturing) {
+        if power.localRuntime && !power.supportsSystem {
             if power.retainingLocal { return running ? String(localized: "停止本地代理") : String(localized: "取消启动") }
             return String(localized: "启动本地代理")
         }
@@ -560,12 +576,16 @@ final class OverviewModel {
     }
 
     func togglePower() {
-        if installation?.mode == .local && capture == .system && !power.capturing {
-            if settings.checkingPorts { settings.cancelPortCheck() }
-            else if case .starting = power.phase { settings.stopPower() }
-            else if running { settings.stopPower() }
-            else { settings.startLocal() }
-        } else { settings.togglePower() }
+        guard let serviceAccess, power.supportsSystem, !power.capturing, canChangeCapture,
+              !power.failedLocalStart, settings.startBlock?.target != .local else {
+            settings.togglePower()
+            return
+        }
+        switch settings.portBlock?.target {
+        case .local, .restart, .switchTo: settings.togglePower()
+        case .activate(let mode): serviceAccess.request(.proxy(mode))
+        case .capture, nil: serviceAccess.request(.proxy(capture))
+        }
     }
 
     var proxies: ProxySelection { selection(settings.state) }

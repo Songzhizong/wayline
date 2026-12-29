@@ -56,8 +56,8 @@ struct NetworkCaptureView: View {
                                 Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
                                     .buttonStyle(.waylineSecondary).controlSize(.regular)
                             }
-                        } else if !model.power.capturing && (model.installation?.mode == .local ||
-                                  model.power.localRuntime && !model.power.supportsTUN && model.capture == .tun) {
+                        } else if !model.power.capturing && model.power.localRuntime &&
+                                    !model.power.supportsTUN && model.capture == .tun {
                             Button(String(localized: "使用系统代理", table: "Settings")) { model.capture = .system }
                                 .buttonStyle(.waylineSecondary).controlSize(.regular)
                         }

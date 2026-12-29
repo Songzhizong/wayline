@@ -87,6 +87,7 @@ final class SettingsNavigation {
     var destination: Destination?
     var settingsRequested = false
     var searchRequested = false
+    var showingGuide = false
     var reopen = false
     var request: SettingLocation?
     var openPanel: (() -> Void)?

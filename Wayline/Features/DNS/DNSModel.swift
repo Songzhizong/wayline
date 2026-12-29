@@ -542,15 +542,22 @@ final class DNSModel {
             cancelRecovery()
             busy = true
             task?.cancel()
+        } else if settings.scope == "system", let access = overview?.serviceAccess {
+            access.request(.dns)
         } else {
-            // Write the effective scope even when upgrading a legacy "off" configuration.
-            if legacyScope {
-                do { try save(settings) }
-                catch { notice = .settings(error.localizedDescription); return }
-            }
-            recoveryAllowed = true
-            start(restoring: false)
+            enable()
         }
+    }
+
+    func enable() {
+        guard canToggle, !switchedOn else { return }
+        // Write the effective scope even when upgrading a legacy "off" configuration.
+        if legacyScope {
+            do { try save(settings) }
+            catch { notice = .settings(error.localizedDescription); return }
+        }
+        recoveryAllowed = true
+        start(restoring: false)
     }
 
     func cancelRecovery() {

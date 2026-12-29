@@ -8,30 +8,46 @@ struct StatusView: View {
     let model: OverviewModel
     let compact: Bool
     var paused = false
+    var occluded = false
     @ViewState private var details = false
     @ViewState private var consent = false
     private var inspection: ExitInspection { model.exitIP }
     private var enabled: Bool { model.local == nil || model.settings.state.detectExitIP == true }
     private var hidden: Bool { model.settings.state.hideExitIP == true }
 
+    private var cardStatus: WaylineStatus {
+        let status = model.runtimeStatus
+        if model.local?.capture?.uncertain == true { return .init(String(localized: "接管待核实", table: "Overview"), .warning) }
+        guard status.tone == .success else { return status }
+        let power = model.power
+        if power.bothActive { return .init(String(localized: "系统代理 + TUN", table: "Overview"), .success) }
+        if power.usingSystem { return .init(String(localized: "系统代理已开启", table: "Overview"), .success) }
+        if power.usingTUN { return .init(String(localized: "TUN 已开启", table: "Overview"), .success) }
+        return .init(String(localized: "仅本地代理"), .success)
+    }
+
+    @ViewBuilder private var duration: some View {
+        if !paused, let start = model.started {
+            Image(systemName: "clock")
+            Text(timerInterval: start...Date.distantFuture, countsDown: false)
+                .monospacedDigit().frame(width: 62, alignment: .leading)
+                .help(String(localized: "运行时长", table: "Overview"))
+        }
+    }
+
     var body: some View {
+        let status = cardStatus
         let request = ExitInspection.Key(path: model.exitLookupPath, enabled: enabled,
                                          refresh: inspection.refresh, network: inspection.network)
         VStack(alignment: .leading, spacing: 4) {
-            WaylineCardHeader(String(localized: "运行状态"), size: .compact) {
-                let status = model.runtimeStatus
+            WaylineCardHeader(compact ? String(localized: "状态", table: "Overview") : String(localized: "运行状态"), size: .compact) {
                 WaylineStatusBadge(status, marker: .dot, size: .compact)
                     .minimumScaleFactor(0.8).help(status.title + " · " + model.runtimeNotice)
             } actions: {
-                if !paused, let start = model.started {
-                    if !compact { Image(systemName: "clock") }
-                    Text(timerInterval: start...Date.distantFuture, countsDown: false)
-                        .monospacedDigit().frame(width: compact ? 60 : 68, alignment: .leading).help(String(localized: "运行时长", table: "Overview"))
-                }
+                if !compact { duration }
                 options
             }.font(theme.fonts.caption)
             HStack(spacing: 6) {
-                let diameter: CGFloat = compact ? 44 : 52
                 if enabled {
                     if let address = inspection.address {
                         identity(address)
@@ -51,11 +67,13 @@ struct StatusView: View {
                 }
                 Spacer(minLength: 0)
                 Button { model.togglePower() } label: {
-                    Image(systemName: "power").font(.system(size: compact ? 19 : 22, weight: .medium))
-                        .foregroundStyle(.white).frame(width: diameter, height: diameter)
-                        .background(model.running ? theme.colors.action : Color.gray, in: Circle())
-                        .contentShape(Circle())
-                }.accessibilityLabel(model.powerAction).help(model.powerAction)
+                    Image(systemName: "power")
+                        .font(.system(size: compact ? 19 : 23, weight: .medium))
+                        .frame(width: compact ? 44 : 56, height: compact ? 44 : 56)
+                }
+                .buttonStyle(CapturePowerStyle(tone: status.tone, captured: model.power.capturing,
+                                               paused: paused || occluded))
+                .accessibilityLabel(model.powerAction).help(model.powerAction)
             }.frame(maxHeight: .infinity)
             Divider()
             HStack(spacing: 6) {
@@ -64,8 +82,10 @@ struct StatusView: View {
                 let route = inspection.address?.route ?? model.runtimeNotice
                 Text(route).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle).help(route)
                 Spacer(minLength: 0)
+                let refreshFailed = inspection.detected != nil && (inspection.failed || inspection.reportFailed)
+                if compact && !refreshFailed { duration }
                 if enabled {
-                    if let time = inspection.detected, inspection.failed || inspection.reportFailed {
+                    if let time = inspection.detected, refreshFailed {
                         let label = inspection.failed ? String(localized: "刷新失败", table: "Overview") : String(localized: "信誉刷新失败", table: "Overview")
                         let last = inspection.failed ? time : inspection.checked ?? time
                         Text("\(label) · \(last, style: .time)")
@@ -173,4 +193,71 @@ struct ExitBadges: View {
         }.fixedSize()
     }
 
+}
+
+private struct CapturePowerStyle: ButtonStyle {
+    @Environment(\.wayline) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var hovered = false
+    let tone: WaylineStatusTone
+    let captured: Bool
+    let paused: Bool
+
+    private var tint: Color {
+        switch tone {
+        case .warning: theme.colors.warning
+        case .error: theme.colors.error
+        case .progress: theme.colors.action
+        default: captured ? theme.colors.action : .gray
+        }
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let animate = !reduceMotion && !paused
+        configuration.label
+            .foregroundStyle(.white)
+            .background(tint.gradient, in: Circle())
+            .background {
+                if captured && tone == .success {
+                    let halo = Circle().fill(EllipticalGradient(
+                        colors: [.cyan.opacity(0.62), tint.opacity(0.24), tint.opacity(0)],
+                        center: .center, startRadiusFraction: 0.25, endRadiusFraction: 0.5
+                    )).padding(-15)
+                    if animate {
+                        halo.phaseAnimator([false, true]) { glow, bright in
+                            glow.scaleEffect(bright ? 1 : 0.88)
+                                .opacity(bright || hovered ? 1 : 0.6)
+                        } animation: { _ in .easeInOut(duration: 1.5) }
+                    } else {
+                        halo.opacity(0.7)
+                    }
+                }
+            }
+            .overlay {
+                if tone == .progress {
+                    CaptureProgressRing(animate: animate)
+                }
+            }
+            .contentShape(Circle())
+            .scaleEffect(reduceMotion ? 1 : configuration.isPressed ? 0.95 : hovered ? 1.04 : 1)
+            .brightness(configuration.isPressed ? -0.1 : hovered ? 0.05 : 0)
+            .animation(animate ? .easeOut(duration: 0.14) : nil, value: hovered)
+            .animation(animate ? .easeOut(duration: 0.12) : nil, value: configuration.isPressed)
+            .onHover { hovered = $0 }
+    }
+}
+
+private struct CaptureProgressRing: View {
+    @Environment(\.wayline) private var theme
+    @ViewState private var spinning = false
+    let animate: Bool
+
+    var body: some View {
+        Circle().trim(from: 0, to: 0.72)
+            .stroke(theme.colors.action, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .padding(-4)
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .animation(animate ? .linear(duration: 1).repeatForever(autoreverses: false) : nil, value: spinning)
+            .onChange(of: animate, initial: true) { spinning = animate }
+    }
 }

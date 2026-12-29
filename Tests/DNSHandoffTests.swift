@@ -201,7 +201,50 @@ private extension MenuSessionTests {
         print("PASS DNS cold start, offline recovery, preflight, conflict, cancellation and TUN priority")
     }
 
+    static func dnsServiceRequest() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root); DNSModel.fixtureNetwork = nil; DNSFixture.events = [] }
+        let client = IsolatedCaptureClient(registration: .absent)
+        await client.failHealth(.installation)
+        var env = AppEnvironment.preview
+        env.runtime = RuntimeSession(bridge: MockBridge())
+        env.capture = SystemCapture(client: client)
+        env.dnsFiles = DNSFiles(root: root)
+        env.dnsHelper = HelperClient { _ in preconditionFailure() }
+        DNSModel.fixtureNetwork = DNSNetwork()
+        DNSModel.fixtureNetwork?.service = "en0"
+        let session = AppSession(environment: env)
+        guard let access = session.overview.serviceAccess else { throw Failure("DNS 缺少服务入口") }
+        let dns = session.dns
+        dns.change { $0.scope = "core" }
+        dns.toggle()
+        try await waitFor("内核 DNS 未直接开启") { dns.running && !dns.busy }
+        guard access.target == nil else { throw Failure("内核 DNS 请求了安装服务") }
+        await dns.stop()
+        DNSFixture.events = []
+        dns.change { $0.scope = "system" }
+        let bar = WaylineMenu(session: session)
+        try bar.pressCapture(String(localized: "DNS 保护", table: "DNS"))
+        try await waitFor("菜单栏未请求系统 DNS 授权") { access.showing && !access.busy }
+        guard access.target == .dns, DNSFixture.events.isEmpty else { throw Failure("系统 DNS 提前发布") }
+        access.cancel()
+        access.dismissed()
+        dns.toggle()
+        try await waitFor("DNS 页面未请求授权") { access.showing && !access.busy }
+        access.check(.install)
+        try await waitFor("系统 DNS 授权未完成") { !access.showing && !access.busy }
+        access.dismissed()
+        try await waitFor("授权后未开启系统 DNS") { dns.running && !dns.busy }
+        guard DNSFixture.events == ["start-system", "publish"], await client.maintenance == ["install"] else {
+            throw Failure("系统 DNS 重复安装或启动")
+        }
+        dns.toggle()
+        try await waitFor("系统 DNS 未关闭") { !dns.switchedOn && !dns.busy }
+        guard access.target == nil else { throw Failure("关闭 DNS 时触发了授权") }
+    }
+
     static func dnsHandoff() async throws {
+        try await dnsServiceRequest()
         try await dnsAutoRecovery()
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root); DNSModel.fixtureNetwork = nil }

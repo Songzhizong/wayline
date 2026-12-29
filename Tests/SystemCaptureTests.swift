@@ -4,7 +4,7 @@ import os
 
 private actor IsolatedCaptureClient: CaptureClient {
     let status = "隔离测试"
-    let registration: ServiceRegistration
+    private(set) var registration: ServiceRegistration
     init(registration: ServiceRegistration = .eligible(UUID())) { self.registration = registration }
     var operations: [Int] = []
     nonisolated let network = OSAllocatedUnfairLock(initialState: 0)
@@ -27,8 +27,9 @@ private actor IsolatedCaptureClient: CaptureClient {
         maintenance.append("install")
         if cancelInstall { cancelInstall = false; throw CancellationError() }
         healthFailure = nil
+        if registration == .absent { registration = .eligible(UUID()) }
     }
-    func activate() { preconditionFailure() }
+    func activate() { maintenance.append("activate"); healthFailure = nil }
     func unregister() throws {
         maintenance.append("remove")
         if let removalFailure { throw removalFailure }
@@ -58,6 +59,89 @@ private actor IsolatedCaptureClient: CaptureClient {
 }
 
 private extension MenuSessionTests {
+    static func serviceRequests() async throws {
+        let client = IsolatedCaptureClient(registration: .absent)
+        await client.failHealth(.installation)
+        let capture = SystemCapture(client: client)
+        var env = AppEnvironment.isolatedRuntime(capture: capture)
+        env.runtime = RuntimeSession(bridge: MockBridge())
+        let session = AppSession(environment: env)
+        let model = session.overview, power = model.power
+        let bar = WaylineMenu(session: session)
+        guard let access = model.serviceAccess else { throw Failure("缺少服务授权入口") }
+        var starts = [CaptureMode]()
+        power.connectLocal {} stop: {}
+        power.acquire = { starts.append(.system) }
+        power.launchTUN = { starts.append(.tun) }
+        power.release = {}
+        power.releaseTUN = {}
+        try await waitFor("未完成初始检查") { capture.lastFailure == .installation && !capture.managing }
+        guard access.target == nil else { throw Failure("启动时意外弹出授权") }
+        model.togglePower()
+        try await waitFor("概览电源未请求系统代理授权") { access.showing && !access.busy }
+        guard access.status.action == .install, access.target == .proxy(.system), power.phase == .stopped else {
+            throw Failure("授权前启动代理或未选择系统代理")
+        }
+        access.cancel()
+        access.dismissed()
+        model.settings.startLocal()
+        try await waitFor("本地代理依赖了服务授权") { power.phase == .localOnly }
+        let started = power.started
+        try bar.pressCapture(String(localized: "TUN 模式"))
+        try await waitFor("菜单栏未请求 TUN 授权") { access.showing && !access.busy }
+        model.systemProxyEnabled = true
+        guard access.target == .proxy(.tun), await client.maintenance.isEmpty else { throw Failure("重复请求替换了操作") }
+        await client.cancelNextInstall()
+        access.check(.install)
+        try await waitFor("取消授权未返回安装提示") { access.showing && !access.busy }
+        guard power.phase == .localOnly, power.started == started, starts.isEmpty else { throw Failure("取消授权影响已有代理") }
+        access.check(.install)
+        try await waitFor("服务授权未完成") { !access.showing && !access.busy }
+        access.dismissed()
+        try await waitFor("未继续开启 TUN") { power.usingTUN }
+        model.systemProxyEnabled = true
+        try await waitFor("服务已就绪时未直接开启系统代理") { power.bothActive }
+        guard starts == [.tun, .system], !access.showing, await client.maintenance == ["install", "install"] else {
+            throw Failure("操作重复执行或重复授权")
+        }
+        power.stop()
+        await power.waitUntilStopped()
+        for (state, error, expected): (ServiceRegistration, HelperFailure, ServiceCardStatus.Action) in [
+            (.incomplete, .incomplete, .diagnose), (.pending(UUID()), .approval, .settings),
+            (.eligible(UUID()), .version, .reinstall), (.eligible(UUID()), .publication, .activate),
+            (.eligible(UUID()), .unavailable, .activate)
+        ] {
+            let service = IsolatedCaptureClient(registration: state)
+            await service.failHealth(error)
+            env.capture = SystemCapture(client: service)
+            let other = AppSession(environment: env)
+            guard let request = other.overview.serviceAccess else { throw Failure("缺少检查服务入口") }
+            try await waitFor("未核验服务状态") { request.capture.lastFailure == error && !request.busy }
+            other.overview.systemProxyEnabled = true
+            try await waitFor("未显示服务操作") { request.showing && !request.busy }
+            guard request.action == expected, await service.maintenance.isEmpty else {
+                throw Failure("服务异常被当成未安装")
+            }
+            if expected == .activate || expected == .reinstall {
+                let otherPower = other.overview.power
+                otherPower.connectLocal {} stop: {}
+                otherPower.acquire = {}
+                otherPower.release = {}
+                request.check(expected)
+                try await waitFor("服务修复后未结束授权") { !request.showing && !request.busy }
+                request.dismissed()
+                try await waitFor("修复后未继续开启系统代理") { otherPower.usingSystem }
+                let operations = expected == .activate ? ["activate"] : ["remove", "install"]
+                guard await service.maintenance == operations else { throw Failure("未按服务状态执行修复") }
+                otherPower.stop()
+                await otherPower.waitUntilStopped()
+            } else {
+                request.cancel()
+                request.dismissed()
+            }
+        }
+    }
+
     static func serviceCardStates() async throws {
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
@@ -392,7 +476,7 @@ private extension MenuSessionTests {
         try await waitFor("接管未通过") { model.power.capturing }
         guard installation.mode == .system else { throw Failure("菜单接管后仍保留仅本地记录") }
         try menu.verifyCaptureNotice()
-        let active = ServiceCardStatus.resolve(capture, registration: client.registration, stopping: false)
+        let active = ServiceCardStatus.resolve(capture, registration: await client.registration, stopping: false)
         guard active.title == "使用中", active.action == nil else { throw Failure("接管中仍显示服务操作") }
         guard let initial = model.local?.status else { throw Failure("缺少监听证据") }
         model.settings.restartPower()
@@ -447,7 +531,7 @@ private extension MenuSessionTests {
         guard local.status?.revision == revision, model.exitLookupPath == .system,
               system.addresses == 1, system.reports == 4, probe.address?.country == "DE",
               probe.quality?.score == nil else { throw Failure("系统出口被旧内核结果覆盖或复用了错误的信誉") }
-        let ready = ServiceCardStatus.resolve(capture, registration: client.registration, stopping: false)
+        let ready = ServiceCardStatus.resolve(capture, registration: await client.registration, stopping: false)
         guard ready.title == "已就绪", ready.action == .check else { throw Failure("本地代理被误判为已接管") }
         kernel.pause = true
         try menu.invoke("系统代理")

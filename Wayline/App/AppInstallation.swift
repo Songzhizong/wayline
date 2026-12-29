@@ -18,6 +18,7 @@ final class AppInstallation {
     private let record: SetupRecord?
     private let root: URL?
     var presenting: Bool
+    let firstLaunch: Bool
     private(set) var reauthorizing: Bool
     var startupTiming: SettingsStore.StartupTiming {
         guard presenting else { return .immediate }
@@ -75,7 +76,9 @@ final class AppInstallation {
         let completed = setup?.completed
         mode = completed ?? .system
         presenting = completed == nil
-        reauthorizing = completed == nil && setup?.requiresReauthorization == true
+        let reauthorize = completed == nil && setup?.requiresReauthorization == true
+        reauthorizing = reauthorize
+        firstLaunch = completed == nil && !reauthorize
         notifications = !preview && UserDefaults.standard.bool(forKey: "Wayline.networkAlerts")
     }
 
@@ -85,13 +88,15 @@ final class AppInstallation {
         mode = selection
     }
 
-    func finishSetup(_ selection: SetupMode, in session: AppSession) throws {
+    func finishSetup(_ selection: SetupMode, in session: AppSession, preferred: CaptureMode? = nil) throws {
         guard presenting else { return }
-        if selection == .system {
+        // Only the simulated setup preview has neither a runtime nor a service.
+        if selection == .system && !(preview && session.overview.local == nil) {
             guard let capture = session.overview.local?.capture, capture.connected, !capture.uncertain,
                   !capture.needsApproval, !capture.managing else { return }
         }
-        try remember(selection)
+        // The guide starts the requested mode after dismissal so startup alerts can be presented.
+        try session.overview.saveSetupPreference(selection, preferred: preferred)
         presenting = false
         reauthorizing = false
         if selection == .system { session.overview.settings.completeAuthorization() }
@@ -149,7 +154,7 @@ final class AppInstallation {
         ApplicationExit.requestExit()
     }
 
-    private func stopApprovalWatch() {
+    func stopApprovalWatch() {
         approval?.cancel()
         approval = nil
     }

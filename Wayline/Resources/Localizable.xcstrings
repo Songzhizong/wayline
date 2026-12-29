@@ -3081,7 +3081,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Backup and recovery"
+            "value" : "Backups"
           }
         },
         "zh-Hans" : {
@@ -4747,7 +4747,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Data Management"
+            "value" : "Storage"
           }
         },
         "zh-Hans" : {
@@ -4900,7 +4900,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Logs and Diagnostics"
+            "value" : "Diagnostics"
           }
         },
         "zh-Hans" : {

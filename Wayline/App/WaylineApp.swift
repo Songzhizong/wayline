@@ -101,6 +101,7 @@ final class AppSession {
         installation?.observe(self)
         dns.restoreIfNeeded()
         if let capture = environment.capture {
+            overview.serviceAccess = ServiceAccess(session: self, capture: capture)
             overview.exitIP.readNetworkPath = environment.exitPath
             if let state = try? MacDNS.current() { dns.observeNetwork(state) }
             networkObserver = MacProxyObserver(dnsChanged: { [weak self] in
@@ -243,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         confirming = true
         // Do not let a pending setup completion start the proxy while quitting.
         session.installation?.presenting = false
+        session.overview.serviceAccess?.cancel()
         session.overview.settings.cancelPortCheck()
         Task {
             await session.dns.stop()
