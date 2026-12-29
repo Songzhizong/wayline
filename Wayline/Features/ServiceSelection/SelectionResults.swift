@@ -111,13 +111,6 @@ struct SelectionResults: View {
     }
 
     private var summary: String {
-        if let best = run.fastest, let ms = best.result?.milliseconds {
-            guard let baseline = run.rows.first(where: { $0.id.isEmpty && $0.matches && $0.batch == best.batch })?.result
-            else { return "" }
-            let delta = baseline.milliseconds - ms
-            if delta == 0 { return selectionText("与当前路径耗时相同。") }
-            return String(format: selectionText(delta > 0 ? "比当前路径少用 %d ms。" : "比当前路径多用 %d ms。"), abs(delta))
-        }
         let groups = Dictionary(grouping: run.fixed) { row in
             [row.status, row.result?.failedPhase?.title].compactMap { $0 }.joined(separator: " · ")
         }
@@ -133,7 +126,6 @@ struct SelectionResults: View {
         let queued = round.filter { $0.state == .waiting }.count
         let active = round.filter { $0.state == .preparing || $0.state == .testing }.count
         let completed = round.count - active - queued
-        let message = run.running ? "" : summary
         let fastest = run.fastest?.id
         VStack(alignment: .leading, spacing: short ? 5 : 10) {
             HStack {
@@ -160,9 +152,10 @@ struct SelectionResults: View {
             }.lineLimit(1)
             if run.running && !round.isEmpty { ProgressView(value: Double(completed), total: Double(round.count)) }
             if let current = run.rows.first(where: { $0.id.isEmpty }) {
-                currentPath(current, difference: run.running || matches == 0 ? "" : message)
+                currentPath(current)
             }
             if !run.running && !fixed.isEmpty && matches == 0 {
+                let message = summary
                 HStack {
                     Image(systemName: "exclamationmark.triangle")
                     VStack(alignment: .leading, spacing: 2) {
@@ -278,7 +271,7 @@ struct SelectionResults: View {
             .disabled(allNames.isEmpty)
     }
 
-    private func currentPath(_ row: SelectionRow, difference: String) -> some View {
+    private func currentPath(_ row: SelectionRow) -> some View {
         Button {
             run.suggestedID = nil
             run.selection = [row.id]
@@ -289,9 +282,6 @@ struct SelectionResults: View {
                     Text(row.actual).foregroundStyle(theme.colors.muted).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
-                if !narrow && !difference.isEmpty {
-                    Text(difference).foregroundStyle(theme.colors.muted).font(theme.fonts.caption)
-                }
                 if let result = row.result, result.code > 0 {
                     Text(row.response).fontWeight(.medium)
                     Text(verbatim: "HTTP \(result.code)")
@@ -388,8 +378,7 @@ struct SelectionActions: View {
                 }
             } else {
                 let count = run.nextChoices.count
-                let tested = run.fixed.compactMap(\.result)
-                let canAppend = count > 0 && !tested.isEmpty && !tested.allSatisfy { $0.code == 429 }
+                let canAppend = count > 0
                 let showNext = canAppend && run.fastest == nil
                 WaylineFilterMenu(title: selectionText("重新检测"), style: .standard) {
                     retry("全部", run.rows)
@@ -426,11 +415,11 @@ struct SelectionActions: View {
                     }
                 } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon).accessibilityLabel("更多操作").help("更多操作")
-                if let item, run.chosen?.matches == true || run.request.fill != nil {
+                if let item = run.applicableChoice {
                     primary(item)
                 } else if showNext {
                     nextButton(count).buttonStyle(.waylinePrimary)
-                } else if run.fastest == nil && run.selection.isEmpty && tested.isEmpty {
+                } else if run.fastest == nil && run.selection.isEmpty && run.fixed.allSatisfy({ $0.result == nil }) {
                     Button(selectionText("更换目标…")) { run.editingTarget = true }.buttonStyle(.waylineSecondary)
                 }
             }
@@ -447,7 +436,7 @@ struct SelectionActions: View {
             Button(selectionText("切换此策略组…")) { run.switching = item }.buttonStyle(.waylinePrimary)
         } else if let adoption = run.adoption(item) {
             if let fill = run.request.fill {
-                Button(selectionText(run.request.quick && !item.reference && item.member != .direct ? "使用此节点" : "使用此出口")) {
+                Button(selectionText(run.request.quick && !item.reference ? "使用此节点" : "使用此出口")) {
                     fill(adoption)
                     dismiss()
                 }.buttonStyle(.waylinePrimary)

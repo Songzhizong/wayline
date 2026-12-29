@@ -25,7 +25,7 @@ extension SelectionSession {
     }
 
     var actualNode: SelectionChoice? {
-        guard let chosen, chosen.choice.reference, chosen.result != nil, valid(chosen.choice),
+        guard let chosen, chosen.choice.reference, chosen.matches, valid(chosen.choice),
               let hops = chosen.report?.hops, let first = hops.first?.identities.first,
               hops.allSatisfy({ $0.identities.first == first }) else { return nil }
         return catalog.first { $0.id == first && !$0.reference && $0.exit != nil && valid($0) }
@@ -42,7 +42,7 @@ private extension PersonalRule {
 extension SelectionSession {
     // Only a single, unambiguous service or exact host can bypass the editor.
     func simpleChange(_ item: SelectionChoice) -> RuleSheet? {
-        guard !model.personal.paused, !item.reference, !item.tcpOnly, item.member != .direct,
+        guard !model.personal.paused, !item.reference, !item.tcpOnly,
               let host = ServiceSelection.host(target), let selection = adoption(item) else { return nil }
         let library = model.personal.value
         let rows = library.editableRules
@@ -78,20 +78,22 @@ extension SelectionSession {
         do {
             let personal = model.personal
             guard !personal.paused, change.revision == personal.value.ruleSet.revision,
-                  chosen?.id == item.id, chosen?.matches == true else { throw SourceIssue.stale }
+                  applicableChoice?.id == item.id else { throw SourceIssue.stale }
             var updated = personal.value.editableRules
             var draft = change.rule
             draft.enabled = true
             try change.store(draft, in: &updated)
             // Evaluate the proposed order (including enabled and detached rules) before writing.
             let proposed = updated
-            let overlap = await Task.detached { RuleCoverage.warnings(proposed)[draft.id] }.value
+            let id = draft.id
+            let enabling = !change.rule.enabled
+            let overlap = await Task.detached {
+                RuleCoverage.firstOverlap(for: id, in: proposed, includingLater: enabling)
+            }.value
             guard !personal.paused, change.revision == personal.value.ruleSet.revision,
                   change.checkSelection?() == true, valid(item) else { throw SourceIssue.stale }
             if let overlap {
-                if let earlier = updated.rule(id: overlap.earlier) {
-                    message = selectionText("前序规则可能覆盖此项") + " · " + earlier.name
-                }
+                message = selectionText("与已有规则的匹配范围重叠") + " · " + overlap.name
                 confirming = nil
                 applying = item
                 return
@@ -137,7 +139,7 @@ struct SelectionDetach: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(String(format: selectionText("仅将 %@ 移出「%@」组并独立启用。"), run.destination, group.name))
                     let others = group.members.filter { $0.id != change.rule.id }.map(\.name)
-                    let names = others.count == 2 ? ListFormatter.localizedString(byJoining: others) : selectionText("其他成员")
+                    let names = (1...2).contains(others.count) ? ListFormatter.localizedString(byJoining: others) : selectionText("其他成员")
                     Text(String(format: selectionText(group.enabled ? "%@保持不变。" : "该组仍停用，%@保持不变。"), names))
                         .foregroundStyle(theme.colors.muted)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +211,10 @@ struct SelectionApply: View {
                     WaylineNotice(selectionText("前序规则可能覆盖此项") + " · " + previous.name)
                 }
                 if let owner {
-                    Text(owner.name + " · " + String(format: selectionText("%d 条启用的成员规则"), owner.members.filter(\.enabled).count))
+                    let status = owner.enabled
+                        ? String(format: selectionText("%d 条启用的成员规则"), owner.members.filter(\.enabled).count)
+                        : String(localized: "规则组已停用", table: "Rules")
+                    Text(owner.name + " · " + status)
                     VStack(spacing: 0) {
                         option(false, rule.isSingleService ? "仅为此服务设置出口" : "仅调整这条规则的全部条件", "移出规则组并放在原组之后，保留匹配条件和停用状态。")
                         Divider()
@@ -413,6 +418,14 @@ struct SelectionSaved: View {
                                   title: selectionText(model.local == nil ? "模拟保存" : "已应用"))
                 } else { WaylineLoadingState(selectionText("已保存，正在应用"), style: .inline) }
                 if let overlap = check.overlap { WaylineNotice(overlap) }
+                if let target = run.monitoredTarget {
+                    HStack {
+                        Text(String(format: selectionText("概览仍使用指定出口检测 %@。"), target.name))
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button(selectionText("编辑检测设置")) { run.editingService = target }
+                            .buttonStyle(.waylineGhost).fixedSize()
+                    }
+                }
             }.padding(.horizontal, 24)
         }
         .task(id: model.personal.value.ruleSet.revision) {

@@ -358,23 +358,6 @@
         }
       }
     },
-    "与当前路径耗时相同。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " Same time as the current route."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "与当前路径耗时相同。"
-          }
-        }
-      }
-    },
     "为服务设置分流" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2500,40 +2483,6 @@
         }
       }
     },
-    "比当前路径多用 %d ms。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " %d ms slower than the current route."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "比当前路径多用 %d ms。"
-          }
-        }
-      }
-    },
-    "比当前路径少用 %d ms。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " %d ms faster than the current route."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "比当前路径少用 %d ms。"
-          }
-        }
-      }
-    },
     "比较其他出口" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3652,6 +3601,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请回到原应用重试。"
+          }
+        }
+      }
+    },
+    "与已有规则的匹配范围重叠" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlaps an existing rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与已有规则的匹配范围重叠"
+          }
+        }
+      }
+    },
+    "概览仍使用指定出口检测 %@。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overview still tests %@ using its specified exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "概览仍使用指定出口检测 %@。"
+          }
+        }
+      }
+    },
+    "编辑检测设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Test Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑检测设置"
           }
         }
       }

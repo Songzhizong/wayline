@@ -31,7 +31,7 @@ struct SelectionChoice: Identifiable {
     var tcpOnly = false
     var id: String { member.id }
     var key: String { alias ?? id }
-    var reference: Bool { id.hasPrefix("group:") || id.isEmpty }
+    var reference: Bool { member == .direct || id.hasPrefix("group:") || id.isEmpty }
     var name: String { id.isEmpty ? selectionText("当前分流路径") : member.name }
     static var direct: Self { .init(member: .direct, source: selectionText("绕过代理"), owner: "", exit: .direct) }
     static var current: Self {
@@ -152,13 +152,19 @@ final class SelectionSession {
     }
     var items: [SelectionChoice] { selected + (current ? [.current] : []) }
     var fixed: [SelectionRow] { rows.filter { !$0.choice.reference } }
-    var mixed: Bool { Set(rows.compactMap { $0.result == nil ? nil : $0.batch }).count > 1 }
     var round: [SelectionRow] { fixed.filter { $0.batch == batch } }
     var fastest: SelectionRow? { running ? nil : bestSoFar }
     var bestSoFar: SelectionRow? {
         return fixed.filter(\.matches).min { ($0.result?.milliseconds ?? .max) < ($1.result?.milliseconds ?? .max) }
     }
     var chosen: SelectionRow? { selection.count == 1 ? rows.first { selection.contains($0.id) } : nil }
+    var applicableChoice: SelectionChoice? {
+        guard let chosen, chosen.matches, ready, valid(chosen.choice) else { return nil }
+        return chosen.choice
+    }
+    var monitoredTarget: ServiceTarget? {
+        model.targets.first { $0.id == target.id && $0.address == target.address && !$0.outlet.isEmpty }
+    }
     var services: RoutingServices { model.personal.value.services }
     var initialIDs: [String]? { request.scope }
     @ObservationIgnored private var queue: ArraySlice<String> = []
@@ -338,7 +344,7 @@ final class SelectionSession {
         let retarget = target.address != item.address || self.service != service
         target = item
         self.service = service
-        if retarget && automatic && request.scope == nil && request.group == nil && request.source == nil {
+        if retarget && automatic && !explicitScope {
             prepareCandidates()
         }
     }
@@ -371,7 +377,7 @@ final class SelectionSession {
         running = true
         if let local = model.local, let version = basis.version, !queue.isEmpty {
             let fixedIDs = Set(rows.compactMap { row in
-                wanted.contains(row.id) && row.state == .waiting && !row.choice.reference && row.choice.member != .direct ? row.id : nil
+                wanted.contains(row.id) && row.state == .waiting && !row.choice.reference ? row.id : nil
             })
             preparation = Task { [target] in
                 try Task.checkCancellation()
@@ -487,7 +493,7 @@ final class SelectionSession {
         let state = code == 0 ? ServiceResult.State.timeout : ServiceResult.classify(code: code, expected: target.expected)
         let samples = [ServiceSample(failed: code == 0, steps: [.init(.prepare, 12), .init(.tcp, 35),
             .init(.tunnel, 85), .init(code == 0 ? .tlsReply : .headers, ms - 132)])]
-        let ids = reference ? [currentID].compactMap { $0 } : [rows[index].id]
+        let ids = reference && rows[index].choice.member != .direct ? [currentID].compactMap { $0 } : [rows[index].id]
         return .init(ServiceResult(state, milliseconds: ms, code: code, samples: samples),
                      hops: [.init(code: code, identities: code == 0 ? [] : ids)])
     }

@@ -33,19 +33,21 @@ extension SelectionSession {
         }
     }
 
+    var explicitScope: Bool { request.scope != nil || request.source != nil || request.group != nil }
+    private var defaultScope: String { model.current == nil ? "personal" : "active" }
+
     // A matching rule narrows suggestions only. Never infer a route from a display name.
     private func preferredScope() -> String {
         linkedGroup = nil
         if request.scope != nil { return "scope" }
         if let source = request.source { return source }
         if let id = request.group { linkedGroup = id; return "group" }
-        let fallback = model.current != nil ? "active" : "personal"
-        guard !model.personal.paused, let host = ServiceSelection.host(target) else { return fallback }
+        guard !model.personal.paused, let host = ServiceSelection.host(target) else { return defaultScope }
         let matches = ServiceSelection.related(model.personal.value.editableRules, service: service, host: host)
             .filter(\.enabled)
         guard matches.count == 1, let rule = matches.first, rule.applications.isEmpty,
               rule.ports.isEmpty, rule.transport == .any, model.personal.coverage[rule.id] == nil,
-              !RuleCoverage.includes(host, in: rule.excludedAddresses ?? []), let exit = rule.exit else { return fallback }
+              !RuleCoverage.includes(host, in: rule.excludedAddresses ?? []), let exit = rule.exit else { return defaultScope }
         if let choice = catalog.first(where: { $0.exit == exit }) {
             if case .group(let id, _) = choice.member { linkedGroup = id; return "group" }
             return choice.owner
@@ -54,37 +56,49 @@ extension SelectionSession {
             linkedGroup = id
             return "group"
         }
-        return fallback
+        return defaultScope
     }
 
     func prepareCandidates() {
         selected = []
         scope = preferredScope()
-        let pool = choices(in: scope)
-        if pool.isEmpty && scope == "personal" { scope = "all" }
-        add(suggestions(from: pool, more: false))
-        automatic = !selected.isEmpty
+        selected = suggestions(from: choices(in: scope), more: false)
+        if selected.isEmpty && !explicitScope && scope != defaultScope {
+            linkedGroup = nil
+            scope = defaultScope
+            selected = suggestions(from: choices(in: scope), more: false)
+        }
+        // With no active resources, allow browsing other sources without selecting them.
+        if !explicitScope && scope == "personal" && choices(in: scope).isEmpty { scope = "all" }
+        automatic = true
+    }
+
+    // Preserve the measured reference when the same path also has an untested alias.
+    func rankedByDelay(_ pool: [SelectionChoice]) -> [SelectionChoice] {
+        let measured = pool.compactMap { item -> (SelectionChoice, Int)? in
+            guard !item.reference, item.reason == nil, let ms = delay(item.id) else { return nil }
+            return (item, ms)
+        }
+        var seen = Set<String>()
+        return measured.sorted { $0.1 < $1.1 }.map(\.0).filter { seen.insert($0.key).inserted }
     }
 
     func suggestions(from pool: [SelectionChoice], more: Bool) -> [SelectionChoice] {
         let previous = model.checks.results[target.id]
         let failed = !model.checks.stale.contains(target.id) && previous?.state != .normal && previous != nil
-        let eligible = additions(pool.filter { !$0.reference && $0.exit != nil && $0.member != .direct })
         let originalKey = failed ? catalog.first(where: { $0.id == original })?.key : nil
-        var measured = [(choice: SelectionChoice, delay: Int)]()
-        var untested = [SelectionChoice]()
-        for choice in eligible {
-            if choice.key == originalKey && (more || eligible.count > 1) { continue }
-            if let ms = delay(choice.id) { measured.append((choice, ms)) }
-            else if !normalDelay(choice.id) || !model.nodes.needsRetry(choice.id) { untested.append(choice) }
+        var used = Set(selected.map(\.key))
+        var eligible = pool.filter { !$0.reference && $0.exit != nil && $0.reason == nil && !used.contains($0.key) }
+        if let originalKey, more || eligible.contains(where: { $0.key != originalKey }) {
+            eligible.removeAll { $0.key == originalKey }
         }
-        let ranked = measured.sorted { $0.delay < $1.delay }.map(\.choice)
+        let ranked = rankedByDelay(eligible)
         var result = [SelectionChoice]()
         var regions = Set<String>()
         func take(_ list: [SelectionChoice], spread: Bool) {
             guard result.count < 5 else { return }
             var deferred = [SelectionChoice]()
-            for item in list {
+            for item in list where used.insert(item.key).inserted {
                 if spread {
                     let region = MemberIdentity(item.member, personal: model.personal).region ?? .unknown
                     if !regions.insert(region.regionLabel).inserted { deferred.append(item); continue }
@@ -96,6 +110,7 @@ extension SelectionSession {
         }
         take(ranked, spread: more)
         if result.count < 5 {
+            let untested = eligible.filter { !used.contains($0.key) && (!normalDelay($0.id) || !model.nodes.needsRetry($0.id)) }
             let history = recent
             let favorites = model.nodes.favorites
             let preferred = untested.filter { favorites.contains($0.id) }
@@ -111,7 +126,11 @@ extension SelectionSession {
     }
 
     var nextChoices: [SelectionChoice] {
-        guard !running, !request.quick, !fixed.isEmpty else { return [] }
+        guard !running, !request.quick else { return [] }
+        // Retesting only a reference must not change the last candidate batch's rate limit.
+        let tested = fixed.filter { $0.result != nil }
+        guard let latest = tested.max(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }),
+              tested.contains(where: { $0.batch == latest.batch && $0.result?.code != 429 }) else { return [] }
         let pool = filteredIDs.map { ids in catalog.filter { ids.contains($0.id) } } ?? choices(in: scope)
         return suggestions(from: pool, more: true)
     }

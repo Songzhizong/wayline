@@ -9,6 +9,7 @@ private extension MenuSessionTests {
             for i in 1...48 {
                 library.servers.append(.init(yaml: "{name: 示例节点 \(i), type: socks5, server: 192.0.2.12, port: \(9000+i)}"))
             }
+            library.groups = [.init(yaml: "{name: Sample, type: select, proxies: [DIRECT, REJECT]}")]
             let services = try PersonalFiles.bundledServices()
             var group = PersonalRule()
             group.name = "示例规则组"
@@ -32,6 +33,12 @@ private extension MenuSessionTests {
         guard run.service == "claude", !run.running, run.automatic, run.items.count == 5, choices.count == 48 else {
             throw Failure("selection initial scope")
         }
+        let empty = SelectionSession(model, .init(target: target))
+        empty.catalog = []
+        empty.prepareCandidates()
+        empty.reload()
+        empty.setTarget(ServiceTarget.presets[0], service: nil)
+        guard empty.selected.count == 5 else { throw Failure("selection empty scope blocked retarget") }
         let manual = SelectionSession(model, .init(target: target))
         manual.toggle(manual.selected[0])
         let retained = manual.selected.map(\.id)
@@ -39,6 +46,9 @@ private extension MenuSessionTests {
         guard !manual.automatic, retained.count == 4, manual.selected.map(\.id) == retained else {
             throw Failure("selection replaced manual choices")
         }
+        let explicit = SelectionSession(model, .init(target: target, scope: []))
+        explicit.setTarget(ServiceTarget.presets[0], service: nil)
+        guard explicit.selected.isEmpty else { throw Failure("selection widened explicit empty scope") }
         let quick = SelectionSession(model, .init(draft: group, quick: true))
         quick.startQuickSelection()
         guard quick.target.address == target.address, !quick.editingTarget,
@@ -93,10 +103,10 @@ private extension MenuSessionTests {
         let first = run.rows[0].batch
         run.requestRun(run.rows.filter(\.pending).map(\.id), confirmed: true)
         try await waitFor("selection resume") { !run.running }
-        guard run.rows.first?.batch == first, run.mixed, run.fastest != nil else { throw Failure("selection mixed times") }
+        guard run.rows.first?.batch == first, run.round.contains(where: { $0.batch != first }), run.fastest != nil else { throw Failure("selection mixed times") }
         run.requestRun(run.items.map(\.id), confirmed: true)
         try await waitFor("selection all") { !run.running }
-        guard !run.mixed, run.fastest?.result?.milliseconds == 320, run.fixed.count == 48,
+        guard run.round.count == 48, run.fastest?.result?.milliseconds == 320, run.fixed.count == 48,
               run.rows.last?.result?.milliseconds == 1280, model.nodes.delays == delays,
               model.personal.value.ruleSet.revision == before else { throw Failure("selection ranking or isolation") }
 
@@ -125,11 +135,11 @@ private extension MenuSessionTests {
         partial.requestRun([choices[0].id])
         guard partial.round.count == 1 else { throw Failure("partial progress includes prior batch") }
         try await waitFor("partial retest") { !partial.running }
-        guard partial.fastest?.id == choices[0].id, !partial.mixed else { throw Failure("mixed cancelled results") }
+        guard partial.fastest?.id == choices[0].id, partial.fixed.compactMap(\.result).count == 1 else { throw Failure("mixed cancelled results") }
         partial.requestRun([choices[1].id, ""])
         guard partial.round.count == 1 else { throw Failure("partial progress includes reference") }
         try await waitFor("mixed retest") { !partial.running }
-        guard partial.mixed, partial.fastest?.id == choices[1].id else { throw Failure("missing mixed results") }
+        guard partial.rows[0].batch != partial.rows[1].batch, partial.fastest?.id == choices[1].id else { throw Failure("missing mixed results") }
         partial.selection = [""]
         let actual = choices[0].id
         let response = ServiceResult(.normal, milliseconds: 100, code: 200)
@@ -195,6 +205,14 @@ private extension MenuSessionTests {
         guard retry.suggestions(from: regional, more: false).map(\.id) == pool.prefix(5).map(\.id),
               retry.suggestions(from: regional, more: true).map(\.id) == [0, 5, 6, 1, 2].map({ pool[$0].id })
         else { throw Failure("selection latency first and region diversity on retry") }
+        var measuredAlias = pool[0]
+        measuredAlias.alias = choices[20].id
+        let aliasPool = [choices[20], measuredAlias] + Array(pool.dropFirst())
+        guard retry.suggestions(from: aliasPool, more: false).first?.id == measuredAlias.id,
+              retry.rankedByDelay(aliasPool).first?.id == measuredAlias.id else {
+            throw Failure("selection discarded measured alias")
+        }
+        comparison.current = true
         comparison.requestRun(comparison.items.map(\.id))
         try await waitFor("selection first five") { !comparison.running }
         guard let best = comparison.fastest, comparison.chosen?.id == best.id,
@@ -210,6 +228,21 @@ private extension MenuSessionTests {
         try await waitFor("selection no matches") { !failed.running }
         guard failed.fastest == nil, failed.selection.isEmpty, failed.nextChoices.count == 5,
               failed.fixed.count == 5, failed.rows.count == 6 else { throw Failure("selection no matches") }
+        failed.requestRun([""])
+        try await waitFor("selection reference only") { !failed.running }
+        guard failed.round.isEmpty, failed.nextChoices.count == 5 else {
+            throw Failure("selection lost next batch after reference retest")
+        }
+        failed.appendNext()
+        try await waitFor("selection more failures") { !failed.running }
+        failed.requestRun([failed.fixed[5].id])
+        try await waitFor("selection rate limited") { !failed.running }
+        guard failed.round.first?.result?.code == 429, failed.nextChoices.isEmpty else {
+            throw Failure("selection ignored latest rate limit")
+        }
+        failed.requestRun([""])
+        try await waitFor("selection reference after rate limit") { !failed.running }
+        guard failed.nextChoices.isEmpty else { throw Failure("selection cleared rate limit on reference retest") }
         let firstIDs = comparison.fixed.map(\.id)
         comparison.selection = [firstIDs[0]]
         comparison.appendNext()
@@ -247,49 +280,115 @@ private extension MenuSessionTests {
         guard let constrainedItem = complex.chosen?.choice, complex.simpleChange(constrainedItem) == nil else {
             throw Failure("selection must not replace a constrained rule directly")
         }
+        try await selectionBoundaryChecks(model, chat, group, choices)
         print("PASS service selection queue, cancellation, retest, stale rejection and atomic detach")
     }
 
-    static func selectionPreview(_ run: SelectionSession, _ change: RuleSheet) async throws {
-        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] else { return }
-        func capture(_ view: some View, _ name: String, _ width: CGFloat, _ height: CGFloat, dark: Bool) async throws {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
-            window.contentView = host
-            window.orderBack(nil)
-            try await Task.sleep(for: .milliseconds(350))
-            host.layoutSubtreeIfNeeded()
-            if name == "candidates" {
-                window.selectNextKeyView(nil)
-                try await Task.sleep(for: .milliseconds(100))
-                guard let responder = window.firstResponder, responder !== window else {
-                    throw Failure("selection keyboard focus")
-                }
-                window.selectPreviousKeyView(nil)
-            }
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure(name) }
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])?.write(
-                to: URL(fileURLWithPath: folder).appendingPathComponent("selection-\(name)-\(Int(width)).png"))
+    static func selectionBoundaryChecks(_ model: OverviewModel, _ chat: ServiceTarget,
+                                        _ group: PersonalRule, _ choices: [SelectionChoice]) async throws {
+        let quick = SelectionSession(model, .init(target: chat, draft: group, quick: true, fill: { _ in }))
+        quick.selected = Array(choices.prefix(4)) + [.direct]
+        quick.requestRun(quick.items.map(\.id))
+        try await waitFor("selection quick boundaries") { !quick.running }
+        quick.rows[4].report = .init(ServiceResult(.normal, milliseconds: 1, code: 200), hops: [])
+        guard quick.fixed.count == 4, quick.fastest?.id == choices[1].id,
+              quick.applicableChoice?.id == choices[1].id else { throw Failure("selection recommended direct") }
+        for i in [2, 3] {
+            quick.selection = [choices[i].id]
+            guard quick.applicableChoice == nil else { throw Failure("selection offered failed quick adoption") }
         }
-        try await capture(ServiceSelectionView(model: run.model, request: .init(target: run.target, scope: [])),
+        guard let groupID = model.personal.value.groups.first?.id else { throw Failure("selection group fixture") }
+        var linked = group
+        linked.exit = .personal(groupID)
+        try await model.personal.saveRules([linked], revision: model.personal.value.ruleSet.revision)
+        let fallback = SelectionSession(model, .init(target: chat))
+        let key = PersonalLibrary.key(groupID)
+        let explicit = SelectionSession(model, .init(target: chat, group: key))
+        guard explicit.group?.id == key, explicit.selected.isEmpty, fallback.scope == "personal",
+              fallback.selected.count == 5 else { throw Failure("selection group fallback or explicit group boundary") }
+        var ai = group
+        ai.enabled = false
+        try ai.appendServices(["google-ai"], from: model.personal.value.services)
+        var api = PersonalRule()
+        api.name = "API"
+        api.addresses = ["api.openai.com"]
+        api.exit = .direct
+        try await model.personal.saveRules([ai, api], revision: model.personal.value.ruleSet.revision)
+        let before = model.personal.value.ruleSet.revision
+        let conflict = SelectionSession(model, .init(target: chat))
+        conflict.requestRun(conflict.items.map(\.id))
+        try await waitFor("selection overlap check") { !conflict.running }
+        guard let item = conflict.applicableChoice, let change = conflict.simpleChange(item) else {
+            throw Failure("selection overlap proposal")
+        }
+        await conflict.apply(change, to: item)
+        guard conflict.applying?.id == item.id, conflict.message?.contains(api.name) == true, conflict.saved == nil,
+              model.personal.value.ruleSet.revision == before else { throw Failure("selection shadowed later API rule") }
+
+        ai.enabled = true
+        try await model.personal.saveRules([ai], revision: before)
+        var pinned = chat
+        pinned.outlet = choices[0].id
+        guard model.saveTargets([pinned]) else { throw Failure("selection monitor fixture") }
+        let active = SelectionSession(model, .init(target: pinned))
+        active.requestRun(active.items.map(\.id))
+        try await waitFor("selection active group") { !active.running }
+        guard let winner = active.applicableChoice, let detach = active.simpleChange(winner),
+              detach.detachFrom == ai.id else { throw Failure("selection enabled group proposal") }
+        await active.apply(detach, to: winner)
+        let stored = model.personal.value.editableRules
+        guard active.saved == detach.rule.id, active.monitoredTarget == pinned, model.targets == [pinned],
+              stored.rule(id: ai.id)?.enabled == true, stored.rule(id: ai.id)?.members == [ai.members[0], ai.members[2]],
+              stored.parent(of: detach.rule.id) == nil, stored.rule(id: detach.rule.id)?.exit == winner.exit else {
+            throw Failure("selection changed sibling or pinned monitor")
+        }
+        try await selectionCapture(SelectionSaved(run: active, id: detach.rule.id).padding(),
+                                   "saved", 600, 340, dark: false)
+        guard model.saveTargets([chat]), active.monitoredTarget == nil else { throw Failure("selection stale pinned notice") }
+    }
+
+    static func selectionCapture(_ view: some View, _ name: String, _ width: CGFloat, _ height: CGFloat, dark: Bool) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] else { return }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
+        window.contentView = host
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(350))
+        host.layoutSubtreeIfNeeded()
+        if name == "candidates" {
+            window.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let responder = window.firstResponder, responder !== window else {
+                throw Failure("selection keyboard focus")
+            }
+            window.selectPreviousKeyView(nil)
+        }
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure(name) }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])?.write(
+            to: URL(fileURLWithPath: folder).appendingPathComponent("selection-\(name)-\(Int(width)).png"))
+    }
+
+    static func selectionPreview(_ run: SelectionSession, _ change: RuleSheet) async throws {
+        guard ProcessInfo.processInfo.environment["WAYLINE_SERVER_PREVIEW"] != nil else { return }
+        try await selectionCapture(ServiceSelectionView(model: run.model, request: .init(target: run.target, scope: [])),
                           "empty", 494, 448, dark: false)
         for narrow in [false, true] {
-            try await capture(ServicesView(model: run.model).padding(), "overview", narrow ? 396 : 480, 260, dark: narrow)
+            try await selectionCapture(ServicesView(model: run.model).padding(), "overview", narrow ? 396 : 480, 260, dark: narrow)
             let width: CGFloat = narrow ? 650 : 940
             let height: CGFloat = narrow ? 510 : 650
-            try await capture(ServiceSelectionView(model: run.model, request: .init(target: run.target)),
+            try await selectionCapture(ServiceSelectionView(model: run.model, request: .init(target: run.target)),
                               "candidates", width, height, dark: narrow)
             let results = VStack {
                 SelectionResults(run: run, narrow: narrow, short: narrow)
                 SelectionActions(run: run, narrow: narrow)
             }.padding()
-            try await capture(results, "results", width, height - 100, dark: narrow)
-            try await capture(SelectionDetach(run: run, change: change), "detach", narrow ? 470 : 480, 300, dark: narrow)
+            try await selectionCapture(results, "results", width, height - 100, dark: narrow)
+            try await selectionCapture(SelectionDetach(run: run, change: change), "detach", narrow ? 470 : 480, 300, dark: narrow)
         }
     }
 

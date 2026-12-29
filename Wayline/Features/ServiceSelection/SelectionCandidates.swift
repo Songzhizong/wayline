@@ -210,7 +210,7 @@ struct SelectionCandidates: View {
                 Spacer()
                 Button("清空") { run.selected = [] }.buttonStyle(.waylineGhost).disabled(run.selected.isEmpty)
             }.padding(.horizontal, 12)
-            if run.automatic {
+            if run.automatic && !run.selected.isEmpty {
                 Text(selectionText(run.selected.allSatisfy { run.delay($0.id) != nil } ?
                     "已按常规延迟自动选择" : "已自动选择候选出口"))
                     .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
@@ -304,10 +304,7 @@ struct SelectionCandidates: View {
     }
 
     private func addFastest(_ list: [SelectionChoice], n: Int) {
-        var keys = Set<String>()
-        let values = list.filter { !$0.reference && $0.reason == nil && run.delay($0.id) != nil }
-            .sorted { (run.delay($0.id) ?? .max) < (run.delay($1.id) ?? .max) }
-            .filter { keys.insert($0.key).inserted }
+        let values = run.rankedByDelay(list)
         run.add(Array(values.prefix(max(0, n))))
     }
 }

@@ -75,3 +75,20 @@ import WaylineApplication
     group.members = [rule]
     #expect(match(group) == nil)
 }
+
+@Test func selectionChecksBothDirectionsWhenEnablingRules() {
+    var service = PersonalRule()
+    service.addresses = ["+.example.org"]
+    var specific = PersonalRule()
+    specific.addresses = ["api.example.org"]
+    var group = PersonalRule()
+    group.members = [specific]
+    let id = service.id
+    #expect(RuleCoverage.firstOverlap(for: id, in: [service, group], includingLater: true)?.id == specific.id)
+    #expect(RuleCoverage.firstOverlap(for: id, in: [service, group], includingLater: false) == nil)
+    #expect(RuleCoverage.firstOverlap(for: id, in: [group, service], includingLater: false)?.id == specific.id)
+    group.enabled = false
+    #expect(RuleCoverage.firstOverlap(for: id, in: [service, group], includingLater: true) == nil)
+    specific.addresses = ["unrelated.example.net"]
+    #expect(RuleCoverage.firstOverlap(for: id, in: [service, specific], includingLater: true) == nil)
+}

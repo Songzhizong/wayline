@@ -1246,7 +1246,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The exit is unknown"
+            "value" : "Unknown Exit"
           }
         },
         "zh-Hans" : {

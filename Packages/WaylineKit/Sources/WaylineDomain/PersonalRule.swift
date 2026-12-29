@@ -434,6 +434,17 @@ public enum RuleCoverage {
                 }))
         }
     }
+    /// Check one proposed rule without losing an overlap to another warning on the same row.
+    /// An outlet-only edit preserves precedence. Enabling a rule can also shadow later rules.
+    public static func firstOverlap(for id: UUID, in rules: [PersonalRule], includingLater: Bool) -> PersonalRule? {
+        let active = PersonalRuleSet.prioritizingBlocklist(rules).resolvedRules.filter(\.participatesInRouting)
+        guard let index = active.firstIndex(where: { $0.id == id }) else { return nil }
+        let target = Scope(active[index])
+        if let earlier = active[..<index].first(where: { Scope($0).covers(target) != nil }) { return earlier }
+        guard includingLater else { return nil }
+        return active.dropFirst(index + 1).first { target.covers(Scope($0)) != nil }
+    }
+
     public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
         let scopes = PersonalRuleSet.prioritizingBlocklist(rules).resolvedRules.filter(\.participatesInRouting).map(Scope.init)
         var result = [UUID:Warning]()

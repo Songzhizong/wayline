@@ -174,17 +174,20 @@ private struct ServiceTile: View {
         } label: {
             HStack(spacing: 7) {
                 ServiceIcon(item: target, size: 18)
-                Text(target.name).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
+                Text(target.name).fontWeight(.medium).frame(maxWidth: 104, alignment: .leading).help(target.name)
                 Group {
                     if let result { result.exitLabel(fallback: String(localized: "出口未知", table: "Overview")) }
+                    else if target.outlet.isEmpty { Text(selectionText("当前分流路径")) }
                     else { MemberLabel.loadedOutlet(target.outlet, name: model.pathName(target), local: model.local) }
                 }
                     .foregroundStyle(theme.colors.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    .help(result?.exit ?? (result == nil ? model.pathName(target) : String(localized: "出口未知", table: "Overview")))
                 if pending {
                     WaylineLoadingState(String(localized: "检测中"), style: .inline)
                 } else if let result {
                     let title = result.state == .normal && (200...299).contains(result.code) ? "\(result.milliseconds) ms" : result.selectionStatus
-                    WaylineStatusBadge(.init(title, result.state.accessTone), style: .inline, marker: .dot,
+                    WaylineStatusBadge(.init(title, result.state.accessTone), style: .inline,
+                                       marker: result.state == .normal ? .dot : .icon("exclamationmark.circle"),
                                        size: .compact).fixedSize()
                 } else {
                     let title = model.checks.results[target.id] == nil ? String(localized: "未检测") : String(localized: "待复测", table: "Overview")
