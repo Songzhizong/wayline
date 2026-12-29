@@ -39,7 +39,14 @@ struct SearchResult: Identifiable {
         var rows = [Self]()
         func add(_ section: Section, _ target: SearchTarget, _ name: String, _ detail: String,
                  node: ProxyNode? = nil, fallback: @autoclosure () -> GlobalSearchQuery.Match? = nil) {
-            guard let rank = query.match(name) ?? fallback() else { return }
+            let rank: GlobalSearchQuery.Match
+            if let match = query.match(name) {
+                rank = match
+            } else if let match = fallback() {
+                rank = match
+            } else {
+                return
+            }
             rows.append(Self(id: target, title: name, detail: detail, section: section, rank: rank, node: node))
         }
         let aliases: [Destination: [String]] = [
