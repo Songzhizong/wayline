@@ -37,6 +37,8 @@ struct SourceEditor: View {
     let store: SubscriptionStore
     var memberSources: Binding<[UUID]>?
     var initialSources: [UUID] = []
+    var followGlobalTest: Binding<Bool>?
+    var initialFollowGlobal = true
     var groupNodes: Binding<[String: PersonalLibrary.GroupNode]>?
     @Environment(\.membershipViewport) private var viewport
     var serverPreferences: Binding<ServerPreferences>?
@@ -162,6 +164,7 @@ struct SourceEditor: View {
             return trailing != (row?.origin == .append) || ruleText != originalText
         }
         if let serverPreferences, serverPreferences.wrappedValue != initialPreferences { return true }
+        if groupNodes != nil, followGlobalTest?.wrappedValue != initialFollowGlobal { return true }
         if let memberSources, memberSources.wrappedValue != initialSources { return true }
         guard case .record(let kind, _, _) = request.action else { return text != originalText }
         if localOptions != originalOptions { return true }
@@ -261,7 +264,10 @@ struct SourceEditor: View {
         }
         if advanced { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard case .record(let kind, _, _) = request.action else { return true }
-        if groupNodes != nil && groupDraft.members.isEmpty && !GroupSettings.dynamic(values) { return false }
+        if groupNodes != nil {
+            if groupDraft.members.isEmpty && !GroupSettings.dynamic(values) { return false }
+            if let url = values["url"], !url.isEmpty, !ServiceTarget("URL", url).valid { return false }
+        }
         if kind == .nodes, let type = values["type"] {
             let settings = NodeSettings(type)
             if settings.known && !settings.validPort(values) { return false }
@@ -321,10 +327,10 @@ struct SourceEditor: View {
         return VStack(alignment: .leading, spacing: compact ? m.small : m.large) {
             DialogHeader(size: .editor, title: title, subtitle: compact ? "" : subtitle, symbol: symbol, tint: accent)
                 .padding(.horizontal, m.section)
-            if case .record(.groups, let row, let copy) = request.action, let memberSources, let groupNodes {
+            if case .record(.groups, let row, let copy) = request.action, let memberSources, let groupNodes, let followGlobalTest {
                 GroupForm(document: request.document, index: copy ? nil : row?.id, readOnly: false,
                           values: advanced ? .constant(yamlGroupFields ?? values) : $values, draft: $groupDraft,
-                          personal: .init(tab: groupTab, sources: memberSources, nodes: groupNodes))
+                          personal: .init(tab: groupTab, sources: memberSources, nodes: groupNodes, followGlobal: followGlobalTest))
             }
             if advanced {
                 VStack(spacing: m.medium) { resourceContent }

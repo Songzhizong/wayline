@@ -334,7 +334,7 @@ final class PersonalModel {
             for case .node(let source, let name) in chain.hops.map(value.resolvedHop) {
                 required[source, default: []].insert(Data(name.utf8))
             }
-        case .resource(_, _, _, let nodes):
+        case .resource(_, _, _, let nodes, _):
             for node in nodes { required[node.source, default: []].insert(Data(node.original.utf8)) }
         }
         if !required.isEmpty {

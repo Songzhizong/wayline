@@ -50,7 +50,7 @@ extension ApplicationEvent {
                 }
                 if let changed = after.first(where: {
                     originals[$0.id]?.yaml != $0.yaml || originals[$0.id]?.preferences != $0.preferences || originals[$0.id]?.memberSources != $0.memberSources ||
-                    originals[$0.id]?.memberNodes != $0.memberNodes
+                    originals[$0.id]?.memberNodes != $0.memberNodes || originals[$0.id]?.followGlobalTest != $0.followGlobalTest
                 }) { return (group ? .groupEdited : .serverEdited, changed.id) }
             }
             return (.proxySaved, nil)

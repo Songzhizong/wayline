@@ -139,7 +139,12 @@ struct MihomoProxies {
         }
         for entry in library.groups {
             let id = "group:" + key(entry.id)
-            if plan.members[id] != nil { groupDefinitions[id] = try YAML.parse(entry.yaml) }
+            guard plan.members[id] != nil else { continue }
+            var definition = try YAML.parse(entry.yaml)
+            if entry.followGlobalTest == true, (definition["url"]?.string ?? "").isEmpty {
+                definition["url"] = YAML.string(input.settings.kernel.speedTest.effectiveURL)
+            }
+            groupDefinitions[id] = definition
         }
         return groups
     }

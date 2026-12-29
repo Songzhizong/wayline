@@ -22,6 +22,8 @@ public struct PersonalLibrary: Codable, Sendable {
         public var yaml: String
         public var preferences: ServerPreferences?
         public var memberSources: [UUID]?
+        /// Absent on legacy groups. Explicit YAML URLs take priority.
+        public var followGlobalTest: Bool?
         public var memberNodes: [GroupNode]?
         public init(id: UUID = UUID(), yaml: String) { self.id = id; self.yaml = yaml }
     }
@@ -213,7 +215,7 @@ public struct PersonalLibrary: Codable, Sendable {
     public static func key(_ id: UUID) -> String { "personal:" + id.uuidString }
 
     public enum Change: Sendable {
-        case resource(SourceChange, sources: [UUID] = [], preferences: ServerPreferences? = nil, nodes: [GroupNode] = [])
+        case resource(SourceChange, sources: [UUID] = [], preferences: ServerPreferences? = nil, nodes: [GroupNode] = [], followGlobalTest: Bool? = nil)
         case link(Link)
         case rebind(Link)
         case chain(Chain)

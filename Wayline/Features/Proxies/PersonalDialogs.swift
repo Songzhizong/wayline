@@ -93,6 +93,7 @@ struct PersonalDialog: View {
     @ViewState private var search = ""
     @ViewState private var preferences = ServerPreferences()
     @ViewState private var members: [UUID] = []
+    @ViewState private var followGlobalTest = true
     @ViewState private var references = [String: PersonalLibrary.GroupNode]()
     @ViewState private var loading = false
 
@@ -104,10 +105,12 @@ struct PersonalDialog: View {
                     let row = index.flatMap { doc[kind].indices.contains($0) ? doc[kind][$0] : nil }
                     let request = SourceEditorRequest(document: doc, action: .record(kind, row, copy: copy))
                     let group = kind == .groups ? index.flatMap { model.value.groups.indices.contains($0) ? model.value.groups[$0] : nil } : nil
+                    let follows = group == nil || group?.followGlobalTest == true
                     let original = group?.memberSources ?? []
                     let initial = kind == .nodes ? index.flatMap { model.value.servers.indices.contains($0) ? model.value.servers[$0].preferences : nil } ?? .init() : ServerPreferences()
                     SourceEditor(request: request, item: nil, store: store,
                                  memberSources: kind == .groups ? $members : nil, initialSources: original,
+                                 followGlobalTest: $followGlobalTest, initialFollowGlobal: follows,
                                  groupNodes: kind == .groups ? $references : nil,
                                  serverPreferences: kind == .nodes ? $preferences : nil, initialPreferences: initial) { change in
                         var selected = [PersonalLibrary.GroupNode]()
@@ -116,9 +119,10 @@ struct PersonalDialog: View {
                             selected = GroupSettings.list(fields["proxies"]).compactMap { references[$0] }
                         }
                         try await model.save(.resource(change, sources: members, preferences: kind == .nodes ? preferences : nil,
-                                                       nodes: selected), revision: sheet.revision)
+                                                       nodes: selected, followGlobalTest: followGlobalTest), revision: sheet.revision)
                         completed(sheet.action)
                     }.onAppear {
+                        followGlobalTest = follows
                         members = original
                         preferences = initial
                         references = Dictionary(uniqueKeysWithValues: (group?.memberNodes ?? []).map { ($0.key, $0) })

@@ -313,7 +313,9 @@ private extension MenuSessionTests {
             guard let color = image.colorAt(x: inset, y: y) else { return false }
             return color.blueComponent - color.redComponent > 0.075
         }
-        guard let start = selected.first, let end = selected.last, abs(end - start + 1 - 3 * rowHeight) <= 2 * Int(scale) else {
+        // The unified list also contains the selected DIRECT after four source nodes.
+        guard let start = selected.first, let end = selected.last(where: { $0 < start + 4 * rowHeight - Int(scale) }),
+              abs(end - start + 1 - 3 * rowHeight) <= 2 * Int(scale) else {
             throw Failure("未定位到已选成员行")
         }
         for top in stride(from: start, to: start + 3 * rowHeight, by: rowHeight) {
@@ -1940,9 +1942,21 @@ private extension MenuSessionTests {
         let first = all[0].id, custom = all[1].id, last = all[3].id
         let calls = ServerCalls()
         let sample = ProxyNode(id: "sample", name: "Sample", region: "", source: "A", transport: "http")
-        nodes.prepare = { _, test in NodeMeasurement(latency: { _ in test == nil ? 42 : nil }) }
+        let originalDelays = nodes.delays
         var draft = speed
         draft.url = "https://test.example.org/"
+        nodes.prepare = { targets, target in
+            guard targets.count == all.count, target?.effectiveURL == draft.url else {
+                throw Failure("策略组未统一使用草稿目标")
+            }
+            return NodeMeasurement(latency: { _ in 23 })
+        }
+        let group = nodes.groupMeasurements()
+        _ = try await group.measure(all, concurrency: 2, test: draft)
+        guard nodes.delays == originalDelays, all.allSatisfy({ group.delays[$0.id] == 23 }) else {
+            throw Failure("策略组测速未隔离或使用了单个服务器的偏好")
+        }
+        nodes.prepare = { _, test in NodeMeasurement(latency: { _ in test == nil ? 42 : nil }) }
         _ = try await nodes.measure([sample], concurrency: 1, test: draft)
         let health = nodes.subscriptionSummary(for: [sample], speed: speed)
         guard nodes.summary(for: [sample], speed: draft).timeouts == 1,

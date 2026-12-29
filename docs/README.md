@@ -72,7 +72,7 @@
   - 核心流程包括[候选出口选择](design/service-selection.jpg)、[检测结果对比](design/service-selection-results.jpg)和[组成员独立启用](design/service-selection-apply.jpg)。最快响应只在符合预期的候选中比较。
   - 检测状态包括[检测进行中](design/service-selection-running.jpg)、[检测详情](design/service-selection-detail.jpg)和[全部检测异常](design/service-selection-failed.jpg)。
   - 选择与适配包括[检测目标设置](design/service-selection-target.jpg)（可搜索、单选）、[批量加入与筛选](design/service-selection-batch.jpg)、[切换策略组确认](design/service-selection-switch.jpg)和[窄窗口](design/service-selection-compact.jpg)。
-- 代理包括[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
+- 代理包括[个人策略组编辑器](design/proxy-group-editor.jpg)、[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
   - [服务器地区图标](design/proxy-server-regions.jpg)仅采用 B 方案的局域网服务器和未知地区地球，减弱阴影。
   - 代理链包括[列表](design/proxy-chains.jpg)、[编辑与中转排序](design/proxy-chain.jpg)、[中转图标叠放](design/proxy-chain-relays.jpg)、[本机图标](design/proxy-chain-local.jpg)（仅采用 C2 白猫）和[测速目标图标](design/proxy-chain-target.jpg)（仅采用 A 品牌图标和 C 彩色速度表）。
 - 分流规则包括[分流规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[流量出口菜单与搜索](design/rules-exit.jpg)、[其他流量与选项说明](design/rules-other-traffic.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。

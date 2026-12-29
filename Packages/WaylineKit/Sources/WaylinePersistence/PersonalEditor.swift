@@ -77,7 +77,7 @@ public enum PersonalEditor {
             }
         }
         switch change {
-        case .resource(let action, let sources, let preferences, let nodes):
+        case .resource(let action, let sources, let preferences, let nodes, let followGlobalTest):
             guard case .fragment(let kind, let index, let yaml) = action,
                   kind == .nodes || kind == .groups else { throw SourceIssue.stale }
             let draft = try SourceYAML.draft(kind, yaml: yaml, fields: [:])
@@ -92,12 +92,16 @@ public enum PersonalEditor {
                 guard index.map(value.groups.indices.contains) ?? true else { throw SourceIssue.stale }
                 if index == nil { value.groups.append(.init(yaml: yaml)) }
                 let fields = draft.values
+                if let address = fields["url"], !KernelSettings.validTestAddress(address) {
+                    throw SourceIssue.invalid(String(localized: "请填写有效的 HTTP 或 HTTPS 测速地址，不含账号、密码或片段。"))
+                }
                 let builtin = Set(GroupSettings.builtins).subtracting(["DIRECT", "REJECT"])
                 guard !GroupSettings.includes("include-all-providers", fields), GroupSettings.list(fields["use"]).isEmpty,
                       builtin.isDisjoint(with: GroupSettings.list(fields["proxies"])) else {
                     throw SourceIssue.invalid(String(localized: "个人策略组支持配置节点、服务器、代理链、其他个人策略组、直连和拒绝。", table: "Proxies"))
                 }
                 let position = index ?? value.groups.count - 1
+                if let followGlobalTest { value.groups[position].followGlobalTest = followGlobalTest ? true : nil }
                 let members = Set(GroupSettings.list(fields["proxies"]))
                 let provided = nodes + (value.groups[position].memberNodes ?? [])
                 let byName = Dictionary(provided.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })

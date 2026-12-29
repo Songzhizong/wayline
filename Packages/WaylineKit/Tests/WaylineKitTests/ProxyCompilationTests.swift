@@ -515,3 +515,34 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     #expect(library.groupNodes.isEmpty)
     #expect(try PersonalEditor.document(library)[.groups].first?.values["proxies"] == "DIRECT")
 }
+
+@Test func personalGroupTestTargetFollowsGlobalOnlyWhenChosen() throws {
+    var library = PersonalLibrary()
+    library.servers = [.init(yaml: "{name: Sample, type: socks5, server: example.org, port: 1080}")]
+    let yaml = "{name: Group, type: url-test, proxies: [Sample]}"
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, nil, yaml)), to: library)
+    func address(_ value: PersonalLibrary, _ url: String) throws -> String? {
+        var settings = AppSettings()
+        settings.kernel.speedTest.url = url
+        let pin = "group:" + PersonalLibrary.key(value.groups[0].id)
+        let input = try compilationInput(library: value, mode: .global, pin: pin, settings: settings)
+        return try root(input)["proxy-groups"]?.sequence?.first?["url"]?.string
+    }
+    let global = "https://example.org/check"
+    #expect(try address(library, global) == KernelSettings.SpeedTest.defaultURL)
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, yaml), followGlobalTest: true), to: library)
+    library = try JSONDecoder().decode(PersonalLibrary.self, from: JSONEncoder().encode(library))
+    #expect(try address(library, global) == global)
+    #expect(try address(library, "") == KernelSettings.SpeedTest.defaultURL)
+    #expect(try address(library, global + "2") == global + "2")
+    #expect(throws: CompilationDiagnostic.self) { try address(library, "file:///invalid") }
+    let custom = yaml.replacingOccurrences(of: "type:", with: "url: 'https://example.org/custom', type:")
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, custom)), to: library)
+    #expect(try address(library, global) == "https://example.org/custom")
+    let invalid = custom.replacingOccurrences(of: "/custom", with: "/custom#fragment")
+    #expect(throws: SourceIssue.self) {
+        try PersonalEditor.applying(.resource(.fragment(.groups, 0, invalid)), to: library)
+    }
+    library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, yaml)), to: library)
+    #expect(try address(library, global) == global)
+}

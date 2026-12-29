@@ -18,6 +18,7 @@ struct GroupForm: View {
         let tab: Binding<PersonalGroupTab>
         let sources: Binding<[UUID]>
         let nodes: Binding<[String:PersonalLibrary.GroupNode]>
+        let followGlobal: Binding<Bool>
     }
 
     @Environment(\.wayline) private var theme
@@ -113,7 +114,7 @@ struct GroupForm: View {
     }
 
     private var hasSettings: Bool {
-        allNodes || ["strategy", "hash-key", "filter", "exclude-filter", "exclude-type", "url", "interval",
+        allNodes || ["strategy", "hash-key", "filter", "exclude-filter", "exclude-type", "interval",
                      "tolerance", "timeout", "max-failed-times", "expected-status", "empty-fallback"]
             .contains { !(values[$0] ?? "").isEmpty }
             || ["disable-udp", "hidden"].contains { values[$0] == "true" } || values["lazy"] == "false"
@@ -143,7 +144,7 @@ struct GroupForm: View {
                     identity.disabled(tab == .yaml)
                     tabs(personal.tab)
                     PersonalGroupMembers(model: model.personal, tab: tab, excluded: excluded,
-                                         sources: personal.sources.wrappedValue, values: $values,
+                                         sources: personal.sources.wrappedValue, followGlobal: personal.followGlobal.wrappedValue, values: $values,
                                          draft: $draft, references: personal.nodes)
                 }
                 .padding(.horizontal, theme.metrics.section)
@@ -211,6 +212,9 @@ struct GroupForm: View {
             field("name", String(localized: "策略组名称", table: "Subscriptions"), String(localized: "为策略组命名", table: "Subscriptions"))
             DialogPicker(title: String(localized: "策略类型", table: "Subscriptions"), selection: binding("type"), choices: GroupSettings.types,
                          labels: GroupSettings.labels)
+            if let personal {
+                GroupTargetField(address: binding("url"), follows: personal.followGlobal)
+            }
         }
     }
 
@@ -288,7 +292,9 @@ struct GroupForm: View {
         let keys = ["url", "timeout", "interval", "lazy", "expected-status", "max-failed-times", "tolerance"]
         if !readOnly || keys.contains(where: { values[$0] != nil }) {
             DialogSection(title: String(localized: "健康检查", table: "Subscriptions")) {
-                field("url", String(localized: "测试地址", table: "Subscriptions"), String(localized: "使用集合或内核默认地址", table: "Subscriptions"))
+                if personal == nil {
+                    field("url", String(localized: "测试地址", table: "Subscriptions"), String(localized: "使用集合或内核默认地址", table: "Subscriptions"))
+                }
                 HStack {
                     field("interval", String(localized: "测试间隔（秒）", table: "Subscriptions"), String(localized: "内核默认"))
                     if type == "url-test" { field("tolerance", String(localized: "延迟容差（毫秒）", table: "Subscriptions"), String(localized: "内核默认")) }

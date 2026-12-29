@@ -4,18 +4,19 @@ import WaylineApplication
 
 struct PersonalGroupMembers: View {
     private typealias Reference = PersonalLibrary.GroupNode
-    private enum Origin: CaseIterable {
-        case subscription, mine, local, builtin
-
-        var title: String {
-            switch self {
-            case .subscription: String(localized: "订阅节点", table: "Proxies")
-            case .mine: String(localized: "我的代理")
-            case .local: String(localized: "本地配置")
-            case .builtin: String(localized: "内置出口")
-            }
-        }
-    }
+    private enum Origin: Hashable { case all, mine, builtin, source(UUID) }
+    private enum Sort { case original, fastest, slowest, name }
+    private enum Kind: Hashable { case all, node, chain, group, builtin }
+    @Environment(OverviewModel.self) private var overview
+    @ViewState private var tests: NodesViewModel?
+    @ViewState private var testingSelection = false
+    @ViewState private var sort = Sort.original
+    @ViewState private var onlyAvailable = false
+    @ViewState private var kind = Kind.all
+    @ViewState private var region = ""
+    @ViewState private var limit = ""
+    @ViewState private var byTime = false
+    @ViewState private var choosingLimit = false
 
     private struct Input: Equatable {
         let items: [Subscription]
@@ -29,8 +30,18 @@ struct PersonalGroupMembers: View {
         let detail: String
         var node: ProxyNode?
         var reference: Reference?
+        var sourceRegion: ServerRegion?
         var symbol = "square.3.layers.3d"
         var adapterOverride: String?
+
+        var kind: Kind {
+            if node != nil { return adapterOverride == "reference" ? .chain : .node }
+            return adapterOverride == nil ? .builtin : .group
+        }
+        var origin: Origin {
+            if let reference { return .source(reference.source) }
+            return kind == .builtin ? .builtin : .mine
+        }
 
         var adapter: String { adapterOverride ?? node?.transport ?? id }
     }
@@ -40,11 +51,11 @@ struct PersonalGroupMembers: View {
     let tab: PersonalGroupTab
     let excluded: Set<String>
     let sources: [UUID]
+    let followGlobal: Bool
     @Binding var values: [String:String]
     @Binding var draft: GroupDraft
     @Binding var references: [String:PersonalLibrary.GroupNode]
-    @ViewState private var origin = Origin.subscription
-    @ViewState private var source: UUID?
+    @ViewState private var origin = Origin.all
     @ViewState private var query = ""
     @ViewState private var selectedPane = false
     @ViewState private var external = [UUID:[Choice]]()
@@ -58,14 +69,15 @@ struct PersonalGroupMembers: View {
 
     private var personal: [Choice] {
         guard let catalog = model.catalog else { return [] }
+        let mine = String(localized: "我的代理") + " · "
         let servers = catalog.servers.map {
-            Choice(id: $0.name, name: $0.name, detail: $0.transport.uppercased(), node: $0)
+            Choice(id: $0.name, name: $0.name, detail: mine + $0.transport.uppercased(), node: $0)
         }
         let chains = catalog.chains.map {
-            Choice(id: $0.name, name: $0.name, detail: String(localized: "代理链"), node: $0, adapterOverride: "reference")
+            Choice(id: $0.name, name: $0.name, detail: mine + String(localized: "代理链"), node: $0, adapterOverride: "reference")
         }
         let groups = catalog.groups.map {
-            Choice(id: $0.name, name: $0.name, detail: String(localized: "策略组"), adapterOverride: $0.mode.adapterType)
+            Choice(id: $0.name, name: $0.name, detail: mine + String(localized: "策略组"), adapterOverride: $0.mode.adapterType)
         }
         return (servers + chains + groups).filter { !excluded.contains($0.id) && $0.id != values["name"] }
     }
@@ -78,7 +90,7 @@ struct PersonalGroupMembers: View {
     private func load(_ snapshot: Input) async {
         loading = true
         external = [:]
-        if let source, !snapshot.items.contains(where: { $0.id == source }) { self.source = nil }
+        if case .source(let id) = origin, !snapshot.items.contains(where: { $0.id == id }) { origin = .all }
         guard let store = model.sources, !snapshot.failed else { loading = false; return }
         for item in snapshot.items {
             let catalog = try? await store.catalog(for: item)
@@ -88,7 +100,7 @@ struct PersonalGroupMembers: View {
             external[item.id] = catalog.nodes.map { node in
                 let ref = Reference(source: item.id, original: node.name)
                 return Choice(id: ref.key, name: node.name, detail: label + " · " + node.transport.uppercased(),
-                              node: node, reference: ref)
+                              node: node, reference: ref, sourceRegion: .identify(name: node.name))
             }
         }
         loading = false
@@ -145,31 +157,70 @@ struct PersonalGroupMembers: View {
                 let mine = personal
                 let keys = selectedKeys
                 let extra = dynamic(mine, selected: keys)
-                let all = mine + builtins + snapshot.items.flatMap { external[$0.id] ?? [] }
+                let all = snapshot.items.flatMap { external[$0.id] ?? [] } + mine + builtins
                 let lookup = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 if tab == .settings {
                     Label(summary(lookup, extra: extra), systemImage: "line.3.horizontal.decrease.circle")
                         .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    panels(snapshot, mine: mine, keys: keys, lookup: lookup, extra: extra ?? [])
+                    panels(snapshot, all: all, keys: keys, lookup: lookup, extra: extra ?? [])
                 }
             }
         }
         .task(id: snapshot) { await load(snapshot) }
-        .onChange(of: origin) { source = nil; query = "" }
+        .onChange(of: speed.effectiveURL) { resetTests() }
+        .onChange(of: overview.generation) { resetTests() }
+        .onChange(of: snapshot) { resetTests() }
+        .onDisappear { resetTests() }
     }
 
-    private func panels(_ snapshot: Input, mine: [Choice], keys: [String:String],
-                        lookup: [String:Choice], extra: [Choice]) -> some View {
-        let items = snapshot.items.filter { $0.isLocal == (origin == .local) }
-        let pool = origin == .mine ? mine : origin == .builtin ? builtins :
-            items.filter { source == nil || $0.id == source }.flatMap { external[$0.id] ?? [] }
-        let matches = query.isEmpty ? pool : pool.filter {
-            $0.name.localizedStandardContains(query) || $0.detail.localizedStandardContains(query)
+    private var speed: KernelSettings.SpeedTest {
+        var result = overview.settings.settings.kernel.speedTest
+        if let url = values["url"], !url.isEmpty { result.url = url }
+        else if !followGlobal { result.url = "" }
+        return result
+    }
+
+    private func resetTests() {
+        tests?.cancelBatch()
+        tests = nil
+        onlyAvailable = false
+    }
+
+    private func location(_ item: Choice) -> ServerRegion {
+        guard let node = item.node else { return .unknown }
+        return item.sourceRegion ?? model.memberRegion(node) ?? .unknown
+    }
+
+    private func latency(_ item: Choice) -> Int? {
+        guard let id = item.node?.id else { return nil }
+        return tests?.sortingDelays[id]
+    }
+
+    private func ordered(_ choices: [Choice], by order: Sort) -> [Choice] {
+        if order == .original { return choices }
+        if order == .name { return choices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        return choices.sorted {
+            guard let left = latency($0) else { return false }
+            guard let right = latency($1) else { return true }
+            return order == .fastest ? left < right : left > right
         }
+    }
+
+    private func panels(_ snapshot: Input, all: [Choice], keys: [String:String],
+                        lookup: [String:Choice], extra: [Choice]) -> some View {
+        let regions = Set(all.compactMap { $0.node == nil ? nil : location($0).regionLabel }).sorted()
+        let matches = ordered(all.filter { item in
+            guard origin == .all || origin == item.origin, kind == .all || kind == item.kind,
+                  !onlyAvailable || latency(item) != nil else { return false }
+            if region.isEmpty && query.isEmpty { return true }
+            let place = location(item).regionLabel
+            return (region.isEmpty || (item.node != nil && region == place)) &&
+                (query.isEmpty || [item.name, item.detail, place].contains { $0.localizedStandardContains(query) })
+        }, by: sort)
         return GeometryReader { frame in
-            let narrow = frame.size.width < 660
+            let narrow = frame.size.width < 710
             VStack(spacing: theme.metrics.small) {
                 if narrow {
                     WaylineSegments(title: String(localized: "策略成员", table: "Subscriptions"),
@@ -178,8 +229,16 @@ struct PersonalGroupMembers: View {
                     }.controlSize(.small)
                 }
                 HStack(alignment: .top, spacing: theme.metrics.large) {
-                    if !narrow || !selectedPane { available(items, matches, keys) }
-                    if !narrow || selectedPane { selected(lookup, extra) }
+                    if !narrow || !selectedPane { available(snapshot.items, matches, keys, regions) }
+                    if !narrow || selectedPane {
+                        selected(lookup, extra).frame(width: narrow ? nil : (frame.size.width - theme.metrics.large) * 0.45)
+                    }
+                }
+                if frame.size.height > 310 || selectedPane {
+                    Label(hint, systemImage: "info.circle")
+                        .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(theme.metrics.small)
+                        .waylineCardSurface(.dialogList)
                 }
             }
         }
@@ -191,36 +250,129 @@ struct PersonalGroupMembers: View {
         }
     }
 
-    private func available(_ items: [Subscription], _ matches: [Choice], _ keys: [String:String]) -> some View {
-        let fromSource = origin == .subscription || origin == .local
-        let unavailable = fromSource && !loading && items.contains { (source == nil || $0.id == source) && external[$0.id] == nil }
+    private func measure(_ nodes: [ProxyNode], selected: Bool) {
+        let session = tests ?? overview.nodes.groupMeasurements()
+        guard !session.measuring, !nodes.isEmpty else { return }
+        tests = session
+        testingSelection = selected
+        let target = speed
+        Task {
+            guard tests === session else { return }
+            _ = try? await session.measure(nodes, concurrency: target.concurrencyLimit,
+                                           chainOverride: target.effectiveURL, test: target)
+            if tests === session, !selected, !session.delays.isEmpty { sort = .fastest }
+        }
+    }
+
+    @ViewBuilder private func testButton(_ items: [Choice], selected: Bool) -> some View {
+        let nodes = items.compactMap(\.node).filter { !model.unresolved($0) }
+        let title = selected ? String(localized: "测速") : String(localized: "测速当前列表", table: "Proxies")
+        if let tests, tests.measuring, selected == testingSelection {
+            Button { tests.cancelBatch() } label: {
+                Label(String(localized: "停止") + " \(tests.total - tests.pending.count)/\(tests.total)", systemImage: "stop.fill")
+            }.buttonStyle(.waylineGhost).controlSize(.small)
+        } else {
+            HStack(spacing: 1) {
+                Button { measure(nodes, selected: selected) } label: {
+                    Label(title, systemImage: "bolt.fill")
+                }.buttonStyle(.waylineGhost).controlSize(.small)
+                if !selected {
+                    Menu {
+                        let fresh = nodes.filter { tests?.tested.contains($0.id) != true }
+                        let retry = nodes.filter { tests?.tested.contains($0.id) == true && tests?.delays[$0.id] == nil }
+                        Button(String(localized: "仅测未测速节点", table: "Proxies")) { measure(fresh, selected: false) }.disabled(fresh.isEmpty)
+                        Button(String(localized: "重测失败节点")) { measure(retry, selected: false) }.disabled(retry.isEmpty)
+                    } label: { Image(systemName: "chevron.down") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
+            }
+            .disabled(nodes.isEmpty || tests?.measuring == true || !ServiceTarget(title, speed.effectiveURL).valid)
+            .help(String(localized: "仅检测节点和代理链，按响应时间排序。", table: "Proxies"))
+        }
+    }
+
+    private func filters(_ items: [Subscription], _ regions: [String]) -> some View {
+        let all = String(localized: "全部来源", table: "Proxies")
+        let types = String(localized: "全部类型", table: "Proxies")
+        let places = String(localized: "全部地区", table: "Proxies")
+        var choices: [(Origin, String)] = [(.all, all), (.mine, String(localized: "我的代理"))]
+        choices += items.map { (.source($0.id), model.sources?.displayLabel(for: $0) ?? $0.name) }
+        choices.append((.builtin, String(localized: "内置出口")))
+        return HStack(spacing: theme.metrics.small) {
+            WaylinePicker(title: all, selection: $origin, choices: choices)
+            WaylinePicker(title: types, selection: $kind, choices: [
+                (.all, types), (.node, String(localized: "代理节点", table: "Proxies")),
+                (.chain, String(localized: "代理链")), (.group, String(localized: "策略组")),
+                (.builtin, String(localized: "内置出口"))])
+            WaylinePicker(title: places, selection: $region, choices: [("", places)] + regions.map { ($0, $0) })
+        }
+    }
+
+    private func quickSelect(_ matches: [Choice]) -> some View {
+        let aliases = linkKeys
+        var seen = Set<String>()
+        let responsive = matches.filter { latency($0) != nil }
+        let ranked = (sort == .fastest ? responsive : ordered(responsive, by: .fastest))
+            .filter { seen.insert(aliases[$0.id] ?? $0.id).inserted }
+        let custom = byTime ? String(localized: "最大延迟（毫秒）", table: "Proxies") : String(localized: "选择数量", table: "Proxies")
+        return Menu(String(localized: "快速选择", table: "Proxies")) {
+            Button(String(localized: "全选当前结果", table: "Proxies")) { add(matches) }
+            Divider()
+            Group {
+                Button(String(localized: "选择全部可用节点", table: "Proxies")) { add(ranked) }
+                ForEach([5, 10, 20], id: \.self) { count in
+                    Button(String(localized: "选择最快的 \(count) 个", table: "Proxies")) { add(Array(ranked.prefix(count))) }
+                }
+                Button(String(localized: "自定义数量…", table: "Proxies")) { limit = ""; byTime = false; choosingLimit = true }
+                Button(String(localized: "按延迟选择…", table: "Proxies")) { limit = ""; byTime = true; choosingLimit = true }
+            }.disabled(ranked.isEmpty || tests?.measuring == true)
+        }.menuStyle(.borderlessButton).fixedSize()
+        .popover(isPresented: $choosingLimit) {
+            VStack {
+                DialogField(title: custom, text: $limit, autofocus: true, numeric: true)
+                Button(String(localized: "添加")) {
+                    guard let n = Int(limit), n > 0 else { return }
+                    add(byTime ? ranked.filter { (latency($0) ?? .max) <= n } : Array(ranked.prefix(n)))
+                    choosingLimit = false
+                }.disabled((Int(limit) ?? 0) <= 0).keyboardShortcut(.defaultAction)
+            }.padding().frame(width: 210)
+        }
+    }
+
+    private func toolbar(_ matches: [Choice]) -> some View {
+        HStack {
+            WaylinePicker(title: String(localized: "排序", table: "Proxies"), selection: $sort, choices: [
+                (.original, String(localized: "默认排序", table: "Proxies")),
+                (.fastest, String(localized: "延迟升序", table: "Proxies")),
+                (.slowest, String(localized: "延迟降序", table: "Proxies")),
+                (.name, String(localized: "名称排序", table: "Proxies"))], style: .inline, fillsWidth: false)
+            Spacer(minLength: 0)
+            Toggle(String(localized: "仅看可用", table: "Proxies"), isOn: $onlyAvailable)
+                .waylineCheckbox().disabled(!onlyAvailable && tests?.delays.isEmpty != false)
+            Spacer(minLength: 0)
+            quickSelect(matches)
+        }.font(theme.fonts.compactBody).controlSize(.small)
+    }
+
+    private func available(_ items: [Subscription], _ matches: [Choice], _ keys: [String:String], _ regions: [String]) -> some View {
+        let unavailable = !loading && items.contains { (origin == .all || origin == .source($0.id)) && external[$0.id] == nil }
         return VStack(alignment: .leading, spacing: theme.metrics.small) {
             HStack {
-                Text("选择成员", tableName: "Proxies").font(theme.fonts.label)
-                Spacer()
-                Button(String(localized: "全选当前结果", table: "Proxies")) { add(matches) }
-                    .buttonStyle(.waylineGhost).controlSize(.small)
-                    .disabled(!matches.contains { keys[$0.id] == nil })
+                Text("候选成员", tableName: "Proxies").font(theme.fonts.label)
+                WaylineCountBadge(matches.count)
+                Spacer(minLength: 0)
+                testButton(matches, selected: false)
             }
             VStack(spacing: 0) {
                 VStack(spacing: theme.metrics.small) {
-                    WaylineSegments(title: String(localized: "成员来源", table: "Subscriptions"),
-                                    values: Origin.allCases, selection: $origin) { $0.title }
-                        .controlSize(.small)
-                    HStack {
-                        if fromSource {
-                            let title = origin == .local ? String(localized: "全部配置") : String(localized: "全部订阅", table: "Proxies")
-                            WaylinePicker(title: String(localized: "节点来源", table: "Proxies"), selection: $source,
-                                          choices: [(nil, title)] + items.map { (Optional($0.id), model.sources?.displayLabel(for: $0) ?? $0.name) })
-                                .frame(maxWidth: 148)
-                        }
-                        WaylineSearchField(title: String(localized: "搜索成员", table: "Proxies"), query: $query, focus: $focused)
-                    }
+                    WaylineSearchField(title: String(localized: "搜索节点、策略组或来源", table: "Proxies"), query: $query, focus: $focused)
+                    filters(items, regions)
+                    toolbar(matches)
                     if unavailable { WaylineNotice(String(localized: "部分来源不可用", table: "Proxies")) }
                 }.padding(theme.metrics.medium)
                 Divider()
                 if matches.isEmpty {
-                    let empty = fromSource && loading ? String(localized: "正在加载节点…", table: "Proxies") :
+                    let empty = loading ? String(localized: "正在加载节点…", table: "Proxies") :
                         (query.isEmpty ? String(localized: "此来源没有可选成员", table: "Proxies") : String(localized: "没有匹配的成员"))
                     placeholder("magnifyingglass", empty)
                 } else {
@@ -248,6 +400,12 @@ struct PersonalGroupMembers: View {
                         }
                     }
                 }
+                if let tests, !tests.tested.isEmpty {
+                    Divider()
+                    Text("已检测 \(tests.tested.count) 个 · \(tests.delays.count) 个有响应", tableName: "Proxies")
+                        .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(theme.metrics.small)
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).waylineCardSurface(.dialogList)
         }.frame(maxWidth: .infinity)
     }
@@ -261,8 +419,8 @@ struct PersonalGroupMembers: View {
 
     private func label(_ item: Choice) -> some View {
         HStack {
-            if let node = item.node {
-                ServerRegionIcon(region: item.reference == nil ? model.memberRegion(node) ?? .unknown : .identify(name: node.name), size: 22)
+            if item.node != nil {
+                ServerRegionIcon(region: location(item), size: 22)
             } else {
                 Image(systemName: item.symbol).frame(width: 22).foregroundStyle(theme.colors.muted)
             }
@@ -270,6 +428,10 @@ struct PersonalGroupMembers: View {
                 Text(verbatim: item.node == nil ? item.name : MemberIdentity.displayName(item.name))
                 Text(verbatim: item.detail).foregroundStyle(theme.colors.muted).font(theme.fonts.caption)
             }.lineLimit(1).truncationMode(.middle)
+            if let id = item.node?.id, let tests, tests.tested.contains(id) || tests.pending.contains(id) {
+                Spacer(minLength: 0)
+                MemberDelay(text: tests.delayText(id), level: tests.latencyLevel(id, speed: speed), compact: true, inline: true)
+            }
         }.help(item.name + " · " + item.detail)
     }
 
@@ -279,14 +441,31 @@ struct PersonalGroupMembers: View {
                 Text("已选成员", tableName: "Proxies").font(theme.fonts.label)
                 WaylineCountBadge(draft.members.count + extra.count)
                 Spacer()
-                Button(String(localized: "清空选择", table: "Subscriptions")) {
-                    replace([])
-                    var fields = values
-                    draft.change("include-all-proxies", to: "false", fields: &fields)
-                    fields["default-selected"] = ""
-                    values = fields
-                }
-                    .buttonStyle(.waylineGhost).controlSize(.small).disabled(draft.members.isEmpty && extra.isEmpty)
+                let explicit = draft.members.compactMap { lookup[$0.name] }
+                testButton(explicit + extra, selected: true)
+                Menu {
+                    Button(String(localized: "延迟升序", table: "Proxies")) {
+                        var ranks = [String:Int]()
+                        for (index, item) in ordered(explicit, by: .fastest).enumerated() { ranks[item.id] = index }
+                        replace(draft.members.sorted { (ranks[$0.name] ?? .max) < (ranks[$1.name] ?? .max) })
+                    }.disabled(tests?.delays.isEmpty != false || tests?.measuring == true)
+                    let failures = Set(explicit.filter { item in
+                        guard let id = item.node?.id, let tests else { return false }
+                        return tests.tested.contains(id) && tests.delays[id] == nil && tests.connections[id] != .notRun
+                    }.map(\.id))
+                    Button(String(localized: "移除检测失败的成员", table: "Proxies")) {
+                        replace(draft.members.filter { !failures.contains($0.name) })
+                    }.disabled(failures.isEmpty || tests?.measuring == true)
+                    Divider()
+                    Button(String(localized: "清空选择", table: "Subscriptions")) {
+                        replace([])
+                        var fields = values
+                        draft.change("include-all-proxies", to: "false", fields: &fields)
+                        fields["default-selected"] = ""
+                        values = fields
+                    }.disabled(draft.members.isEmpty && extra.isEmpty)
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             VStack(spacing: 0) {
                 if draft.members.isEmpty && extra.isEmpty {
@@ -306,10 +485,6 @@ struct PersonalGroupMembers: View {
                         }
                     }.waylineNativeList(.comfortable)
                 }
-                Divider()
-                Label(hint, systemImage: "info.circle").font(theme.fonts.caption)
-                    .foregroundStyle(theme.colors.muted).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(theme.metrics.medium)
             }.frame(maxWidth: .infinity, maxHeight: .infinity).waylineCardSurface(.dialogList)
         }.frame(maxWidth: .infinity)
     }
@@ -354,11 +529,18 @@ struct PersonalGroupMembers: View {
         }
     }
 
+    private var linkKeys: [String:String] {
+        Dictionary(model.value.links.map {
+            ($0.name, Reference(source: $0.source, original: $0.original).key)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     private func add(_ choices: [Choice]) {
         var rows = draft.members
         var refs = references
         var selected = Set(selectedKeys.keys)
-        for item in choices where selected.insert(item.id).inserted {
+        let aliases = linkKeys
+        for item in choices where selected.insert(aliases[item.id] ?? item.id).inserted {
             if let ref = item.reference { refs[item.id] = ref }
             rows.append(.init(item.id))
         }

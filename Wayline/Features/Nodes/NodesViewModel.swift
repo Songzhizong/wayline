@@ -55,6 +55,17 @@ final class NodesViewModel {
     @ObservationIgnored var prepare: (([ProxyNode], KernelSettings.SpeedTest?) async throws -> NodeMeasurement)?
     @ObservationIgnored private var batch: Task<Int, Error>?
 
+    // A group draft owns its samples and never publishes them as regular node health.
+    func groupMeasurements() -> NodesViewModel {
+        let result = NodesViewModel(service: service)
+        result.prepare = prepare
+        result.personal = personal
+        result.useGroupTarget = true
+        return result
+    }
+
+    private var useGroupTarget = false
+
     func cancelMeasurement() {
         cancelBatch()
         cancelDiagnostic()
@@ -257,7 +268,7 @@ final class NodesViewModel {
         }
         let task = Task {
             try Task.checkCancellation()
-            let servers = personal?.servers ?? [:]
+            let servers = useGroupTarget ? [:] : personal?.servers ?? [:]
             let global = test?.effectiveURL ?? globalTestAddress()
             let addresses = Dictionary(uniqueKeysWithValues: (personal?.value.chains ?? []).map {
                 (PersonalLibrary.key($0.id), chainOverride ?? $0.testAddress ?? global)
