@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum RuleEditorField: String {
-    case apps = "应用程序", hosts = "目标地址", ports = "目标端口"
+    case apps = "应用程序", hosts = "目标地址", exclusions = "已排除地址", ports = "目标端口"
 
     @MainActor var icon: WaylineSectionIcon {
         switch self {
         case .apps: .init("square.grid.2x2", .indigo)
         case .hosts: .domain
+        case .exclusions: .init("minus.circle", .red)
         case .ports: .init("point.topleft.down.to.point.bottomright.curvepath", .blue)
         }
     }
@@ -15,16 +16,11 @@ enum RuleEditorField: String {
 struct RuleFieldLabel: View {
     @Environment(\.wayline) private var theme
     let field: RuleEditorField
-    let include: Binding<Bool>?
 
     var body: some View {
         HStack(spacing: 8) {
-            if let include {
-                Toggle(field.localizedTitle, isOn: include).waylineCheckbox()
-            } else {
-                field.icon.frame(width: 24)
-                Text(field.localizedTitle)
-            }
+            field.icon.frame(width: 24)
+            Text(field.localizedTitle)
         }.font(theme.fonts.label).fixedSize()
     }
 }
@@ -44,6 +40,7 @@ struct RuleTextField: View {
         WaylineEditor(title: title, focused: binding.wrappedValue == field, issue: issue,
                       placeholder: text.isEmpty ? hint : "") {
             TextEditor(text: $text).focused(binding, equals: field)
+                .task { await Task.yield(); binding.wrappedValue = field }
         }
     }
 }

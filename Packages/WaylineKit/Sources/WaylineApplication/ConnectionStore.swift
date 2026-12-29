@@ -127,12 +127,14 @@ public struct ConnectionContext {
     public let profile: String
     public let revision: UUID
     public let rules: [PersonalRule]
+    public let targets: [EffectiveConfiguration.Personal]?
     public let lan: Bool
     public let listeners: ProxySettings
     public let primary: Connection.Exit
     public let resolve: (PersonalRule.Exit) -> Connection.Exit
     public init(start: Date, capture: CaptureMode?, mode: RoutingMode, profile: String, revision: UUID,
-                rules: [PersonalRule], lan: Bool, listeners: ProxySettings = .init(), primary: Connection.Exit,
+                rules: [PersonalRule], targets: [EffectiveConfiguration.Personal]? = nil, lan: Bool,
+                listeners: ProxySettings = .init(), primary: Connection.Exit,
                 resolve: @escaping (PersonalRule.Exit) -> Connection.Exit) {
         self.start = start
         self.capture = capture
@@ -140,6 +142,7 @@ public struct ConnectionContext {
         self.profile = profile
         self.revision = revision
         self.rules = rules
+        self.targets = targets
         self.lan = lan
         self.listeners = listeners
         self.primary = primary

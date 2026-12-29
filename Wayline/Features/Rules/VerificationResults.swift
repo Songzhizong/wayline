@@ -36,7 +36,7 @@ struct VerificationResults: View {
     let run: VerificationRun
     @Binding var details: Bool
     @Binding var member: UUID?
-    @Binding var earlier: PersonalRule?
+    @Binding var compared: VerificationComparison?
     let adjustScope: () -> Void
     let open: (VerificationCheck.Action) -> Void
     @ViewState private var old = false
@@ -143,21 +143,32 @@ struct VerificationResults: View {
     private var scopeLabel: String {
         let scope = evidence.scope
         let application = scope.application.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent }
-        let hosts = scope.host.isEmpty ? (rule.hasServices ? rule.serviceSummary(model.personal.value.services) : rule.addresses.joined(separator: ", ")) : scope.host
+        let match = RuleMatchSummary(rule)
+        let hosts = scope.host.isEmpty ? (rule.isGroup ? "" : match.targets(model.personal.value.services)) : scope.host
         let ports = scope.port.map(String.init) ?? rule.ports
         let transport = scope.transport == .any ? rule.transport : scope.transport
-        let pieces = [application ?? rule.applications.map { URL(fileURLWithPath: $0.value).lastPathComponent }.joined(separator: ", "),
-                      hosts, ports, transport == .any ? "" : transport.rawValue].filter { !$0.isEmpty }
+        let network = [transport == .any ? "" : transport.localizedTitle, ports].filter { !$0.isEmpty }.joined(separator: " ")
+        let pieces = [application ?? (rule.isGroup ? "" : match.applications), hosts, network].filter { !$0.isEmpty }
         return pieces.isEmpty ? rule.name : pieces.joined(separator: " · ")
+    }
+
+    private var preceding: VerificationComparison? {
+        guard evidence.result == .mismatch, let example = evidence.example else { return nil }
+        return run.comparison(for: example)
     }
 
     private var headline: some View {
         let status = evidence.result.status
         let tone = status.tone.color(theme.colors)
-        let title = rule.isGroup && evidence.result == .confirmed ? String(localized: "已观察的连接均符合预期", table: "Rules") : status.title
+        let unknownExit = run.uniformlyUnknownExit
+        let title = unknownExit ? String(localized: "已命中目标规则，出口无法确认", table: "Rules")
+            : rule.isGroup && evidence.result == .confirmed ? String(localized: "已观察的连接均符合预期", table: "Rules") : status.title
         return HStack(spacing: theme.metrics.medium) {
             if observing { ProgressView().controlSize(.small) }
-            else { Image(systemName: status.tone.symbol).font(theme.fonts.cardTitle).foregroundStyle(tone) }
+            else {
+                Image(systemName: evidence.result == .unknown ? "questionmark.circle" : status.tone.symbol)
+                    .font(theme.fonts.cardTitle).foregroundStyle(tone)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(theme.fonts.section)
                 if observing {
@@ -167,7 +178,19 @@ struct VerificationResults: View {
                 } else if evidence.result == .empty {
                     Text(String(localized: "没有捕获到相关新连接。快照可能漏掉短连接或被拒绝的请求。", table: "Rules"))
                 }
-                if counts.total > 0 {
+                if unknownExit {
+                    if counts.total == 1 {
+                        Text("1 条新连接命中目标规则，但缺少可靠的出口信息。", tableName: "Rules")
+                    } else {
+                        Text("\(counts.total) 条新连接均已命中目标规则，但缺少可靠的出口信息。", tableName: "Rules")
+                    }
+                } else if let preceding, let observed = preceding.observed, observed == counts.total {
+                    if observed == 1 {
+                        Text("1 条新连接命中前序规则「\(preceding.earlier.name)」。", tableName: "Rules")
+                    } else {
+                        Text("\(observed) 条新连接命中前序规则「\(preceding.earlier.name)」。", tableName: "Rules")
+                    }
+                } else if counts.total > 0, evidence.result != .interrupted {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: theme.metrics.medium) { totals }
                         VStack(alignment: .leading) { totals }
@@ -193,8 +216,9 @@ struct VerificationResults: View {
         Text(String(localized: "无法确认", table: "Rules") + " \(counts.unknown)").foregroundStyle(theme.colors.muted)
     }
 
-    private func exitName(_ row: Connection) -> String {
-        switch row.exit.result {
+    private func exitName(_ row: Connection, uncertain: Bool = false) -> String {
+        if uncertain { return String(localized: "无法确认", table: "Rules") }
+        return switch row.exit.result {
         case .direct: String(localized: "直连")
         case .reject: String(localized: "拒绝连接", table: "Rules")
         case .unknown:
@@ -208,8 +232,19 @@ struct VerificationResults: View {
         }
     }
 
-    private func summary(_ rows: [RuleVerification.Record], value: (Connection) -> String) -> String {
-        let names = Set(rows.map { value($0.row) }).sorted()
+    private func exitSymbol(_ records: [RuleVerification.Record]) -> String {
+        let kinds = Set(records.map(\.row.exit.result))
+        guard kinds.count == 1, let kind = kinds.first else { return "arrow.triangle.branch" }
+        switch kind {
+        case .direct: return "arrow.left.arrow.right"
+        case .reject: return "minus.circle.fill"
+        case .unknown: return "questionmark.circle"
+        case .proxy: return "paperplane"
+        }
+    }
+
+    private func exitSummary(_ rows: [RuleVerification.Record]) -> String {
+        let names = Set(rows.map { exitName($0.row, uncertain: $0.finding == .uncertainOutlet) }).sorted()
         return names.isEmpty ? "—" : names.joined(separator: ", ")
     }
 
@@ -246,7 +281,7 @@ struct VerificationResults: View {
             ForEach(members) { row in
                 let count = evidence.memberCounts[row.id]
                 let records = grouped[row.id] ?? []
-                let name = summary(records, value: exitName)
+                let name = exitSummary(records)
                 let status: WaylineStatus = row.enabled
                     ? count?.result.status ?? .init(String(localized: "未观察", table: "Rules"), .neutral)
                     : .init(String(localized: "已停用"), .neutral)
@@ -275,39 +310,81 @@ struct VerificationResults: View {
         row.origin == .unknown || !row.candidates.isEmpty ? String(localized: "未知") : row.ruleTitle
     }
 
+    private func priority(_ id: UUID?) -> String {
+        guard let id, let index = run.rules.topLevelIndex(of: id) else { return "" }
+        if run.rules[index].supportsQuickBlock { return String(localized: "最高优先级", table: "Rules") }
+        let label = String(localized: "优先级 \(index)", table: "Rules")
+        if let child = run.rules[index].members.firstIndex(where: { $0.id == id }) {
+            return label + " · " + String(localized: "组内第 \(child + 1) 条", table: "Rules")
+        }
+        return label
+    }
+
     @ViewBuilder private var comparison: some View {
-        let rows = retained
         if let example = member.flatMap({ evidence.memberExamples[$0] }) ?? evidence.example {
             let matched = example.finding == .confirmed
-            let shown = matched && member == nil ? rows : [example]
-            DialogSection(title: matched ? String(localized: "验证结果", table: "Rules") : String(localized: "连接示例", table: "Rules")) {
-                VerificationField(String(localized: "目标地址", table: "Rules"), "globe", summary(shown) { $0.sniffHost ?? $0.hostName }, matched ? "" : example.row.transport + " \(example.row.port)")
-                DialogDivider()
-                if !matched, let expected = example.member.flatMap({ run.rules.rule(id: $0) }) {
-                    VerificationField(String(localized: "预期规则", table: "Rules"), VerificationButton.symbol, expected.name)
+            let expected = example.member.flatMap { run.rules.rule(id: $0) } ?? rule
+            let sameFinding = counts.total == evidence.records.count && evidence.records.allSatisfy {
+                $0.finding == example.finding && $0.row.ruleID == example.row.ruleID && $0.member == example.member
+                    && $0.row.candidateRuleIDs == example.row.candidateRuleIDs && $0.row.candidates == example.row.candidates
+                    && ruleName($0.row) == ruleName(example.row)
+            }
+            let all = member == nil && sameFinding
+            let shown = all ? retained : [example]
+            let pair = run.comparison(for: example)
+            let hit = example.row.ruleID == expected.id && example.row.candidates.isEmpty
+            let unknown = example.finding == .uncertainOutlet
+            HStack {
+                Text(all ? String(localized: "分流结果", table: "Rules") : String(localized: "连接示例", table: "Rules"))
+                    .font(theme.fonts.section)
+                Spacer(minLength: 0)
+                Text(scopeLabel).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                    .lineLimit(1).truncationMode(.middle).help(scopeLabel)
+            }
+            DialogSection {
+                if !all {
+                    VerificationField(String(localized: "目标地址", table: "Rules"), "globe",
+                                      example.row.sniffHost ?? example.row.hostName, example.row.transport + " \(example.row.port)")
                     DialogDivider()
                 }
-                VerificationField(String(localized: "命中规则", table: "Rules"), VerificationButton.symbol, summary(shown, value: ruleName))
+                if !matched {
+                    VerificationField(String(localized: "预期规则", table: "Rules"), VerificationButton.symbol, expected.name, priority(expected.id))
+                    DialogDivider()
+                }
+                VerificationField(String(localized: "命中规则", table: "Rules"), hit ? "checkmark.circle.fill" : "point.3.connected.trianglepath.dotted",
+                                  ruleName(example.row), priority(example.row.ruleID))
                 if example.finding == .uncertainRule, !example.row.candidates.isEmpty {
                     let names = run.rules.resolvedRules.filter { example.row.candidateRuleIDs.contains($0.id) }.map(\.name)
                     let candidates = names.count == example.row.candidates.count ? names : example.row.candidates
                     VerificationField(String(localized: "候选规则", table: "Rules"), "questionmark.circle", candidates.joined(separator: ", "))
-                }
-                if let previous = run.earlierRule(for: example), run.current(model) {
-                    Button(String(localized: "查看前序规则", table: "Rules")) { earlier = previous }.buttonStyle(.link)
                 }
                 DialogDivider()
                 if !rule.isGroup {
                     VerificationField(String(localized: "预期出口", table: "Rules"), outlet.symbol, outlet.displayTitle, outletDetail)
                     DialogDivider()
                 }
-                VerificationField(String(localized: "实际出口", table: "Rules"), "paperplane", summary(shown, value: exitName))
-                Text(example.finding.explanation).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                VerificationField(String(localized: "实际出口", table: "Rules"), unknown ? "questionmark.circle" : exitSymbol(shown),
+                                  exitSummary(shown),
+                                  warning: example.finding == .otherOutlet || example.finding == .protection ||
+                                      (pair != nil && evidence.target != EffectiveConfiguration.Personal.otherTraffic &&
+                                       shown.allSatisfy { !$0.row.outletIDs.isEmpty && !$0.row.outletIDs.contains(evidence.target) }))
+                if !run.uniformlyUnknownExit {
+                    Text(example.finding.explanation).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                }
                 if run.current(model) {
-                    Button(matched ? String(localized: "在规则页查看", table: "Rules") : String(localized: "定位分流规则", table: "Rules")) {
-                        open(.locate(example.member ?? rule.id))
+                    HStack {
+                        if let pair, evidence.result != .mismatch {
+                            Button(String(localized: "对照规则", table: "Rules")) { compared = pair }
+                        }
+                        Button(matched ? String(localized: "在规则页查看", table: "Rules") : String(localized: "定位分流规则", table: "Rules")) {
+                            open(.locate(expected.id))
+                        }
                     }.buttonStyle(.link)
                 }
+            }
+            if let pair, evidence.result == .mismatch, !pair.earlier.supportsQuickBlock, run.current(model) {
+                Text("调整顺序并应用后，请重新验证「\(rule.name)」。", tableName: "Rules")
+                    .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
             }
         }
     }
@@ -320,7 +397,7 @@ struct VerificationResults: View {
                 Text(String(localized: "连接明细仅保留前 500 条和异常示例。", table: "Rules"))
             }
             ForEach(rows.prefix(limit)) { record in
-                connection(record.row, available: available.contains(record.id))
+                connection(record.row, available: available.contains(record.id), uncertain: record.finding == .uncertainOutlet)
                 if record.finding != .confirmed {
                     Text(record.finding.explanation).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 }
@@ -334,7 +411,8 @@ struct VerificationResults: View {
         Set(model.connections.active.lazy.map(\.id)).union(model.connections.recent.lazy.map(\.id))
     }
 
-    @ViewBuilder private func connection(_ row: Connection, available: Bool) -> some View {
+    @ViewBuilder private func connection(_ row: Connection, available: Bool, uncertain: Bool = false) -> some View {
+        let exit = exitName(row, uncertain: uncertain)
         let target = row.sniffHost.map { $0 + ":\(row.port)" } ?? row.target
         let line = HStack {
             Text(row.started.formatted(date: .omitted, time: .standard)).monospacedDigit()
@@ -343,7 +421,7 @@ struct VerificationResults: View {
                 Text(row.process.label + " · " + row.transport).foregroundStyle(theme.colors.muted)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(ruleName(row)).frame(maxWidth: .infinity, alignment: .leading).help(ruleName(row))
-            Text(exitName(row)).frame(maxWidth: .infinity, alignment: .trailing).help(exitName(row))
+            Text(exit).frame(maxWidth: .infinity, alignment: .trailing).help(exit)
             if available { Image(systemName: "chevron.right") }
         }.lineLimit(1).font(theme.fonts.compactBody).contentShape(Rectangle())
         if available {

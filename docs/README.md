@@ -75,13 +75,22 @@
 - 代理分栏以[当前配置](design/proxies-current.jpg)和[我的代理](design/proxies-personal.jpg)为准。其他局部参照包括[个人策略组编辑器](design/proxy-group-editor.jpg)、[代理页测速结果](design/proxies.jpg)、[节点](design/nodes.jpg)、[最近使用](design/node-history.jpg)（采用历史入口与浮层，移除组星标与组搜索）、[网格参考](design/proxy-grid-reference.jpg)、[成员管理](design/member-management.jpg)、[响应式布局](design/member-management-responsive.jpg)和[服务器](design/proxy-servers.jpg)。
   - [服务器地区图标](design/proxy-server-regions.jpg)仅采用 B 方案的局域网服务器和未知地区地球，减弱阴影。
   - 代理链包括[列表](design/proxy-chains.jpg)、[编辑与中转排序](design/proxy-chain.jpg)、[中转图标叠放](design/proxy-chain-relays.jpg)、[本机图标](design/proxy-chain-local.jpg)（仅采用 C2 白猫）和[测速目标图标](design/proxy-chain-target.jpg)（仅采用 A 品牌图标和 C 彩色速度表）。
-- 分流规则包括[分流规则列表与详情](design/rules-list.jpg)、[搜索与条件筛选](design/rules-search.jpg)、[流量出口菜单与搜索](design/rules-exit.jpg)、[其他流量与选项说明](design/rules-other-traffic.jpg)、[规则编辑](design/personal-rule-editor.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)。
+- 分流规则管理采用 Frost V3 设计。下列稿件展示目标交互，当前功能见[分流规则与默认分流](configuration-and-proxies.md#分流规则与默认分流)。局部稿仅约束对应控件，主侧边栏沿用现有导航。
+  - **主页面**　[规则列表与成员详情](design/rules-list.jpg)、[规则组详情](design/rules-group-detail.jpg)、[搜索与筛选](design/rules-search.jpg)、[无订阅首次使用](design/rules-first-use.jpg)、[窄窗口列表](design/rules-compact.jpg)。
+  - **规则编辑**　[新建规则](design/personal-rule-editor.jpg)、[运行中的应用多选](design/rules-app-picker.jpg)、[应用与进程条件](design/rules-app-conditions.jpg)、[域名匹配范围](design/rules-address-scope.jpg)、[地址列表与行内编辑](design/rules-address-list.jpg)、[批量输入](design/rules-address-batch.jpg)、[展开编辑](design/rules-address-expanded.jpg)、[多服务排除与端口协议](design/rules-service-editor.jpg)、[匹配预览](design/rules-match-preview.jpg)、[移除应用限制](design/rules-scope-expansion.jpg)。
+  - **连接操作**　[匹配范围菜单](design/connections-rule-scope.jpg)、[从连接创建服务规则](design/connections-create-rule.jpg)、[追加目标地址](design/connections-add-to-rule.jpg)、[首次限制应用](design/connections-rule-restrict-app.jpg)。
+  - **出口选择**　[快捷出口菜单](design/rules-exit.jpg)、[多来源出口选择](design/rules-exit-picker.jpg)、[仅有个人代理](design/rules-exit-personal.jpg)、[成员更换出口](design/rules-member-exit.jpg)、[整组出口变更影响](design/rules-group-exit.jpg)。
+  - **组与成员**　[服务库批量添加目标](design/rules-service-destination.jpg)、[新建组与追加预置服务](design/rules-group-create.jpg)、[移入停用组](design/rules-group-join.jpg)、[移出停用组](design/rules-group-leave.jpg)、[整组停用](design/rules-group-disabled.jpg)。
+  - **优先级**　[完全覆盖与部分重叠](design/rules-coverage.jpg)、[前序规则对照](design/rules-compare.jpg)、[整组排序](design/rules-group-reorder.jpg)。
+  - **保存与应用**　[已应用但暂未命中](design/rules-applied.jpg)、[已保存但应用失败](design/rules-apply-failure.jpg)。
+  - **验证结果**　[实际命中前序规则](design/rules-verify-mismatch.jpg)、[已命中但出口无法确认](design/rules-verify-unknown-exit.jpg)。
+  - [其他流量与选项说明](design/rules-other-traffic.jpg)、[拦截名单](design/rules-blocklist.jpg)和[空名单](design/rules-blocklist-empty.jpg)沿用已有设计。
   - [服务库](design/rules-service-library.jpg)采用双栏弹窗。左侧用品牌图标区分服务，勾选与浏览分开。[右栏详情](design/rules-service-detail.jpg)用「目标地址 / 引用规则」分段切换，默认按匹配类型分组展示地址。
-  - [关联多个服务的规则编辑器](design/rules-service-editor.jpg)在「目标地址」中显示服务标签、自定义地址和可折叠的排除项。交互见[服务库需求与设计](requirements/service-library.md#编辑关联服务的规则)。
+  - [服务规则编辑](requirements/service-library.md#编辑关联服务的规则)中，应用和服务标签优先横排，排除条件仅作用于关联服务。已有成员时「从预置组添加」只追加缺少的服务，保留草稿设置。
   - [规则命中统计](requirements/routing-hits.md)已采纳[方案 B](design/rules-hits.jpg)，次数显示在开关下方，最近命中显示在详情状态行。
-  - [分流验证](requirements/routing-verification.md)设计已采纳。两轮稿件中相同场景以第二轮为准，通用标题图标、状态提示和底栏操作沿用第二轮样式。
+  - [分流验证](requirements/routing-verification.md)设计已采纳。实际命中前序规则或出口证据不足时，以上方验证结果稿为准。
     - 从[规则详情入口](design/rules-verify-entry.jpg)打开[准备验证](design/rules-verify-ready.jpg)，可[缩小范围](design/rules-verify-scope.jpg)。开始前区分[前序重叠](design/rules-verify-overlap.jpg)、[规则未应用](design/rules-verify-unapplied.jpg)和[出口失效](design/rules-verify-outlet.jpg)。
-    - [观察新连接](design/rules-verify-observing.jpg)后，查看[符合预期与展开明细](design/rules-verify-success.jpg)、[部分符合](design/rules-verify-partial.jpg)或[未符合预期](design/rules-verify-mismatch.jpg)。可在弹窗内[查看前序规则并返回结果](design/rules-verify-earlier.jpg)。[规则组验证](design/rules-verify-group.jpg)按成员汇总。
+    - [观察新连接](design/rules-verify-observing.jpg)后，查看[符合预期与展开明细](design/rules-verify-success.jpg)、[部分符合](design/rules-verify-partial.jpg)或[命中前序规则](design/rules-verify-mismatch.jpg)。可在弹窗内[查看前序规则并返回结果](design/rules-verify-earlier.jpg)。[规则组验证](design/rules-verify-group.jpg)按成员汇总。
     - 分别展示[未观察到连接](design/rules-verify-empty.jpg)、[无法确认命中规则](design/rules-verify-unknown.jpg)和[运行配置变化导致验证中断](design/rules-verify-interrupted.jpg)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。

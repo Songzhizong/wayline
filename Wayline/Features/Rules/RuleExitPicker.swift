@@ -28,6 +28,14 @@ extension OverviewModel {
         return String(localized: "已启用 \(rows.count)/\(rules.count)", table: "Rules")
     }
 
+    var otherTrafficLabel: String {
+        switch mode {
+        case .rule: String(localized: "按配置规则分流", table: "Rules") + " · " + label(profile)
+        case .direct: String(localized: "全部直连", table: "Rules")
+        case .global: global.label
+        }
+    }
+
     func outlet(_ exit: PersonalRule.Exit?) -> RuleOutlet {
         func sourceLabel(_ id: UUID) -> String? {
             guard let store = personal.sources, let item = store.items.first(where: { $0.id == id }) else { return nil }
@@ -35,8 +43,8 @@ extension OverviewModel {
         }
         switch exit {
         case .unassigned:
-            return RuleOutlet(title: String(localized: "跟随默认分流", table: "Rules"), symbol: "arrow.triangle.branch",
-                              detail: String(localized: "按「其他流量」分流", table: "Rules"))
+            return RuleOutlet(title: String(localized: "跟随其他流量", table: "Rules"), symbol: "arrow.triangle.branch",
+                              detail: String(localized: "\(otherTrafficLabel) · 跳过后续个人规则", table: "Rules"))
         case .defaultProxy, .configurationGroup:
             let route = global
             let target = exit.flatMap(route.ruleTarget)
@@ -49,8 +57,15 @@ extension OverviewModel {
                 title = name
             }
             else { title = String(localized: "使用默认代理", table: "Rules") }
-            return RuleOutlet(title: title, symbol: exit == .defaultProxy ? "globe" : "square.3.layers.3d",
-                              invalid: target == nil, detail: label(profile) + " · " + route.resolve(target).label)
+            var parts = [label(profile)]
+            if let target, let member = route.member(target) {
+                if exit == .defaultProxy { parts.append(member.name) }
+                if case .group(let key, _) = member, let group = route.selection.groups.first(where: { $0.id == key }) {
+                    parts.append(group.mode.localizedTitle)
+                    if group.mode == .select { parts.append(route.resolve(target).label) }
+                }
+            } else { parts.append(String(localized: "默认代理不可用", table: "Rules")) }
+            return RuleOutlet(title: title, symbol: "square.3.layers.3d", invalid: target == nil, detail: parts.joined(separator: " · "))
         case nil: return RuleOutlet(title: String(localized: "请选择出口", table: "Rules"), symbol: "arrow.triangle.branch", invalid: true)
         case .direct: return RuleOutlet(title: String(localized: "直连"), symbol: "arrow.left.arrow.right")
         case .reject: return RuleOutlet(title: String(localized: "拒绝连接", table: "Rules"), symbol: "minus.circle.fill")
@@ -71,10 +86,17 @@ extension OverviewModel {
                                   region: personal.memberRegion(server))
             }
             if let group = personal.groups.first(where: { $0.id == PersonalLibrary.key(id) }) {
+                // An available member does not make a group with a broken source usable.
+                // A catalog built before its sources load is still provisional.
+                let broken = personal.catalog?.invalidGroups.contains(group.id) == true
+                let checking = broken && personal.resolvingReferences
                 let snapshot = proxies
+                let unavailable = group.members.isEmpty || (group.mode == .select && snapshot.selected(group) == nil)
+                let detail = broken && !checking
+                    ? String(localized: "策略组「\(group.name)」的成员引用失效。", table: "Rules")
+                    : snapshot.selectionLabel(group)
                 return RuleOutlet(title: group.name, symbol: "square.3.layers.3d",
-                                  invalid: group.members.isEmpty || (group.mode == .select && snapshot.selected(group) == nil),
-                                  detail: snapshot.selectionLabel(group))
+                                  invalid: !checking && (unavailable || broken), detail: detail, checking: checking)
             }
             return RuleOutlet(title: String(localized: "出口失效"), symbol: "exclamationmark.triangle", invalid: true)
         }
@@ -87,7 +109,7 @@ private enum ExitKind: CaseIterable {
     var title: String {
         switch self {
         case .configuration: String(localized: "当前配置策略组", table: "Proxies")
-        case .node: String(localized: "代理节点", table: "Rules")
+        case .node: String(localized: "固定节点", table: "Rules")
         case .server: String(localized: "代理服务器")
         case .chain: String(localized: "代理链")
         case .group: String(localized: "个人策略组")
@@ -149,7 +171,7 @@ struct RuleExitHelp: View {
             .accessibilityLabel(String(localized: "流量出口帮助", table: "Rules"))
             .popover(isPresented: $open) {
                 WaylineHelpPopover(title: String(localized: "流量出口", table: "Rules"), width: 420) {
-                    Text("跟随默认分流：命中后直接按「其他流量」分流，跳过后续个人规则。", tableName: "Rules")
+                    Text("跟随其他流量：命中后直接按「其他流量」分流，跳过后续个人规则。", tableName: "Rules")
                     Text("使用默认代理：命中后使用当前配置的默认代理，随配置和节点选择变化。", tableName: "Rules")
                     Text("直连会绕过代理，拒绝连接会阻断流量。", tableName: "Rules")
                     Text("选择节点会固定到该节点。策略组跟随组内选择，配置策略组仅在原配置下可用。", tableName: "Rules")
@@ -161,52 +183,94 @@ struct RuleExitHelp: View {
 struct RuleExitMenu: View {
     let model: OverviewModel
     let rule: PersonalRule
+    var owner: PersonalRule?
+    var showOwner: (() -> Void)?
+    var separate: ((PersonalRule.Exit) -> Void)?
     let choose: (PersonalRule.Exit) -> Void
     @ViewState private var search: Scope?
 
-    enum Scope: String, Identifiable {
-        case nodes, all
-        var id: String { rawValue }
+    private struct Scope: Identifiable {
+        let id = UUID()
+        let nodesOnly: Bool
+        let choose: (PersonalRule.Exit) -> Void
     }
 
     var body: some View {
         WaylinePickerMenu(style: .compact) {
-            option(.unassigned)
-            option(.defaultProxy)
-            option(.direct)
-            option(.reject)
-            Section(String(localized: "指定代理", table: "Rules")) {
-                submenu(.configuration)
-                Button(String(localized: "代理节点…", table: "Rules"), systemImage: ExitKind.node.symbol) { search = .nodes }
-            }
-            Section(String(localized: "我的代理")) {
-                submenu(.server)
-                submenu(.chain)
-                submenu(.group)
-            }
-            Divider()
-            Button(String(localized: "搜索全部出口…", table: "Rules"), systemImage: "magnifyingglass") { search = .all }
+            if let owner {
+                if let separate {
+                    Menu {
+                        options(select: separate)
+                    } label: {
+                        Text("移出组，仅更换「\(rule.name)」出口", tableName: "Rules")
+                    }
+                }
+                Menu {
+                    options(select: choose)
+                } label: {
+                    Text("更换整组出口（\(owner.memberCount) 条）· \(owner.name)", tableName: "Rules")
+                }
+                if let showOwner {
+                    Divider()
+                    Button(String(localized: "查看规则组", table: "Rules"), action: showOwner)
+                }
+            } else { options(select: choose) }
         } label: {
-            Text(rule.exit == nil ? String(localized: "选择出口") : String(localized: "更换出口", table: "Rules"))
+            Text(rule.exit == nil ? String(localized: "选择流量出口", table: "Rules") : String(localized: "更换出口", table: "Rules"))
         }
         .fixedSize()
         .sheet(item: $search) { scope in
-            RuleExitChoices(model: model, rule: rule, nodesOnly: scope == .nodes, choose: choose)
+            RuleExitChoices(model: model, rule: rule, nodesOnly: scope.nodesOnly, choose: scope.choose)
         }
     }
 
-    private func submenu(_ kind: ExitKind) -> some View {
-        let entries = kind.entries(in: model)
-        return Menu {
-            ForEach(entries, id: \.self) { option($0) }
-        } label: { Label(kind.title, systemImage: kind.symbol) }
-        .disabled(entries.isEmpty)
+    @ViewBuilder private func options(select: @escaping (PersonalRule.Exit) -> Void) -> some View {
+        let personal = [ExitKind.server, .chain, .group].flatMap { $0.entries(in: model) }
+        let nodes = model.configurations.contains { !$0.blocked && !$0.nodes.isEmpty }
+        let hasGroups = !ExitKind.configuration.entries(in: model).isEmpty
+        if nodes || hasGroups || personal.count > 5 {
+            Button(String(localized: "搜索全部出口…", table: "Rules"), systemImage: "magnifyingglass") { search = Scope(nodesOnly: false, choose: select) }
+            Divider()
+        }
+        if model.current != nil || rule.exit == .defaultProxy { option(.defaultProxy, select: select) }
+        option(.unassigned, select: select)
+        option(.direct, select: select)
+        option(.reject, select: select)
+        if !personal.isEmpty {
+            Section(String(localized: "我的代理")) {
+                if personal.count <= 5 {
+                    ForEach(personal, id: \.self) { option($0, select: select) }
+                } else {
+                    submenu(.server, select: select)
+                    submenu(.chain, select: select)
+                    submenu(.group, select: select)
+                }
+            }
+        }
+        if nodes || hasGroups {
+            Section(String(localized: "配置资源", table: "Rules")) {
+                submenu(.configuration, select: select)
+                if nodes {
+                    Button(String(localized: "代理节点…", table: "Rules"), systemImage: ExitKind.node.symbol) { search = Scope(nodesOnly: true, choose: select) }
+                }
+            }
+        }
     }
 
-    private func option(_ exit: PersonalRule.Exit) -> some View {
+    @ViewBuilder private func submenu(_ kind: ExitKind, select: @escaping (PersonalRule.Exit) -> Void) -> some View {
+        let entries = kind.entries(in: model)
+        if !entries.isEmpty {
+            Menu {
+                ForEach(entries, id: \.self) { option($0, select: select) }
+            } label: { Label(kind.title, systemImage: kind.symbol) }
+        }
+    }
+
+    private func option(_ exit: PersonalRule.Exit, select: @escaping (PersonalRule.Exit) -> Void) -> some View {
         let outlet = model.outlet(exit)
-        return Toggle(isOn: Binding(get: { rule.exit == exit }, set: { if $0 { choose(exit) } })) {
+        return Toggle(isOn: Binding(get: { rule.exit == exit }, set: { if $0 { select(exit) } })) {
             Label(outlet.title, systemImage: outlet.symbol)
+            if !outlet.detail.isEmpty { Text(outlet.detail) }
         }.disabled(outlet.invalid || outlet.checking)
     }
 }
@@ -227,7 +291,6 @@ private struct RuleExitChoices: View {
         let id: String
         let title: String
         let entries: [PersonalRule.Exit]
-        var catalog: ConfigurationCatalog?
     }
 
     private var sources: [ConfigurationCatalog] { model.configurations.filter { !$0.blocked } }
@@ -238,23 +301,56 @@ private struct RuleExitChoices: View {
 
     private var results: [Results] {
         var rows = [Results]()
-        if !nodesOnly {
-            for type in ExitKind.allCases where type != .node && (kind == nil || kind == type) {
-                let key = type == .configuration ? model.profile : "personal"
-                guard source.isEmpty || key == source else { continue }
-                let exits = type.entries(in: model).filter { search.isEmpty || matches(model.outlet($0).title) }
-                if !exits.isEmpty { rows.append(Results(id: type.title, title: type.title, entries: exits)) }
+        let personal = String(localized: "我的代理")
+        if !nodesOnly && (source.isEmpty || source == "personal") {
+            let types: [ExitKind] = [.server, .chain, .group].filter { kind == nil || kind == $0 }
+            let exits = types.flatMap { $0.entries(in: model) }.filter {
+                matches(personal) || matches(model.outlet($0).title)
             }
+            if !exits.isEmpty { rows.append(Results(id: "personal", title: personal, entries: exits)) }
         }
-        if nodesOnly || kind == nil || kind == .node {
-            for item in sources where source.isEmpty || source == item.key {
-                let exits = item.nodes.compactMap { node -> PersonalRule.Exit? in
-                    matches(node.name) ? .node(source: item.id, name: node.name) : nil
-                }
-                if !exits.isEmpty { rows.append(Results(id: item.key, title: item.label, entries: exits, catalog: item)) }
+        for item in sources where source.isEmpty || source == item.key {
+            var exits = [PersonalRule.Exit]()
+            let all = matches(item.label)
+            if !nodesOnly && item.key == model.profile && (kind == nil || kind == .configuration) {
+                exits = ExitKind.configuration.entries(in: model).filter { all || matches(model.outlet($0).title) }
             }
+            if nodesOnly || kind == nil || kind == .node {
+                exits += item.nodes.compactMap { node -> PersonalRule.Exit? in
+                    all || matches(node.name) ? .node(source: item.id, name: node.name) : nil
+                }
+            }
+            if !exits.isEmpty { rows.append(Results(id: item.key, title: item.label, entries: exits)) }
         }
         return rows
+    }
+
+    private func type(_ exit: PersonalRule.Exit) -> String {
+        switch exit {
+        case .node: return ExitKind.node.title
+        case .configurationGroup(_, let name):
+            let title = ExitKind.configuration.title
+            if let group = model.proxies.groups.first(where: { !$0.id.hasPrefix("personal:") && $0.name.utf8.elementsEqual(name.utf8) }) {
+                return title + " · " + group.mode.localizedTitle
+            }
+            return title
+        case .personal(let id):
+            if let group = model.personal.groups.first(where: { $0.id == PersonalLibrary.key(id) }) {
+                return ExitKind.group.title + " · " + group.mode.localizedTitle
+            }
+            return model.personal.value.chains.contains { $0.id == id } ? ExitKind.chain.title : ExitKind.server.title
+        default: return ""
+        }
+    }
+
+    @ViewBuilder private func selectedLabel(_ exit: PersonalRule.Exit?, in rows: [Results]) -> some View {
+        if let exit, let row = rows.first(where: { $0.entries.contains(exit) }) {
+            let outlet = model.outlet(exit)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(outlet.displayTitle).font(theme.fonts.label).help(outlet.title)
+                Text(row.title + " · " + type(exit)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+            }.lineLimit(1).truncationMode(.middle).accessibilityElement(children: .combine)
+        }
     }
 
     private var sourceChoices: [(String, String)] {
@@ -271,15 +367,24 @@ private struct RuleExitChoices: View {
             let outlet = model.outlet(exit)
             return outlet.invalid || outlet.checking ? nil : exit
         }
-        FrostDialog(size: .standard, title: String(localized: "选择流量出口", table: "Rules"),
-                    subtitle: rule.name, symbol: "network", enabled: valid != nil,
-                    cancel: { dismiss() }, primary: String(localized: "使用"), submit: {
-                        guard let valid else { return }
-                        dismiss()
-                        if rule.exit != valid { choose(valid) }
-                    }) {
+        func useSelection() {
+            guard let valid else { return }
+            dismiss()
+            if rule.exit != valid { choose(valid) }
+        }
+        return FrostDialog(size: .large, title: String(localized: "选择流量出口", table: "Rules"),
+                    subtitle: rule.name, symbol: "slider.horizontal.3", leadingAction: AnyView(selectedLabel(selected, in: rows)), enabled: valid != nil,
+                    cancel: { dismiss() }, primary: String(localized: "使用"), submit: useSelection) {
             WaylineSearchField(title: nodesOnly ? String(localized: "搜索代理节点", table: "Rules")
-                               : String(localized: "搜索策略组、节点或个人代理", table: "Proxies"), query: $search)
+                               : String(localized: "搜索出口名称或来源", table: "Rules"), query: $search, autofocus: true)
+                .onSubmit {
+                    guard rows.count == 1, rows[0].entries.count == 1 else { return }
+                    let found = rows[0].entries[0]
+                    let outlet = model.outlet(found)
+                    guard !outlet.invalid, !outlet.checking else { return }
+                    if choice == found { useSelection() }
+                    else { choice = found }
+                }
             HStack {
                 WaylinePicker(title: String(localized: "来源"), selection: $source, choices: sourceChoices, showsTitle: true)
                 if !nodesOnly {
@@ -287,21 +392,35 @@ private struct RuleExitChoices: View {
                                   choices: [(nil, String(localized: "全部类型", table: "Rules"))] + ExitKind.allCases.map { (Optional($0), $0.title) }, showsTitle: true)
                 }
             }
-            WaylineScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    if rows.isEmpty { Text("没有匹配的出口").foregroundStyle(.secondary) }
-                    ForEach(rows) { row in
-                        Text(verbatim: row.title).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-                        ForEach(row.entries, id: \.self) { exit in
-                            let item = model.outlet(exit)
-                            ExitOption(title: item.title, symbol: item.symbol, region: item.visibleRegion,
-                                       kind: row.catalog?.node(named: item.title)?.transport, selected: exit == selected,
-                                       status: item.checking ? String(localized: "检查中") : item.invalid ? String(localized: "失效") : nil) {
-                                choice = exit
+            ScrollViewReader { proxy in
+                WaylineScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5, pinnedViews: [.sectionHeaders]) {
+                        if rows.isEmpty { Text("没有匹配的出口").foregroundStyle(.secondary) }
+                        ForEach(rows) { row in
+                            Section {
+                                ForEach(row.entries, id: \.self) { exit in
+                                    let item = model.outlet(exit)
+                                    ExitOption(title: item.title, symbol: item.symbol, region: item.visibleRegion,
+                                               kind: type(exit), selected: exit == selected,
+                                               status: item.checking ? String(localized: "检查中") : item.invalid ? String(localized: "失效") : nil) {
+                                        choice = exit
+                                    }.id(exit)
+                                }
+                            } header: {
+                                HStack {
+                                    Text(verbatim: row.title).font(theme.fonts.label)
+                                    if row.id == model.profile {
+                                        Text("当前配置", tableName: "Rules").font(theme.fonts.caption).foregroundStyle(theme.colors.mint)
+                                    }
+                                    Spacer()
+                                }.padding(6).waylineCardSurface(.compact).background(theme.colors.card)
                             }
                         }
-                    }
-                }.padding(theme.metrics.small)
+                    }.padding(theme.metrics.small)
+                }
+                .onAppear {
+                    if let selected { proxy.scrollTo(selected, anchor: .center) }
+                }
             }.frame(height: 280).waylineListContainer()
         }
     }
@@ -315,19 +434,35 @@ struct RuleOutletCard: View {
     var search: RuleSearch?
     var owner: PersonalRule?
     var showOwner: (() -> Void)?
+    var separate: ((PersonalRule.Exit) -> Void)?
     let choose: (PersonalRule.Exit) -> Void
 
     private var presentation: (region: ServerRegion?, detail: String) {
         let outlet = model.outlet(rule.exit)
         if rule.exit == nil { return (nil, "") }
         guard !outlet.invalid, !outlet.checking else {
-            return (nil, outlet.checking ? String(localized: "正在检查出口", table: "Rules") : String(localized: "出口失效，请重新选择", table: "Rules"))
+            if outlet.checking { return (nil, String(localized: "正在检查出口", table: "Rules")) }
+            if case .personal(let id) = rule.exit, model.personal.catalog?.invalidGroups.contains(PersonalLibrary.key(id)) == true {
+                return (nil, outlet.detail)
+            }
+            let reason: String
+            if case .configurationGroup = rule.exit { reason = String(localized: "请检查原配置和组成员", table: "Rules") }
+            else { reason = String(localized: "出口失效，请重新选择", table: "Rules") }
+            return (nil, [reason, outlet.detail].filter { !$0.isEmpty }.joined(separator: " · "))
         }
         switch rule.exit {
-        case .node: return (outlet.visibleRegion, outlet.detail + String(localized: " · 独立节点", table: "Rules"))
+        case .node: return (outlet.visibleRegion, outlet.detail + String(localized: " · 固定节点", table: "Rules"))
         case .personal(let id):
-            if let node = model.personal.catalog?.byID[id] {
-                let detail = node.transport == "代理链" ? String(localized: "我的代理 · 代理链", table: "Rules") : outlet.detail + String(localized: " · 代理服务器", table: "Rules")
+            if model.personal.catalog?.byID[id] != nil {
+                if let chain = model.personal.value.chains.first(where: { $0.id == id }) {
+                    let target: String?
+                    switch chain.exit {
+                    case .personal(let id): target = model.personal.catalog?.byID[id]?.name
+                    case .node(_, let name): target = name
+                    }
+                    return (outlet.visibleRegion, String(localized: "我的代理 · 代理链", table: "Rules") + (target.map { " → " + $0 } ?? ""))
+                }
+                let detail = outlet.detail + String(localized: " · 代理服务器", table: "Rules")
                 return (outlet.visibleRegion, detail)
             }
             let key = PersonalLibrary.key(id)
@@ -344,6 +479,8 @@ struct RuleOutletCard: View {
     var body: some View {
         let outlet = model.outlet(rule.exit)
         let display = presentation
+        let ownerLabel = owner.map { String(localized: "跟随规则组「\($0.name)」", table: "Rules") }
+        let detail = [ownerLabel, display.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let failure = compact ? nil : model.ruleFailure(for: rule, owner: owner)
         let blocked = failure?.isOutlet == true
         let invalid = blocked || (rule.exit != nil && outlet.invalid)
@@ -359,25 +496,19 @@ struct RuleOutletCard: View {
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 (search?.text(outlet.displayTitle) ?? Text(verbatim: outlet.displayTitle))
                     .font(theme.fonts.label).help(outlet.title)
-                if let owner {
-                    Text("跟随规则组「\(owner.name)」", tableName: "Rules")
-                        .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                } else if !blocked && !display.detail.isEmpty {
-                    (search?.text(display.detail) ?? Text(verbatim: display.detail)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                        .help(display.detail)
+                if !detail.isEmpty {
+                    (search?.text(detail) ?? Text(verbatim: detail)).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                        .help(detail)
                 }
             }.lineLimit(2).truncationMode(.middle)
             Spacer(minLength: 0)
-            if let showOwner {
-                Button(String(localized: "查看规则组", table: "Rules"), action: showOwner)
-                    .buttonStyle(.waylineSecondary)
-            } else if owner == nil && !rule.supportsQuickBlock {
-                RuleExitMenu(model: model, rule: rule, choose: choose)
+            if !rule.supportsQuickBlock {
+                RuleExitMenu(model: model, rule: rule, owner: owner, showOwner: showOwner, separate: separate, choose: choose)
             }
         }
         .padding(.horizontal, compact ? theme.metrics.medium : theme.metrics.cardInset)
         .padding(.vertical, compact ? theme.metrics.small : theme.metrics.medium)
         .frame(minHeight: compact ? theme.metrics.rowHeight : 64)
-        .waylineCardSurface(.compact, tint: compact || invalid ? color : nil)
+        .waylineCardSurface(.compact, tint: color)
     }
 }

@@ -71,6 +71,10 @@ private extension MenuSessionTests {
         try await waitFor("未拒绝错误候选") {
             model.local?.applying == false && model.local?.message != nil && model.current?.key == invalid
         }
+        guard case .failed(let reason) = model.ruleApplyStatus, reason == model.local?.message else {
+            await model.local?.stop()
+            throw Failure("旧版本仍在运行时不应把失败的配置显示为已应用")
+        }
         let retained = session.dns.routeSnapshot == previous && model.local?.status?.revision == revision
         await model.local?.stop()
         guard retained, session.dns.routes.isEmpty else { throw Failure("拒绝候选或停止后主要出口映射错误") }
@@ -168,6 +172,9 @@ private extension MenuSessionTests {
         try await waitFor("等待本地代理配置") { model.effective != nil }
         guard let port = Int(CommandLine.arguments.last ?? ""), model.power.phase == .stopped,
               model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预览设置无效") }
+        guard model.ruleApplyStatus == .stopped, model.personal.lastRuleSave == nil else {
+            throw Failure("未启动的本地预览不应显示已应用或保存事件")
+        }
         let startTime = ContinuousClock.now
         try menu.invoke("启动本地代理")
         try await waitFor("本地启动超时") { model.power.phase == .localOnly || model.power.phase == .failed }
@@ -221,6 +228,11 @@ private extension MenuSessionTests {
             throw Failure(reason)
         }
         try await waitFor("未完成应用") { model.local?.applying == false && model.canCheck }
+        guard model.ruleApplyStatus == .applied, model.local?.verifiedRevision == model.local?.status?.revision,
+              model.personal.lastRuleSave?.subject == rule.id,
+              model.personal.lastRuleSave?.revision == model.personal.value.ruleSet.revision else {
+            throw Failure("规则保存记录与内核确认的应用状态不一致")
+        }
         let editLatency = editTime.duration(to: .now)
         guard model.checks.stale == Set(sites.map(\.id)) else { throw Failure("旧检测结果未失效") }
         model.checks.run(model, targets: [sites[0]])
@@ -239,7 +251,9 @@ private extension MenuSessionTests {
         }
         let stopTime = ContinuousClock.now
         try menu.invoke("停止本地代理")
+        guard model.ruleApplyStatus == .unknown else { throw Failure("停止中的旧版本不能确认分流规则已应用") }
         try await waitFor("停止未完成") { model.power.phase == .stopped && model.local?.status == nil }
+        guard model.ruleApplyStatus == .stopped else { throw Failure("停止后未恢复规则保存状态") }
         let stopLatency = stopTime.duration(to: .now)
         try await systemCapture(port: port)
         print("AppSession menu start \(startLatency), rule save to applied \(editLatency), menu stop \(stopLatency)")

@@ -20,9 +20,16 @@ struct ConnectionsView: View {
     @ViewState private var inspector = false
     @ViewState private var tableLayout = ConnectionTableLayout()
     @ViewState private var editor: ConnectionRuleRequest?
-    @ViewState private var lastChange: (id: UUID, revision: UUID, previous: [PersonalRule], seed: Connection)?
+    private struct RuleChange {
+        let verification: VerificationRequest
+        var id: UUID { verification.id }
+        let revision: UUID
+        let previous: [PersonalRule]
+        let message: String
+        let warning: String?
+    }
+    @ViewState private var lastChange: RuleChange?
     @ViewState private var closing = Set<UUID>()
-    @ViewState private var feedback: WaylineStatus?
     @FocusState private var searching: Bool
     private func scoped(_ rows: [Connection]) -> [Connection] {
         guard let scope = session.analysis.connections else { return rows }
@@ -59,8 +66,8 @@ struct ConnectionsView: View {
                         Button(scope.label, systemImage: "xmark.circle.fill") { session.analysis.connections = nil }
                             .buttonStyle(.waylineGhost).padding(.top, 6)
                     }
-                    if let feedback {
-                        feedbackBanner(feedback).padding(.horizontal, theme.metrics.large)
+                    if let lastChange, lastChange.revision == model.personal.value.ruleSet.revision {
+                        feedbackBanner(lastChange).padding(.horizontal, theme.metrics.large)
                     }
                     let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
                     controls(matching, width: tableWidth).padding(.horizontal, 16).padding(.vertical, 10)
@@ -182,7 +189,7 @@ struct ConnectionsView: View {
             if request.action == .create {
                 PersonalRuleEditor(model: model, request: request.editor) { saved($0, request: request) }
             } else {
-                ConnectionRuleDialog(model: model, request: request) { saved($0, request: request) }
+                ConnectionRuleDialog(model: model, request: request, verify: verify) { saved($0, request: request) }
             }
         }
         .alert(String(localized: "断开 \(closing.count) 条连接？", table: "Connections"), isPresented: Binding(get: { !closing.isEmpty },
@@ -379,7 +386,7 @@ struct ConnectionsView: View {
                 }
             }
             if let id = item.ruleID, !item.isInternal, model.personal.value.rules.rule(id: id) != nil {
-                Button(VerificationButton.title, systemImage: VerificationButton.symbol) { verify(id, seed: item) }
+                Button(VerificationButton.title, systemImage: VerificationButton.symbol) { verify(VerificationRequest(id: id, seed: item)) }
             }
             if let locate = locateRule(item) {
                 Button(item.origin == .preference ? String(localized: "查看代理绕过列表", table: "Connections") : String(localized: "定位分流规则"), action: locate)
@@ -457,59 +464,75 @@ struct ConnectionsView: View {
     private func openRule(_ action: ConnectionRuleAction, item: Connection) {
         guard model.personal.document != nil, !model.personal.busy, model.personal.failure == nil else {
             lastChange = nil
-            feedback = .init(model.personal.failure ?? String(localized: "请等待分流规则加载完成。", table: "Connections"), .warning)
+            notify(model.personal.failure ?? String(localized: "请等待分流规则加载完成。", table: "Connections"), .warning)
             return
         }
         inspector = false
         editor = ConnectionRuleRequest(action, item: item, library: model.personal.value)
     }
 
-    private func verify(_ id: UUID, seed: Connection) {
-        model.verificationJump = VerificationRequest(id: id, seed: seed)
+    private func verify(_ request: VerificationRequest) {
+        model.verificationJump = request
         navigate(.rules)
     }
 
     private func saved(_ id: UUID, request: ConnectionRuleRequest) {
         let personal = model.personal
         guard let rule = personal.value.rules.rule(id: id) else { return }
-        lastChange = (id, personal.value.ruleSet.revision, request.rules, request.item)
         let original = request.rules.rule(id: id)
         let message: String
-        if request.action != .create, rule.addresses.count > (original?.addresses.count ?? 0) {
-            let added = rule.addresses.dropFirst(original?.addresses.count ?? 0).formatted(.list(type: .and))
+        if let original, rule.addresses.count > original.addresses.count, rule.addresses.starts(with: original.addresses) {
+            let added = rule.addresses.dropFirst(original.addresses.count).formatted(.list(type: .and))
             message = String(localized: "已将 \(added) 加入「\(rule.name)」。", table: "Connections")
-        } else if let original, rule.applications.count > original.applications.count {
+        } else if let original, let app = request.application, !original.applications.contains(app),
+                  rule.applications.contains(app), original.applications.allSatisfy(rule.applications.contains) {
             message = String(localized: "已将 \(request.item.process.label) 加入「\(rule.name)」。", table: "Connections")
         } else {
             message = String(localized: "已保存「\(rule.name)」。", table: "Connections")
         }
-        let warning = personal.paused ? String(localized: "分流规则已暂停，恢复后才会匹配。", table: "Connections")
-            : request.warning(for: rule)
-        feedback = .init(message + " " + (warning ?? String(localized: "配置生效后，新连接将按规则顺序匹配。", table: "Connections")),
-                         warning == nil ? .success : .warning)
+        lastChange = RuleChange(verification: request.verification(for: rule), revision: personal.value.ruleSet.revision,
+                                previous: request.rules, message: message,
+                                warning: request.warning(for: rule, in: personal.value.editableRules))
     }
 
-    private func feedbackBanner(_ status: WaylineStatus) -> some View {
-        WaylineNotice(status.title, kind: status.tone == .success ? .success : .warning) {
-            if let change = lastChange {
-                if change.revision == model.personal.value.ruleSet.revision {
-                    Button(String(localized: "撤销", table: "Connections")) {
-                        Task {
-                            do {
-                                try await model.personal.saveRules(change.previous, revision: change.revision)
-                                lastChange = nil
-                                feedback = nil
-                                notify(String(localized: "已撤销规则更改。", table: "Connections"))
-                            } catch { feedback = .init(sourceMessage(error), .warning) }
-                        }
-                    }.disabled(model.personal.busy)
-                }
-                if model.personal.value.rules.rule(id: change.id) != nil {
-                    Button(VerificationButton.title) { verify(change.id, seed: change.seed) }
+    private func feedbackBanner(_ change: RuleChange) -> some View {
+        let status = model.ruleApplyStatus
+        let reason: String
+        let problem: UUID?
+        let failed: Bool
+        if case .failed(let error) = status {
+            failed = true
+            // The main window already shows the active runtime error and its
+            // retry action. Keep the saved change and its repair link here.
+            reason = model.local?.message == error ? "" : error
+            problem = model.ruleFailure?.id
+        } else {
+            failed = false
+            reason = change.warning ?? status.detail(for: model.personal.value.rules.rule(id: change.id), group: nil)
+            problem = nil
+        }
+        let warned = change.warning != nil || status == .unknown
+        return WaylineNotice(reason.isEmpty ? change.message : change.message + " " + reason,
+                             kind: failed ? .error : warned ? .warning : status == .applied ? .success : .info,
+                             title: status == .saved ? nil : status.title) {
+            HStack(spacing: theme.metrics.small) {
+                Button(String(localized: "撤销", table: "Connections")) {
+                    Task {
+                        do {
+                            try await model.personal.saveRules(change.previous, revision: change.revision)
+                            lastChange = nil
+                            notify(String(localized: "已撤销规则更改。", table: "Connections"))
+                        } catch { notify(sourceMessage(error), .warning) }
+                    }
+                }.disabled(model.personal.busy)
+                Button(VerificationButton.title) { verify(change.verification) }
+                if let problem {
+                    Button(String(localized: "定位问题规则", table: "Rules")) { model.ruleJump = problem; navigate(.rules) }
+                } else {
                     Button("查看规则") { model.ruleJump = change.id; navigate(.rules) }
                 }
             }
-        }.dismissible { feedback = nil; lastChange = nil }
+        }.dismissible { lastChange = nil }
     }
 }
 

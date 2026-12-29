@@ -948,40 +948,6 @@
         }
       }
     },
-    "原规则匹配任意地址。添加后仅匹配所选范围，请在编辑器中确认。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This rule currently matches any address. Review the change in the editor to limit it to the selected scope."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原规则匹配任意地址。添加后仅匹配所选范围，请在编辑器中确认。"
-          }
-        }
-      }
-    },
-    "原规则匹配任意应用。添加后仅匹配所选应用，请在编辑器中确认。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This rule currently matches any app. Review the change in the editor to limit it to the selected app."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原规则匹配任意应用。添加后仅匹配所选应用，请在编辑器中确认。"
-          }
-        }
-      }
-    },
     "只断开选定的连接，应用可能重新连接。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1983,23 +1949,6 @@
         }
       }
     },
-    "每次添加一类条件，保留规则的其他设置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add one type of condition and keep the other settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每次添加一类条件，保留规则的其他设置。"
-          }
-        }
-      }
-    },
     "没有匹配的连接" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2047,23 +1996,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "流量"
-          }
-        }
-      }
-    },
-    "添加条件" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add condition"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加条件"
           }
         }
       }
@@ -2492,19 +2424,19 @@
         }
       }
     },
-    "选择域名范围" : {
+    "选择地址范围" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Domain Scope"
+            "value" : "Choose Address Scope"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择域名范围"
+            "value" : "选择地址范围"
           }
         }
       }
@@ -2543,23 +2475,6 @@
         }
       }
     },
-    "配置生效后，新连接将按规则顺序匹配。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New connections follow rule priority once the configuration takes effect."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置生效后，新连接将按规则顺序匹配。"
-          }
-        }
-      }
-    },
     "隐藏内部连接" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2590,6 +2505,550 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "命中此项后将按「其他流量」分流，跳过后续个人规则。"
+          }
+        }
+      }
+    },
+    "%@ 的所有连接" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All connections from %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的所有连接"
+          }
+        }
+      }
+    },
+    "仅 %@ 访问 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only %@ connecting to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅 %@ 访问 %@"
+          }
+        }
+      }
+    },
+    "所有应用访问 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any app connecting to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有应用访问 %@"
+          }
+        }
+      }
+    },
+    "匹配范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match Scope"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配范围"
+          }
+        }
+      }
+    },
+    "相关服务" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Related Services"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相关服务"
+          }
+        }
+      }
+    },
+    "自定义匹配条件" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom Conditions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义匹配条件"
+          }
+        }
+      }
+    },
+    "未获取到可直接使用的应用或目标信息。请手动添加匹配条件。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No usable app or destination information. Add conditions manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未获取到可直接使用的应用或目标信息。请手动添加匹配条件。"
+          }
+        }
+      }
+    },
+    "未能识别来源应用，当前规则适用于所有应用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The source app could not be identified. This rule applies to all apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能识别来源应用，当前规则适用于所有应用。"
+          }
+        }
+      }
+    },
+    "按进程名匹配，其他同名进程也可能匹配。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other processes with this name may also match."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按进程名匹配，其他同名进程也可能匹配。"
+          }
+        }
+      }
+    },
+    "替换自定义匹配条件？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace custom conditions?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换自定义匹配条件？"
+          }
+        }
+      }
+    },
+    "替换条件" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Conditions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换条件"
+          }
+        }
+      }
+    },
+    "将改为「%@」，替换当前应用、访问目标、排除地址和端口协议设置。名称和出口保留。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to “%@” and replace the current apps, destinations, exclusions, ports, and protocol. Keep the name and exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将改为「%@」，替换当前应用、访问目标、排除地址和端口协议设置。名称和出口保留。"
+          }
+        }
+      }
+    },
+    "包含 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含 %@"
+          }
+        }
+      }
+    },
+    "使用原连接的 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use %@ from This Connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用原连接的 %@"
+          }
+        }
+      }
+    },
+    "已覆盖" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already Covered"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已覆盖"
+          }
+        }
+      }
+    },
+    "限制为 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "限制为 %@"
+          }
+        }
+      }
+    },
+    "限制目标范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit Destinations"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "限制目标范围"
+          }
+        }
+      }
+    },
+    "加入应用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入应用"
+          }
+        }
+      }
+    },
+    "加入地址" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入地址"
+          }
+        }
+      }
+    },
+    "添加内容" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加内容"
+          }
+        }
+      }
+    },
+    "应用范围将缩小" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fewer apps will match"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用范围将缩小"
+          }
+        }
+      }
+    },
+    "访问目标将缩小" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fewer destinations will match"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访问目标将缩小"
+          }
+        }
+      }
+    },
+    "加入后" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After Adding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入后"
+          }
+        }
+      }
+    },
+    "其他应用将不再匹配这条规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other apps will no longer match this rule."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他应用将不再匹配这条规则。"
+          }
+        }
+      }
+    },
+    "其他访问目标将不再匹配这条规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other destinations will no longer match this rule."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他访问目标将不再匹配这条规则。"
+          }
+        }
+      }
+    },
+    "命中时使用 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit on match: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命中时使用 %@"
+          }
+        }
+      }
+    },
+    "查看完整匹配范围" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review All Conditions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看完整匹配范围"
+          }
+        }
+      }
+    },
+    "此 IP 可能由多个网站共用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other websites may share this IP address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 IP 可能由多个网站共用。"
+          }
+        }
+      }
+    },
+    " · 原出口 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · Original exit %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · 原出口 %@"
+          }
+        }
+      }
+    },
+    "嗅探域名 %@ · 原始域名 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sniffed domain %@ · Original domain %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嗅探域名 %@ · 原始域名 %@"
+          }
+        }
+      }
+    },
+    "嗅探域名 %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sniffed domain %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嗅探域名 %@"
+          }
+        }
+      }
+    },
+    "原始目标符合条件，嗅探域名 %@ 不符合。请用新连接验证。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original target matches, but the sniffed domain %@ does not. Verify with a new connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始目标符合条件，嗅探域名 %@ 不符合。请用新连接验证。"
           }
         }
       }

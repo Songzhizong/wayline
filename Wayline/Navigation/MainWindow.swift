@@ -142,7 +142,7 @@ struct MainWindow: View {
                 }.padding(.horizontal, 20).padding(.top, 10)
             }
         }
-        if let warning = model.local?.message {
+        if let warning = model.local?.message, page != .rules || warning != model.local?.configurationFailure {
             HStack {
                 WaylineNotice(warning, kind: .error)
                 if model.running { Button("重新应用") { model.local?.schedule() } }
@@ -153,7 +153,11 @@ struct MainWindow: View {
            page == .overview || page == .proxies || page == .rules,
            page == .overview || issue != .library || model.personal.failure == nil {
             HStack {
-                WaylineNotice(issue.message, kind: .error)
+                let onRules = page == .rules
+                let title = onRules && model.personal.lastRuleSave?.revision == model.personal.value.ruleSet.revision
+                    ? model.ruleApplyStatus.title : String(localized: "最新配置未应用", table: "Rules")
+                WaylineNotice(onRules ? model.local?.configurationFailure ?? issue.message : issue.message,
+                              kind: .error, title: onRules ? title : nil)
                 Spacer()
                 switch issue {
                 case .personal(let failure):

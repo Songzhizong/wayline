@@ -21,7 +21,8 @@ struct RuleConditionEditor: View {
     let request: RuleConditionRequest
     @ViewState private var draft: PersonalRule
     @ViewState private var entry: ApplicationEntry
-    @ViewState private var addresses: String
+    @ViewState private var addresses: RuleAddressInput
+    @ViewState private var expanded = false
     @ViewState private var error: String?
     @ViewState private var saving = false
 
@@ -30,25 +31,34 @@ struct RuleConditionEditor: View {
         self.request = request
         _draft = State(initialValue: request.draft)
         _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.draft)))
-        _addresses = State(initialValue: request.draft.addresses.joined(separator: "\n"))
+        var input = RuleAddressInput(text: request.draft.addresses.joined(separator: "\n"))
+        input.edit(0)
+        _addresses = State(initialValue: input)
     }
 
     var body: some View {
+        if expanded {
+            ExpandedAddresses(text: $addresses.text, excluded: excluding, name: request.rule.name) { expanded = false }
+        } else { form }
+    }
+
+    private var excluding: Bool {
+        if case .exclusion = request.condition { return true }
+        return false
+    }
+
+    private var form: some View {
         FrostDialog(size: .large, title: request.condition.title, subtitle: request.rule.name,
                     symbol: "slider.horizontal.3", error: error, busy: saving || model.personal.busy,
                     shortcut: .submitAndSave, cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
             switch request.condition {
             case .application:
-                RuleApplicationField(lookup: model.ruleApplications, rule: $draft, entry: $entry, error: $error, height: 112)
+                RuleApplicationField(lookup: model.ruleApplications, rule: $draft, entry: $entry, error: $error)
             case .address, .exclusion:
-                if case .exclusion = request.condition {
-                    Text("IP 排除仅在连接已有目标 IP 时生效。要从服务范围中排除某个域名，请直接添加该域名。", tableName: "Rules")
-                }
-                RuleTextField(title: request.condition.title, hint: "example.org; *.example.org", text: $addresses)
-                    .frame(height: 124)
-                Text("支持域名、IP 和网段。多项用分号或换行分隔。", tableName: "Rules").foregroundStyle(.secondary)
+                RuleAddressField(input: $addresses, excluded: excluding, expand: { expanded = true })
             }
         }.interactiveDismissDisabled()
+            .onChange(of: addresses.current) { error = nil }
     }
 
     private func save() {
@@ -60,15 +70,17 @@ struct RuleConditionEditor: View {
                     return
                 }
             case .address, .exclusion:
-                draft.addresses = PersonalRule.values(addresses)
+                if let issue = addresses.issue { error = issue; return }
+                draft.addresses = addresses.report.items
             }
             var rows = model.personal.value.editableRules
             let updated = try request.updating(draft, in: model.personal.value)
-            guard !updated.enabled || !model.outlet(updated.exit).invalid else {
+            let owner = rows.parent(of: updated.id)
+            guard !updated.participates(in: owner) || !model.outlet(updated.exit).invalid else {
                 error = String(localized: "请先修复失效出口或停用规则。", table: "Rules")
                 return
             }
-            try rows.storeRule(updated, in: rows.parent(of: updated.id)?.id)
+            try rows.storeRule(updated, in: owner?.id)
             saving = true
             Task {
                 defer { saving = false }

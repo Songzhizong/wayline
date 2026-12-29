@@ -47,6 +47,7 @@ struct ServiceLibrary: View {
     var group: UUID?
     var linked: [String] = []
     var attach: (([String]) -> Void)?
+    var addingMembers = false
     var inspect: String?
     var reveal: ((UUID) -> Void)?
     @ViewState private var destination = Destination.standalone
@@ -95,6 +96,7 @@ struct ServiceLibrary: View {
     private var primary: String {
         if inspect != nil { return String(localized: "完成") }
         let count = additions.count
+        if addingMembers { return String(localized: "添加 \(count) 条规则", table: "Rules") }
         if attach != nil { return String(localized: "关联 \(count) 个服务", table: "Rules") }
         if case .group = target { return String(localized: "添加 \(count) 条规则", table: "Rules") }
         return String(localized: "下一步", table: "Rules")
@@ -155,19 +157,55 @@ struct ServiceLibrary: View {
     }
 
     private var selection: some View {
-        HStack {
-            Text("已选择 \(selected.count) 个服务", tableName: "Rules").monospacedDigit()
+        let count = additions.count
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已选择 \(selected.count) 个服务", tableName: "Rules").monospacedDigit()
+                if selected.count > 0 && (attach == nil || addingMembers) {
+                    Group {
+                        if target == .standalone && !addingMembers {
+                            Text("合并为一条规则，共用匹配条件", tableName: "Rules")
+                        } else {
+                            Text("将添加 \(count) 条可分别启停的成员规则", tableName: "Rules")
+                        }
+                    }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
             Spacer()
             if group == nil && attach == nil {
-                Picker(String(localized: "添加到", table: "Rules"), selection: $destination) {
-                    Text("新建独立规则", tableName: "Rules").tag(Destination.standalone)
-                    Text("新建规则组", tableName: "Rules").tag(Destination.newGroup)
-                    Divider()
-                    ForEach(library.rules.filter(\.isGroup)) { row in
-                        Text(verbatim: row.name).tag(Destination.group(row.id))
+                WaylinePickerMenu {
+                    destinationChoice(.standalone, title: String(localized: "新建独立规则", table: "Rules"),
+                                      detail: String(localized: "合并为一条规则，共用匹配条件", table: "Rules"))
+                    destinationChoice(.newGroup, title: String(localized: "新建规则组", table: "Rules"),
+                                      detail: String(localized: "每个服务一条规则，共用组出口", table: "Rules"))
+                    let groups = library.rules.filter(\.isGroup)
+                    if !groups.isEmpty {
+                        Section(String(localized: "已有规则组", table: "Rules")) {
+                            ForEach(groups) { row in
+                                destinationChoice(.group(row.id), title: row.name,
+                                                  detail: model.outlet(row.exit).identifiedTitle + (row.enabled ? "" : " · " + String(localized: "已停用")))
+                            }
+                        }
                     }
-                }.frame(maxWidth: 235)
+                } label: { Text(destinationTitle).lineLimit(1) }
+                    .frame(maxWidth: 235, alignment: .trailing)
+                    .accessibilityLabel(String(localized: "添加到", table: "Rules")).accessibilityValue(destinationTitle)
             }
+        }
+    }
+
+    private var destinationTitle: String {
+        switch destination {
+        case .standalone: String(localized: "新建独立规则", table: "Rules")
+        case .newGroup: String(localized: "新建规则组", table: "Rules")
+        case .group(let id): library.rules.first { $0.id == id }?.name ?? String(localized: "请选择")
+        }
+    }
+
+    private func destinationChoice(_ value: Destination, title: String, detail: String) -> some View {
+        Toggle(isOn: Binding(get: { destination == value }, set: { if $0 { destination = value } })) {
+            Text(verbatim: title)
+            Text(verbatim: detail)
         }
     }
 

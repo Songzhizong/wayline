@@ -10,57 +10,149 @@ struct RuleApplicationField: View {
     private struct Running: Identifiable {
         let id = UUID()
         let urls: [URL]
+        let startedEmpty: Bool
     }
     @ViewState private var running: Running?
     @ViewState private var targeted = false
-    let height: CGFloat
+    @ViewState private var query = ""
+    @FocusState private var inlineFocus: Bool
 
     var focus: FocusState<RuleEditorField?>.Binding?
-    var include: Binding<Bool>?
     @ViewState private var showRecognition = false
 
     var body: some View {
-        let enabled = include?.wrappedValue ?? true
-        let report = RuleInputReport(enabled ? entry : ApplicationEntry(), rule: rule)
+        let report = RuleInputReport(entry, rule: rule)
+        let empty = entry.empty && entry.pending.isEmpty && !entry.batch && entry.editing == nil
+        let layout = (running?.startedEmpty ?? empty) ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                RuleFieldLabel(field: .apps, include: include)
-                Spacer()
-                Button(String(localized: "运行中的应用", table: "Rules")) {
-                    running = Running(urls: RuleApplications.candidates(lookup.running()))
-                }.buttonStyle(.waylineSecondary).popover(item: $running) { runningPicker($0.urls) }
-                    .disabled(!enabled)
-                applicationMenu(String(localized: "选择应用", table: "Rules")) {
-                    Button(String(localized: "选择整个应用…", table: "Rules")) { choose(true) }
-                    Button("选择可执行文件…") { choose(false) }
-                }.disabled(!enabled)
-            }.controlSize(.small)
-            RuleTextField(title: String(localized: "应用程序"), hint: "Cursor; Google Chrome*; Editor.app", text: $entry.text,
-                          focus: focus, issue: report.issue)
-                .frame(height: height).disabled(!enabled)
-            HStack {
-                RuleFeedback(report: report)
-                Spacer(minLength: 0)
-                if !report.details.isEmpty {
-                    Button { showRecognition = true } label: {
-                        HStack(spacing: 4) { Text("查看识别结果", tableName: "Rules"); Image(systemName: "chevron.down") }
-                    }.buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
-                        .popover(isPresented: $showRecognition) {
-                            RuleRecognitionList(items: report.details).padding(theme.metrics.large)
-                        }
+            layout {
+                HStack {
+                    RuleFieldLabel(field: .apps)
+                    Spacer(minLength: 0)
+                    if empty { Text("任意应用", tableName: "Rules").foregroundStyle(theme.colors.muted) }
                 }
+                actions.controlSize((running?.startedEmpty ?? empty) ? .regular : .small).layoutPriority(1)
             }
-            if enabled { bindings }
+            if entry.batch {
+                RuleTextField(title: String(localized: "应用程序"), hint: "Example; worker*; Editor.app", text: $entry.text,
+                              focus: focus, issue: report.issue)
+                    .frame(height: 112)
+                HStack {
+                    RuleFeedback(report: report)
+                    Spacer(minLength: 0)
+                    if !report.details.isEmpty {
+                        Button { showRecognition = true } label: {
+                            HStack(spacing: 4) { Text("查看识别结果", tableName: "Rules"); Image(systemName: "chevron.down") }
+                        }.buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
+                            .popover(isPresented: $showRecognition) {
+                                WaylineHelpPopover(title: String(localized: "查看识别结果", table: "Rules"), width: 448) {
+                                    RuleRecognitionList(items: report.details)
+                                }
+                            }
+                    }
+                }
+            } else { applicationList }
+            bindings.disabled(entry.editing != nil)
         }
         .contentShape(Rectangle())
         .dropDestination(for: URL.self) { urls, _ in
-            guard enabled, !urls.isEmpty else { return false }
+            guard !urls.isEmpty, entry.editing == nil else { return false }
             return attempt { try entry.insert(urls, into: &rule) }
         } isTargeted: { targeted = $0 }
-        .overlay { if targeted && enabled { RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2) } }
+        .overlay { if targeted { RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2) } }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 6) {
+            Button(String(localized: "运行中的应用", table: "Rules")) {
+                query = ""
+                running = Running(urls: RuleApplications.candidates(lookup.running()), startedEmpty: entry.empty && entry.pending.isEmpty && !entry.batch)
+            }.buttonStyle(.waylineSecondary).popover(item: $running) { runningPicker($0.urls) }
+            applicationMenu(String(localized: "选择应用", table: "Rules")) {
+                Button(String(localized: "选择整个应用…", table: "Rules")) { choose(true) }
+                Button("选择可执行文件…") { choose(false) }
+            }
+            if running?.startedEmpty ?? (entry.empty && !entry.batch) { Spacer(minLength: 0) }
+            Button(entry.batch ? String(localized: "返回列表", table: "Rules") :
+                    entry.empty ? String(localized: "手动输入", table: "Rules") : String(localized: "批量编辑", table: "Rules")) {
+                if entry.batch { attempt { try entry.showList(for: rule) } }
+                else { entry.batch = true }
+            }.buttonStyle(.waylineGhost)
+        }.disabled(entry.editing != nil)
+    }
+
+    @ViewBuilder private var applicationList: some View {
+        let lines = entry.editing?.lines ?? entry.lines
+        let items = (try? ApplicationEntry(text: lines.joined(separator: "\n")).inputs(for: rule)) ?? []
+        let chips = items.count <= 4 && items.allSatisfy { if case .condition(.bundle) = $0 { true } else { false } }
+        if !items.isEmpty && items.count == lines.count {
+            if chips {
+                WaylineFilterBar {
+                    ForEach(items.indices, id: \.self) { i in
+                        if case .condition(.bundle(let path)) = items[i] {
+                            HStack(spacing: 8) {
+                                ApplicationIcon(path: path, size: 20)
+                                Text(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
+                                    .lineLimit(1).truncationMode(.middle).help(path)
+                                Button { entry.remove(.bundle(path), from: &rule) } label: { Image(systemName: "xmark") }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                                    .accessibilityLabel(String(localized: "移除\(path)"))
+                            }.padding(.horizontal, 10).padding(.vertical, 5).waylineCardSurface(.compact)
+                        }
+                    }
+                }
+            } else {
+                WaylineScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(lines.indices, id: \.self) { i in
+                            HStack {
+                                if entry.editing?.index == i { inlineEditor }
+                                else {
+                                    let app = items[i]
+                                    if case .condition(.bundle(let path)) = app { ApplicationIcon(path: path, size: 20) }
+                                    else { Image(systemName: lines[i].hasPrefix("/") ? "folder" : "terminal").frame(width: 20) }
+                                    Button {
+                                        entry.editing = .init(lines: lines, index: i, value: lines[i])
+                                    } label: {
+                                        Text(app.displayValue).lineLimit(1).truncationMode(.middle).help(lines[i])
+                                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                    }.buttonStyle(.plain).disabled(entry.editing != nil)
+                                    Text(app.kind).foregroundStyle(theme.colors.muted)
+                                    remove(lines[i]) {
+                                        var next = lines
+                                        next.remove(at: i)
+                                        entry.text = next.joined(separator: "\n")
+                                    }.disabled(entry.editing != nil)
+                                }
+                            }.frame(height: 34).padding(.horizontal, 12)
+                            if i < lines.count - 1 { Divider() }
+                        }
+                    }
+                }.frame(height: CGFloat(min(5, lines.count)) * 35).waylineCardSurface(.compact)
+            }
+        }
+    }
+
+    private var inlineEditor: some View {
+        let value = entry.editing?.value ?? ""
+        let issue = RuleInputReport(entry, rule: rule).issue
+        return HStack {
+            WaylineField(focused: inlineFocus, size: .compact, issue: issue) {
+                TextField(String(localized: "应用程序"), text: Binding(get: { entry.editing?.value ?? "" }, set: { entry.replaceLine($0) }))
+                    .focused($inlineFocus).task { await Task.yield(); inlineFocus = true }
+                    .onSubmit { attempt { try entry.showList(for: rule) } }
+                    .onExitCommand { entry.cancelLine() }
+            }
+            if let input = try? PersonalRule.ApplicationInput.parse(value).first {
+                Text(input.kind).foregroundStyle(theme.colors.muted)
+            }
+            Button("完成", systemImage: "checkmark") { attempt { try entry.showList(for: rule) } }.disabled(issue != nil)
+            Button("取消", systemImage: "xmark") { entry.cancelLine() }
+        }.buttonStyle(.waylineIcon).labelStyle(.iconOnly)
     }
 
     @ViewBuilder private var bindings: some View {
+        let lines = Set(entry.pickerLines(for: rule))
         ForEach(entry.pending) { pending in
             HStack {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(theme.colors.warning)
@@ -76,7 +168,7 @@ struct RuleApplicationField: View {
         }
         ForEach(rule.bundlePaths ?? [], id: \.self) { path in
             let id = rule.bundleIdentifiers?[path]
-            if entry.lines.contains(ApplicationEntry.line(.bundle(path))), !RuleApplications.available(path, id: id) {
+            if lines.contains(ApplicationEntry.line(.bundle(path))), !RuleApplications.available(path, id: id) {
                 HStack {
                     WaylineStatusBadge(.init(String(localized: "已失效"), .warning), style: .inline, marker: .symbol).fixedSize()
                     Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path)
@@ -124,28 +216,53 @@ struct RuleApplicationField: View {
         }
     }
 
+    private func toggle(_ url: URL, selected: Bool) {
+        if selected { entry.remove(.bundle(url.path), from: &rule) }
+        else { attempt { try entry.insert([url], into: &rule, requireApp: true) } }
+    }
+
     private func runningPicker(_ urls: [URL]) -> some View {
-        WaylineScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if urls.isEmpty { WaylineEmptyState(title: String(localized: "没有可选择的运行中应用", table: "Rules"), size: .compact) }
-                ForEach(urls, id: \.path) { url in
-                    Button {
-                        running = nil
-                        attempt { try entry.insert([url], into: &rule, requireApp: true) }
-                    } label: {
-                        HStack {
-                            ApplicationIcon(path: url.path, size: 24)
-                            VStack(alignment: .leading) {
-                                Text(verbatim: url.lastPathComponent)
-                                Text(verbatim: url.path).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
-                            }.lineLimit(1)
-                            Spacer()
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.waylineRow).help(url.path)
-                        .waylineListRow(.comfortable, radius: theme.metrics.iconRadius)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = urls.filter { url in
+            let name = term.contains("/") ? url.path : url.deletingPathExtension().lastPathComponent
+            return term.isEmpty || name.localizedCaseInsensitiveContains(term)
+        }
+        let lines = Set(entry.pickerLines(for: rule))
+        let selected = urls.filter { lines.contains(ApplicationEntry.line(.bundle($0.path))) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("运行中的应用", tableName: "Rules").font(theme.fonts.section)
+            WaylineSearchField(title: String(localized: "搜索应用", table: "Rules"), query: $query, autofocus: true)
+                .onSubmit {
+                    if term.isEmpty { running = nil }
+                    else if filtered.count == 1, let url = filtered.first { toggle(url, selected: selected.contains(url)) }
                 }
-            }.padding()
-        }.frame(width: 360, height: min(340, CGFloat(max(1, urls.count)) * 46 + 32))
+            WaylineScrollView(parentInset: theme.metrics.large) {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if filtered.isEmpty {
+                        WaylineEmptyState(title: String(localized: "没有可选择的运行中应用", table: "Rules"), size: .compact)
+                    }
+                    ForEach(filtered, id: \.path) { url in
+                        let chosen = selected.contains(url)
+                        Button { toggle(url, selected: chosen) } label: {
+                            HStack {
+                                ApplicationIcon(path: url.path, size: 23)
+                                Text(verbatim: url.deletingPathExtension().lastPathComponent).lineLimit(1)
+                                Spacer()
+                                if chosen { Image(systemName: "checkmark").foregroundStyle(theme.colors.accent) }
+                            }.padding(.horizontal, 6).frame(height: 32).contentShape(Rectangle())
+                        }.buttonStyle(.waylineRow).help(url.path)
+                            .waylineListRow(.compact, selected: chosen, radius: theme.metrics.iconRadius)
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
+                    }
+                }
+            }.frame(height: min(274, CGFloat(max(2, urls.count)) * 34))
+            Divider()
+            HStack {
+                Text("已选择 \(selected.count) 个应用", tableName: "Rules")
+                Spacer()
+                Button("完成") { running = nil }.buttonStyle(.waylineGhost)
+            }
+        }.padding(theme.metrics.large).frame(width: 350)
     }
 
     private func choose(_ app: Bool) {

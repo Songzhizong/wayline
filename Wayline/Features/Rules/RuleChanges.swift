@@ -103,3 +103,84 @@ enum RuleCondition {
         return result
     }
 }
+
+extension PersonalRule {
+    func participates(in group: PersonalRule?) -> Bool { enabled && group?.enabled != false }
+
+    // An enabled group with no active members retains its exit without routing through it.
+    var usesRuleExit: Bool {
+        isGroup ? enabled && members.contains(where: \.participatesInRouting) : participatesInRouting
+    }
+
+    /// Presets fill gaps. Explicit library additions may still add a service without
+    /// the restrictions of an existing member, using appendServices directly.
+    func missingPresetServices(_ ids: [String]) -> [String] {
+        let linked = Set(members.flatMap { $0.serviceIDs ?? [] })
+        return ids.filter { !linked.contains($0) }
+    }
+
+    mutating func addPreset(_ title: String, ids: [String], from library: RoutingServices, keepExit: Bool) throws {
+        let wasEmpty = memberCount == 0
+        try appendServices(missingPresetServices(ids), from: library)
+        if wasEmpty {
+            name = title
+            if !keepExit {
+                enabled = false
+                exit = .unassigned
+            }
+        }
+    }
+}
+
+/// Preview and commit the same operation on the original revision. The domain
+/// determines insertion order and whether a detached member remains disabled.
+struct RuleTransfer: Identifiable {
+    let id = UUID()
+    let revision: UUID
+    let rule: PersonalRule
+    var destination: UUID?
+    var exit: PersonalRule.Exit?
+    var fromList = false
+
+    func applying(to rows: [PersonalRule]) throws -> [PersonalRule] {
+        guard let original = rows.rule(id: rule.id) else { throw SourceIssue.stale }
+        var result = rows
+        if original.isGroup {
+            guard let exit, let i = result.topLevelIndex(of: original.id) else { throw SourceIssue.stale }
+            result[i].exit = exit
+        } else {
+            try result.moveRule(original.id, to: destination)
+            if let exit {
+                guard destination == nil, let i = result.topLevelIndex(of: original.id) else { throw SourceIssue.stale }
+                result[i].exit = exit
+            }
+        }
+        return result
+    }
+}
+
+/// A comparison can promote a peer or an entire top-level unit. It never
+/// changes group membership, and never moves an item past the blocklist.
+struct RulePromotion {
+    let moving: PersonalRule
+    let before: PersonalRule
+    let withinGroup: Bool
+
+    init?(_ id: UUID, before earlier: UUID, in rows: [PersonalRule]) {
+        guard id != earlier, earlier != PersonalRule.blocklistID,
+              let i = rows.topLevelIndex(of: id), let j = rows.topLevelIndex(of: earlier) else { return nil }
+        if i == j {
+            let members = rows[i].members
+            guard let from = members.firstIndex(where: { $0.id == id }),
+                  let to = members.firstIndex(where: { $0.id == earlier }), from > to else { return nil }
+            moving = members[from]
+            before = members[to]
+            withinGroup = true
+        } else {
+            guard i > j else { return nil }
+            moving = rows[i]
+            before = rows[j]
+            withinGroup = false
+        }
+    }
+}

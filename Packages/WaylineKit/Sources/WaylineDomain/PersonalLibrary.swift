@@ -117,7 +117,8 @@ public struct PersonalLibrary: Codable, Sendable {
     /// The built-in row exists before the first write without changing the on-disk
     /// revision or making a new library appear to contain user data.
     public var editableRules: [PersonalRule] {
-        if rules.contains(where: \.supportsQuickBlock) { return rules }
+        // PersonalRuleSet puts a valid built-in blocklist first, including on decode.
+        if rules.first?.supportsQuickBlock == true { return rules }
         return [.defaultBlocklist] + rules
     }
 

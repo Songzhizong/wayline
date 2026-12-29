@@ -8,6 +8,8 @@ struct WaylineSearchPicker: View {
     var compact = false
     var sections: [(String, [String])] = []
     var labels: [String: String] = [:]
+    var showsKey = true
+    var selectsSingleResultOnSubmit = false
     var allowEmpty = true
     var maskSelection = false
     var itemLabel: ((String, String) -> AnyView)?
@@ -16,7 +18,7 @@ struct WaylineSearchPicker: View {
 
     private func display(_ key: String) -> String {
         if key.contains("://") { return "••••" }
-        if let label = labels[key] { return label + " · " + key }
+        if let label = labels[key] { return showsKey ? label + " · " + key : label }
         return key.isEmpty ? placeholder : key
     }
 
@@ -69,11 +71,16 @@ struct WaylineSearchPicker: View {
             .accessibilityLabel(title).accessibilityValue(value).help(value)
             .popover(isPresented: $open) {
                 VStack(alignment: .leading) {
+                    let results = matches
                     WaylineSearchField(title: String(localized: "搜索名称"), query: $search, label: title, autofocus: true)
+                        .onSubmit {
+                            guard selectsSingleResultOnSubmit, !search.isEmpty, results.count == 1, results[0].1.count == 1 else { return }
+                            selection = results[0].1[0]
+                            open = false
+                        }
                     if allowEmpty {
                         option("", title: placeholder)
                     }
-                    let results = matches
                     if results.isEmpty { WaylineEmptyState(title: search.isEmpty ? String(localized: "暂无可选项") : String(localized: "没有匹配项"), size: .compact, reset: search.isEmpty ? nil : .init(searchOnly: true) { search = "" }) }
                     WaylineScrollView(parentInset: theme.metrics.large) {
                         LazyVStack(alignment: .leading) {

@@ -1164,8 +1164,8 @@ private extension MenuSessionTests {
                 }
             }
             let sheet = PersonalSheet(action: .edit(.groups, mode == "create" ? nil : 0), revision: model.personal.value.revision)
-            let host = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: sheet, completed: { _ in })
-                .environment(model).environment(\.membershipViewport, CGSize(width: width + 48, height: height + 24))
+            let host = NSHostingView(rootView: PersonalDialog(overview: model, sheet: sheet, completed: { _ in })
+                .environment(\.membershipViewport, CGSize(width: width + 48, height: height + 24))
                 .waylineTheme(.standard))
             window.appearance = NSAppearance(named: mode == "edit" ? .darkAqua : .aqua)
             window.contentView = host
@@ -1936,8 +1936,8 @@ private extension MenuSessionTests {
                 var chain = PersonalLibrary.Chain(name: "Sample", relay: relays[0], exit: .personal(model.personal.value.servers[2].id))
                 if mode != .fixed { chain.configure(mode, additional: [relays[1], relays[2]]) }
                 let draft = PersonalSheet(action: .chain(chain), revision: model.personal.value.revision)
-                let editor = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: draft, completed: { _ in })
-                    .environment(model).waylineTheme(.standard))
+                let editor = NSHostingView(rootView: PersonalDialog(overview: model, sheet: draft, completed: { _ in })
+                    .waylineTheme(.standard))
                 let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 650),
                                      styleMask: [.titled], backing: .buffered, defer: false)
                 panel.isReleasedWhenClosed = false
@@ -1957,8 +1957,8 @@ private extension MenuSessionTests {
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
         let request = PersonalSheet(action: .edit(.nodes, 1), revision: model.personal.value.revision)
-        let editor = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: request, completed: { _ in })
-            .environment(model).waylineTheme(.standard))
+        let editor = NSHostingView(rootView: PersonalDialog(overview: model, sheet: request, completed: { _ in })
+            .waylineTheme(.standard))
         sheet.contentView = editor
         window.beginSheet(sheet, completionHandler: nil)
         defer { window.endSheet(sheet) }
@@ -2293,8 +2293,8 @@ private extension MenuSessionTests {
         var draft = model.personal.value.chains[0]
         draft.testAddress = "https://service.example/health"
         let request = PersonalSheet(action: .chain(draft), revision: model.personal.value.revision)
-        let editor = NSHostingView(rootView: PersonalDialog(model: model.personal, sheet: request, completed: { _ in })
-            .environment(model).waylineTheme(.standard))
+        let editor = NSHostingView(rootView: PersonalDialog(overview: model, sheet: request, completed: { _ in })
+            .waylineTheme(.standard))
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false

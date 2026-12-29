@@ -56,7 +56,7 @@ struct AnalysisObjectHeader: View {
         Button(analysisText("创建规则")) {
             var rule = PersonalRule()
             rule.addresses = ranges.first?.addresses ?? []
-            editor = RuleSheet(rule: rule, revision: model.personal.value.ruleSet.revision, fromConnection: true, ranges: ranges)
+            editor = RuleSheet(rule: rule, revision: model.personal.value.ruleSet.revision, ranges: ranges)
         }.buttonStyle(.waylineSecondary).disabled(!editable || ranges.isEmpty)
         Menu {
             Button(analysisText("查看当前连接")) {

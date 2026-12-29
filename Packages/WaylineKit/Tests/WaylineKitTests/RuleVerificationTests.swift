@@ -87,6 +87,16 @@ import WaylineApplication
         #expect(test.result == .partial)
     }
 
+    @Test func invalidPortsCannotScopeAnUnrestrictedRule() {
+        var scope = VerificationScope()
+        for port in [0, -1, 65536] {
+            scope.port = port
+            #expect(!scope.fits(rule, processes: []))
+        }
+        scope.port = 65535
+        #expect(scope.fits(rule, processes: []))
+    }
+
     @Test func narrowScopeNeverExpandsOrAttributesCounters() {
         let seed = row(rule.id)
         var test = run(scope: VerificationScope(seed))
@@ -221,5 +231,13 @@ import WaylineApplication
         let domain = try #require(VerificationScope(name, for: rule))
         #expect(domain.contains(row()))
         #expect(!domain.fits(rule, processes: []))
+        item.addresses = ["other.example.net"]
+        let original = try #require(VerificationScope(name, for: item))
+        #expect(original.host == "other.example.net")
+        #expect(original.contains(row(host: "OTHER.EXAMPLE.NET.")))
+        // The original name does not override new evidence of a different target.
+        #expect(!original.contains(name))
+        item.addresses = ["unrelated.example.org"]
+        #expect(VerificationScope(name, for: item) == nil)
     }
 }

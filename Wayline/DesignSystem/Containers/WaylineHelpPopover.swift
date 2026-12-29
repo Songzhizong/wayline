@@ -4,6 +4,7 @@ import SwiftUI
 struct WaylineHelpPopover<Content: View>: View {
     @Environment(\.wayline) private var theme
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
     let title: String
     var width: CGFloat = 360
     @ViewBuilder let content: () -> Content
@@ -21,6 +22,11 @@ struct WaylineHelpPopover<Content: View>: View {
             }.frame(maxHeight: 380)
         }
         .padding(theme.metrics.large).frame(width: width)
+        // A popover with only text has no first responder. Keep Escape in this
+        // popover instead of letting the presenting sheet discard its draft.
+        .focusable().focusEffectDisabled().focused($focused)
+        .onAppear { focused = true }
+        .onExitCommand { dismiss() }
     }
 
     private var details: some View {

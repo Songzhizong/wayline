@@ -37,9 +37,11 @@ struct RuleHitCount: View {
 }
 
 struct RuleHitSummary: View {
+    @Environment(\.wayline) private var theme
     let reading: RuleHits?
     let reason: String?
     let group: Bool
+    var showsSummary = true
     @ViewState private var showing = false
 
     private var summary: String {
@@ -51,24 +53,25 @@ struct RuleHitSummary: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    Text(summary)
-                    if let time = reading?.latest {
-                        Text(verbatim: "·")
-                        Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: time, unitsStyle: .abbreviated))
-                    }
-                }.fixedSize()
-                Text(summary).fixedSize()
-                Color.clear.frame(width: 0, height: 0)
+            if showsSummary {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        Text(summary)
+                        if let time = reading?.latest {
+                            Text(verbatim: "·")
+                            Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: time, unitsStyle: .abbreviated))
+                        }
+                    }.fixedSize()
+                    Text(summary).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
             }
             Button { showing.toggle() } label: { Image(systemName: "info.circle") }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "命中统计", table: "Rules"))
                 .help(summary)
                 .popover(isPresented: $showing) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("命中统计", tableName: "Rules").font(.headline)
+                    WaylineHelpPopover(title: String(localized: "命中统计", table: "Rules"), width: 332) {
                         Text(summary)
                         if let reading {
                             if let time = reading.latest {
@@ -82,10 +85,9 @@ struct RuleHitSummary: View {
                         }
                         Divider()
                         Text("统计当前规则表生效以来的匹配次数，可能包含服务检测等内部请求。命中不代表连接成功。重新加载规则表或重启内核后重新统计。", tableName: "Rules")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.colors.muted)
                     }
-                    .font(.body).foregroundStyle(.primary).lineLimit(nil)
-                    .frame(width: 280, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding()
+                    .foregroundStyle(theme.colors.ink).lineLimit(nil)
                 }
         }.layoutPriority(-1)
     }

@@ -71,10 +71,26 @@ import WaylineDomain
     public var opened: ((Connection) -> Void)?
     private let preview: Bool
     private let requests: [Request]
+    private let verification: Bool
 
-    public init(preview: Bool = false) {
+    public init(preview: Bool = false, verification: Bool = false) {
         self.preview = preview
-        requests = Self.samples + (preview ? Self.reviewRequests : [])
+        self.verification = verification
+        if verification {
+            // Reconnect on a short cycle so the observer receives both existing and new flows.
+            let safari = Self.app("Safari", "com.apple.Safari", 1201,
+                                  path: URL(fileURLWithPath: "/Applications/Safari.app").resolvingSymlinksInPath().path)
+            let shell = Process(name: "curl", path: "/usr/bin/curl")
+            requests = [
+                Request(safari, "login.example.org", "MATCH", 7),
+                Request(safari, "media.example.org", "MATCH", 5),
+                Request(shell, "api.openai.com", "MATCH", 21),
+                Request(shell, "unknown.example.org", "MATCH", 3),
+                Request(shell, "ambiguous.example.org", "MATCH", 4)
+            ]
+        } else {
+            requests = Self.samples + (preview ? Self.reviewRequests : [])
+        }
     }
 
     /// Used only by the isolated connection preview. These are editable, in-memory resources.
@@ -107,7 +123,7 @@ import WaylineDomain
     }
 
     private static let reviewRequests: [Request] = {
-        let browser = app("Safari", "com.apple.Safari", 1201)
+        let browser = app("Safari", "com.apple.Safari", 1201, path: URL(fileURLWithPath: "/Applications/Safari.app").resolvingSymlinksInPath().path)
         let chrome = app("Chrome", "com.google.Chrome", 1202, "Google Chrome", path: "/Applications/Google Chrome.app")
         let docker = app("Docker", "com.docker.docker", 1206)
         let xcode = app("Xcode", "com.apple.dt.Xcode", 1210)
@@ -145,16 +161,20 @@ import WaylineDomain
             capture = context.capture
             listeners = context.listeners
             lastChange = date
-            next = preview ? Self.samples.count : 0
+            next = preview && !verification ? Self.samples.count : 0
         }
         let delta = max(0, Int(date.timeIntervalSince(previous).rounded()))
         previous = date
         var result = [Connection]()
-        let cycle = date.timeIntervalSince(lastChange) >= 8
+        let cycle = date.timeIntervalSince(lastChange) >= (verification ? 3 : 8)
         if cycle {
             lastChange = date
-            rows[next] = nil
-            next = (next + 1) % requests.count
+            if verification {
+                rows.removeAll()
+            } else {
+                rows[next] = nil
+                next = (next + 1) % requests.count
+            }
         }
         for (index, request) in requests.enumerated() {
             let existing = rows[index]
@@ -202,8 +222,9 @@ import WaylineDomain
         var ruleID: UUID?
         var detail = ""
         var exit = context.primary
+        let sniffed = verification && request.host == "media.example.org" ? "cdn.example.net" : nil
         let hit = context.rules.first(where: {
-            RuleCoverage.matches($0, process: request.owner, hosts: [request.host, ip], port: request.port, transport: transport)
+            RuleCoverage.matches($0, process: request.owner, hosts: [sniffed ?? request.host, ip], port: request.port, transport: transport)
         })
         if hit == nil, inbound == "TUN", lan, context.lan {
             origin = .preference
@@ -230,16 +251,38 @@ import WaylineDomain
             detail = (hit.applications.map(\.value) + hit.addresses + [hit.ports, hit.transport.rawValue])
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         }
+        let ambiguous = verification && request.host == "ambiguous.example.org"
+        if ambiguous { ruleID = nil; origin = .unknown; rule = ""; detail = "" }
+        if verification && request.host == "unknown.example.org" { exit = .unknown }
         let source = inbound == "TUN" ? String(localized: "Fake-IP 映射", table: "Connections") : String(localized: "代理请求", table: "Connections")
         var row = Connection(session: context.start, started: date, process: request.owner, host: numeric ? nil : request.host,
                              ip: ip, port: request.port, transport: transport, inbound: inbound,
                              capture: context.capture?.rawValue ?? "仅本地代理", domainSource: numeric ? nil : source,
                              origin: origin, rule: rule, ruleID: ruleID, ruleDetail: detail,
                              exit: exit, revision: context.revision, profile: context.profile)
-        if origin == .personal && exit.result != .unknown { row.outletIDs = ["preview"] }
+        row.sniffHost = sniffed
+        if ambiguous {
+            let matches = context.rules.filter { $0.addresses.contains(request.host) }
+            row.candidates = matches.map(\.name)
+            row.candidateRuleIDs = Set(matches.map(\.id))
+        }
+        if let ruleID, exit.result != .unknown {
+            if let targets = context.targets {
+                if let binding = targets.first(where: { $0.id == ruleID }) { row.outletIDs = [binding.target] }
+            } else { row.outletIDs = ["preview"] }
+        }
         if exit.result == .reject { row.failure = "命中拒绝规则" }
-        else if origin == .personal && exit.result == .unknown { row.failure = "指定出口不可用，已阻止回退" }
+        else if !verification && origin == .personal && exit.result == .unknown { row.failure = "指定出口不可用，已阻止回退" }
         else if request.host == "offline.example.org" { row.failure = "连接超时" }
         return row
+    }
+}
+
+extension MockEngine {
+    /// Mirror the first-run marker of a newly initialized in-memory rule library.
+    public nonisolated static func initialRules(_ groups: [PersonalRule], services: RoutingServices) throws -> PersonalLibrary {
+        var library = try PersonalLibrary().binding(services).replacingRules(groups)
+        library.isInitialRuleSet = true
+        return library
     }
 }

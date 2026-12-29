@@ -6,10 +6,26 @@ import WaylineDomain
 struct VerificationRequest: Identifiable {
     let id: UUID
     var seed: Connection?
+    var scope: VerificationScope?
+    var invalidScope = false
+
+    func initialScope(for rule: PersonalRule) -> VerificationScope? {
+        if let scope {
+            return scope.fits(rule, processes: seed.map { [$0.process] } ?? []) ? scope : nil
+        }
+        return seed.flatMap { VerificationScope($0, for: rule) }
+    }
+}
+
+struct VerificationComparison {
+    let earlier: PersonalRule
+    let current: PersonalRule
+    let evidence: RuleComparison.Evidence
+    var observed: Int?
 }
 
 struct VerificationCheck {
-    enum Action { case locate(UUID), edit(UUID), overview, settings, wait, connection(UUID?), proxy(String) }
+    enum Action { case locate(UUID), edit(UUID), promote(RulePromotion), overview, settings, wait, connection(UUID?), proxy(String) }
     let rule: PersonalRule
     let outlet: RuleOutlet
     let target: String?
@@ -17,7 +33,7 @@ struct VerificationCheck {
     let session: Date?
     var issue: String?
     var action: Action?
-    var earlier: PersonalRule?
+    var comparison: VerificationComparison?
     var overlap: String?
     var invalidOutlet = false
     var unavailable: PersonalRule?
@@ -35,14 +51,16 @@ struct VerificationCheck {
         if let local = model.local {
             revision = local.verifiedRevision
             session = local.status?.sessionStarted
-            let bindings = model.effective?.personal ?? []
+        } else {
+            revision = personal.snapshotRevision
+            session = model.started
+        }
+        if let bindings = model.local == nil ? model.previewTargets : model.effective?.personal {
             let ids = Set(active.map(\.id))
             let targets = bindings.filter { ids.contains($0.id) }
             target = targets.count == ids.count && Set(targets.map(\.target)).count == 1 ? targets.first?.target : nil
         } else {
-            revision = personal.snapshotRevision
-            session = model.started
-            target = "preview"
+            target = model.local == nil ? "preview" : nil
         }
         let exitOwner = owner?.id ?? rule.id
         let processDisabled = model.settings.settings.kernel.processMode == .off
@@ -60,7 +78,7 @@ struct VerificationCheck {
             issue = String(localized: "没有可验证的条件，请添加地址或启用组内规则。", table: "Rules")
             action = .locate(rule.id)
         } else if let failure = model.ruleFailure {
-            issue = failure.message
+            issue = model.local?.configurationFailure ?? failure.message
             invalidOutlet = failure.isOutlet && (failure.id == exitOwner || active.contains { $0.id == failure.id })
             action = invalidOutlet ? .edit(exitOwner) : .locate(failure.id)
         } else if let broken = active.first(where: { $0.missingServiceData || $0.issue != nil }) {
@@ -83,11 +101,13 @@ struct VerificationCheck {
             issue = String(localized: "本地代理未运行，请在概览检查运行状态。", table: "Rules")
             action = .overview
         } else if revision == nil || target == nil {
-            issue = model.local?.message ?? String(localized: "尚未确认内核已加载最新配置。", table: "Rules")
+            issue = model.local?.configurationFailure ?? model.compositionIssue?.message
+                ?? String(localized: "尚未确认内核已加载最新配置。", table: "Rules")
             action = .overview
         } else if let affected = active.first(where: { personal.coverage[$0.id] != nil }),
                   let warning = personal.coverage[affected.id], let previous = rows.rule(id: warning.earlier) {
-            earlier = previous
+            comparison = VerificationComparison(earlier: previous, current: affected,
+                                                evidence: warning.complete ? .complete : .partial)
             let message = warning.complete ? String(localized: "前序规则覆盖了全部条件，仍可观察实际命中。", table: "Rules")
                 : String(localized: "与前序规则部分重叠，仍可观察实际命中。", table: "Rules")
             overlap = rule.isGroup ? affected.name + " · " + message : message
@@ -130,13 +150,24 @@ struct VerificationCheck {
         return model.personal.snapshotRevision == evidence.revision && model.started == evidence.session
     }
 
-    func earlierRule(for record: RuleVerification.Record) -> PersonalRule? {
-        guard record.finding == .otherRule, let id = record.row.ruleID else { return nil }
+    /// A different exit, a candidate list, or a static overlap does not identify an earlier hit.
+    func comparison(for record: RuleVerification.Record) -> VerificationComparison? {
+        let row = record.row
+        guard record.finding == .otherRule, row.origin == .personal, row.candidates.isEmpty,
+              row.candidateRuleIDs.isEmpty, let id = row.ruleID, let target = record.member else { return nil }
         let ordered = rules.resolvedRules
-        let target = record.member ?? check.rule.members.first(where: \.enabled)?.id ?? check.rule.id
         guard let index = ordered.firstIndex(where: { $0.id == id }),
               let position = ordered.firstIndex(where: { $0.id == target }), index < position else { return nil }
-        return ordered[index]
+        // Beyond the retention limit the example remains valid, but a count would be a lower bound.
+        let observed = evidence.counts.total == evidence.records.count ? evidence.records.count {
+            $0.finding == .otherRule && $0.row.ruleID == id && $0.member == target
+        } : nil
+        return VerificationComparison(earlier: ordered[index], current: ordered[position], evidence: .recorded, observed: observed)
+    }
+
+    var uniformlyUnknownExit: Bool {
+        evidence.result == .unknown && evidence.counts.total > 0 &&
+            evidence.counts.total == evidence.records.count && evidence.records.allSatisfy { $0.finding == .uncertainOutlet }
     }
 
     func missedSample() { evidence.missedSample() }

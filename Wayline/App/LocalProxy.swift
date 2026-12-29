@@ -37,6 +37,9 @@ final class LocalProxy {
         }
     }
     private(set) var message: String?
+    // Unlike message, this is scoped to the latest configuration update. Connection
+    // errors and capture warnings aren't evidence of a failed rule install.
+    private(set) var configurationFailure: String?
     private(set) var applying = false
     @ObservationIgnored weak var traffic: TrafficMonitor?
     var paused = false
@@ -444,7 +447,13 @@ final class LocalProxy {
         }
     }
 
+    private func clearConfigurationFailure() {
+        if let configurationFailure, message == configurationFailure { message = nil }
+        configurationFailure = nil
+    }
+
     func configurationChanged() {
+        clearConfigurationFailure()
         if let model, model.power.started != nil, !tearingDown {
             applying = true
             model.checks.cancelBatch()
@@ -469,6 +478,7 @@ final class LocalProxy {
         }
         let previous = update
         updateGeneration = generation
+        clearConfigurationFailure()
         model.checks.cancelBatch()
         applying = true
         update = Task {
@@ -504,6 +514,7 @@ final class LocalProxy {
                     model.power.terminated()
                     message = reason(error)
                 }
+                if model.isCurrent(generation, store: sources) { configurationFailure = message }
                 model.finishChoices(verified: false)
                 logs.append("运行配置未能应用", .configuration, source: .core, level: .error,
                             preferences: model.settings.settings.advanced)
@@ -634,6 +645,7 @@ final class LocalProxy {
             needsRestart = false
         }
         appliedGeneration = stamp
+        configurationFailure = nil
         outlets = labels.filter { plan.dependencies[$0.key] != nil }
         chainHops = [:]
         for chain in library.chains {
@@ -906,6 +918,7 @@ final class LocalProxy {
         chainHops = [:]
         outletRegions = [:]
         status = nil
+        configurationFailure = nil
         message = nil
     }
 }

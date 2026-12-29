@@ -309,6 +309,16 @@ private func server(_ name: String, index: Int? = nil) -> PersonalLibrary.Change
     b.exit = .reject
     #expect(RuleCoverage.warnings([a,b])[b.id]?.complete == true)
     #expect(RuleCoverage.warnings([b,a])[a.id]?.complete == false)
+    var partial = b.copy()
+    partial.ports = "443"
+    let earlier = RuleCoverage.warnings([partial, a, b], only: b.id)
+    #expect(earlier.count == 1 && earlier[b.id]?.earlier == a.id && earlier[b.id]?.complete == true)
+    #expect(RuleCoverage.warnings([partial, a, b], only: partial.id).isEmpty)
+    var group = PersonalRule()
+    group.members = [partial, b]
+    #expect(RuleCoverage.warnings([group], only: b.id)[b.id]?.complete == false)
+    group.enabled = false
+    #expect(RuleCoverage.warnings([group], only: b.id).isEmpty)
     a.ports = "80-90"
     b.ports = "443"
     #expect(RuleCoverage.warnings([a,b]).isEmpty)

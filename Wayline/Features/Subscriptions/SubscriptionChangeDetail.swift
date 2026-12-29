@@ -301,7 +301,7 @@ struct SubscriptionReferenceAction: View {
             repair(step)
             if let error { WaylineNotice(error, kind: .error) }
         }
-        .sheet(item: $resource, onDismiss: onReturn) { sheet in PersonalDialog(model: model.personal, sheet: sheet) { _ in } }
+        .sheet(item: $resource, onDismiss: onReturn) { sheet in PersonalDialog(overview: model, sheet: sheet) { _ in } }
         .sheet(item: $rule, onDismiss: onReturn) { request in
             if request.rule.isGroup { RuleGroupEditor(model: model, request: request) { _ in } }
             else { PersonalRuleEditor(model: model, request: request) { _ in } }

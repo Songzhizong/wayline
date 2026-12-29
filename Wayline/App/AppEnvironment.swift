@@ -159,7 +159,9 @@ struct AppEnvironment: Sendable {
                 if CommandLine.arguments.contains("-PreviewRuleGroups") {
                     var group = PersonalRule()
                     group.name = "示例规则组"
-                    group.exit = .direct
+                    group.exit = local.exit
+                    group.enabled = !CommandLine.arguments.contains("-PreviewRuleFailure")
+                    local.exit = .direct
                     group.members = [web, exception]
                     return try library.replacingRules([local, group] + library.rules)
                 }
@@ -178,14 +180,93 @@ struct AppEnvironment: Sendable {
                     try group.appendServices(preset.services.map(\.id), from: catalog)
                     return group
                 }
-                return try PersonalLibrary().binding(catalog).replacingRules(groups)
+                return try MockEngine.initialRules(groups, services: catalog)
             }
         }
         if CommandLine.arguments.contains("-OpenConnections") {
             if !CommandLine.arguments.contains("-PreviewServiceLibrary") {
                 environment.previewLibrary = MockConnections.previewLibrary
             }
-            environment.makeConnections = { MockConnections(preview: true) }
+            let verification = CommandLine.arguments.contains("-PreviewRuleVerification")
+            environment.makeConnections = { MockConnections(preview: true, verification: verification) }
+        }
+        if CommandLine.arguments.contains("-PreviewRuleEditor") {
+            let apps = ["/Applications/Safari.app", "/System/Applications/Mail.app", "/System/Applications/Calendar.app",
+                        "/System/Applications/Maps.app", "/System/Applications/Utilities/Terminal.app"].map {
+                URL(fileURLWithPath: $0).resolvingSymlinksInPath()
+            }
+            environment.ruleApplications = RuleApplications(running: { apps }, byID: { id in
+                apps.filter { Bundle(url: $0)?.bundleIdentifier == id }
+            }, installed: { apps })
+            environment.previewLibrary = {
+                let services = try PersonalFiles.bundledServices()
+                var library = try MockConnections.previewLibrary().binding(services)
+                var policy = PersonalLibrary.Entry(yaml: "{name: 示例策略组 A, type: url-test, proxies: [双跳代理], include-all-proxies: true}")
+                let broken = CommandLine.arguments.contains("-PreviewRuleFailure")
+                if broken { policy.memberSources = [UUID()] }
+                library.groups = [policy]
+                var app = PersonalRule()
+                app.name = "Safari"
+                app.bundlePaths = [apps[0].path]
+                app.exit = .direct
+                var web = PersonalRule()
+                web.name = "示例规则"
+                web.addresses = ["login.example.org"]
+                web.bundlePaths = app.bundlePaths
+                web.exit = .personal(library.servers[0].id)
+                var group = PersonalRule()
+                group.name = "示例规则组"
+                group.members = []
+                group.exit = .personal(library.servers[1].id)
+                try group.appendServices(["openai", "claude", "google-ai"], from: services)
+                group.members[2].enabled = false
+                var combined = PersonalRule()
+                combined.name = "示例组合规则"
+                combined.bundlePaths = apps.prefix(2).map(\.path)
+                combined.serviceIDs = ["openai", "claude"]
+                combined.addresses = ["+.example.net", "login.example.net", "*.example.org"] + (1...16).map { "api\($0).example.org" }
+                combined.excludedAddresses = ["login.example.org"]
+                combined.transport = .tcp
+                combined.ports = "443"
+                combined.exit = .personal(library.chains[0].id)
+                var mixed = PersonalRule()
+                mixed.name = "示例应用条件"
+                mixed.bundlePaths = combined.bundlePaths
+                mixed.processes = ["worker"]
+                mixed.processPatterns = ["language_server_*", "/opt/example/*/tool"]
+                mixed.exit = broken ? .personal(policy.id) : .unassigned
+                var rules = [app, web, group, combined, mixed]
+                if broken {
+                    let chain = PersonalLibrary.Chain(name: "示例代理链", relay: .personal(library.servers[0].id),
+                                                       exit: .node(UUID(), "示例节点 01"))
+                    library.chains.append(chain)
+                    var rule = PersonalRule()
+                    rule.name = "示例规则 B"
+                    rule.addresses = ["video.example.org"]
+                    rule.exit = .personal(chain.id)
+                    rules.append(rule)
+                }
+                if CommandLine.arguments.contains("-PreviewRuleVerification") {
+                    for (name, address) in [("示例规则 A", "unknown.example.org"), ("示例规则 B", "ambiguous.example.org"),
+                                            ("示例规则 C", "ambiguous.example.org")] {
+                        var rule = PersonalRule()
+                        rule.name = name
+                        rule.addresses = [address]
+                        rule.exit = .personal(library.servers[1].id)
+                        rules.append(rule)
+                    }
+                }
+                if CommandLine.arguments.contains("-PreviewManyRules") {
+                    for index in 1...300 {
+                        var row = PersonalRule()
+                        row.name = "示例规则 \(index)"
+                        row.addresses = ["host\(index).example.org"]
+                        row.exit = .direct
+                        rules.append(row)
+                    }
+                }
+                return try library.replacingRules(rules)
+            }
         }
         if CommandLine.arguments.contains("-PreviewSourceLibrary") {
             environment.repository = try? SubscriptionFiles.libraryPreview(environment.subscriptions)

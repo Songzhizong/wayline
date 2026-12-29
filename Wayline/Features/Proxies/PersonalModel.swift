@@ -87,6 +87,7 @@ final class PersonalModel {
 
     var invalidateDelays: (() -> Void)?
     private var refresh: Task<Void, Never>?
+    var resolvingReferences: Bool { refresh != nil }
     private var observer = UUID()
     private(set) var snapshotRevision = UUID()
     private let ruleModel = PersonalRuleModel()
@@ -232,6 +233,7 @@ final class PersonalModel {
         let names = Dictionary(uniqueKeysWithValues: items.map { ($0.id, sources.displayLabel(for: $0)) })
         warning = nil
         guard !dependencies.isEmpty else {
+            refresh = nil
             catalog = PersonalCatalog(library, document: document)
             return
         }
@@ -267,6 +269,7 @@ final class PersonalModel {
             servers = details
             updateCountries()
             catalog = result
+            refresh = nil
         }
     }
 
@@ -281,6 +284,13 @@ final class PersonalModel {
         value = value.binding(candidate.services)
         ruleModel.install(value.ruleSet, sources: sources)
     }
+
+    // Emit only on a completed rule write. Loading or rebinding a library isn't a save.
+    struct RuleSave: Equatable {
+        let revision: UUID
+        let subject: UUID?
+    }
+    private(set) var lastRuleSave: RuleSave?
 
     func saveRules(_ rows: [PersonalRule], revision: UUID) async throws {
         do { try await persistRules(rows, revision: revision) }
@@ -302,7 +312,10 @@ final class PersonalModel {
         snapshotRevision = UUID()
         ruleModel.install(value.ruleSet, sources: sources)
         let operation = UUID()
-        for (event, id) in ApplicationEvent.ruleChanges(from: old.editableRules, to: value.editableRules) {
+        let changes = ApplicationEvent.ruleChanges(from: old.editableRules, to: value.editableRules)
+        let subjects = Set(changes.compactMap { $0.1 })
+        lastRuleSave = RuleSave(revision: value.ruleSet.revision, subject: subjects.count == 1 ? subjects.first : nil)
+        for (event, id) in changes {
             emit(event, id, operation: operation)
         }
         if rows.isEmpty { paused = false }

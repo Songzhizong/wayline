@@ -74,27 +74,34 @@ extension PersonalRule {
         }
     }
 
-    public mutating func addApplication(_ item: Application, identifier: String? = nil) throws {
+    /// Returns whether this condition was added. Rebinding an existing bundle
+    /// can update its identifier without adding another condition.
+    @discardableResult
+    public mutating func addApplication(_ item: Application, identifier: String? = nil) throws -> Bool {
         try item.validate()
         switch item {
         case .bundle(let path):
-            if bundlePaths?.contains(path) != true { bundlePaths = (bundlePaths ?? []) + [path] }
+            let added = bundlePaths?.contains(path) != true
+            if added { bundlePaths = (bundlePaths ?? []) + [path] }
             if let identifier {
                 var ids = bundleIdentifiers ?? [:]
                 ids[path] = identifier
                 bundleIdentifiers = ids
             }
+            return added
         case .namePattern(let name):
-            if processPatterns?.contains(where: { $0.lowercased() == name.lowercased() }) != true {
-                processPatterns = (processPatterns ?? []) + [name]
-            }
+            let key = name.lowercased()
+            guard processPatterns?.contains(where: { $0.lowercased() == key }) != true else { return false }
+            processPatterns = (processPatterns ?? []) + [name]
         case .pathPattern(let path):
-            if processPatterns?.contains(path) != true { processPatterns = (processPatterns ?? []) + [path] }
+            guard processPatterns?.contains(path) != true else { return false }
+            processPatterns = (processPatterns ?? []) + [path]
         case .executable, .name:
-            if !processes.contains(where: { $0.lowercased() == item.value.lowercased() }) {
-                processes.append(item.value)
-            }
+            let key = item.value.lowercased()
+            guard !processes.contains(where: { $0.lowercased() == key }) else { return false }
+            processes.append(item.value)
         }
+        return true
     }
 
     public mutating func removeApplication(at index: Int) {

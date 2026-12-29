@@ -21,56 +21,67 @@ extension PersonalRule {
     }
 }
 
-struct RuleDetail<Actions: View>: View {
+struct RuleDetail: View {
     @Environment(\.waylineNotify) private var notify
     @Environment(\.wayline) private var theme
     @ViewState private var inspected: ServiceInspection?
     @ViewState private var expanded = Set<RuleEditorField>()
+    @ViewState private var preview = false
+    @ViewState private var comparing = false
+    @ViewState private var linking: PersonalRule?
     let model: OverviewModel
     let rule: PersonalRule
     let search: RuleSearch
-    let priority: Int
-    let hits: RuleHitSummary
     let owner: PersonalRule?
     let showOwner: (() -> Void)?
     let warning: String?
-    let verify: () -> Void
+    let filtering: Bool
+    let locate: (UUID) -> Void
+    let promote: (RulePromotion) -> Void
+    let link: (PersonalRule, [String]) -> Void
     let edit: () -> Void
     let ports: () -> Void
     let change: (RuleCondition) -> Void
     let remove: (RuleCondition, String) -> Void
+    let separate: ((PersonalRule.Exit) -> Void)?
     let choose: (PersonalRule.Exit) -> Void
-    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         WaylineScrollView {
             VStack(alignment: .leading, spacing: theme.metrics.medium) {
-                header
-                theme.listDivider
                 let failure = model.ruleFailure(for: rule, owner: owner)
                 if failure == nil, let warning { WaylineNotice(warning) }
+                if let item = model.personal.coverage[rule.id], let earlier = model.personal.value.editableRules.rule(id: item.earlier) {
+                    coverage(item, earlier: earlier)
+                }
                 if !rule.supportsQuickBlock {
                     HStack(spacing: theme.metrics.small) {
-                        WaylineSectionIcon.groups
                         Text("流量出口", tableName: "Rules").font(theme.fonts.section)
                         RuleExitHelp()
+                        Spacer(minLength: 0)
                         if owner == nil {
                             RuleSelectionButton(model: model, rule: rule, choose: choose)
                         }
                     }
-                    RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, choose: choose)
-                    if let failure, failure.isOutlet { WaylineNotice(failure.message, kind: .error) }
-                    HStack {
-                        Text("匹配条件").font(theme.fonts.section).fixedSize()
-                        Spacer()
-                        Text("以下条件需同时满足", tableName: "Rules").font(theme.fonts.compactBody)
-                            .foregroundStyle(theme.colors.muted).multilineTextAlignment(.trailing)
-                    }
-                    .padding(.top, theme.metrics.small)
-                }
-                if let failure, !failure.isOutlet {
-                    WaylineNotice(failure.message, kind: .error) {
-                        Button(String(localized: "编辑规则", table: "Rules"), action: edit)
+                    RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, separate: separate, choose: choose)
+                    theme.listDivider.padding(.top, 4)
+                    let match = RuleMatchSummary(rule)
+                    VStack(alignment: .leading, spacing: theme.metrics.small) {
+                        HStack {
+                            Text("匹配条件").font(theme.fonts.section).fixedSize()
+                            Spacer()
+                            Button(String(localized: "匹配预览"), systemImage: "eye") { preview = true }
+                                .buttonStyle(.waylineGhost)
+                                .popover(isPresented: $preview) {
+                                    let outlet = model.outlet(rule.exit)
+                                    RuleMatchPreview(match: match, services: model.personal.value.services, outlet: outlet) {
+                                        model.core.preview(rule, target: outlet.title)
+                                    }
+                                }
+                        }
+                        search.text(match.summary(model.personal.value.services))
+                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 VStack(spacing: 0) {
@@ -79,24 +90,25 @@ struct RuleDetail<Actions: View>: View {
                         theme.listDivider
                     }
                     if let ids = rule.serviceIDs, !ids.isEmpty {
-                        VStack(alignment: .leading, spacing: theme.metrics.small) {
-                            Text("关联服务", tableName: "Rules").font(theme.fonts.label)
-                            ServiceTags(services: model.personal.value.services, ids: ids, inspect: { inspected = ServiceInspection(id: $0) })
-                            HStack {
-                                Text("已排除地址", tableName: "Rules").font(theme.fonts.label)
-                                WaylineCountBadge(rule.excludedAddresses?.count ?? 0, inline: true)
-                                Spacer()
-                                Button { change(.exclusion(nil)) } label: { Image(systemName: "plus") }
-                                    .buttonStyle(.waylineIcon).accessibilityLabel(String(localized: "添加排除地址", table: "Rules"))
-                            }
-                            if let excluded = rule.excludedAddresses {
-                                ForEach(excluded.indices, id: \.self) { index in
-                                    addressItem(excluded[index], condition: .exclusion(index))
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, theme.metrics.small)
+                        HStack(spacing: theme.metrics.medium) {
+                            WaylineSectionIcon("link", .indigo).frame(width: 24)
+                            Text("关联服务", tableName: "Rules").font(theme.fonts.section).fixedSize()
+                            ServiceTags(services: model.personal.value.services, ids: ids, inspect: { inspected = ServiceInspection(id: $0) }, search: search)
+                            Spacer(minLength: 0)
+                            Button { linking = rule } label: { Image(systemName: "plus").foregroundStyle(theme.colors.accent) }
+                                .buttonStyle(.waylineIcon).accessibilityLabel(String(localized: "关联服务", table: "Rules"))
+                        }.padding(.vertical, theme.metrics.small)
+                        theme.listDivider
                     }
                     addresses
+                    if rule.hasServices {
+                        theme.listDivider
+                        let excluded = rule.excludedAddresses ?? []
+                        group(String(localized: "已排除地址", table: "Rules"), field: .exclusions, info: "", add: .exclusion(nil),
+                              matches: search.exclusions, total: excluded.count) { index in
+                            addressItem(excluded[index], condition: .exclusion(index))
+                        }
+                    }
                     if !rule.supportsQuickBlock {
                         theme.listDivider
                         portRow
@@ -110,54 +122,32 @@ struct RuleDetail<Actions: View>: View {
         .sheet(item: $inspected) { selection in
             ServiceLibrary(model: model, inspect: selection.id)
         }
+        .sheet(item: $linking) { original in
+            ServiceLibrary(model: model, linked: original.serviceIDs ?? [], attach: { ids in link(original, ids) })
+        }
         .onChange(of: search.query) { expanded.removeAll() }
     }
 
-    private var header: some View {
-        HStack(spacing: theme.metrics.small) {
-            RuleGlyph(rule).icon(size: theme.metrics.detailIcon)
-            VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
-                search.text(rule.name).font(theme.fonts.contentTitle)
-                    .lineLimit(2).truncationMode(.middle).help(rule.name)
-                HStack(spacing: theme.metrics.small) {
-                    WaylineStatusBadge(rule.enabled && owner?.enabled != false ? .init(String(localized: "已启用"), .success) : .init(String(localized: "已停用"), .neutral),
-                                       style: .inline, marker: .dot)
-                    Divider().frame(height: 14)
-                    if let owner {
-                        Text(owner.enabled ? String(localized: "组优先级 \(priority)", table: "Rules") : String(localized: "规则组已停用", table: "Rules"))
-                    } else if rule.supportsQuickBlock {
-                        Text("最高优先级", tableName: "Rules")
-                        Divider().frame(height: 14)
-                        search.text(RuleSearch.blockAction)
-                    } else {
-                        Text("优先级 \(priority)", tableName: "Rules").monospacedDigit()
-                    }
-                    Divider().frame(height: 14)
-                    hits
-                }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            VerificationButton(perform: verify)
-            if !rule.supportsQuickBlock {
-                Button(action: edit) {
-                    ViewThatFits(in: .horizontal) {
-                        Label(String(localized: "编辑规则", table: "Rules"), systemImage: "pencil").fixedSize()
-                        Image(systemName: "pencil")
-                    }
+    private func coverage(_ item: RuleCoverage.Warning, earlier: PersonalRule) -> some View {
+        let title = item.complete ? String(localized: "已被「\(earlier.name)」完全覆盖", table: "Rules")
+            : String(localized: "与「\(earlier.name)」部分重叠", table: "Rules")
+        let message = item.complete ? String(localized: "按当前顺序，符合此规则的连接会先匹配前面的规则。", table: "Rules")
+            : String(localized: "部分连接可能先匹配前面的规则，其他连接仍可匹配此规则。", table: "Rules")
+        return WaylineNotice(message, kind: item.complete ? .warning : .info, title: title) {
+            Button(String(localized: "对照规则", table: "Rules")) { comparing = true }
+                .buttonStyle(.waylineSecondary)
+                .popover(isPresented: $comparing) {
+                    RuleComparison(model: model, rows: model.personal.value.editableRules, earlier: earlier, current: rule,
+                                   evidence: item.complete ? .complete : .partial, locate: { locate(earlier.id) },
+                                   edit: edit, clearFilter: filtering ? { locate(rule.id) } : nil, promote: promote)
                 }
-                .buttonStyle(.waylineSecondary).controlSize(.regular).layoutPriority(-1)
-                .accessibilityLabel(String(localized: "编辑规则", table: "Rules"))
-                .help(String(localized: "编辑规则", table: "Rules"))
-            }
-            Menu(content: actions) { Image(systemName: "ellipsis") }
-                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.waylineIcon).controlSize(.small)
-                .accessibilityLabel(String(localized: "更多规则操作", table: "Rules")).help(String(localized: "更多规则操作", table: "Rules"))
         }
     }
 
     private var applications: some View {
         let apps = rule.applications
-        let info = apps.isEmpty ? String(localized: "任意应用", table: "Rules") : String(localized: "匹配任一应用", table: "Rules")
+        let info = apps.isEmpty ? String(localized: "任意应用", table: "Rules")
+            : apps.count == 1 ? "" : String(localized: "匹配任一应用", table: "Rules")
         return group(String(localized: "应用程序"), field: .apps, info: info, add: .application(nil),
                      matches: search.applications, total: apps.count) { index in
             let app = apps[index]
@@ -179,8 +169,9 @@ struct RuleDetail<Actions: View>: View {
     }
 
     private var addresses: some View {
-        let info = rule.hasServices ? String(localized: "自定义地址", table: "Rules") : rule.addresses.isEmpty ? String(localized: "任意地址", table: "Rules") : String(localized: "匹配任一地址", table: "Rules")
-        return group(String(localized: "目标地址"), field: .hosts, info: info, add: .address(nil),
+        let name = rule.hasServices ? String(localized: "自定义地址", table: "Rules") : String(localized: "目标地址")
+        let info = rule.addresses.isEmpty && !rule.hasServices ? String(localized: "任意地址", table: "Rules") : ""
+        return group(name, field: .hosts, info: info, add: .address(nil),
                      matches: search.addresses, total: rule.addresses.count) { index in
             addressItem(rule.addresses[index], condition: .address(index))
         }
@@ -189,7 +180,7 @@ struct RuleDetail<Actions: View>: View {
     private func addressItem(_ address: String, condition: RuleCondition) -> some View {
         let network = address.contains("/") || ServerRegion.isIP(address)
         let kind = network ? (address.contains("/") ? String(localized: "网段", table: "Rules") : String(localized: "IP 地址")) :
-            (address.hasPrefix("+.") ? String(localized: "域名后缀", table: "Rules") : address.hasPrefix("*.") ? String(localized: "通配域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
+            (address.hasPrefix("+.") ? String(localized: "此域名及子域名", table: "Rules") : address.hasPrefix("*.") ? String(localized: "仅子域名", table: "Rules") : String(localized: "精确域名", table: "Rules"))
         return item(address, value: address, tag: kind, wildcard: !network && address.hasPrefix("*."), condition: condition) {
             theme.colors.muted.opacity(0.32).frame(width: 2, height: 26)
         }
@@ -210,9 +201,10 @@ struct RuleDetail<Actions: View>: View {
         let transport = rule.transport == .any ? String(localized: "不限协议", table: "Rules") : rule.transport.rawValue
         return Button(action: ports) {
             HStack {
-                title(String(localized: "端口与协议", table: "Rules"), field: .ports)
+                RuleEditorField.ports.icon.frame(width: 24)
+                Text("端口与协议", tableName: "Rules").font(theme.fonts.section)
                 Spacer(minLength: 4)
-                search.text(port + " · " + transport).multilineTextAlignment(.trailing)
+                search.text(rule.ports.isEmpty && rule.transport == .any ? String(localized: "不限", table: "Rules") : port + " · " + transport).multilineTextAlignment(.trailing)
                     .foregroundStyle(theme.colors.muted).fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right").foregroundStyle(theme.colors.muted).frame(width: theme.metrics.secondaryHeight)
             }.padding(.vertical, 6).frame(minHeight: theme.metrics.rowHeight).contentShape(Rectangle())
@@ -230,12 +222,14 @@ struct RuleDetail<Actions: View>: View {
                                    matches: [Int], total: Int, @ViewBuilder item: @escaping (Int) -> Item) -> some View {
         let showAll = expanded.contains(field)
         let canFilter = !matches.isEmpty && matches.count < total
-        let indices = canFilter && !showAll ? matches : Array(0..<total)
+        let previewCount = 3
+        let limited = !showAll && matches.isEmpty && total > previewCount
+        let indices = canFilter && !showAll ? matches : Array(0..<(limited ? previewCount : total))
         let heading = HStack(spacing: theme.metrics.small) {
             title(name, field: field)
             if !matches.isEmpty {
                 WaylineTag(String(localized: "匹配 \(matches.count) / \(total)", table: "Rules"), kind: .highlighted, size: .regular)
-            } else if rule.supportsQuickBlock {
+            } else if total > 0 || rule.supportsQuickBlock || field == .exclusions {
                 WaylineCountBadge(total, inline: true)
             }
         }
@@ -245,7 +239,7 @@ struct RuleDetail<Actions: View>: View {
                     if showAll { expanded.remove(field) } else { expanded.insert(field) }
                 }.buttonStyle(.waylineGhost).controlSize(.small)
                 Divider().frame(height: 14)
-            } else if matches.isEmpty && !rule.supportsQuickBlock {
+            } else if !info.isEmpty && matches.isEmpty && !rule.supportsQuickBlock {
                 Text(info).foregroundStyle(theme.colors.muted).font(theme.fonts.compactBody).multilineTextAlignment(.trailing)
             }
             if field == .hosts && !rule.addresses.isEmpty {
@@ -253,7 +247,9 @@ struct RuleDetail<Actions: View>: View {
                     rule.addresses.joined(separator: "\n")
                 }.buttonStyle(.waylineIcon).controlSize(.regular)
             }
-            if rule.supportsQuickBlock && !canFilter {
+            if rule.isEmptyBlocklist {
+                EmptyView()
+            } else if rule.supportsQuickBlock && !canFilter {
                 Button(String(localized: "添加地址", table: "Rules"), systemImage: "plus") { change(add) }
                     .buttonStyle(.waylineGhost).controlSize(.small)
             } else {
@@ -275,6 +271,13 @@ struct RuleDetail<Actions: View>: View {
                 emptyBlocklist
             } else {
                 ForEach(indices, id: \.self, content: item)
+                if matches.isEmpty && total > previewCount {
+                    Button(showAll ? String(localized: "收起", table: "Rules") : String(localized: "显示全部 \(total) 项", table: "Rules")) {
+                        if showAll { expanded.remove(field) } else { expanded.insert(field) }
+                    }.buttonStyle(.waylineGhost).controlSize(.small)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 24 + theme.metrics.medium).padding(.vertical, 6)
+                }
             }
         }
     }

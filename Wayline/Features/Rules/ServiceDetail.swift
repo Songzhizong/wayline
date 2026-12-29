@@ -165,29 +165,29 @@ struct ServiceTags: View {
     let services: RoutingServices
     let ids: [String]
     let inspect: (String) -> Void
+    var search: RuleSearch?
     var remove: ((String) -> Void)?
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 176), spacing: 8)], alignment: .leading) {
+        WaylineFilterBar {
             ForEach(ids, id: \.self) { id in
                 HStack(spacing: 6) {
                     Button { inspect(id) } label: {
                         HStack {
                             RoutingLogo(service: services.service(id), size: 21)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(services.name(id)).fontWeight(.medium)
+                                (search?.text(services.name(id)) ?? Text(verbatim: services.name(id))).fontWeight(.medium)
                                 if services.retired.contains(id) { Text("已下架", tableName: "Rules").font(.caption) }
                                 if !services.contains(id) { Text("缺少服务数据", tableName: "Rules").font(.caption) }
                             }.fixedSize(horizontal: false, vertical: true)
                         }
                     }.buttonStyle(.plain)
-                    Spacer(minLength: 0)
                     if let remove {
                         Button { remove(id) } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).foregroundStyle(.secondary)
                             .accessibilityLabel(String(localized: "移除服务", table: "Rules") + " " + services.name(id))
                     }
-                }.padding(8).waylineCardSurface(.compact)
+                }.padding(.horizontal, 10).padding(.vertical, 5).waylineCardSurface(.compact)
             }
         }
     }

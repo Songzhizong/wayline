@@ -31,6 +31,7 @@ public struct VerificationScope: Equatable {
     }
 
     public func fits(_ rule: PersonalRule, processes: [Connection.Process]) -> Bool {
+        if let port, !(1...65535).contains(port) { return false }
         let value = Self.normalized(host)
         if !host.isEmpty {
             guard !value.contains("/"), !value.hasPrefix("+."), !value.hasPrefix("*."),
@@ -54,10 +55,15 @@ public struct VerificationScope: Equatable {
         guard !row.isInternal, row.inbound != "Inner" else { return nil }
         self.init(row)
         if fits(rule, processes: [row.process]) { return }
-        // An IP rule can apply to a connection that also carries a host name.
-        guard let ip = row.ip, ip != host else { return nil }
-        host = ip
-        guard fits(rule, processes: [row.process]) else { return nil }
+        // The user may have selected the original host or the IP. Only use a
+        // name or address actually present on the seed and allowed by the rule.
+        for address in [row.host, row.ip].compactMap({ $0 }) {
+            let candidate = Self.normalized(address)
+            guard !candidate.isEmpty, candidate != host else { continue }
+            host = candidate
+            if fits(rule, processes: [row.process]) { return }
+        }
+        return nil
     }
 }
 

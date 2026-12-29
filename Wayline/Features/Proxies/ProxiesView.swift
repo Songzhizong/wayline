@@ -127,8 +127,7 @@ struct ProxiesView: View {
             }
         }
         .sheet(item: $sheet) { request in
-            PersonalDialog(model: personal, sheet: request, completed: completed)
-                .environment(model)
+            PersonalDialog(overview: model, sheet: request, completed: completed)
         }
         .font(theme.fonts.body)
         .foregroundStyle(theme.colors.ink)

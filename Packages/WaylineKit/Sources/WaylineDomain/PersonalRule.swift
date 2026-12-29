@@ -131,7 +131,7 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
             !$0.contains { ",()\0".contains($0) || $0.isNewline }
         }) else { throw SourceIssue.invalid(String(localized: "匹配项或出口包含不支持的逗号、括号、换行或首尾空格。", table: "Rules")) }
         guard !applications.isEmpty || !addresses.isEmpty || hasServices || !ports.isEmpty || transport != .any else {
-            throw SourceIssue.invalid(String(localized: "至少指定一个条件。其他流量由默认分流处理。", table: "Rules"))
+            throw SourceIssue.invalid(String(localized: "至少指定一个条件。其余连接将继续按原有规则分流。", table: "Rules"))
         }
         for app in applications { try app.validate() }
         for address in addresses + (excludedAddresses ?? []) { try Self.validateAddress(address) }
@@ -445,7 +445,9 @@ public enum RuleCoverage {
         return active.dropFirst(index + 1).first { target.covers(Scope($0)) != nil }
     }
 
-    public static func warnings(_ rules: [PersonalRule]) -> [UUID:Warning] {
+    /// For an editor draft only compare its own predecessors, retaining the
+    /// same preference for full coverage as the complete list.
+    public static func warnings(_ rules: [PersonalRule], only target: UUID? = nil) -> [UUID:Warning] {
         let scopes = PersonalRuleSet.prioritizingBlocklist(rules).resolvedRules.filter(\.participatesInRouting).map(Scope.init)
         var result = [UUID:Warning]()
         // Different single exact domains cannot overlap. Keep the other scopes
@@ -461,6 +463,14 @@ public enum RuleCoverage {
                     result[current.rule.id] = Warning(earlier: previous.rule.id, complete: full)
                 }
                 return full
+            }
+            if let target {
+                guard current.rule.id == target else { continue }
+                for index in 0..<i {
+                    if Task.isCancelled { return [:] }
+                    if check(index) { break }
+                }
+                break
             }
             if current.hosts.count == 1, case .domain(let name) = current.hosts[0], !name.hasPrefix("*."), !name.hasPrefix("+.") {
                 let matches = exact[name] ?? []

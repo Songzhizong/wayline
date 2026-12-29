@@ -76,11 +76,14 @@ final class PersonalRuleModel {
 
     func save(_ rows: [PersonalRule], in library: PersonalLibrary, files: PersonalFiles?,
               expected: Data?, sources: SubscriptionStore?, catalog: PersonalCatalog?) async throws -> (PersonalLibrary, Data?) {
-        let previous = Dictionary(uniqueKeysWithValues: library.rules.map { ($0.id, $0) })
+        // A detached member keeps its inherited exit and effective switch. A
+        // missing source still blocks re-enabling it or binding another exit.
+        let existing = library.rules.filter(\.isGroup) + library.rules.resolvedRules
+        let previous = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
         var required = [UUID:Set<String>]()
         for row in rows {
             let old = previous[row.id]
-            guard row.exit != old?.exit || (row.enabled && row != old) else { continue }
+            guard row.exit != old?.exit || (row != old && row.usesRuleExit) else { continue }
             if case .node(let id, let name) = row.exit { required[id, default: []].insert(name) }
             if case .personal(let id) = row.exit, catalog?.missing.contains(id) == true {
                 throw SourceIssue.invalid(String(localized: "个人代理引用已失效，请先修复出口。", table: "Proxies"))

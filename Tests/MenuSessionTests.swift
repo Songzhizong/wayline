@@ -149,8 +149,12 @@ private struct MenuSessionTests {
                 try fieldFocusRing()
                 try feedbackLayout()
                 try ruleSearchChecks()
+                try await ruleAddressFocus()
                 try await verificationShortcuts()
+                try await inheritedMissingExit()
+                try await partialGroupReference()
                 try await verificationSources()
+                try await verificationEvidence()
                 try await selectionChecks()
                 try await globalSearchChecks()
                 try await pageHeaders()
@@ -1567,6 +1571,114 @@ private struct MenuSessionTests {
         return (first, second)
     }
 
+    static func inheritedMissingExit() async throws {
+        let (first, second) = ruleExamples()
+        var group = PersonalRule()
+        group.name = "示例规则组"
+        group.enabled = false
+        group.exit = .node(source: UUID(), name: "示例节点 01")
+        group.members = [first, second]
+        let library = try PersonalLibrary().replacingRules([group])
+        let model = PersonalRuleModel()
+        func save(_ rows: [PersonalRule], in original: PersonalLibrary) async throws -> PersonalLibrary {
+            try await model.save(rows, in: original, files: nil, expected: nil, sources: nil, catalog: nil).0
+        }
+        var rows = library.editableRules
+        try rows.moveRule(first.id, to: nil)
+        let moved = try await save(rows, in: library)
+        guard var detached = moved.rules.rule(id: first.id), !detached.enabled, detached.exit == group.exit,
+              moved.rules.parent(of: first.id) == nil else { throw Failure("停用组移出后必须保留原组出口并保持停用") }
+        rows = library.editableRules
+        try rows.dissolveGroup(group.id)
+        let dissolved = try await save(rows, in: library)
+        guard [first.id, second.id].allSatisfy({ id in
+            let rule = dissolved.rules.rule(id: id)
+            return rule?.enabled == false && rule?.exit == group.exit
+        }) else { throw Failure("失效组解散不应丢失成员、出口或停用状态") }
+        detached.enabled = true
+        rows = moved.editableRules
+        try rows.storeRule(detached)
+        do {
+            _ = try await save(rows, in: moved)
+            throw Failure("重新启用失效出口必须核对固定节点来源")
+        } catch SourceIssue.stale {}
+        detached.enabled = false
+        detached.exit = .node(source: UUID(), name: "示例节点 01")
+        try rows.storeRule(detached)
+        do {
+            _ = try await save(rows, in: moved)
+            throw Failure("新指定的同名节点仍需核对来源身份")
+        } catch SourceIssue.stale {}
+        for member in group.members {
+            var draft = member
+            draft.enabled.toggle()
+            var sheet = RuleSheet(rule: member, revision: library.ruleSet.revision, parent: group)
+            sheet.changeExit(.direct, for: &draft, detach: true)
+            guard !draft.enabled else { throw Failure("停用组分离成员时应默认停用") }
+            sheet.changeExit(.reject, for: &draft, detach: true)
+            sheet.changeExit(group.exit, for: &draft, detach: false)
+            var restored = library.editableRules
+            try sheet.store(draft, in: &restored)
+            guard restored.parent(of: member.id)?.id == group.id,
+                  restored.rule(id: member.id)?.enabled == !member.enabled else {
+                throw Failure("取消移出组覆盖了成员草稿的开关")
+            }
+        }
+        group.enabled = true
+        var destination = PersonalRule()
+        destination.name = "示例规则组 B"
+        destination.exit = .direct
+        destination.members = []
+        let broken = try PersonalLibrary().replacingRules([group, destination])
+        rows = broken.editableRules
+        try rows.moveRule(first.id, to: destination.id)
+        let repaired = try await save(rows, in: broken)
+        guard repaired.rules.rule(id: group.id)?.exit == group.exit,
+              repaired.rules.rule(id: first.id)?.exit == .direct else {
+            throw Failure("移走最后一个启用成员时应保留原组引用并采用新组出口")
+        }
+        var remaining = second
+        remaining.enabled = true
+        try rows.storeRule(remaining, in: group.id)
+        do {
+            _ = try await save(rows, in: repaired)
+            throw Failure("重新启用原组成员必须校验失效出口")
+        } catch SourceIssue.stale {}
+        rows = broken.editableRules
+        try rows.removeRule(second.id)
+        try rows.moveRule(first.id, to: nil)
+        try rows.storeRule(first)
+        let empty = try await save(rows, in: broken)
+        guard empty.rules.rule(id: group.id)?.memberCount == 0,
+              empty.rules.rule(id: group.id)?.exit == group.exit else { throw Failure("空组丢失原出口") }
+        print("PASS disabled group: detach, dissolve, re-enable and source identity")
+    }
+
+    static func partialGroupReference() async throws {
+        var environment = AppEnvironment.preview
+        var broken = PersonalLibrary.Entry(yaml: "{name: 示例策略组 A, type: url-test, proxies: [示例代理], include-all-proxies: true}")
+        broken.memberSources = [UUID()]
+        let valid = PersonalLibrary.Entry(yaml: "{name: 示例策略组 B, type: url-test, proxies: [示例代理]}")
+        environment.previewLibrary = { [broken] in
+            var value = PersonalLibrary()
+            value.servers = [.init(yaml: "{name: 示例代理, type: socks5, server: proxy.example.org, port: 1080}")]
+            value.groups = [broken, valid]
+            return value
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("策略组来源检查未完成") {
+            !model.personal.busy && !model.personal.resolvingReferences
+        }
+        let missing = model.outlet(.personal(broken.id))
+        let available = model.outlet(.personal(valid.id))
+        guard model.personal.groups.count == 2, model.personal.groups.allSatisfy({ !$0.members.isEmpty }),
+              missing.invalid, !missing.checking, !available.invalid, !available.checking else {
+            throw Failure("仍有成员时只标记确有失效来源的策略组")
+        }
+        print("PASS group exit distinguishes a lost source from a healthy policy")
+    }
+
     static func verificationSources() async throws {
         var environment = AppEnvironment.subscriptionPreview(2)
         environment.repository = try SubscriptionFiles.libraryPreview(environment.subscriptions)
@@ -1590,9 +1702,12 @@ private struct MenuSessionTests {
             throw Failure("失效策略组应保留绑定的来源")
         }
         model.togglePower()
-        try await waitFor("示例节点未就绪") { model.running && !model.outlet(rule.exit).checking }
+        try await waitFor("示例节点未就绪") {
+            model.running && !model.outlet(rule.exit).checking && model.effective?.ruleRevision == model.personal.value.ruleSet.revision
+        }
         let check = VerificationCheck(model, request: .init(id: rule.id), missing: [])
-        guard let run = VerificationRun(check, model: model, scope: .init()) else { throw Failure("无法验证跨配置节点") }
+        guard let run = VerificationRun(check, model: model, scope: .init()),
+              check.target == first.id, check.target != second.id else { throw Failure("无法验证跨配置节点") }
         var row = Connection(session: run.evidence.session, started: .now, process: .init(), host: nil, ip: "192.0.2.12",
                              port: 8443, transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil,
                              origin: .personal, rule: "", exit: .init(.proxy, first.name),
@@ -1604,12 +1719,122 @@ private struct MenuSessionTests {
         guard run.nodeSource(for: row) == b.label else { throw Failure("同名节点归属错误") }
     }
 
+    static func verificationEvidence() async throws {
+        var environment = AppEnvironment.preview
+        let first = ruleExamples().0
+        var target = PersonalRule()
+        target.name = "示例规则"
+        target.addresses = ["login.example.org"]
+        target.ports = first.ports
+        target.exit = .direct
+        var last = PersonalRule()
+        last.name = "示例规则 B"
+        last.transport = .tcp
+        last.exit = .direct
+        let rules = [first, target, last]
+        environment.previewLibrary = { try PersonalLibrary().replacingRules(rules) }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        model.togglePower()
+        try await waitFor("验证样例未就绪") { model.running && model.personal.value.rules.rule(id: target.id) != nil }
+        let request = VerificationRequest(id: target.id)
+        let check = VerificationCheck(model, request: request, missing: [])
+        guard check.issue == nil, model.ruleApplyStatus == .saved, model.personal.lastRuleSave == nil else {
+            throw Failure("模拟预览或初次载入无法证明已应用")
+        }
+        func run() throws -> VerificationRun {
+            guard let run = VerificationRun(check, model: model, scope: .init()) else { throw Failure("示例规则无法开始验证") }
+            return run
+        }
+        func sample(_ run: VerificationRun, _ hit: PersonalRule?) -> Connection {
+            Connection(session: run.evidence.session, started: .now, process: .init(name: "worker"),
+                       host: "login.example.org", ip: "192.0.2.12", port: 8443, transport: "TCP",
+                       inbound: "HTTP", capture: "", domainSource: nil, origin: hit == nil ? .unknown : .personal,
+                       rule: hit?.name ?? "", ruleID: hit?.id, exit: .direct,
+                       revision: run.evidence.revision, profile: "")
+        }
+        let mismatch = try run()
+        let early = sample(mismatch, first)
+        var ambiguous = sample(mismatch, nil)
+        ambiguous.candidates = [first.name, target.name]
+        ambiguous.candidateRuleIDs = [first.id, target.id]
+        mismatch.receive([early, early, sample(mismatch, last), ambiguous], model: model, revision: mismatch.evidence.revision)
+        mismatch.finish(model)
+        let records = mismatch.evidence.records
+        guard records.count == 3, mismatch.evidence.result == .mismatch,
+              let pair = mismatch.comparison(for: records[0]), pair.earlier.id == first.id,
+              pair.current.id == target.id, pair.observed == 1,
+              mismatch.comparison(for: records[1]) == nil, mismatch.comparison(for: records[2]) == nil else {
+            throw Failure("只有唯一确认在目标之前的实际命中才能提供调序，示例不能代表其他连接")
+        }
+        let pending = try run()
+        pending.receive([sample(pending, target)], model: model, revision: pending.evidence.revision)
+        pending.finish(model)
+        guard pending.uniformlyUnknownExit, pending.evidence.result == .unknown else {
+            throw Failure("出口同名但缺少资源身份时不能确认出口")
+        }
+        let partial = try run()
+        var good = sample(partial, target)
+        good.outletIDs = [partial.evidence.target]
+        partial.receive([sample(partial, target), good], model: model, revision: partial.evidence.revision)
+        partial.finish(model)
+        guard !partial.uniformlyUnknownExit, partial.evidence.result == .partial else {
+            throw Failure("混合证据不能概括成所有连接出口未知")
+        }
+        let scope = VerificationScope(early)
+        let retry = VerificationRequest(id: target.id, seed: early, scope: scope)
+        guard retry.initialScope(for: target) == scope else { throw Failure("重新验证丢失连接筛选范围") }
+        target.ports = "443"
+        guard retry.initialScope(for: target) == nil else { throw Failure("重新验证沿用了过期范围") }
+        model.personal.pauseRules()
+        guard model.ruleApplyStatus == .paused else { throw Failure("分流暂停后误报应用成功") }
+    }
+
+    @MainActor @Observable final class AddressDraft {
+        var addresses = RuleAddressInput()
+    }
+
+    static func ruleAddressFocus() async throws {
+        @Bindable var form = AddressDraft()
+        let host = NSHostingView(rootView: VStack {
+            TextField("名称", text: .constant("示例规则"))
+            RuleAddressField(input: $form.addresses, excluded: false, expand: {})
+        }.waylineTheme(.standard))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 300),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        if !(window.firstResponder is NSTextView) { window.selectNextKeyView(nil) }
+        try await waitFor("未聚焦名称") { (window.firstResponder as? NSTextView)?.string == "示例规则" }
+        // Start editing without first clicking into the field, as with an accessibility action.
+        form.addresses.edit(0)
+        try await waitFor("原地编辑未聚焦空地址行") {
+            (window.firstResponder as? NSTextView)?.string == ""
+        }
+        (window.firstResponder as? NSTextView)?.insertText("login.example.org", replacementRange: NSRange(location: 0, length: 0))
+        form.addresses.showBatch()
+        try await waitFor("批量编辑未聚焦多行输入") {
+            guard let field = window.firstResponder as? NSTextView else { return false }
+            return !field.isFieldEditor && field.string == "login.example.org"
+        }
+        print("PASS routing address focus")
+    }
+
     static func verificationShortcuts() async throws {
         var environment = AppEnvironment.preview
         var follow = ruleExamples().0
         follow.exit = .unassigned
         let rule = follow
-        environment.previewLibrary = { try PersonalLibrary().replacingRules([rule]) }
+        var target = PersonalRule()
+        target.name = "示例规则"
+        target.exit = .direct
+        target.enabled = false
+        target.addresses = ["login.example.org", "192.0.2.0/24"]
+        let disabled = target
+        environment.previewLibrary = { try PersonalLibrary().replacingRules([rule, disabled]) }
         let session = AppSession(environment: environment)
         let model = session.overview
         model.togglePower()
@@ -1618,7 +1843,7 @@ private struct MenuSessionTests {
         guard VerificationCheck(model, request: request, missing: []).action == nil else {
             throw Failure("示例规则无法开始验证")
         }
-        let dialog = VerificationDialog(model: model, request: request, missing: []) { _ in }
+        let dialog = VerificationDialog(model: model, request: request, missing: []) { _, _ in }
         let host = NSHostingView(rootView: dialog.waylineTheme(.standard))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 625),
                               styleMask: .titled, backing: .buffered, defer: false)
@@ -1631,10 +1856,30 @@ private struct MenuSessionTests {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code),
-                host.performKeyEquivalent(with: event) else { throw Failure("分流验证快捷键未响应 \(code)") }
+                window.contentView?.performKeyEquivalent(with: event) == true else { throw Failure("分流验证快捷键未响应 \(code)") }
         }
         try await press(36, "\r")
         try await press(53, "\u{1b}") // 观察中没有单独的取消按钮，Esc 仍应结束观察。
+        let now = Date()
+        let seed = Connection(session: now, started: now, process: .init(name: "worker"), host: "login.example.org",
+                              ip: "192.0.2.12", port: 443, transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil,
+                              origin: .unknown, rule: "", exit: .direct, revision: UUID(), profile: "")
+        let join = ConnectionRuleRequest(.join, item: seed, library: model.personal.value)
+        let verify = join.verification(for: disabled, preferring: ["192.0.2.0/24"])
+        var retry: VerificationRequest?
+        let blocked = VerificationDialog(model: model, request: verify, missing: []) { action, resume in
+            if case .locate(disabled.id) = action { retry = resume }
+        }
+        window.contentView = NSHostingView(rootView: blocked.waylineTheme(.standard))
+        try await press(36, "\r")
+        target.enabled = true
+        var expected = VerificationScope(seed)
+        expected.host = "192.0.2.12"
+        guard retry?.initialScope(for: target) == expected, retry?.seed?.id == seed.id else {
+            throw Failure("启用后复验应保留网段中的原 IP、应用、端口和协议")
+        }
+        target.transport = .udp
+        guard retry?.initialScope(for: target) == nil else { throw Failure("不能继续使用已失效的协议范围") }
     }
 
     static func ruleSearchChecks() throws {
@@ -1688,18 +1933,122 @@ private struct MenuSessionTests {
                               origin: .unknown, rule: "", exit: .reject, revision: UUID(), profile: "")
         let join = ConnectionRuleRequest(.join, item: flow, library: PersonalLibrary())
         let subnet = try join.addressRange(nil, subnet: "192.0.2.12/24")
-        linked.excludedAddresses = ["192.0.2.12"]
+        let excludedIP = "192.0.2.12"
+        linked.excludedAddresses = [excludedIP]
         let resolved = catalog.resolving(linked)
         let change = try ConnectionRuleChange(rules: [resolved], target: resolved, addition: .address(join.ranges[0]),
                                               knownAddresses: join.knownAddresses)
         guard join.ranges.contains(.exact("192.0.2.12")), subnet.addresses == ["192.0.2.0/24"],
               (try? join.addressRange(nil, subnet: "192.0.2.128/25")) == nil,
               serviceSearch("api.openai.com.") != nil, change.restoresExcluded, !change.duplicate,
-              join.warning(for: change.rule) == nil else { throw Failure("连接范围与服务排除不一致") }
+              join.warning(for: change.rule, in: join.rules) == nil else { throw Failure("连接范围与服务排除不一致") }
         var unassigned = change.rule
         unassigned.exit = .unassigned
-        guard join.warning(for: unassigned) == String(localized: "命中此项后将按「其他流量」分流，跳过后续个人规则。", table: "Connections")
-        else { throw Failure("跟随默认分流时需说明跳过后续个人规则") }
+        guard join.warning(for: unassigned, in: join.rules) == String(localized: "命中此项后将按「其他流量」分流，跳过后续个人规则。", table: "Connections")
+        else { throw Failure("跟随其他流量时需说明跳过后续个人规则") }
+        var both = linked
+        both.processes = ["worker"]
+        var onlyHost = linked
+        onlyHost.ports = "443"
+        var destinations = both
+        destinations.addresses.append("static.example.org")
+        destinations.excludedAddresses = ["cdn.example.net"]
+        let multipleEdits = String(localized: "多项匹配条件已变化，请核对范围", table: "Rules")
+        guard RuleMatchSummary(onlyHost).change(from: RuleMatchSummary(both)) == multipleEdits,
+              RuleMatchSummary(destinations).change(from: RuleMatchSummary(both)) == multipleEdits,
+              RuleMatchSummary(both).change(from: RuleMatchSummary(both)) == nil else {
+            throw Failure("多类条件同时增删不应仅报告其中一项范围变化")
+        }
+        var twoApps = both
+        twoApps.processes.append("editor")
+        var noExclusion = linked
+        noExclusion.excludedAddresses = nil
+        guard !RuleMatchSummary(both).removesRestriction(from: RuleMatchSummary(twoApps)),
+              RuleMatchSummary(linked).removesRestriction(from: RuleMatchSummary(both)),
+              RuleMatchSummary(noExclusion).change(from: RuleMatchSummary(linked)) ==
+                String(localized: "已从服务排除列表中移除 \(excludedIP)", table: "Rules") else {
+            throw Failure("移除一项和解除整类限制应区别提示，清除排除项要说明对应地址")
+        }
+        var exact = PersonalRule()
+        exact.addresses = ["login.example.org"]
+        var wider = exact
+        wider.addresses = ["+.login.example.org"]
+        let expansion = RuleMatchSummary(wider).change(from: RuleMatchSummary(exact))
+        exact.addresses.append("+.example.org")
+        wider.addresses.append("+.example.org")
+        let covered = RuleMatchSummary(wider).change(from: RuleMatchSummary(exact))
+        guard expansion != nil, covered != nil, covered != expansion,
+              !RuleMatchSummary(wider).removesRestriction(from: RuleMatchSummary(exact)) else {
+            throw Failure("已有地址完整覆盖新旧条件时，不能把单行修改认定为整体范围扩大")
+        }
+        let library = PersonalLibrary().binding(catalog)
+        func create(_ process: Connection.Process, host: String?, ip: String? = nil) -> ConnectionRuleRequest {
+            let evidence = Connection(session: now, started: now, process: process, host: host, ip: ip,
+                                      port: 443, transport: "TCP", inbound: "", capture: "", domainSource: nil,
+                                      origin: .unknown, rule: "", exit: .reject, revision: UUID(), profile: "")
+            return ConnectionRuleRequest(.create, item: evidence, library: library)
+        }
+        let createRequest = create(.init(name: "worker"), host: "api.openai.com.", ip: "192.0.2.12")
+        var dual = createRequest.item
+        dual.sniffHost = "cdn.example.net"
+        let names = ConnectionRuleRequest(.create, item: dual, library: library)
+        var picked = names.editor.rule
+        guard picked.addresses == ["cdn.example.net"], names.domainNote != nil,
+              names.ranges.contains(.exact("api.openai.com")), names.knownAddresses == ["cdn.example.net", "192.0.2.12"],
+              ConnectionRuleRequest(.block, item: dual, library: library).ranges.first == .exact("api.openai.com")
+        else { throw Failure("嗅探和原始目标不一致时，不能同时带入两个地址或改变拦截目标") }
+        picked.addresses = ["api.openai.com"]
+        let originalTarget = names.verification(for: picked)
+        guard names.warning(for: picked, in: names.rules)?.contains("cdn.example.net") == true,
+              originalTarget.initialScope(for: picked)?.host == "api.openai.com", originalTarget.seed?.sniffHost == dual.sniffHost
+        else { throw Failure("验证时应保留原始连接并采用最终选定的地址") }
+        picked.addresses += ["cdn.example.net", "192.0.2.0/24"]
+        guard names.verification(for: picked, preferring: ["192.0.2.0/24"]).initialScope(for: picked)?.host == "192.0.2.12"
+        else { throw Failure("已有域名时也能按所选网段中的实际 IP 验证") }
+        var owner = PersonalRule()
+        owner.name = "示例规则组"
+        owner.enabled = false
+        owner.exit = .direct
+        picked.name = "示例规则"
+        picked.exit = .direct
+        owner.members = [picked]
+        let append = ConnectionRuleRequest(.join, item: dual, library: try library.replacingRules([owner]))
+        guard append.scopes.isEmpty, append.warning(for: picked, in: append.rules) != nil,
+              append.warning(for: picked, in: [picked]) == nil,
+              append.warning(for: picked, in: [picked.copy(), picked]) != nil,
+              ConnectionRuleRequest(.join, item: dual, library: library).scopes == names.scopes
+        else { throw Failure("追加反馈应采用已保存的归属和顺序，仅无普通规则时需要创建选项") }
+        dual.sniffHost = "API.OPENAI.COM"
+        guard ConnectionRuleRequest(.create, item: dual, library: library).ranges == createRequest.ranges
+        else { throw Failure("相同的域名证据不能重复列出") }
+        dual.sniffHost = "bad host"
+        guard ConnectionRuleRequest(.create, item: dual, library: library).editor.rule.addresses == ["api.openai.com"]
+        else { throw Failure("不应以无效嗅探域名覆盖原域名") }
+        var draft = createRequest.editor.rule
+        guard draft.addresses == ["api.openai.com"], draft.applications == [.name("worker")],
+              draft.ports.isEmpty, draft.transport == .any, draft.exit == nil,
+              createRequest.scopes.first == .init(usesApp: true, address: "api.openai.com"),
+              createRequest.scopes.contains(.init(usesApp: true, address: "192.0.2.12")),
+              let service = createRequest.scopes.first(where: { $0.service == "openai" && !$0.usesApp }),
+              let app = createRequest.scopes.first(where: { $0.usesApp && $0.address == nil && $0.service == nil })
+        else { throw Failure("连接默认应保留进程和精确域名，IP、服务、端口和实际出口不得隐式加入") }
+        draft.ports = "443"
+        draft.transport = .tcp
+        draft.exit = .direct
+        draft.enabled = false
+        draft.name = "示例规则"
+        service.apply(to: &draft, original: createRequest.editor.rule)
+        guard draft.applications.isEmpty, draft.serviceIDs == ["openai"], draft.addresses.isEmpty,
+              draft.ports.isEmpty, draft.transport == .any, draft.name == "示例规则", !draft.enabled, draft.exit == .direct
+        else { throw Failure("切换相关服务应替换匹配条件并保留用户设置") }
+        draft.excludedAddresses = ["login.openai.com"]
+        app.apply(to: &draft, original: createRequest.editor.rule)
+        guard draft.applications == [.name("worker")], !draft.hasServices, draft.excludedAddresses == nil,
+              draft.addresses.isEmpty, create(.init(path: "/usr/bin/example"), host: nil).application == .executable("/usr/bin/example"),
+              create(.init(app: "示例应用"), host: "badopenai.com").scopes == [.init(usesApp: false, address: "badopenai.com")],
+              create(.init(name: "core", isCore: true), host: nil).scopes.isEmpty,
+              create(.init(), host: nil, ip: "192.0.2.12").editor.rule.addresses == ["192.0.2.12"]
+        else { throw Failure("应用、IP、缺少证据和相似域名的范围不正确") }
         let original = try PersonalLibrary().replacingRules([linked])
         let request = RuleConditionRequest(rule: linked, revision: original.ruleSet.revision,
                                            condition: .exclusion(0), draft: PersonalRule())
@@ -1780,6 +2129,7 @@ private struct MenuSessionTests {
         try await networkRecovery()
         print("PASS network recovery, fresh TUN grant, manual stop and proxy conflict")
         try ruleSearchChecks()
+        try await inheritedMissingExit()
         try await ruleMenuChecks()
         try await overviewChecks()
         try await serviceRetryChecks()

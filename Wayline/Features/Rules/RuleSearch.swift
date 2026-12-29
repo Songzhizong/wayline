@@ -8,6 +8,7 @@ struct RuleSearch {
     let query: String
     let applications: [Int]
     let addresses: [Int]
+    private(set) var exclusions = [Int]()
 
     private var excluded = false
     private var supplemented = false
@@ -21,13 +22,16 @@ struct RuleSearch {
         let apps = rule.applications
         applications = apps.indices.filter { apps[$0].summary.localizedCaseInsensitiveContains(query) }
         let addressQuery = query.contains(".") || query.contains(":")
-        addresses = rule.addresses.indices.filter {
-            rule.addresses[$0].localizedCaseInsensitiveContains(query) || RuleCoverage.includes(query, in: [rule.addresses[$0]])
+        func matches(_ value: String) -> Bool {
+            value.localizedCaseInsensitiveContains(query) || (addressQuery && RuleCoverage.includes(query, in: [value]))
         }
+        addresses = rule.addresses.indices.filter { matches(rule.addresses[$0]) }
         if rule.hasServices {
-            excluded = RuleCoverage.includes(query, in: rule.excludedAddresses ?? [])
-            supplemented = RuleCoverage.includes(query, in: rule.addresses)
-            if excluded || RuleCoverage.includes(query, in: rule.serviceAddresses ?? []) ||
+            let values = rule.excludedAddresses ?? []
+            exclusions = values.indices.filter { matches(values[$0]) }
+            excluded = !exclusions.isEmpty && RuleCoverage.includes(query, in: values)
+            supplemented = excluded && RuleCoverage.includes(query, in: rule.addresses)
+            if !exclusions.isEmpty || (addressQuery && RuleCoverage.includes(query, in: rule.serviceAddresses ?? [])) ||
                 (rule.serviceIDs ?? []).contains(where: { services?.service($0)?.matches(query) == true }) { return }
         }
         if applications.isEmpty && addresses.isEmpty {

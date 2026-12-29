@@ -11,8 +11,14 @@ extension OverviewModel {
         let primary = mode == .direct ? Connection.Exit.direct : connectionExit(exit(.primary), group: group)
         connections.update(ConnectionContext(start: started, capture: power.capturing ? capture : nil,
             mode: mode, profile: profile, revision: personal.snapshotRevision, rules: plan.personal,
-            lan: settings.settings.bypass.bypassLAN, listeners: settings.settings.proxy,
+            targets: previewTargets, lan: settings.settings.bypass.bypassLAN, listeners: settings.settings.proxy,
             primary: primary, resolve: resolveConnection), at: date)
+    }
+
+    // Document-backed previews can use the same identities as the composed plan.
+    // The lightweight dashboard has no source documents or compiled bindings.
+    var previewTargets: [EffectiveConfiguration.Personal]? {
+        personal.sources?.canLoadDocuments == true ? effective?.personal ?? [] : nil
     }
 
     private func connectionExit(_ member: ProxyMember?, group: String?) -> Connection.Exit {

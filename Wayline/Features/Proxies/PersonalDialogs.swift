@@ -62,7 +62,8 @@ struct PersonalSheet: Identifiable {
 struct PersonalDialog: View {
     @Environment(\.wayline) private var theme
     @Environment(\.dismiss) private var dismiss
-    let model: PersonalModel
+    let overview: OverviewModel
+    private var model: PersonalModel { overview.personal }
     let sheet: PersonalSheet
     let completed: (PersonalAction) -> Void
     @ViewState private var name = ""
@@ -122,7 +123,9 @@ struct PersonalDialog: View {
                     Text("删除后无法撤销。移除节点引用不会修改来源配置。", tableName: "Proxies")
                 }
             }
-        }.interactiveDismissDisabled()
+        }
+        .environment(overview)
+        .interactiveDismissDisabled()
     }
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
