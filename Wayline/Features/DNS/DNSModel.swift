@@ -274,7 +274,7 @@ final class DNSModel {
         guard !unreadable else { throw DNSIssue(String(localized: "请先恢复损坏的 DNS 配置。", table: "DNS")) }
         if task != nil && draft.scope != settings.scope { throw DNSIssue(String(localized: "请先关闭 DNS 保护，再更改范围。", table: "DNS")) }
         let next = protectedDraft(draft)
-        try next.validate()
+        if task != nil || files == nil { try next.validate() }
         let changed = independentPolicy(next) != independentPolicy(settings)
         try persist(next)
         if changed && task != nil { DNSChannel.wake() }
@@ -594,6 +594,8 @@ final class DNSModel {
 
     private func start(restoring: Bool) {
         guard let helper, task == nil else { return }
+        do { try settings.validate() }
+        catch { notice = .settings(error.localizedDescription); return }
         self.restoring = restoring
         restoreFailed = false
         protectionError = nil

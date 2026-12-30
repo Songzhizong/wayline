@@ -106,12 +106,27 @@ SWIFT
             Self.testCompositionCount += 1
 ' "$file" > "$work/OverviewModel.swift"
             printf '\nextension OverviewModel { static var testCompositionCount = 0 }\n' >> "$work/OverviewModel.swift" ;;
+        Wayline/Features/DNS/DNSEditor.swift)
+            cp "$file" "$work/DNSEditor.swift"
+            cat >> "$work/DNSEditor.swift" <<'SWIFT'
+
+extension DNSEditor {
+    init(model: DNSModel, testBootstrap: String) {
+        self.init(model: model, panel: .policy)
+        var next = model.settings
+        next.bootstrap = testBootstrap
+        _draft = .init(initialValue: next)
+    }
+}
+SWIFT
+            ;;
         Wayline/Features/DNS/DNSModel.swift)
             sed 's/try MacDNS.current()/try Self.fixtureNetwork ?? MacDNS.current()/g' "$file" > "$work/DNSModel.swift"
             if [[ "${1:-}" == --dns-handoff ]]; then
                 # Keep the DNSModel loop and replace only external I/O.
                 sed -i '' -e 's/private let process: DNSProcess/private let process: DNSFixture/' \
                     -e 's/process = DNSProcess(protectedCore: environment.protectedCore)/process = DNSFixture()/' \
+                    -e '/func reloadHosts()/,/^    }/s/guard !preview else/guard !preview, Self.fixtureNetwork == nil else/' \
                     -e 's/try await helper.dns(/try await process.dns(/g' \
                     -e 's/await MacDNS.verify(canary)/await process.verify(canary)/' "$work/DNSModel.swift"
                 ! grep -Eq 'helper.dns\(|MacDNS.verify\(' "$work/DNSModel.swift" || exit 1

@@ -65,7 +65,7 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 | 双栈与角色 | [LookupIP](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/dns/resolver.go#L77-L108) 并发发起 A 和 AAAA，A 返回后才计 IPv6 等待时间。当前 [linkedResolver](../WaylineCore/dns_link.go) 依次查询，自定义链路的 ECH 受限 | 对照 Main、Default、ProxyServer、DirectServer 与系统、规则、引导、节点、直连用途。覆盖慢 A、慢 AAAA、单栈成功、关闭 IPv6、数字 IP 和 HTTPS/ECH。核对实际发包，不单看配置字段 |
 | 指定出口 | [DNSDialer](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/tunnel/dns_dialer.go#L56-L85) 找不到指定代理名时可能按网卡处理。TUN 按获准名称直接调用当前代理对象，独立 DNS 进程仍通过私有通道请求拨号 | 核验授权映射和当前实例。出口失效必须失败，禁止隐式改用网卡、其他出口或直连 |
 
-每条路径只保留一套缓存、合并与重试决策。无法关闭额外缓存、约束后台请求或还原策略时，保留原路径。不得以清空缓存代替禁用缓存，也不得在内核超时后重新开始计时。
+[批次 17 回环对照](research/mihomo-baseline.md#批次-17-dns-原生能力对照)中，取消后才到达的截断回复仍能触发原生 TCP 重查，懒备用也会改写否定回答。每条路径只保留一套缓存、合并与重试决策。无法关闭额外缓存、约束后台请求或还原策略时，保留原路径。不得以清空缓存代替禁用缓存，也不得在内核超时后重新开始计时。
 
 ### 协议、引导与实际出口
 

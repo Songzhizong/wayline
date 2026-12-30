@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[批次 16](#批次-16-预检与候选比较) · [批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[批次 17](#批次-17-dns-原生能力对照) · [批次 16](#批次-16-预检与候选比较) · [批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -588,3 +588,87 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" GOPROXY=off SWT_U
 - 仅有 Command Line Tools，未验证完整 Xcode Scheme、arm64 应用、正式发布二进制、提权托管、真实接管、用户订阅、公网或长期运行。仅使用隔离样例。临时驱动与产物不入库。
 - 独立评审核对原生驱动与源码、测试日志和最终模块中的共享常量，确认常量移动后的补验覆盖受影响的路径。四份 500 节点产物摘要一致，未发现新增缺陷。上述代理组序号来自 Core 诊断，[应用](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift)仍对代理组与代理集合显示通用提示。
 - 阶段 7 独立对照 DNS、网络执行及补丁，沿用来源隔离、别名换代、实际出口、取消、恢复和释放样例，性能验收由阶段 8 汇总。
+
+## 批次 17 DNS 原生能力对照
+
+[阶段 7.1](../requirements/mihomo-integration-plan.md#71-dns)已通过独立评审和两轮定向复查。起点为干净的 `main@3a37bb2a6384460bda5a26ef2f04a35333a59298`。macOS 15.7.7、x86_64、Swift 6.2.4、Go 1.27.5。改动涉及 [DNSSettings.validate](../../Packages/WaylineKit/Sources/WaylineDomain/DNS.swift)、编辑与启用、设置读写与备份恢复、测试和文档，未变更 Go 生产代码、补丁、依赖、配置格式或默认值。
+
+### 设置校验
+
+[保存与读取](../../Packages/WaylineKit/Sources/WaylinePersistence/DNSFiles.swift)与应用更新共用校验逻辑，存量读取的地址兼容范围见本批末尾。[新增回归](../../Packages/WaylineKit/Tests/WaylineKitTests/DNSTests.swift)在改前分别用 `./Scripts/test.sh --filter domesticServersAreRequiredOnlyForSmartDNS` 和 `./Scripts/test.sh --filter dnsBootstrapIsOptionalForFixedUpstreamAddresses` 复现以下两处误拦。
+
+- 在[策略编辑器](../../Wayline/Features/DNS/DNSAdvanced.swift)清空国内列表后切到自定义或全部加密，该列表隐藏，[plan](../../WaylineCore/dns_policy.go)也跳过它，原校验仍报服务器被引用。现核对已有引用，必选项统一由可用性判断。两种策略均可保存并读回，默认或节点为空仍失败。切回智能分流必须重新选择可用的国内 DNS，补齐后可保存。
+- [serverIPs](../../WaylineCore/dns_upstream.go)遇到数字地址或服务器自己的引导 IP 直接返回，原校验仍要求全局引导 IP。现仅在有已启用、未固定地址的域名上游时要求非空。禁用该服务器不阻塞，已填非法 IP 仍拒绝。未固定的普通主机无引导就无法解析，补齐有效 IP 可恢复。[回环反例](../../WaylineCore/dns_policy_test.go)先用 IP、再用域名和固定 IP，各收到一包，移除固定 IP 后返回 bootstrap 失败，计数仍为二。保存时无法依赖运行时才知道的专用分域，仍按已启用的服务器检查。
+- 保留节点直连、全部加密、授权出口、规则和 Hosts 引用及地址格式。跨进程通道只转发 TCP，未扩大 UDP/DoQ 出口或订阅上游参数范围。缓存容量、TTL、记录保留时间沿用设置项与存量数据范围。128 台服务器和 512 KiB 设置大小属于应用限制，连接池容量、2 MiB 子进程输入帧都不能直接证明这些精确阈值。未取得边界配置在保存、备份、会话下发和探测中等价的证据，本次不改。并行主池超过 8 个时现有实现改走顺序，未把它当作原生限制或新增拒绝。
+
+### 相同查询与实际发包
+
+在 WaylineCore 下用 `GOWORK=off GOPROXY=off`，未修改模块用 `go test -c -race -mod=readonly -o "$d/ref" "$d/lab_test.go"` 构建临时驱动，`go version -m "$d/ref"` 确认 v1.19.36。用 `diff -qr "$(go env GOMODCACHE)/github.com/metacubex/mihomo@v1.19.36/dns" vendor/github.com/metacubex/mihomo/dns` 核对目录无差异。配套构建通过 Go 的 `-overlay` 加载相同驱动及调用 Wayline 的测试入口，分别跑原生和现有路径。临时文件不入库。运行均采用 [run.py 的 SANDBOX](../../Tests/Runtime/run.py)，仅回环和 Unix Socket。
+
+两个随机回环端口分别回答 `192.0.2.12` 和 `192.0.2.13`，AAAA 返回 `2001:db8::1`，TTL 60。每个场景新设上游，以 `probe.example.org.` 调用原生 NewResolver 的 ExchangeContext 和 dnsEngine.answerContext 的 rule 路径。均启用 IPv6 与缓存，主服务器 UDP，同端口监听 TCP，指定备用时开启原生懒备用。按服务端收到的 DNS 请求计数，不含传输层握手。未改模块和配套版原生计数一致。
+
+| 输入 | 原生 Resolver | Wayline |
+| --- | --- | --- |
+| A、A、AAAA、AAAA | 累计 1、1、2、2，暖答 TTL 59 | 同样 2 包，暖答 TTL 60，按已过整秒扣减 |
+| 主 NXDOMAIN，有备用 | 主 1 备 1，返回备用地址 | 主 1 备 0，保留 NXDOMAIN |
+| 主 SERVFAIL，有备用 | 主 1 备 1，返回备用地址 | 同左 |
+| 主 SERVFAIL，无备用 | 主 2，含后台重查 | 主 1，返回失败 |
+| 收到 UDP 后取消，调用返回后等待 60 ms 再回复 TC | UDP 1、TCP 1 | UDP 1、TCP 0 |
+| 首包挂起，取消后换至第二端口，再放行旧响应 | 新建 Resolver，两个端口各 1 包，新查与暖查均为第二地址 | 原引擎 install 换代，两个端口各 1 包，新查与暖查均为第二地址 |
+
+**取消观测。** 以取消调用为零点。未改模块调用方约 33 µs 返回，最后一次收包在 +63.74 ms，+64.85 ms 已看不到相关任务。配套版原生分别为 61 µs、+63.60 ms、+65.42 ms。Wayline 分别为 42 µs、−6 µs、+61.10 ms。任务按放行后每毫秒检查 runtime.Stack 中的 exchangeWithoutCache、client.ExchangeContext、dnsEngine.lookupLocked 栈判定，记录首次未见的上界，不能推断 Wayline 等了 61 ms 才退出。再观察 100 ms 未增加发包。[直接取消](../../WaylineCore/dns_switch_test.go)中 UDP、TCP 均在一包后取消，exchange 各在 75 µs 内退出。以上为单次事件顺序，不能用作性能比较。
+
+**双栈与合并。** 同一回环上游同时接收两个调用方的 LookupIP，A 正常，收到 AAAA 后等 120 ms 才放行。未改模块和配套版原生 IPv6Timeout 均设 40 ms，两名调用方在放行前都拿到单个 IPv4，后台补齐后暖查返回双栈。linkedResolver 经 rule 私有通道先 A 后 AAAA，放行前零人返回，放行后两人均获双栈。三组各仅 1 A、1 AAAA，暖查均无新包。临时 dual_test.go 用相同的 readonly 编译命令，配套版 overlay 加入 dualway_test.go，运行 `-test.run '^TestDual.*17$'`。另见[原生慢 A 与慢 AAAA](../../WaylineCore/dns_protocol_roles_test.go)及[私有通道单栈和 IPv6 关闭](../../WaylineCore/dns_policy_test.go)。可合并普通问题仍不足以替换等待、取消和分用途行为。
+
+### 分项判断与移除条件
+
+| 路径 | 现有证据与取舍 |
+| --- | --- |
+| 上游传输 | [五协议测试](../../WaylineCore/dns_protocol_test.go)直接调用配套原生 Resolver 和现有 exchange。UDP 截断转 TCP、TCP、DoT、DoQ 可得到同一地址。原生普通查询后再加 DO/CD，共访问一次。现有直接 exchange 带 DO/CD 调用两次，访问两次。截断场景共 3 UDP、3 TCP。原生 DoH GET 在只接受 POST 的服务失败，现有 POST 成功。错误证书、连接复用及握手中撤销另测。v1.19.36 的 client、DoT 和 DoQ 构造器未导出。待可单独使用传输并传入原主机名、固定拨号地址、绑定接口或获准代理、取消及发送前版本核验，再按协议撤掉对应实现。 |
+| 合并与缓存 | [dns_pending.go](../../WaylineCore/dns_pending.go)按批次、用途、域名、类型共享。两人共享时取消一人，另一人仍得到唯一一次上游的回答，只有一条记录。最后一人退出或清缓存会取消任务。四种用途各查两次，共 4 包、4 命中，DO/CD 另发 2 包。原生按 Question 合并，容量零仍设为 4096，默认 LRU 可先回过期值，NewResolverFromClient 也另建缓存。待可关闭缓存、控制过期与 TTL、隔离用途、保留命中来源、随最后调用方或换代停止再替换。 |
+| 重试与备用 | 原生 batchExchange 并发请求，ipExchange 命中 Policy 单独返回。即使懒备用也会在 NOERROR 空回答或 NXDOMAIN 时查询备用。当前按首条规则、用户并行选项和地址顺序执行，SERVFAIL、REFUSED 可切备用。单地址 5 秒，整次 12 秒，预算耗尽无新增备用包。待可保留正常否定回答、逐条备用、总预算及取消后的发包边界再替换。 |
+| 用途与切换 | [私有通道](../../WaylineCore/dns_link.go)或会话策略承接规则、节点、直连，独立监听处理系统请求。[版本](../../WaylineCore/dns_version.go)和 [DoH 池](../../WaylineCore/dns_upstream.go)绑定获准出口。[回环切换](../../WaylineCore/dns_switch_test.go)自动组内部变化仍可沿用已有连接，显式换代和实例替换拒绝旧拨号及旧缓存，重新安装后三个端点 POST 为 3/1/1，共拨号 3 次。[握手与重发](../../WaylineCore/dns_send_test.go)验证换代后截断 UDP 1、TCP 0。新建原生 Resolver 可分开两个缓存，不能撤销旧发包或代替 macOS 租约及恢复。 |
+| 来源 DNS | [编译器](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)按来源匹配入口，[subscriptionNodeDialer](../../WaylineCore/dns_link.go)已使用原生 ParseNameServer、NewResolver 和 WithResolver。指定前置拨号优先。[T19](../../WaylineCore/dns_test.go)同域名使用有效、空、有效的独立 TCP DNS，实际服务成功两次，用户节点 DNS 生效时覆盖来源暖缓存，撤销后恢复。静态、文件、HTTP 备用及更新均核对。Shadowsocks UDP 创建 PacketConn 时确认来源查询增加，不推断远端 UDP 转发。待上游能按来源在 TCP 和 UDP 入口分别注入并服从用户 DNS，再复验移除。 |
+
+### 验证命令和交接
+
+在仓库根目录可用以下命令复验常驻用例，临时驱动的额外场景、输入和观察口径见上文。此次配套版编译另传 `-overlay "$d/overlay.json"`，筛选并入 TestReference17 与 TestWayline17，64 个仓库顶层用例和两组临时对照均通过，未见竞态报告。
+
+```sh
+export GOWORK=off GOPROXY=off
+d=$(mktemp -d /private/tmp/wayline-dns.XXXXXXXX)
+(cd Tests/Runtime && python3 -B -c 'import run; print(run.SANDBOX)') > "$d/policy"
+(cd WaylineCore && python3 -IB source.py --vendor && go test -c -race -mod=vendor -o "$d/tests" .)
+sandbox-exec -f "$d/policy" "$d/tests" -test.v -test.skip '^TestDNSLoopbackLatency$' \
+  -test.run '^(TestDNS|TestInstalledDNS|TestDailyTUNDNS|TestTUNDNS|TestTUNPolicyRevokedDuringUpstream|TestServiceSelectionCancelRuleDNS)'
+```
+
+- `./Scripts/test.sh` 全量 13 套 764 项通过，含上述新用例、代理切换时的 DNS 租约条件和系统设置恢复测试。复用该次全量结果，未再单跑 Swift 筛选。未运行配置集成套件，未改配置编译和订阅导入。
+- `./Scripts/test-mihomo-baseline.sh --require HTTP T17 T18 T19 T20` 完整矩阵 20 项零已知差异，HTTP 通过。T17～T20 含健康隔离、同名成员、来源 DNS、握手、取消与短连接统计。
+- `./Scripts/build.sh` 本机 x86_64 Debug 和 `codesign --verify --deep --strict .build/Wayline.app` 通过。取 `core=.build/Wayline.app/Contents/Helpers/WaylineCore`，`sandbox-exec -f "$d/policy" python3 -I Tests/Process/dns.py "$core"` 验证签名兄弟进程。授权出口一次成功，拒绝、缺失与停止后均无额外查询。
+- `python3 -B Tests/Runtime/run.py "$core" --stress` 通过。真实回环代理、临时与主实例、独立 DNS 冷启动、并发重载、保护域、实际 A/B 出口、旧版本拒绝与恢复均通过。压力段 30 次启动、100 次重载、1000 次请求与快照，四次采样均为 22 FD、22 个 goroutine。覆盖本轮资源释放，不推断长期运行。
+- 额外用临时 Swift 驱动链接本次 WaylineStandalone，在隔离目录经 DNSFiles 保存再读回，DNSRequest 编码 start、update 两帧。均用 core 范围、custom、空 domestic、空 bootstrap、单个直连 TCP 上游、开启明文和缓存。首次用回环 IP，更新为域名加固定回环 IP。通过同一沙箱交给签名 Core 的 dns 子进程，沿用 Tests/Process/dns.py 的合成上游。每版查询两次 www.example.org，四次均返回 192.0.2.8，上游累计 1、2 包，关闭输入后正常退出。
+
+**风险与交接。** 旧配置沿用原字段与默认值。降回旧版前应补齐国内列表和全局引导 IP，旧校验不接受新允许的空值。7.2 沿用回环出口、代次撤销、私有通道断开、迟到应答及资源释放对照，保留独立保护和 macOS 恢复责任。7.3 复核 P4～P6 时同时对照指定拨号、用户 DNS 优先、同域名不同来源和 Shadowsocks UDP 的入口查询。本批未做补丁拆除或网络执行调整。未测真实系统接管、VPN、外网、提权、手工输入、arm64、发布构建及完整 Xcode Scheme（本机仅 Command Line Tools）。未启动性能基准，阶段 6 与最终集成版的性能验收留至阶段 8。
+
+### 首轮评审后修正 P2
+
+首轮独立评审发现地址判断与 Core 不一致，常规保存与回环对照经定向复查通过。Darwin 的 inet_pton 接受 IPv4 前导零和超长 IPv6 分组，URLComponents.host 会解码主机中的百分号转义。[Go 上游](../../WaylineCore/dns_upstream.go)按原字符串解析 URL，serverIPs 使用 netip.ParseAddr，拨号前使用 net.ParseIP。不能用解码后看似有效的地址判定无需引导。
+
+- **复现。** 在上一节的签名 Core 样例中，保持空国内列表和单个直连 TCP 上游，改用 `127.000.0.1:端口`、`%31%32%37.0.0.1:端口`、域名加 `127.000.0.1` 固定引导、域名加同一全局引导。绕过 Swift 直接提交合成帧，probe 分别得到 bootstrap、route、route、bootstrap。每次 update 后实际查询均为 SERVFAIL，四组未增加上游收包。改回域名加标准固定 IP 后恢复，冷暖查询共一包。
+- **修正。** 仅在上游主机和两类引导 IP 校验中核对 Go 可用的字面量写法，含混合 IPv6 中的点分十进制。主机要求原始编码与解码值一致，DoH 路径可保留转义。未改通用 DNSName.ip、Hosts、VPN、订阅解析或 Core。自定义和全部加密仍可留空国内列表。标准 IPv4、裸 IPv6、方括号 IPv6 加端口、合法 IPv4 映射地址、有效域名和正常引导均验证保存读回或通过校验。
+- **存量。** 旧版要求全局引导非空。[设置读取](../../Packages/WaylineKit/Sources/WaylinePersistence/DNSFiles.swift)和[备份解码](../../Packages/WaylineKit/Sources/WaylinePersistence/SettingsArchive.swift)对全局引导非空的存量数据沿用旧地址判断，保留原值供修正。没有写回、替换目标或弥补旧地址的解析失败。应用新策略或校验探测配置时必须修正不兼容项。本机分步修正和导入边界见下节。全局引导为空的文件不在旧版兼容范围，读取也采用新判断。
+- **本轮实测。** 修改前 `./Scripts/test.sh --filter 'dnsUpstreamLiteralsMatchCoreAddressSyntax|legacyDNSAddressesStayEditable'` 两项均失败，错误输入覆盖上次保存值。修正后 `./Scripts/test.sh --filter 'DNSTests|migrateCompleteDataBackup'` 17 项及 `./Scripts/test.sh` 全量 13 套 766 项通过。验证无效更新不写盘、旧文件与备份原值读回、修正后可重新保存。`./Scripts/build.sh` 与严格签名校验通过。用修正后的 Swift 模块重建临时驱动，四种无效保存均被拒绝，读回仍是原策略。用上述同一签名 Core 和回环沙箱分别以 `127.0.0.1:端口`、`[::1]:端口` 启动，更新为域名加各自的固定 IP。每版连续查询两次，每个地址族的上游累计收包均为 1、2。另复验直接提交四种错误帧和修正后的恢复。裸 IPv6 只测保存读回，未占用标准 53 端口。
+- **复用。** 修正前后应用内 WaylineCore 的 SHA-256 一致，复用首轮原生对照、Go 竞态、T01～T20 与 HTTP、实际出口、压力和释放结果。未改桥接协议和配置编译器，未重跑配置集成。未覆盖及延后项同上。
+
+### 定向复查后修正分步编辑与恢复写入
+
+复查发现，服务器和全局引导同时有旧值时，两个编辑器分别保存都会被另一处阻塞。备份解码容许旧值，恢复时却未再校验。修正前 `./Scripts/test.sh --filter 'legacyDNSAddressesStayEditable|dnsRestoreValidatesBeforeReplacingSettings'` 命中两种编辑顺序失败，合并与覆盖都改变了目标文件。
+
+- [编辑器](../../Wayline/Features/DNS/DNSEditor.swift)只组装草稿，保存和探测在各自入口校验。[DNSFiles](../../Packages/WaylineKit/Sources/WaylinePersistence/DNSFiles.swift)允许分步保存的依据是当前磁盘文件。若仍有不兼容地址，按服务器 ID、协议和地址原值、各服务器的固定引导原值、全局引导原值核对。每次必须减少至少一项，不能新加或替换成其他不兼容值。未修完不能清空全局引导。其他设置校验不变。
+- [DNSModel](../../Wayline/Features/DNS/DNSModel.swift)只允许停用期间分步保存。手动或自动启动独立保护、运行中更新、TUN 快照及热更新、测速和诊断均使用完整校验。未引入临时解析出口，也不把未修正的地址重新解释为其他 IP。
+- 读取兼容只用于保留地址供检查或修正。全局引导非空无法证明来源。[恢复入口](../../Packages/WaylineKit/Sources/WaylinePersistence/MaintenanceFiles.swift)对包内 DNS 先严格校验，不适用分步保存规则。校验失败在任何资源移动、设置或状态写入前退出。
+- `./Scripts/test.sh --filter 'DNSTests|migrateCompleteDataBackup'` 18 项通过，`./Scripts/test.sh` 全量 13 套 767 项通过。[回归](../../Packages/WaylineKit/Tests/WaylineKitTests/DNSTests.swift)实测先改全局或先改服务器、两台服务器和同一服务器分次改地址与固定引导、非法替换和清空均不覆盖、修正后可清空。经 dataBackup → backup → readBackup → restore → DNSFiles.read，智能分流旧值及自定义空国内列表加非空引导的错误备份，在 merge、replace 下都保留目标原始字节与设置。合法旧格式字段组合在两种模式下均恢复成功。
+- 本次修正后 `GOWORK=off GOPROXY=off ./Scripts/build.sh` 本机 x86_64 构建、`codesign --verify --deep --strict .build/Wayline.app` 通过，内嵌 WaylineCore 的 SHA-256 与修正前一致。复用前述签名 Core 回环、原生对照、竞态和压力结果，未重跑整套矩阵及性能基准。
+- 界面回归入口为 [`./Scripts/test-menu-session.sh --dns-handoff`](../../Scripts/test-menu-session.sh)。本轮用脚本临时副本，固定工程路径、保留测试产物，在 swiftc 加 `-whole-module-optimization -Onone`。用同一产物再次执行 `sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/UpdateTest.app/Contents/MacOS/Wayline" --dns-handoff -AppleLanguages "($language)"`，en 和 zh-Hans 均通过。[窗口验收](../../Tests/DNSHandoffTests.swift)使用隔离文件和模拟服务，预填服务器、策略草稿，依次在 NSHostingView 触发 ⌘S 并读回。首次保存后尝试启动没有服务事件，全部修正后仅一次启动和停止。还通过冷启动、断网恢复、冲突、取消、TUN 优先、交接、释放失败、回滚、重试和退出。未测手工逐字输入或真实系统接管。
+- **独立复查。** 过期草稿重新引入已修正字段、更换服务器身份或改成另一错误地址均被拒绝，原文件字节不变。即使备份只含目标文件中部分未修正的地址，合并与覆盖也均在写入前拒绝。复查核实了模拟窗口的编译和保存路径，复用中英文窗口实测结果。地址校验、分步编辑与备份恢复三项均已关闭。

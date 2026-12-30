@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import WaylineBridgeMihomo
 import WaylineDomain
+import WaylineApplication
 import WaylinePersistence
 @testable import WaylineProxyService
 @testable import WaylineSystemProxy
@@ -73,6 +74,159 @@ struct DNSTests {
         #expect(archive.state?.dnsProtectionScope == nil)
         let old = try JSONEncoder().encode(SessionState())
         #expect(try JSONDecoder().decode(SessionState.self, from: old).dnsProtectionScope == nil)
+    }
+
+    @Test(arguments: ["custom", "secure"])
+    func domesticServersAreRequiredOnlyForSmartDNS(strategy: String) throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DNSFiles(root: dir)
+        var settings = DNSSettings()
+        settings.domestic = []
+        settings.strategy = strategy
+        try store.save(settings)
+        #expect(try store.read() == settings)
+        var invalid = settings
+        invalid.primary = []
+        #expect(throws: DNSIssue.self) { try invalid.validate() }
+        invalid = settings
+        invalid.node = ""
+        #expect(throws: DNSIssue.self) { try invalid.validate() }
+
+        settings.strategy = "smart"
+        #expect(throws: DNSIssue.self) { try store.save(settings) }
+        settings.domestic = settings.primary
+        try store.save(settings)
+        #expect(try store.read() == settings)
+    }
+
+    @Test func dnsBootstrapIsOptionalForFixedUpstreamAddresses() throws {
+        var settings = DNSSettings()
+        settings.bootstrap = ""
+        settings.servers[0].address = "https://127.0.0.1/dns-query"
+        settings.servers[0].bootstrap = ""
+        try settings.validate()
+        settings.servers[0].address = "https://dns.example.org/dns-query"
+        #expect(throws: DNSIssue.self) { try settings.validate() }
+        settings.servers[0].enabled = false
+        try settings.validate()
+        settings.bootstrap = "invalid"
+        #expect(throws: DNSIssue.self) { try settings.validate() }
+        settings.servers[0].enabled = true
+        settings.bootstrap = "127.0.0.1"
+        try settings.validate()
+    }
+
+    @Test func dnsUpstreamLiteralsMatchCoreAddressSyntax() throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DNSFiles(root: dir)
+        var s = DNSSettings()
+        s.strategy = "custom"
+        s.domestic = []
+        s.bootstrap = ""
+        s.servers[0].transport = "TCP"
+        s.servers[0].bootstrap = ""
+        for address in ["127.0.0.1:5353", "::1", "[2001:0db8::A]:5353", "::ffff:127.0.0.1"] {
+            s.servers[0].address = address
+            try store.save(s)
+            #expect(try store.read() == s)
+        }
+        let previous = s
+        for address in ["127.000.0.1:5353", "%31%32%37.0.0.1:5353", "[::ffff:127.000.0.1]:5353", "::00001"] {
+            s.servers[0].address = address
+            #expect(throws: DNSIssue.self) { try store.save(s) }
+        }
+        s.servers[0].transport = "DoH"
+        s.servers[0].address = "https://%31%32%37.0.0.1/dns-query"
+        s.servers[0].bootstrap = "127.0.0.1"
+        #expect(throws: DNSIssue.self) { try store.save(s) }
+        s.servers[0].address = "https://dns.example.org/dns%2Dquery"
+        s.servers[0].bootstrap = "127.000.0.1"
+        #expect(throws: DNSIssue.self) { try store.save(s) }
+        s.servers[0].bootstrap = ""
+        s.bootstrap = "127.000.0.1"
+        #expect(throws: DNSIssue.self) { try store.save(s) }
+        #expect(try store.read() == previous)
+        s.bootstrap = "127.0.0.1 2001:db8::1"
+        try store.save(s)
+        #expect(try store.read() == s)
+    }
+
+    private func legacyDNS(in dir: URL) throws -> DNSSettings {
+        var s = DNSSettings()
+        s.bootstrap = "127.000.0.1"
+        s.servers[0].address = "https://%31%32%37.0.0.1/dns-query"
+        s.servers[0].bootstrap = "127.000.0.1"
+        s.servers[1].bootstrap = "127.000.0.2"
+        try FileManager.default.createDirectory(at: dir.appending(path: "DNS"), withIntermediateDirectories: true)
+        try JSONEncoder().encode(s).write(to: dir.appending(path: "DNS/settings.json"))
+        return s
+    }
+
+    @Test(arguments: [true, false])
+    func legacyDNSAddressesStayEditable(globalFirst: Bool) throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DNSFiles(root: dir)
+        var s = try legacyDNS(in: dir)
+        #expect(try store.read() == s)
+        #expect(throws: DNSIssue.self) { try store.save(s) }
+        func edit(_ change: (inout DNSSettings) -> Void) throws {
+            change(&s)
+            try store.save(s)
+            #expect(try store.read() == s)
+        }
+        if globalFirst { try edit { $0.bootstrap = "127.0.0.1" } }
+        var bad = s
+        bad.servers[0].address = "https://dns.example.org/dns-query"
+        bad.servers[1].bootstrap = "127.000.0.3"
+        #expect(throws: DNSIssue.self) { try store.save(bad) }
+        bad = s
+        bad.bootstrap = ""
+        #expect(throws: DNSIssue.self) { try store.save(bad) }
+        #expect(try store.read() == s)
+        try edit { $0.servers[0].address = "https://dns.example.org/dns-query" }
+        try edit { $0.servers[0].bootstrap = "127.0.0.1" }
+        #expect(throws: DNSIssue.self) { try s.validate() }
+        try edit { $0.servers[1].bootstrap = "127.0.0.2" }
+        if !globalFirst { try edit { $0.bootstrap = "127.0.0.1" } }
+        try s.validate()
+        try edit { $0.bootstrap = "" }
+    }
+
+    @MainActor @Test(arguments: [MaintenanceFiles.RestoreMode.merge, .replace])
+    func dnsRestoreValidatesBeforeReplacingSettings(mode: MaintenanceFiles.RestoreMode) throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appending(path: "source")
+        let target = dir.appending(path: "target")
+        let files = DNSFiles(root: target)
+        let store = SettingsStore(repository: SettingsFiles(directory: target))
+        let destination = MaintenanceFiles(root: target)
+        try files.save(DNSSettings())
+        let file = target.appending(path: "DNS/settings.json")
+        let original = try Data(contentsOf: file)
+        func backup() throws -> SettingsArchive {
+            let archive = try MaintenanceFiles(root: source).dataBackup(settings: AppSettings(), state: nil, login: nil, includeSources: false)
+            return try SettingsArchive.readBackup(archive.backup(password: nil))
+        }
+        var s = try legacyDNS(in: source)
+        for strategy in ["smart", "custom"] {
+            s.strategy = strategy
+            if strategy == "custom" { s.domestic = [] }
+            try JSONEncoder().encode(s).write(to: source.appending(path: "DNS/settings.json"))
+            let archive = try backup()
+            #expect(archive.dns == s)
+            #expect(throws: DNSIssue.self) { try destination.restore(archive, store: store, mode: mode) }
+            #expect(try Data(contentsOf: file) == original)
+            #expect(try files.read() == DNSSettings())
+        }
+        var valid = DNSSettings()
+        valid.bootstrap = "127.0.0.1"
+        try DNSFiles(root: source).save(valid)
+        _ = try destination.restore(backup(), store: store, mode: mode)
+        #expect(try files.read() == valid)
     }
 
     @Test func presetRoutesRespectSavedChoices() throws {

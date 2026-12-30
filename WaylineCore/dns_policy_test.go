@@ -117,6 +117,31 @@ func TestDNSParallelTraceAndDeadline(t *testing.T) {
 	}
 }
 
+func TestDNSWithoutGlobalBootstrap(t *testing.T) {
+	var calls atomic.Int32
+	s := dnsPolicyServer(t, "primary", func(q *dns.Msg) *dns.Msg {
+		calls.Add(1)
+		return fixedDNS(q, []string{"192.0.2.12"}, 60)
+	})
+	_, port, err := net.SplitHostPort(s.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := new(dns.Msg).SetQuestion("probe.example.org.", dns.TypeA)
+	c := dnsConfig{}
+	for i := range 2 {
+		r, err := c.exchange(t.Context(), q, s, nil)
+		if err != nil || len(answerIPs(r)) != 1 || calls.Load() != int32(i+1) {
+			t.Fatal("fixed address did not reach upstream", err)
+		}
+		s.Address, s.Bootstrap = net.JoinHostPort("dns.example.org", port), loopback
+	}
+	s.Bootstrap = ""
+	if r, err := c.exchange(t.Context(), q, s, nil); r != nil || classifyDNSFailure(err).kind != "bootstrap" || calls.Load() != 2 {
+		t.Fatal("missing bootstrap did not fail at address resolution", err)
+	}
+}
+
 func TestDNSProtectionPreflightAndBootstrap(t *testing.T) {
 	// Even if protection fails, bootstrap answers must point only to our
 	// own listener, never an unowned port or a documentation address.

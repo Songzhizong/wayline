@@ -184,7 +184,7 @@ public struct SettingsArchive: Codable, Sendable {
                   value.hasSettings || value.hasResources || value.state != nil,
                   value.sources.isEmpty || value.containsPersonal,
                   (value.state != nil) == value.containsFavorites else { throw CocoaError(.fileReadCorruptFile) }
-            try value.dns?.validate()
+            try value.dns?.validate(stored: true)
         } else if value.format != nil || value.dns != nil || value.includesSettings != nil {
             throw CocoaError(.fileReadCorruptFile)
         }

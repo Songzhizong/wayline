@@ -243,7 +243,63 @@ private extension MenuSessionTests {
         guard access.target == nil else { throw Failure("关闭 DNS 时触发了授权") }
     }
 
+    static func dnsAddressRepair() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = DNSFiles(root: root)
+        var env = AppEnvironment.preview
+        env.dnsFiles = files
+        env.dnsHelper = HelperClient { _ in preconditionFailure() }
+        DNSModel.fixtureNetwork = DNSNetwork()
+        DNSModel.fixtureNetwork?.service = "en0"
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 750, height: 680),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "DNS · 模拟模式未接管网络"
+        defer {
+            window.orderOut(nil)
+            DNSModel.fixtureNetwork = nil
+            DNSFixture.events = []
+            try? FileManager.default.removeItem(at: root)
+        }
+        var old = DNSSettings()
+        old.scope = "core"
+        old.bootstrap = "127.000.0.1"
+        old.servers[0].bootstrap = "127.000.0.2"
+        try FileManager.default.createDirectory(at: root.appending(path: "DNS"), withIntermediateDirectories: true)
+        try JSONEncoder().encode(old).write(to: root.appending(path: "DNS/settings.json"))
+        let session = AppSession(environment: env)
+        let dns = session.dns
+        func save(_ editor: DNSEditor) async throws {
+            let host = NSHostingView(rootView: editor.waylineTheme(.standard))
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            window.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(200))
+            let before = dns.settings
+            guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1),
+                host.performKeyEquivalent(with: key) else { throw Failure("无法保存 DNS 编辑") }
+            try await waitFor("分步修正 DNS 未生效") { dns.settings != before }
+            guard try files.read() == dns.settings else { throw Failure("DNS 修正未写入磁盘") }
+        }
+        var server = dns.settings.servers[0]
+        server.bootstrap = "127.0.0.2"
+        try await save(DNSEditor(model: dns, panel: .server(server)))
+        dns.enable()
+        guard dns.settings.servers[0].bootstrap == "127.0.0.2", !dns.busy, !dns.switchedOn,
+              case .settings = dns.notice, DNSFixture.events.isEmpty else { throw Failure("未修完的 DNS 已启动") }
+        try await save(DNSEditor(model: dns, testBootstrap: "127.0.0.1"))
+        dns.enable()
+        try await waitFor("修正后无法恢复 DNS") { dns.running }
+        await dns.stop()
+        guard dns.settings.bootstrap == "127.0.0.1", DNSFixture.events == ["start-core", "stop"] else {
+            throw Failure("DNS 恢复次数不符")
+        }
+        print("PASS DNS editor incremental repair, withheld activation and recovery")
+    }
+
     static func dnsHandoff() async throws {
+        try await dnsAddressRepair()
         try await dnsServiceRequest()
         try await dnsAutoRecovery()
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)

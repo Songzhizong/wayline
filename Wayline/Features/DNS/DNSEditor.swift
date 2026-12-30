@@ -149,7 +149,6 @@ struct DNSEditor: View {
             upsert(item,into: &next.hosts)
         default: break
         }
-        try next.validate()
         return next
     }
 

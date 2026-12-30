@@ -103,6 +103,7 @@ public struct MaintenanceFiles: Sendable {
 
     public enum RestoreMode: Sendable { case merge, replace }
     @MainActor public func restore(_ archive: SettingsArchive, store: SettingsStore, mode: RestoreMode = .merge) throws -> Int {
+        try archive.dns?.validate()
         if archive.containsPersonal {
             return try sources.withWriter { try personal.withWriter { try restoreLocked(archive, store: store, mode: mode) } }
         }
