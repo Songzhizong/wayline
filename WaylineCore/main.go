@@ -12,6 +12,7 @@ import (
 
 	"github.com/metacubex/mihomo/common/queue"
 	"github.com/metacubex/mihomo/component/mmdb"
+	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 )
@@ -172,6 +173,11 @@ func run(response *result) *diagnostic {
 			return failure
 		}
 		defer closeProviders(plan)
+		// Preview skips ApplyConfig. Match its address family and hosts settings
+		// before the first native provider dial in this one-shot process.
+		resolver.DisableIPv6 = !plan.General.IPv6
+		resolver.DefaultHosts = resolver.NewHosts(plan.Hosts)
+		resolver.UseSystemHosts = plan.DNS.UseSystemHosts
 		plan.startProviders()
 		response.Groups = plan.groupStates("")
 		return nil

@@ -23,6 +23,15 @@ actor RuntimeProviders {
         if let pools = selected[.proxyProviders], pools.contains(where: { $0.type != "inline" }) {
             let base = root.appending(path: doc.id.uuidString)
             if pools.contains(where: { $0.type == "http" }) {
+                // Only the saved subscription address can grant its original rows
+                // local access. Never forward a private path or query.
+                if !doc.local, let address = try? origin() {
+                    var authority = URLComponents()
+                    authority.scheme = address.scheme
+                    authority.host = address.host
+                    authority.port = address.port
+                    result.providerOrigin = authority.string
+                }
                 try FileManager.default.createDirectory(at: base.appending(path: "ProviderCache"),
                     withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             }

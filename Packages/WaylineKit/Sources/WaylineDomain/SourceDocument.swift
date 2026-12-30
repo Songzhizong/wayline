@@ -120,6 +120,7 @@ public struct SourceDocument: Sendable {
     }
     // Only the repository may grant access. Never populated by subscription YAML.
     package var providerDirectory: String?
+    package var providerOrigin: String?
     package var providerRefresh: Date?
     public var local = false
     public var links = ConfigurationLinks()

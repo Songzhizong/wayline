@@ -8,11 +8,6 @@ import (
 	"strings"
 )
 
-func providerAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-}
-
 func groupURLAllowed(_ string, address string, _ string) bool {
 	if address == "" {
 		return true

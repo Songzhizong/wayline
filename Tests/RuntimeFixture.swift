@@ -70,9 +70,14 @@ import WaylineDomain
         if let root = ProcessInfo.processInfo.environment["WAYLINE_POOL_ROOT"],
            let port = Int(ProcessInfo.processInfo.environment["WAYLINE_POOL_PORT"] ?? "") {
             staged = try await RuntimeProviders().stage(doc, plan: plan, root: URL(fileURLWithPath: root)) {
-                throw Subscription.Failure.credentials
+                guard let value = ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"],
+                      let address = subscriptionURL(value) else { throw Subscription.Failure.credentials }
+                return address
             }
             settings.proxy.mixedPort.port = port
+            if ProcessInfo.processInfo.environment["WAYLINE_POOL_IPV6"] == "0" {
+                settings.kernel.ipv6 = false
+            }
         }
         let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: staged],
             library: library, settings: settings, target: .localOnly, dnsPrimary: plan.fallback)

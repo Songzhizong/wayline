@@ -101,12 +101,14 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 ### 外部资源边界
 
-[RuntimeProviders](../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 只为代理集合提供所属来源的目录。规则集继续使用同源下载、禁止重定向、容量限制、备用内容和内联快照，到期后下次应用时再刷新。
+[RuntimeProviders](../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 为代理集合提供所属来源的目录。对于远程订阅，从仓库存储的订阅地址提取协议、主机和端口。编译器写入来源信息，不接受订阅 YAML 自行声明授权，不传递订阅路径或查询参数。规则集继续使用同源下载、禁止重定向、容量限制、备用内容和内联快照，到期后下次应用时再刷新。
 
 - [集合接入](../WaylineCore/provider_groups.go)复用 Mihomo 的解析、改名、分段筛选、去重、排序和选组。混合组保留排除前的显式候选，静态与内联适配器按原名参与组筛选，底层连接和引用仍使用原 ID。
 - 原生 Selector 按名称选首项，找不到时回退列表首项。订阅默认选择沿用该行为。显式手选通过 [Selector 补丁](../WaylineCore/mihomo-selector.patch)在每次选择时核对当次成员身份。组筛选可能合并同名项，因此先在所属集合的覆写结果中核对名称唯一，再确认同一适配器仍在原生组内。缺失或歧义返回 REJECT，不能静默换到同名节点。要求代理的全局和个人规则出口在启动和手选切换前共用出口检查，沿嵌套手选路径检查实际适配器。普通订阅组保留原有直连语义。原生支持稳定选择身份后，用跨集合重名、集合内改名碰撞叠加筛选、热更新、嵌套组和重启恢复用例核对，再删除对应入口。
 - [健康检查补丁](../WaylineCore/mihomo-health-snapshot.patch)在原有锁内读写成员切片，每轮检查使用同一份快照，网络请求期间不持锁。上游同步成员读写后，用文件原子替换与回环健康检查的竞态测试验证，移除此补丁。
-- [受限读写](../WaylineCore/provider.go)使用 Go HTTP 客户端核验实际拨号地址、重定向和响应容量，文件通过不跟随链接的描述符读取。单个响应最多 10 MiB，较小的 HTTP `size-limit` 优先。v1.19.36 的原生 Vehicle 缺少逐跳授权，Fetcher 还会直接按路径读本地文件。Wayline 在原生 Fetcher 上安装受限 Vehicle，调用未启动定时器的原始 Fetcher 的 `SideUpdate` 复用解析器和更新通知。仅外层实例负责定时刷新、退避或文件监听。
+- [代理集合下载](../WaylineCore/provider.go)使用 Mihomo 的 `HttpRequest`、原生拨号器和 Fetcher。HTTP 重定向、请求头转发、Referer 和跳转次数均采用内核默认行为。v1.19.36 的 HTTPVehicle 按 URL 共享元数据，读取达到容量上限时会截断。因此 Wayline 直接调用下层 HTTP 接口，与文件集合共用限长读取。
+- 本地文件和手动添加的集合按声明的主机与端口访问。手动添加只影响这一行，不能为同一订阅的原始集合授权。本机回环订阅可引用不同端口的回环集合，支持 `localhost`、IPv4 和 IPv6 回环地址。用户选择的私有 IP 和 `.local` 订阅可继续访问同源集合。其余远程集合只在读取配置时校验初始 URL 的主机名或 IP。此校验不限制 DNS 解析结果或重定向目标。
+- HTTP 响应只接受 200。集合单次最多 10 MiB，较小的 HTTP `size-limit` 优先，多读一个字节判定超限并整体拒绝，避免使用截断的 YAML 前缀。原生 Fetcher 启动时直接按路径读取缓存，Wayline 使用不跟随链接的文件描述符读取外部文件。外层 Fetcher 负责定时刷新、退避或文件监听，原始 Fetcher 的 `SideUpdate` 复用解析和更新通知。
 - [HTTP 缓存](../WaylineCore/provider_cache.go)按用户身份核对目录和文件，将内容及修改时间复制到内核私有工作目录供原生 Fetcher 采用。新响应通过解析后原子替换，托管内核按会话用户设置归属。一次性预览不启动监听器、周期更新和健康检查，过期时尝试一次刷新。未设置间隔或设为零时，下次加载若缓存早于最近一次成功手动更新订阅的时间，调用原生 Update。失败继续使用有效缓存。内核提供安全打开、原子写入和 HTTP 授权接口后，核对跨进程复用、权限、断网和损坏更新即可删除对应适配。
 
 - [离线校验缓存](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)只证明配置声明和国家数据库通过校验。每次读取新集合内容时，先检查文件型凭据和覆写后生效的拨号依赖，再补入原订阅节点的 DNS 策略与用户默认客户端指纹。已有指纹优先，指定拨号代理的节点不注入 DNS。缓存保存原始响应。

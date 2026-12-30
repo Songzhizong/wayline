@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -131,9 +130,6 @@ func TestProviderPayloadBoundary(t *testing.T) {
 }
 
 func TestProviderHTTPAccess(t *testing.T) {
-	if providerAddress(netip.MustParseAddr("127.0.0.1")) {
-		t.Skip("production boundary only")
-	}
 	for address, allowed := range map[string]bool{
 		"https://cdn.example.org:8443/feed": true,
 		"http://example.org/list":           true,
@@ -150,29 +146,19 @@ func TestProviderHTTPAccess(t *testing.T) {
 }
 
 func TestProviderHTTPRefresh(t *testing.T) {
-	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
-		t.Skip("requires wayline_loopback")
-	}
 	var requests atomic.Int32
 	var content atomic.Value
 	content.Store(poolContent("First"))
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Secret") != "" || r.Header.Get("Authorization") != "" || r.Referer() != "" {
-			t.Error("cross-origin header")
+		if r.Header.Get("X-Secret") != "sample" {
+			t.Error("missing authorization")
 		}
 		requests.Add(1)
 		fmt.Fprint(w, content.Load())
 	}))
 	defer endpoint.Close()
-	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Secret") == "" {
-			t.Error("missing authorization")
-		}
-		http.Redirect(w, r, endpoint.URL, http.StatusFound)
-	}))
-	defer start.Close()
 	dir := poolDirectory(t, "ProviderCache")
-	fields := fmt.Sprintf("type: http, interval: 3600, url: %q, header: {X-Secret: [sample]}, wayline-directory: %q", start.URL, dir)
+	fields := fmt.Sprintf("type: http, interval: 3600, url: %q, header: {X-Secret: [sample]}, wayline-user-provider: true, wayline-directory: %q", endpoint.URL, dir)
 	for _, preview := range []bool{true, false, false} {
 		cfg, ok := loadPool(t, fields, preview)
 		if !ok {
@@ -283,7 +269,7 @@ func TestProviderMixedAndPartialFailure(t *testing.T) {
 }
 
 func TestProviderHealthDuringRefresh(t *testing.T) {
-	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
+	if !groupURLAllowed("provider", "http://127.0.0.1:8080/204", "1") {
 		t.Skip("requires wayline_loopback")
 	}
 	var requests atomic.Int32
@@ -321,16 +307,13 @@ func TestProviderHealthDuringRefresh(t *testing.T) {
 }
 
 func TestProviderZeroIntervalRefresh(t *testing.T) {
-	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
-		t.Skip("requires wayline_loopback")
-	}
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, poolContent(fmt.Sprint(calls.Add(1))))
 	}))
 	defer server.Close()
 	dir := poolDirectory(t, "ProviderCache")
-	fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q", server.URL, dir)
+	fields := fmt.Sprintf("type: http, url: %q, wayline-user-provider: true, wayline-directory: %q", server.URL, dir)
 	check := func(fields string, preview bool, want string) {
 		cfg, ok := loadPool(t, fields, preview)
 		defer closeProviders(cfg)
@@ -393,5 +376,76 @@ func TestProviderAmbiguousChoice(t *testing.T) {
 	group := expectMembers(t, cfg, "Same", "Same")
 	if cfg.selection(cfg.Proxies["Main"].Adapter().(*outboundgroup.Selector), group.Members[0].ID) != nil {
 		t.Fatal("accepted ambiguous member")
+	}
+}
+
+func TestProviderOriginHTTP(t *testing.T) {
+	payload := poolContent("A")
+	var otherHits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		otherHits.Add(1)
+		if r.Header.Get("X-Test") != "sample" || r.Referer() == "" {
+			t.Error("native redirect headers lost")
+		}
+		fmt.Fprint(w, payload)
+	}))
+	defer other.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test") != "sample" || !slices.Equal(r.Header.Values("User-Agent"), []string{"custom"}) {
+			t.Error("same-origin header lost")
+		}
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, "/feed", http.StatusFound)
+		case "/cross":
+			http.Redirect(w, r, other.URL, http.StatusFound)
+		case "/large":
+			fmt.Fprint(w, payload+" ")
+		case "/partial":
+			w.WriteHeader(http.StatusPartialContent)
+			fmt.Fprint(w, payload)
+		default:
+			fmt.Fprint(w, payload)
+		}
+	}))
+	defer server.Close()
+	for _, path := range []string{"/redirect", "/cross", "/large", "/partial"} {
+		dir := poolDirectory(t, "ProviderCache")
+		fields := fmt.Sprintf("type: http, url: %q, wayline-origin: %q, wayline-directory: %q, size-limit: %d, header: {X-Test: [sample], user-agent: [custom]}", server.URL+path, other.URL, dir, len(payload))
+		cfg, ok := loadPool(t, fields, true)
+		if ok != (path == "/redirect" || path == "/cross") {
+			t.Fatalf("%s: loaded=%v", path, ok)
+		}
+		if ok {
+			expectMembers(t, cfg, "N-A")
+		}
+	}
+	if otherHits.Load() == 0 {
+		t.Fatal("missing cross-port redirect")
+	}
+}
+
+func TestProviderLocalGrant(t *testing.T) {
+	for _, tc := range []struct {
+		origin, provider string
+		allow            bool
+	}{
+		{"http://localhost", "http://LOCALHOST:80/feed", true},
+		{"http://localhost", "http://localhost:8080/feed", true},
+		{"https://localhost", "http://localhost/feed", true},
+		{"http://127.0.0.1", "http://[::1]/feed", true},
+		{"http://[::1]", "http://[::1]/feed", true},
+		{"http://example.org", "http://127.0.0.1/feed", false},
+		{"http://127.0.0.1:8080", "http://localhost:9090/feed", true},
+		{"http://localhost", "http://example.local/feed", false},
+		{"http://example.local", "http://example.local:9090/feed", false},
+		{"http://example.local", "http://example.local/feed", true},
+		{"https://example.org", "https://example.org/feed", false},
+		{"", "http://127.0.0.1/feed", false},
+	} {
+		u, err := url.Parse(tc.provider)
+		if err != nil || localProviderOrigin(u, tc.origin) != tc.allow {
+			t.Errorf("unexpected grant for %s", tc.provider)
+		}
 	}
 }

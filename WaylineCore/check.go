@@ -548,7 +548,7 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 			provider := n.Content[i]
 			payload := field(provider, "payload")
 			if key == "proxy-providers" && nativePool.MatchString(n.Content[i-1].Value) {
-				if !keys(provider, "type url path wayline-directory wayline-refresh wayline-node-policy wayline-fingerprint header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
+				if !keys(provider, "type url path wayline-directory wayline-user-provider wayline-origin wayline-refresh wayline-node-policy wayline-fingerprint header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
 					!safeHealth(field(provider, "health-check")) || (payload.Kind != 0 && !safeProxies(payload)) {
 					return false
 				}

@@ -201,15 +201,42 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
         let plan = try combine(source)
         let staged = try await RuntimeProviders().stage(source, plan: plan, root: root) {
             if local { throw Subscription.Failure.credentials }
-            return URL(string: "http://example.org/source")!
+            return URL(string: "http://127.0.0.1:8181/source?test=private")!
         }
         let output = try poolOutput(staged)
         let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
         #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
+        #expect(output["proxy-providers"]?[ref]?["wayline-origin"]?.string == (local ? nil : "http://127.0.0.1:8181"))
+        #expect((output["proxy-providers"]?[ref]?["wayline-user-provider"]?.string == "true") == local)
         #expect(output["proxy-providers"]?[ref]?["interval"]?.int == 3600)
         #expect(output["proxy-groups"]?[0]?["filter"]?.string == "^N-")
         #expect(try combine(source, mode: .direct).pools.isEmpty)
         #expect(source.text == staged.text)
+    }
+}
+
+@Test func providerLocalPermissionBelongsToAddedRowOnly() async throws {
+    let raw = try SourceYAML.document("""
+    proxy-providers:
+      Original: {type: http, url: 'http://localhost:8181/first'}
+    proxy-groups: [{name: Main, type: select, include-all: true}]
+    rules: ['MATCH,Main']
+    """, id: UUID(), version: UUID())
+    var changes = SourceOverrides()
+    try changes.apply(.fragment(.proxyProviders, nil, "Added: {type: http, url: 'http://localhost:8181/second'}"), to: raw)
+    let doc = try changes.merge(raw)
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let staged = try await RuntimeProviders().stage(doc, plan: combine(doc), root: root) {
+        URL(string: "https://example.org/source")!
+    }
+    let output = try poolOutput(staged)
+    let pools = try #require(output["proxy-providers"]?.mapping)
+    #expect(pools.count == 2)
+    for (_, pool) in pools {
+        let added = pool["url"]?.string == "http://localhost:8181/second"
+        #expect((pool["wayline-user-provider"]?.string == "true") == added)
+        #expect(pool["wayline-origin"]?.string == (added ? nil : "https://example.org"))
     }
 }
 

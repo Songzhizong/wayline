@@ -824,20 +824,24 @@ base: &base {{type: http, interval: 3600}}
 proxy-providers:
   Pool:
     <<: *base
-    url: http://127.0.0.1:{server.server_port}/feed
+    url: http://localhost:{server.server_port}/feed
     override: {{additional-prefix: 'N-'}}
 proxy-groups:
   - {{name: Pick, type: select, include-all: true, filter: '^N-[AB]'}}
 rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']
 """
         owner = "00000000-0000-4000-8000-000000000001"
-        env = dict(os.environ, WAYLINE_POOL_ROOT=root, WAYLINE_POOL_PORT=str(mixed), WAYLINE_POOL_ID=owner)
+        env = dict(os.environ, WAYLINE_POOL_ROOT=root, WAYLINE_POOL_PORT=str(mixed), WAYLINE_POOL_ID=owner,
+                   WAYLINE_POOL_ORIGIN=f"http://127.0.0.1:{lab.target}/config")
         def compile_source(text, **options):
             return subprocess.check_output([fixture, "--provider"], input=text.encode(), env=dict(env, **options))
+        def preview_group(config):
+            preview = subprocess.check_output(["/usr/bin/sandbox-exec", "-p", SANDBOX, program, "preview"],
+                                              input=config, cwd=root, env=dict(HOME=root, TMPDIR=root))
+            return next(iter(json.loads(preview)["groups"].items()))
+
         cfg = compile_source(source)
-        preview = subprocess.check_output(["/usr/bin/sandbox-exec", "-p", SANDBOX, program, "preview"],
-                                          input=cfg, cwd=root, env=dict(HOME=root, TMPDIR=root))
-        group, state = next(iter(json.loads(preview)["groups"].items()))
+        group, state = preview_group(cfg)
         assert [m["Name"] for m in state["Members"]] == ["N-A", "N-B"]
         pick = state["Members"][1]["ID"]
         assert Feed.count == 1
@@ -856,6 +860,22 @@ rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']
         with core(cfg, program=program):
             probe("A", DOMAIN)
         assert Feed.count == 1
+
+        class IPv6Server(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+
+        with IPv6Server(("::1", 0), Feed) as server6:
+            Thread(target=server6.serve_forever, daemon=True).start()
+            try:
+                source6 = source.replace(f"localhost:{server.server_port}", f"[::1]:{server6.server_port}")
+                # Check disabled first so a cached response cannot mask a failed dial.
+                _, disabled = preview_group(compile_source(source6, WAYLINE_POOL_IPV6="0"))
+                assert disabled["Failed"] and not disabled["Members"] and Feed.count == 1
+                _, enabled = preview_group(compile_source(source6))
+                assert not enabled["Failed"] and Feed.count == 2
+                assert [m["Name"] for m in enabled["Members"]] == ["N-A", "N-B"]
+            finally:
+                server6.shutdown()
 
         # A namesake appears earlier, then the saved member vanishes.
         directory = Path(root) / owner / "Providers"
@@ -1136,10 +1156,10 @@ def main():
         concurrent_reload()
         if args.fixture:
             fixtures(args.fixture)
+            external_provider(binary, args.fixture)
         if args.groups:
             automatic(args.groups)
             if args.fixture:
-                external_provider(args.groups, args.fixture)
                 automatic_chains(args.groups, args.fixture)
         if args.stress:
             stress()

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -14,11 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/common/utils"
+	"github.com/metacubex/mihomo/component/dialer"
+	mihomoHttp "github.com/metacubex/mihomo/component/http"
 	"github.com/metacubex/mihomo/component/resource"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -31,8 +32,8 @@ var nativePool = regexp.MustCompile("^wl_pd_[a-f0-9]{32}$")
 
 const providerLimit = 10 << 20
 
-// The stock vehicles follow filesystem links, truncate oversized responses
-// and can't constrain redirects. Keep Fetcher's scheduling and parser.
+// Keep native HTTP reads and Fetcher scheduling. Scope file access, network
+// authorization and cache ownership to the subscription.
 type scopedVehicle struct {
 	P.Vehicle
 	events      *eventLog
@@ -48,6 +49,11 @@ type scopedVehicle struct {
 	dialer      *string
 }
 
+func providerAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}
+
 func providerURL(u *url.URL) bool {
 	if !validServiceURL(u) {
 		return false
@@ -57,6 +63,43 @@ func providerURL(u *url.URL) bool {
 		return providerAddress(ip)
 	}
 	return strings.Contains(h, ".") && !strings.HasSuffix(h, ".local") && !strings.HasSuffix(h, ".localhost")
+}
+
+func loopbackHost(host string) bool {
+	ip, _ := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || ip.Unmap().IsLoopback()
+}
+
+// A local subscription service may publish its feeds on other loopback
+// ports. It cannot grant access to other machines on the LAN.
+func localProviderOrigin(u *url.URL, origin string) bool {
+	if origin == "" {
+		return false
+	}
+	base, err := url.Parse(origin)
+	if err != nil || !validServiceURL(base) {
+		return false
+	}
+	if loopbackHost(base.Hostname()) && loopbackHost(u.Hostname()) {
+		return true
+	}
+	host := strings.ToLower(u.Hostname())
+	ip, _ := netip.ParseAddr(host)
+	return sameProviderOrigin(base, u) && (ip.Unmap().IsPrivate() || strings.HasSuffix(host, ".local"))
+}
+
+func providerPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+func sameProviderOrigin(a, b *url.URL) bool {
+	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && providerPort(a) == providerPort(b)
 }
 
 func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, error) {
@@ -75,7 +118,10 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 	case "http":
 		address := field(n, "url").Value
 		u, err := url.Parse(address)
-		if err != nil || !providerURL(u) || !validCacheDir(dir) {
+		if err != nil || !validServiceURL(u) || !validCacheDir(dir) {
+			return nil, errProvider
+		}
+		if field(n, "wayline-user-provider").Value != "true" && !providerURL(u) && !localProviderOrigin(u, field(n, "wayline-origin").Value) {
 			return nil, errProvider
 		}
 		v.cache = cacheFor(dir, address, options)
@@ -95,17 +141,25 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 				}
 			}
 		}
+		header := make(http.Header)
+		hasAgent := false
 		if h := field(n, "header"); h.Kind != 0 {
-			if h.Decode(&v.header) != nil {
+			if h.Decode(&header) != nil || header == nil {
 				return nil, errProvider
 			}
-			for k := range v.header {
+			for k := range header {
 				switch strings.ToLower(k) {
+				case "user-agent":
+					hasAgent = true
 				case "host", "connection", "content-length", "transfer-encoding", "proxy-authorization", "upgrade":
 					return nil, errProvider
 				}
 			}
 		}
+		if !hasAgent {
+			header.Set("User-Agent", "clash.meta/"+moduleVersion())
+		}
+		v.header = header
 	default:
 		return nil, errProvider
 	}
@@ -164,65 +218,30 @@ func (v *scopedVehicle) readFile() (io.ReadCloser, error) {
 	return os.NewFile(uintptr(fd), v.source), nil
 }
 
-// Control runs after resolution, for each actual connection, including redirects.
-var providerClient = &http.Client{
-	Transport: &http.Transport{DialContext: (&net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
-		addr, err := netip.ParseAddrPort(address)
-		if err != nil || !providerAddress(addr.Addr()) {
-			return errProvider
-		}
-		return nil
-	}}).DialContext},
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		prev := via[len(via)-1].URL
-		if len(via) >= 10 || !providerURL(req.URL) || prev.Scheme == "https" && req.URL.Scheme != "https" {
-			return errProvider
-		}
-		for _, previous := range via {
-			if req.URL.Scheme != previous.URL.Scheme || !strings.EqualFold(req.URL.Host, previous.URL.Host) {
-				req.Header = make(http.Header)
-				break
-			}
-		}
-		req.Header.Del("Referer")
-		return nil
-	},
+func (v *scopedVehicle) open(ctx context.Context) (io.ReadCloser, error) {
+	if v.source != "" {
+		return v.readFile()
+	}
+	resp, err := mihomoHttp.HttpRequest(ctx, v.Url(), http.MethodGet, v.header, nil, mihomoHttp.WithDialer(dialer.NewDialer()))
+	if err != nil {
+		return nil, errProvider
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, errProvider
+	}
+	return resp.Body, nil
 }
 
 func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, utils.HashType, error) {
-	var body io.ReadCloser
-	var err error
-	if v.source != "" {
-		body, err = v.readFile()
-		if err != nil {
-			return nil, old, err
-		}
-	} else {
-		ctx, cancel := context.WithTimeout(ctx, resource.DefaultHttpTimeout)
-		defer cancel()
-		req, e := http.NewRequestWithContext(ctx, http.MethodGet, v.Url(), nil)
-		if e != nil {
-			return nil, old, errProvider
-		}
-		for k, values := range v.header {
-			for _, value := range values {
-				req.Header.Add(k, value)
-			}
-		}
-		if req.Header.Get("User-Agent") == "" {
-			req.Header.Set("User-Agent", "clash.meta/"+moduleVersion())
-		}
-		res, e := providerClient.Do(req)
-		if e != nil {
-			return nil, old, errProvider
-		}
-		if res.StatusCode != http.StatusOK {
-			res.Body.Close()
-			return nil, old, errProvider
-		}
-		body = res.Body
+	ctx, cancel := context.WithTimeout(ctx, resource.DefaultHttpTimeout)
+	defer cancel()
+	body, err := v.open(ctx)
+	if err != nil {
+		return nil, old, errProvider
 	}
 	defer body.Close()
+	// Reject a truncated but otherwise valid YAML prefix for both sources.
 	buf, err := io.ReadAll(io.LimitReader(body, int64(v.limit)+1))
 	if err != nil || len(buf) == 0 || len(buf) > v.limit {
 		return nil, old, errProvider

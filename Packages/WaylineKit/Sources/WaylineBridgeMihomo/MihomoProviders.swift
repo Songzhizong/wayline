@@ -67,6 +67,12 @@ extension MihomoProxies {
             fields["wayline-directory"] = YAML.string(root + "/Providers")
         } else {
             fields["wayline-directory"] = YAML.string(root + "/ProviderCache")
+            // Trust the owning document and the individual override, never a YAML field.
+            if doc.local || row.origin == .added {
+                fields["wayline-user-provider"] = "true"
+            } else if let origin = doc.providerOrigin {
+                fields["wayline-origin"] = YAML.string(origin)
+            }
             if (source["interval"]?.int ?? 0) == 0, let refresh = doc.providerRefresh {
                 fields["wayline-refresh"] = YAML.string(String(Int64(refresh.timeIntervalSince1970 * 1000)))
             }
