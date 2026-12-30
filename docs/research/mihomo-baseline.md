@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -114,3 +114,33 @@ T09～T10 检查 Wayline 保存的选择。阶段 2 仍需核对 [MihomoBridge.s
 - `./Scripts/test-configuration.sh` 通过两组 Go 测试和完整 Swift 包测试，13 个套件共 754 项。
 - `./Scripts/test-runtime.sh` 通过，覆盖实际回环、进程和 Swift 会话。`./Scripts/test-runtime.sh --race` 通过，包含带回环标签的健康检查和集合测试。
 - `./Scripts/test-mihomo-baseline.sh --require T10 T17 T18 T19 T20` 通过，差异见上表。指定 `--require T01 T05 HTTP` 时按预期返回非零并列出这三项。
+
+## 阶段 1 复验与交接
+
+从干净的 `main` 提交 `d9babd9` 开始，与 `278c17c` 比较仅增加阶段 0 测试和文档。以下记录针对阶段 1 工作区，仍使用 Mihomo v1.19.36 和原有九份补丁。历史基线和旧断言表保留原结果。当前行为见[配置兼容性](../local-runtime.md#配置兼容性)和[节点参数与资源归属](../mihomo-native-integration.md#节点参数与资源归属)。
+
+| 用例 | 结果与证据 |
+| --- | --- |
+| T01、T02 | WireGuard 显式关闭远程解析、开启并指定协议 DNS 均通过原生与 Core 离线解析。无效密钥和当前构建禁用的 Tailscale 均由适配器拒绝，Core 返回 `invalid_proxy/proxies`。 |
+| T03 | HTTP 节点带 `routing-mark` 解析通过，文件集合中的 SOCKS5 成员带该字段时预览成功且实际走 A。内联集合另测 WireGuard 成员和 `override.routing-mark`。这不证明 macOS 会按标记路由。 |
+| T04 | 回环、私有 IPv4、单标签和 `.local` 组地址均通过。另测组继承集合地址、个人组选择跟随全局回环地址。编辑器仍测试拒绝 `file://`，手动测速保留独立的输入校验。 |
+| T05 | 关闭健康检查并保留 URL 的文件集合可预览且实际走 A。另用已开启检查、非惰性、1 秒间隔的文件集合预览，1.2 秒内回环请求数为零，运行后至少两次。 |
+| T17 | 独立手测历史和集合健康状态隔离通过。自动组与双跳链使用同一签名内核和回环 204 服务。 |
+
+普通构建和旧 `wayline_loopback` 标签构建对节点与组配置、T05 预览结果一致。标签已无专用业务实现，矩阵保留对照。`TestDNSColdHealth` 和 `TestProviderHealthDuringRefresh` 均进入普通配置测试的回环沙箱。手测路径旧反例 `direct.ca-file` 由适配器忽略，改用 SSH 文件私钥验证拒绝，保留私有路径成功及历史隔离检查。
+
+### 阶段 1 验证
+
+- `./Scripts/test-configuration.sh` 两组 Go 测试与 13 个套件共 754 项 Swift 测试通过。覆盖内联 TLS 配对、SSH 文件拒绝、适配器参数错误回溯到节点、个人组地址和独立测速。旧 HTTP 节点的 `ca` 属于忽略字段，改用缺少主机公钥的 SSH 私钥节点验证独立测速跳过失败目标。
+- `./Scripts/test-runtime.sh` 通过，覆盖集合健康任务对照、回环自动组、代理链、进程与 Swift 会话。竞态检测覆盖脚本内的集合对照、矩阵保留用例和下述专项测试，本阶段未另跑完整 `--race` 流程。
+- `./Scripts/test-mihomo-baseline.sh --require T01 T02 T03 T04 T05 T17` 通过。另在旧标签下用 `-race` 和回环沙箱单独运行 `TestServiceSelectionLazySelector`、`TestDNSColdHealth`、`TestProviderHealthDuringRefresh`，三项均通过。普通构建的 T20 同样通过无显式 URL 的惰性选择测试。
+- 额外禁网对照使用临时自签 CA 和合成 OpenVPN 节点，原生与 Core 均能解析。另将集合健康地址设为 `file:///test`，两侧直接解析均通过。这项只检查解析，编辑器的 HTTP(S) 输入要求与实际请求能力单独判断。损坏的文件集合与无效 WireGuard 成员均在预览中返回失败组，依赖该组的运行报 `provider_failed`。
+- `./Scripts/build.sh` 完成本机 x86_64 开发版构建，应用签名复核通过。环境同阶段 0，仅有 Command Line Tools。未运行完整 Xcode Scheme、另一架构上的应用或真实远端隧道，未接管系统网络。
+
+### 后续阶段入口
+
+从[分阶段复验入口](#分阶段复验入口)选择严格参数，先检查当前工作区与上述版本的差异。T01～T05 和 T08 的标记变体已移除旧结果容许分支。20 项中剩余 10 项差异，另有 HTTP 补充检查。
+
+- [阶段 2](../requirements/mihomo-integration-plan.md#阶段-2-失效资源与手选)仍需处理 T09 静态与动态手选。保留 T10、T18 的失败与恢复验证。
+- [阶段 3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析)仍需处理 T06、T07 和 T08 的失效拨号引用。T08 的标记变体已实际走 A。动态集合仍经过 `checkedPayload` 的 YAML 预扫描，迁移时保留资源归属、来源 DNS 和身份。
+- [阶段 4](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载)的 HTTP 检查和阶段 5 的 T11～T16 结果未变。健康检查 URL 的调整不影响集合下载授权。

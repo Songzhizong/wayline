@@ -15,8 +15,8 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
 @Test func measurementSkipsInvalidNodeWithoutRelaxingRuntimeCompilation() throws {
     let doc = try compilationDocument("""
     proxies:
-      - {name: Good, type: socks5, server: good.example.org, port: 1080}
-      - {name: Bad, type: http, server: bad.example.org, port: 443, ca: unsupported}
+      - {name: Good, type: http, server: good.example.org, port: 443, ca: ignored}
+      - {name: Bad, type: ssh, server: bad.example.org, port: 22, private-key: example.pem}
     """)
     let catalog = ConfigurationCatalog(doc, label: "A")
     let good = try #require(catalog.node(named: "Good")?.id)
@@ -114,14 +114,8 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
 
 @Test func compiledProxyRejectsExternalDependencies() throws {
     let file = try compilationDocument("proxy-providers: {Remote: {type: file, path: providers/demo.yaml}}")
-    let dangerous = try compilationDocument("""
-    proxies: [{name: Test, type: http, server: test.invalid, port: 443, private-key: unwanted.pem}]
-    """)
-    let ssh = try compilationDocument("proxies: [{name: Test, type: ssh, server: test.invalid, port: 22, host-key: ['\(sshHost)'], private-key: unwanted.pem}]")
-    for source in [file, dangerous, ssh] {
-        let input = try compilationInput(source)
-        #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
-    }
+    let input = try compilationInput(file)
+    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
 }
 
 @Test func compiledProxyRejectsAmbiguousPoolAndUnsafeGroup() throws {
@@ -533,6 +527,7 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, yaml), followGlobalTest: true), to: library)
     library = try JSONDecoder().decode(PersonalLibrary.self, from: JSONEncoder().encode(library))
     #expect(try address(library, global) == global)
+    #expect(try address(library, "http://127.0.0.1/204") == "http://127.0.0.1/204")
     #expect(try address(library, "") == KernelSettings.SpeedTest.defaultURL)
     #expect(try address(library, global + "2") == global + "2")
     #expect(throws: CompilationDiagnostic.self) { try address(library, "file:///invalid") }

@@ -80,6 +80,7 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
         let port: Int
     }
     let dialerEndpoints: [DialerEndpoint]
+    let proxyOrigins: [String?]
     let rules: [RuleOrigin]
     let subrules: [String: [RuleOrigin]]
     struct SourcePosition: Sendable {
@@ -199,7 +200,11 @@ enum MihomoCompiler {
                 pins[name] = member
             }
         }
-        let endpoints = (root["proxies"]?.sequence ?? []).compactMap { proxy -> MihomoCompilation.DialerEndpoint? in
+        let nodes = root["proxies"]?.sequence ?? []
+        let proxyOrigins = nodes.map { node in
+            node["name"]?.string.flatMap { names.reverse[$0]?.first }
+        }
+        let endpoints = nodes.compactMap { proxy -> MihomoCompilation.DialerEndpoint? in
             guard let relay = proxy["dialer-proxy"]?.string, !relay.isEmpty, relay != "DIRECT",
                   let host = proxy["server"]?.string, !host.isEmpty,
                   let port = proxy["port"]?.string.flatMap(Int.init),
@@ -225,6 +230,7 @@ enum MihomoCompiler {
         }
         names.hideHealthDependencies(plan.healthOnly)
         return .init(yaml: yaml, country: country, names: names, pins: pins, selection: selection, dialerEndpoints: endpoints,
+                     proxyOrigins: proxyOrigins,
                      rules: routes.rules, subrules: routes.subrules,
                      sourcePositions: positions, providerPositions: providerPositions, subrulePositions: subrulePositions,
                      revision: revision, warnings: warnings)

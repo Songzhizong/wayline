@@ -1080,17 +1080,16 @@ def stress():
     print('PASS 30 starts, 100 reloads, 1000 requests and snapshots', flush=True)
 
 
-def automatic_chains(program, fixture):
+def automatic_chains(fixture):
     ports = [str(x) for x in (http, socks, mixed, lab.a, lab.b, lab.dead, target)]
     for case in ('fallbackChain', 'fastChain'):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
             payload = subprocess.check_output([fixture.resolve(strict=True), case, *ports], timeout=30, cwd=tmp,
                                               env={'HOME': tmp, 'TMPDIR': tmp, 'PATH': '/usr/bin:/bin'})
-        # Only the loopback core accepts the synthetic health URL.
         assert payload.count(b'https://example.org/204') == 1
         payload = payload.replace(b'https://example.org/204', f'http://{HOST}:{target}/204'.encode())
         start = len(lab.attempts)
-        with core(payload, program=program.resolve(strict=True)):
+        with core(payload):
             group = api('/rules')['rules'][0]['proxy']
             for _ in range(150):
                 state = api('/proxies/' + group)
@@ -1107,13 +1106,13 @@ def automatic_chains(program, fixture):
         print('PASS Swift full-chain health and routing', case, flush=True)
 
 
-def automatic(program):
+def automatic():
     for kind in ('fallback', 'url-test'):
         cfg = routed('NETWORK,TCP,Pick')
         cfg['proxy-groups'] = [{'name': 'Pick', 'type': kind, 'proxies': ['Dead', 'B'],
                                 'url': f'http://{HOST}:{target}/204', 'interval': 60,
                                 'empty-fallback': 'REJECT'}]
-        with core(cfg, program=program.resolve(strict=True)):
+        with core(cfg):
             # URLTest.Now caches the result for ten seconds. Wait for actual
             # samples before querying it, including the first failed member.
             for _ in range(150):
@@ -1136,7 +1135,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     parser.add_argument('fixture', type=Path, nargs='?')
-    parser.add_argument('--groups', type=Path)
     parser.add_argument('--stress', action='store_true')
     parser.add_argument('--udp-expiry', action='store_true')
     parser.add_argument('--race', action='store_true')
@@ -1164,10 +1162,8 @@ def main():
         if args.fixture:
             fixtures(args.fixture)
             external_provider(binary, args.fixture)
-        if args.groups:
-            automatic(args.groups)
-            if args.fixture:
-                automatic_chains(args.groups, args.fixture)
+            automatic()
+            automatic_chains(args.fixture)
         if args.stress:
             stress()
 

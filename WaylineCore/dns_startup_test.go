@@ -1,5 +1,3 @@
-//go:build wayline_loopback
-
 package main
 
 import (

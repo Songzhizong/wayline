@@ -100,7 +100,7 @@ def node(name):
 
 
 def check_options():
-    def check(case, source, section=None, invalid=False):
+    def check(case, source, invalid=False):
         with TemporaryDirectory(dir=work) as tmp:
             root = Path(tmp)
             native = subprocess.check_output(sandbox("native", "check", policy=OFFLINE),
@@ -108,15 +108,13 @@ def check_options():
             assert native == (b"invalid" if invalid else b"valid"), case
             data = compile_source(root, source)
             result = report(root, data)
+            assert report(root, data, binary="loop") == result, case
             if invalid:
-                assert isinstance(result, str) and result.startswith("invalid_"), result
+                assert result == "invalid_proxy/proxies", result
                 print(f"PASS {case} native=invalid core={result}")
                 return
             actual = "valid" if isinstance(result, dict) else result
-            record(case, actual, "valid", "offline_unsupported/" + section if section else None)
-            if section == "proxy-groups":
-                tagged = report(root, data, binary="loop")
-                print("     wayline_loopback:", "valid" if isinstance(tagged, dict) else tagged)
+            record(case, actual, "valid")
 
     def proxy(fields):
         return {"proxies": [fields], "rules": ["MATCH,A"]}
@@ -126,11 +124,18 @@ def check_options():
         wg[key] = base64.b64encode(os.urandom(32)).decode()
     check("control/WireGuard", proxy(wg))
     check("control/bad-key", proxy({**wg, "private-key": "bad"}), invalid=True)
-    check("T01", proxy({**wg, "remote-dns-resolve": False}), "proxies")
-    check("T02", proxy({**wg, "remote-dns-resolve": True, "dns": ["192.0.2.3"]}), "proxies")
+    check("T01", proxy({**wg, "remote-dns-resolve": False}))
+    check("T02", proxy({**wg, "remote-dns-resolve": True, "dns": ["192.0.2.3"]}))
     http = dict(node("A"), type="http")
     check("control/HTTP", proxy(http))
-    check("T03", proxy({**http, "routing-mark": 25}), "proxies")
+    check("control/disabled-adapter", proxy(dict(name="A", type="tailscale")), invalid=True)
+    check("control/dns", proxy(dict(name="A", type="dns")))
+    inline = pool()
+    inline["proxy-providers"]["Pool"] = dict(type="inline", payload=[{**wg, "remote-dns-resolve": False}],
+        override={"routing-mark": 25}, **{"health-check": {"enable": True, "url": "http://test.local/204"}})
+    inline["proxy-groups"][0]["type"] = "url-test"
+    check("T04/inherited", inline)
+    check("T03", proxy({**http, "routing-mark": 25}))
     for host in ("example.org", HOST, "10.0.0.1", "test", "test.local"):
         group = dict(name="Pick", type="url-test", proxies=["A"], interval=300,
                      url=f"http://{host}:{run.lab.target}/204")
@@ -138,7 +143,7 @@ def check_options():
         if host == "example.org":
             check("control/public", cfg)
         else:
-            check("T04/" + host, cfg, "proxy-groups")
+            check("T04/" + host, cfg)
 
 
 def pool():
@@ -181,8 +186,8 @@ def write_pool(root, data):
     (root / "pool.yaml").write_bytes(data)
 
 
-def preview(root, data, expected="A"):
-    reply = report(root, data, "preview")
+def preview(root, data, expected="A", binary="core"):
+    reply = report(root, data, "preview", binary)
     if isinstance(reply, str):
         return reply
     group, = reply["groups"].values()
@@ -200,6 +205,7 @@ def collections():
     for case, content in [
         ("control/YAML", normal), ("T05", normal), ("T06", uri),
         ("T07", base64.b64encode(uri)),
+        ("T03/dynamic", encoded({"proxies": [{**node("A"), "routing-mark": 25}]})),
         ("T08/mark", encoded({"proxies": [node("A"), {**node("B"), "routing-mark": 25}]})),
         ("T08/dialer", encoded({"proxies": [node("A"), {**node("B"), "dialer-proxy": "Missing"}]})),
     ]:
@@ -214,6 +220,8 @@ def collections():
                 run.probe("A", DOMAIN)
             data = compile_source(root, source)
             actual = preview(root, data)
+            if case == "T05":
+                assert preview(root, data, binary="loop") == actual
             if actual.startswith("wl_pick_"):
                 with run.core(data):
                     run.probe("A", DOMAIN)
@@ -221,17 +229,22 @@ def collections():
             elif actual == "empty/failed":
                 with run.core(data, failure="provider_failed"):
                     pass
-            known = "offline_unsupported/proxy-providers" if case == "T05" else "empty/failed"
-            record(case, actual, "A", None if case.startswith("control") else known)
+            known = "empty/failed" if case in {"T06", "T07", "T08/dialer"} else None
+            record(case, actual, "A", known)
 
-    with TemporaryDirectory(dir=work) as tmp:
-        root = Path(tmp)
-        write_pool(root, b"proxies: [")
-        data = compile_source(root, pool())
-        assert preview(root, data) == "empty/failed"
-        with run.core(data, failure="provider_failed"):
-            pass
-        print("PASS control/malformed provider_failed")
+    for label, invalid in [
+        ("malformed", b"proxies: ["),
+        ("bad-member", encoded({"proxies": [dict(node("A"), type="wireguard", ip="192.0.2.2",
+            **{"private-key": "bad", "public-key": base64.b64encode(os.urandom(32)).decode()})]})),
+    ]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            write_pool(root, invalid)
+            data = compile_source(root, pool())
+            assert preview(root, data) == "empty/failed"
+            with run.core(data, failure="provider_failed"):
+                pass
+            print(f"PASS control/{label} provider_failed")
 
 
 def selections():

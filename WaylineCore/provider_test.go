@@ -269,9 +269,6 @@ func TestProviderMixedAndPartialFailure(t *testing.T) {
 }
 
 func TestProviderHealthDuringRefresh(t *testing.T) {
-	if !groupURLAllowed("provider", "http://127.0.0.1:8080/204", "1") {
-		t.Skip("requires wayline_loopback")
-	}
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -288,6 +285,15 @@ func TestProviderHealthDuringRefresh(t *testing.T) {
 	}
 	write("A")
 	fields := fmt.Sprintf("type: file, path: sample.yaml, wayline-directory: %q, health-check: {enable: true, url: %q, interval: 1, lazy: false}", dir, server.URL+"/204")
+	preview, ok := loadPool(t, fields, true)
+	if !ok {
+		t.Fatal("file preview")
+	}
+	expectMembers(t, preview, "N-A")
+	time.Sleep(1200 * time.Millisecond)
+	if requests.Load() != 0 {
+		t.Fatal("preview started health checks")
+	}
 	cfg, ok := loadPool(t, fields, false)
 	if !ok {
 		t.Fatal("file startup")

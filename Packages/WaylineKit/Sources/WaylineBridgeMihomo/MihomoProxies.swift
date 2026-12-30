@@ -180,13 +180,7 @@ struct MihomoProxies {
         let settings = NodeSettings(type)
         var fields = [String: String]()
         for (field, value) in mapping {
-            guard let key = field.string, !["certificate", "ca"].contains(key.lowercased()) else { throw invalid }
-            if key.lowercased().replacingOccurrences(of: "_", with: "-") == "private-key", type != "wireguard" {
-                guard type == "ssh", key == "private-key", let body = value.string, SSHKey.isInline(body) else { throw invalid }
-            }
-            if key == "headers", value.mapping?.allSatisfy({ entry in
-                entry.value.scalar != nil || entry.value.sequence?.allSatisfy { $0.scalar != nil } == true
-            }) != true { throw invalid }
+            guard let key = field.string else { throw invalid }
             if key == "dialer-proxy", value.scalar == nil { throw invalid }
             fields[key] = value.tag == Tag(.bool) ? value.bool.map(String.init) : value.string
         }

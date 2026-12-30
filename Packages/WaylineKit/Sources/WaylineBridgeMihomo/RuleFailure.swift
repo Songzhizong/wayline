@@ -15,6 +15,10 @@ extension CoreChecker.Report {
             location = candidate.groupLocation(issue, groups: candidate.subrulePositions, kind: .subRule)
         case ("rule-providers", "provider_content"), ("rule-providers", "offline_unsupported"):
             location = candidate.groupLocation(issue, groups: candidate.providerPositions, kind: .ruleProvider)
+        case ("proxies", "invalid_proxy"), ("proxies", "offline_unsupported"):
+            guard let index = issue.index, candidate.proxyOrigins.indices.contains(index) else { return generic }
+            return CompilationDiagnostic(issue.code, String(localized: "节点协议、参数或嵌套字段不受支持。", table: "Runtime"),
+                                         resource: candidate.proxyOrigins[index])
         case ("proxy-providers", _), ("proxy-groups", _):
             return CompilationDiagnostic(issue.code, String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"))
         case (_, "invalid_country"):

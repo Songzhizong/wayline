@@ -28,7 +28,7 @@ func TestDelayUsesPrivatePath(t *testing.T) {
 	relay := "- {name: wl_relay, type: direct}\n"
 	for _, payload := range []string{"", exit, relay, exit + relay + relay,
 		exit + strings.Replace(relay, "direct", "http, server: 127.0.0.1, port: 23456, dialer-proxy: wl_exit", 1),
-		exit + strings.Replace(relay, "direct", "direct, ca-file: example", 1)} {
+		exit + strings.Replace(relay, "direct", "ssh, private-key: example.pem", 1)} {
 		if status := isolatedDelay(t.Context(), rt, healthURL, payload); status != 400 {
 			t.Fatalf("invalid path received %d", status)
 		}
@@ -36,7 +36,7 @@ func TestDelayUsesPrivatePath(t *testing.T) {
 	if peer.heads.Load() != 0 {
 		t.Fatal("rejected request dialed")
 	}
-	if status := isolatedDelay(t.Context(), rt, healthURL, exit+relay); status != 200 || peer.heads.Load() != 1 {
+	if status := isolatedDelay(t.Context(), rt, healthURL, exit+strings.Replace(relay, "direct", "direct, ca-file: example", 1)); status != 200 || peer.heads.Load() != 1 {
 		t.Fatalf("did not use private relay: %d", status)
 	}
 	for _, key := range []string{"wl_exit", "wl_relay"} {

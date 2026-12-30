@@ -77,9 +77,11 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ## 阶段 1 节点字段与健康检查
 
+**已完成**　[阶段 1 复验与交接](../research/mihomo-baseline.md#阶段-1-复验与交接)记录本阶段结果和未处理差异。阶段 2 与阶段 3 可分别从对应章节开始。
+
 ### 1.1 精简节点字段审核
 
-入口为 [check.go](../../WaylineCore/check.go#L584) 的 `safeProxies`、`safeOptions` 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L172)。
+入口为 [check.go](../../WaylineCore/check.go) 的 `safeProxies`、`proxyResources` 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L172)。
 
 **删除**　取消对 `remote-dns-resolve`、协议自身的 `dns` 和 `routing-mark` 的统一拒绝。移除仅凭字段名递归拒绝嵌套选项的判断，清理与适配器重复的协议参数检查和缺少独立产品依据的协议黑名单。
 
@@ -89,7 +91,7 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ### 1.2 删除自动健康检查地址分类
 
-入口为 [health_url.go](../../WaylineCore/health_url.go)、[health_url_loopback.go](../../WaylineCore/health_url_loopback.go) 和 [check.go](../../WaylineCore/check.go#L530)。
+原 `health_url.go` 和 `health_url_loopback.go` 已删除。现有入口为 [check.go](../../WaylineCore/check.go) 和[集合预览](../../WaylineCore/provider_groups.go)。
 
 **删除**　清理对回环地址、私有 IP 字面量、`.local` 和单标签主机名的额外拒绝，移除已关闭健康检查仍执行地址分类的流程及失去用途的辅助函数。
 
@@ -449,8 +451,8 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 | 批次 | 阶段 | 内容 | 依赖或验收方式 |
 | --- | --- | --- | --- |
 | 01 | 0 | 建立原生对照和关键回归样例 | [已完成](../research/mihomo-baseline.md) |
-| 02 | 1 | 删除健康检查地址分类 | 独立验收 |
-| 03 | 1 | 精简节点字段与协议预检 | 独立验收 |
+| 02 | 1 | 删除健康检查地址分类 | [已完成](../research/mihomo-baseline.md#阶段-1-复验与交接) |
+| 03 | 1 | 精简节点字段与协议预检 | [已完成](../research/mihomo-baseline.md#阶段-1-复验与交接) |
 | 04 | 2 | 缩小静态配置的失效手选阻断范围 | 独立验收 |
 | 05 | 2 | 统一动态集合启动、切换和核验范围 | 依赖 04 |
 | 06 | 3 | 恢复原生集合格式及筛选顺序 | 依赖 03 |

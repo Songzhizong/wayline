@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"testing"
 
+	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 )
@@ -25,17 +26,19 @@ func TestOffline(t *testing.T) {
 		{"duplicate", "mode: rule\nmode: rule", "unsafe_yaml"},
 		{"duplicate nested", "proxies: [{type: socks5, type: ssh}]", "unsafe_yaml"},
 		{"tag", "mode: !test rule", "unsafe_yaml"},
-		{"nested path", "proxies: [{type: ss, plugin-opts: {private-key: /tmp/key}}]", "offline_unsupported"},
-		{"nested credential", "proxies: [{type: vless, xhttp-opts: {extra: {PRIVATE_KEY: unsafe}}}]", "offline_unsupported"},
+		{"TLS file", "proxies: [{type: http, tls: true, certificate: local.pem, private-key: local.key}]", "offline_unsupported"},
+		{"realm file", "proxies: [{type: hysteria2, REALM_OPTS: {PRIVATE_KEY: local.key}}]", "offline_unsupported"},
+		{"download file", "proxies: [{type: vless, xhttp-opts: {download-settings: {certificate: local.pem}}}]", "offline_unsupported"},
+		{"state directory", "proxies: [{type: easytier, name: test}]", "offline_unsupported"},
+		{"disabled adapter", "mode: rule\nproxies: [{type: tailscale, name: test}]\nrules: ['MATCH,DIRECT']", "invalid_proxy"},
+		{"ignored metadata", "mode: rule\nproxies: [{name: A, type: http, server: test.invalid, port: 80, extra-path: /test, headers: {dns: example, private-key: example, dialer-proxy: example}}]\nrules: ['MATCH,DIRECT']", ""},
+		{"nested path", "proxies: [{type: ss, plugin: v2ray-plugin, plugin-opts: {private-key: /tmp/key}}]", "offline_unsupported"},
 		{"ssh file", "proxies: [{type: ssh, name: test, private-key: unwanted.pem}]", "offline_unsupported"},
 		{"ssh pinned file", "proxies: [{type: ssh, host-key: [sample], private-key: unwanted.pem}]", "offline_unsupported"},
 		{"ssh unpinned inline", "proxies: [{type: ssh, private-key: '-----BEGIN PRIVATE KEY-----'}]", "offline_unsupported"},
 		{"ssh normalized file", "proxies: [{type: ssh, name: test, host-key: [sample], PRIVATE_KEY: unwanted.pem}]", "offline_unsupported"},
 		{"ssh list", "proxies: [{type: ssh, host-key: [sample], private-key: [unwanted.pem]}]", "offline_unsupported"},
 		{"ssh provider file", "proxy-providers: {Pool: {type: inline, payload: [{type: ssh, host-key: [sample], private-key: unwanted.pem}]}}", "offline_unsupported"},
-		{"loopback health", "proxy-groups: [{name: Test, type: url-test, url: http://127.0.0.1/test}]", "offline_unsupported"},
-		{"provider health", "proxy-providers: {Pool: {type: inline, payload: [{name: Sample, type: direct}], health-check: {enable: true, url: file:///test}}}", "offline_unsupported"},
-		{"new field", "proxies: [{type: ss, extra-path: /tmp/path}]", "offline_unsupported"},
 		{"missing terminal", "mode: rule\nrules: ['DOMAIN,example.invalid,REJECT']", "invalid_fallback"},
 		{"early terminal", "mode: rule\nrules: ['MATCH,DIRECT','MATCH,REJECT']", "invalid_fallback"},
 		{"pass terminal", "mode: rule\nrules: ['MATCH,PASS']", "invalid_fallback"},
@@ -67,8 +70,6 @@ rules: ['MATCH,REJECT']`, ""},
 		{"implicit hijack", "mode: rule\ntun: {enable: true}\nrules: ['MATCH,DIRECT']", "offline_unsupported"},
 		{"lost pin", "mode: rule\nproxy-groups: [{name: group, type: select, proxies: [DIRECT], default-selected: missing, empty-fallback: REJECT}]\nrules: ['MATCH,group']", "invalid_selection"},
 		{"invalid", "mode: rule\nrules: ['MATCH,missing']", "invalid_rule"},
-		{"unsafe key", "proxies: [{type: socks5, name: test, PRIVATE_KEY: /tmp/private}]", "offline_unsupported"},
-		{"unsafe type", "proxies: [{type: tailscale, name: test}]", "offline_unsupported"},
 		{"external", "proxy-providers: {a: {type: http, url: https://example.org}}", "offline_unsupported"},
 		{"file", "rule-providers: {a: {type: file, path: ../payload}}", "offline_unsupported"},
 		{"geodata", "rules: ['AND,((gEoSITE,CN),(NETWORK,TCP)),DIRECT']", "offline_unsupported"},
@@ -87,6 +88,24 @@ rules: ['MATCH,REJECT']`, ""},
 				t.Fatalf("got %v, want %s", d, tc.code)
 			}
 		})
+	}
+}
+
+func TestInlineClientCertificate(t *testing.T) {
+	cert, key, _, err := ca.NewRandomTLSKeyPair(ca.KeyPairTypeP256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]any{
+		"mode": "rule", "rules": []string{"MATCH,DIRECT"},
+		"proxies": []map[string]any{{"name": "A", "type": "http", "server": "test.invalid", "port": 443,
+			"tls": true, "certificate": cert, "private-key": key}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := check(data); d != nil {
+		t.Fatal(d)
 	}
 }
 

@@ -322,18 +322,29 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     #expect(isPrivate)
 }
 
-@Test func malformedNestedNodeFieldsFailBeforeChecking() throws {
-    let doc = try compilationDocument("""
-    proxies:
-      - name: Work
-        type: http
-        server: work.invalid
-        port: 8080
-        headers: {X-Test: {path: example.invalid}}
-    rules: ['MATCH,Work']
-    """)
-    let input = try compilationInput(doc)
-    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"] != nil))
+func nodeErrorsComeFromIsolatedCore() async throws {
+    let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"]))
+    let executable = dir.appendingPathComponent("WaylineCore")
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: executable)))
+    let checker = CoreChecker(executable: executable, expectedSHA256: digest)
+    for (options, code) in [
+        ("http, headers: {X-Test: {path: example.invalid}}", "invalid_proxy"),
+        ("http, tls: true, private-key: unwanted.pem", "offline_unsupported"),
+        ("ssh, host-key: ['\(sshHost)'], private-key: unwanted.pem", "offline_unsupported")
+    ] {
+        let doc = try compilationDocument("""
+        proxies: [{name: Work, server: work.invalid, port: 8080, type: \(options)}]
+        rules: ['MATCH,Work']
+        """)
+        let candidate = try MihomoCompiler.compile(compilationInput(doc))
+        let report = try await checker.check(candidate)
+        let issue = try #require(report.diagnostics.first)
+        #expect(issue.index == 0)
+        #expect(report.failure(for: candidate).resource != nil)
+        #expect(issue.code == code)
+        #expect(issue.section == "proxies")
+    }
 }
 
 @Test func subscriptionDNSStaysWithOriginalNode() throws {

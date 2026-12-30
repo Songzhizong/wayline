@@ -132,7 +132,7 @@ extension MihomoProxies {
 
     private static let overrideFields: Set<String> = [
         "tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
-        "skip-cert-verify", "name-cert-verify", "ip-version", "interface-name", "additional-prefix", "additional-suffix", "proxy-name"
+        "skip-cert-verify", "name-cert-verify", "ip-version", "interface-name", "routing-mark", "additional-prefix", "additional-suffix", "proxy-name"
     ]
 
     // Bound amplification before materializing per-group copies. The final

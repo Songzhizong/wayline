@@ -15,6 +15,7 @@ import (
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/rules/common"
+	"github.com/metacubex/tls"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -48,6 +49,12 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	var needsCountry bool
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
+		if key == "proxies" && value.Kind == yaml.SequenceNode {
+			if index := invalidProxyResource(value); index != nil {
+				return &diagnostic{Code: "offline_unsupported", Section: key, Index: index}
+			}
+			continue
+		}
 		if !allowed(key, value, &needsCountry) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
@@ -525,16 +532,11 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 			}
 		}
 		return true
-	case "proxies":
-		return safeProxies(n)
 	case "proxy-groups":
 		if n.Kind != yaml.SequenceNode {
 			return false
 		}
 		for _, group := range n.Content {
-			if !groupURLAllowed(field(group, "type").Value, field(group, "url").Value, field(group, "interval").Value) {
-				return false
-			}
 			if !keys(group, "name type proxies use wayline-titles wayline-selected wayline-require-proxy filter exclude-filter exclude-type url interval timeout max-failed-times empty-fallback lazy disable-udp expected-status hidden tolerance strategy hash-key default-selected") {
 				return false
 			}
@@ -552,7 +554,7 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 					!safeHealth(field(provider, "health-check")) || (payload.Kind != 0 && !safeProxies(payload)) {
 					return false
 				}
-				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name additional-prefix additional-suffix proxy-name") {
+				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name routing-mark additional-prefix additional-suffix proxy-name") {
 					return false
 				}
 				continue
@@ -574,77 +576,95 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 }
 
 func safeHealth(h *yaml.Node) bool {
-	if h.Kind == 0 {
-		return true
-	}
-	return keys(h, "enable url interval timeout lazy expected-status") &&
-		groupURLAllowed("provider", field(h, "url").Value, field(h, "interval").Value)
+	return h.Kind == 0 || keys(h, "enable url interval timeout lazy expected-status")
 }
 
 func safeProxies(n *yaml.Node) bool {
-	if n.Kind != yaml.SequenceNode {
-		return false
+	return n.Kind == yaml.SequenceNode && invalidProxyResource(n) == nil
+}
+
+func invalidProxyResource(n *yaml.Node) *int {
+	for i, proxy := range n.Content {
+		if proxy.Kind != yaml.MappingNode || !proxyResources(proxy) {
+			return &i
+		}
 	}
-	for _, proxy := range n.Content {
-		// Keep adapters that can create persistent state, change DNS/routing
-		// or re-enter the rule engine outside the local proxy process.
-		switch strings.ToLower(field(proxy, "type").Value) {
-		case "tailscale", "zerotier", "easytier", "openvpn", "dns", "rematch":
+	return nil
+}
+
+// Only inspect adapter options that can open files or refer to compiler-owned resources.
+func proxyResources(proxy *yaml.Node) bool {
+	for i := 0; i < len(proxy.Content); i += 2 {
+		name := proxy.Content[i].Value
+		normalized := strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+		switch normalized {
+		case "name", "type", "dialer-proxy", "wayline-node-dns":
+			if name != normalized {
+				return false
+			}
+		}
+	}
+	switch field(proxy, "type").Value {
+	case "zerotier", "easytier": // Both create a state directory even without state-dir.
+		return false
+	case "rematch": // Only installOtherTraffic can target the compiled rule tail.
+		return false
+	case "ssh":
+		key := proxyOption(proxy, "private-key")
+		if key == nil {
 			return false
 		}
-		if proxy.Kind != yaml.MappingNode || !safeOptions(proxy, true) {
-			return false
+		if key.Kind == 0 || key.ShortTag() == "!!str" && key.Value == "" {
+			return true
 		}
+		hosts := field(proxy, "host-key")
+		return key.ShortTag() == "!!str" && strings.Contains(key.Value, "PRIVATE KEY") &&
+			hosts.Kind == yaml.SequenceNode && len(hosts.Content) != 0
+	case "ss":
+		return inlineTLS(proxyOption(proxy, "plugin-opts"))
+	case "snell":
+		return inlineTLS(proxyOption(proxy, "obfs-opts"))
+	case "vless":
+		return inlineTLS(proxy) && inlineTLS(proxyOption(proxyOption(proxy, "xhttp-opts"), "download-settings"))
+	case "hysteria2":
+		return inlineTLS(proxy) && inlineTLS(proxyOption(proxy, "realm-opts"))
+	case "http", "socks5", "vmess", "trojan", "hysteria", "tuic", "anytls", "gost-relay", "trusttunnel":
+		return inlineTLS(proxy)
 	}
 	return true
 }
 
-// Protocol and transport validation belongs to adapter.ParseProxy. File-backed
-// credentials and indirect references are forbidden even inside nested options.
-func safeOptions(n *yaml.Node, root bool) bool {
-	for i, item := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 0 {
-			key := strings.ReplaceAll(strings.ToLower(item.Value), "_", "-")
-			switch key {
-			case "private-key":
-				if !root {
-					return false
+// Match the adapter decoder's exact lookup followed by case and underscore folding.
+func proxyOption(n *yaml.Node, key string) *yaml.Node {
+	if n == nil {
+		return nil
+	}
+	value := field(n, key)
+	if value.Kind == 0 && n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if strings.EqualFold(strings.ReplaceAll(n.Content[i].Value, "_", "-"), key) {
+				// Without an exact key the decoder can choose either alias.
+				if value.Kind != 0 {
+					return nil
 				}
-				switch field(n, "type").Value {
-				case "wireguard": // Always inline.
-				case "ssh":
-					// v1.19.36 opens a file unless the string contains PRIVATE KEY.
-					// Only the canonical inline field is allowed, before adapter parsing.
-					value := n.Content[i+1]
-					hosts := field(n, "host-key")
-					if item.Value != key || value.ShortTag() != "!!str" ||
-						hosts.Kind != yaml.SequenceNode || len(hosts.Content) == 0 ||
-						!strings.Contains(value.Value, "PRIVATE KEY") || !strings.HasPrefix(strings.TrimSpace(value.Value), "-----BEGIN ") {
-						return false
-					}
-				default:
-					return false
-				}
-			case "privatekey", "certificate", "ca", "ca-file", "key-file",
-				"client-key", "client-cert", "remote-dns-resolve", "dns", "routing-mark":
-				return false
-			case "path":
-				if root {
-					return false
-				}
-			case "name", "type", "dialer-proxy":
-				if root && key != item.Value || key == "dialer-proxy" && !root {
-					return false
-				}
+				value = n.Content[i+1]
 			}
-			if strings.HasSuffix(key, "-path") {
-				return false
-			}
-		} else if !safeOptions(item, false) {
-			return false
 		}
 	}
-	return true
+	return value
+}
+
+// v1.19.36 ca.NewTLSKeyPairLoader tries file paths if inline parsing fails.
+func inlineTLS(n *yaml.Node) bool {
+	cert, key := proxyOption(n, "certificate"), proxyOption(n, "private-key")
+	if cert == nil || key == nil {
+		return false
+	}
+	if cert.Value == "" && key.Value == "" {
+		return true
+	}
+	_, err := tls.X509KeyPair([]byte(cert.Value), []byte(key.Value))
+	return err == nil
 }
 
 func hasDialer(n *yaml.Node) bool {

@@ -81,6 +81,16 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 - [普通诊断](../WaylineCore/dns_service.go)每个地址最多 5 秒，整行 DNS 查询共用 12 秒，含引导与备用。可选直连 HTTPS 验证另计 5 秒。[出口测速](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/DNSMeasurement.swift)每个出口共用 5 秒，并发上限遵循[查询出口测速](dns.md#查询出口测速)的设置。分别验收运行出口与临时内核。核对逐次耗时、失败阶段、查询记录和清缓存。并行首个有效结果返回时，区分已完成、取消与未观测的尝试，不为补齐诊断拖延返回。
 - 系统接入另验独立启停、发布前检查、系统查询、续租、冲突退出、休眠唤醒和 VPN 上下线。模拟网络仅覆盖对应逻辑。禁止同一查询失败后自动换用另一套解析器。
 
+## 节点参数与资源归属
+
+[Swift 编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)负责名称、拨号引用、来源 DNS 和指纹。普通节点与集合成员由 Mihomo 的 `adapter.ParseProxy` 解析。内核报告普通节点序号时，Swift 用同一份候选的输出顺序还原资源身份。个人节点编辑仍执行表单契约。订阅中的同名请求头、路径或扩展字段不按名称递归拦截。
+
+[Core 的资源检查](../WaylineCore/check.go)按 v1.19.36 的实际文件入口区分以下情况。
+
+- WireGuard 和 MASQUE 自行解码密钥，OpenVPN 接收内联 CA、证书和密钥。SSH 私钥需为正文并配置主机公钥，详见[身份和凭据](requirements/ssh-proxy.md#身份和凭据)。
+- TLS 客户端证书和私钥由同版 `tls.X509KeyPair` 确认为内联配对。上游 `ca.NewTLSKeyPairLoader` 在解析失败后会尝试打开路径。核对范围包括 Shadowsocks 插件、Snell 混淆、VLESS XHTTP 下载和 Hysteria2 Realm 选项。升级时复查实际读取位置。
+- ZeroTier 和 EasyTier 即使省略目录也会使用本地状态，当前没有对应的持久化授权。来源不能用 `rematch` 引用编译器生成的规则尾段。Tailscale 由当前无 `with_gvisor` 的构建返回不支持。协议解析成功不能证明真实隧道已建立。
+
 ## 代理集合与策略组
 
 [有效配置组合](configuration-and-proxies.md#有效配置组合)保留外部代理集合的原生定义，同一集合可供多个组使用。纯内联组仍按来源和组展开。跨组共享同一实例时，相同 URL 上不同的期望状态码可能共用健康结果，纯内联组保留组内副本。外部集合遵循 Mihomo 的共享健康检查语义。静态索引不下载外部资源。
@@ -146,6 +156,8 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 ## 测速与健康检查
 
 [手动测速](../WaylineCore/controller.go)用独立的 Proxy 包装已有适配器，调用原生 URLTest。手测历史随包装释放。成功切换运行代号时取消旧批次，拒绝排队的过期请求。Mihomo 继续调度 URL-Test、Fallback、负载均衡和集合健康检查。Wayline 负责[启动、定时和网络变化调度](../Wayline/App/LocalProxy.swift)、用户选择范围、进度与取消。
+
+组和集合保留配置中的健康检查 URL，不按主机类别筛选。集合关闭检查后可保留 URL 供组继承。一次性预览在解析前去掉集合健康检查和组的 URL、间隔，不启动周期任务。用户输入的 HTTP(S) 地址仍由编辑器校验。[代理集合下载](#外部资源边界)使用独立的地址规则。
 
 ### 健康历史与选路
 
