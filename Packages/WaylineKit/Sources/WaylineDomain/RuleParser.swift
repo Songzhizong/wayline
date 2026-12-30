@@ -12,9 +12,7 @@ public struct ParsedRule: Sendable {
     public private(set) var targetRange: Range<String.Index>?
     public private(set) var providerRanges = [Range<String.Index>]()
     // Include nested predicates without searching the text of regexes or domain names.
-    package private(set) var requiresGeodata = false
-    package private(set) var requiresOtherDatabase = false
-    package private(set) var requiresProcess = false
+    package private(set) var usesCountry = false
     package private(set) var requiresRematch = false
     public var providers: [String] { providerRanges.map { String(raw[$0]) } }
     public var base: String { RuleSettings.base(type) }
@@ -48,11 +46,7 @@ public struct ParsedRule: Sendable {
         let first = input.firstIndex(of: ",") ?? input.endIndex
         let kind = input[..<first].trimmedField.uppercased()
         let base = RuleSettings.base(kind)
-        switch base {
-        case "GEOSITE", "IP-ASN": requiresGeodata = true; requiresOtherDatabase = true
-        case "REMATCH-NAME": requiresRematch = true
-        default: if kind.hasPrefix("PROCESS-") { requiresProcess = true }
-        }
+        if base == "REMATCH-NAME" { requiresRematch = true }
         if outer { type = kind }
         guard first != input.endIndex else { return String(localized: "规则字段不完整。", table: "Rules") }
         let rest = input[input.index(after: first)...]
@@ -87,7 +81,7 @@ public struct ParsedRule: Sendable {
         }
         let value = String(body)
         // Mihomo resolves LAN from the address alone, including SRC-GEOIP.
-        if base == "GEOIP", value.lowercased() != "lan" { requiresGeodata = true }
+        if base == "GEOIP", value.lowercased() != "lan" { usesCountry = true }
         if depth == 0 {
             payload = value
             parameters = options

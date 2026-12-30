@@ -73,7 +73,8 @@ def report(root, data, command="check", binary="core"):
 
 @contextmanager
 def reference(root, source, timeout=10):
-    cfg = dict(source, **{"mode": "rule", "log-level": "silent", "mixed-port": run.mixed})
+    cfg = dict(source, **{"mode": "rule", "log-level": "silent", "mixed-port": run.mixed,
+                          "geox-url": dict(geoip="", mmdb="", geosite="", asn="")})
     with subprocess.Popen(sandbox("native", "run"), cwd=root, env=env(root),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
@@ -676,14 +677,14 @@ def classical_rows():
         cases.extend([(keyword, [regex], [other], "AB"),
                       ("503 " + keyword, [], [regex], "AB")])
 
-    # Only retained process rules require lookup. Compare native routing with
-    # the exact Core error and whether the failed dependency precedes the GET.
-    controls = [
-        ("retained process", [primary, process], [], "AB", "rule_provider:0:process"),
-        ("retained group", [primary, group], [], "AB", "rule_provider:0:process"),
-        ("retained backup process", [primary], [other, process], "AB", "process_lookup_failed"),
-        ("retained backup group", [primary], [other, group], "AB", "process_lookup_failed"),
-    ]
+    cases.extend([
+        ("retained process", [primary, process], [], "AB"),
+        ("retained group", [primary, group], [], "AB"),
+        ("retained backup process", [primary], [other, process], "AB"),
+        ("retained backup group", [primary], [other, group], "AB"),
+        ("partial missing database", [primary, "GEOIP,CN"], [other], "AB"),
+        ("missing backup geo", [primary], [other, "GEOSITE,example"], "AB"),
+    ])
 
     class Resource(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -700,8 +701,7 @@ def classical_rows():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            comparisons = [(*case, False) for case in cases] + controls
-            for label, rows, backup, expected, dependency in comparisons:
+            for label, rows, backup, expected in cases:
                 server.status = 503 if rows == [] else 200
                 server.body = b"broken" if rows is None else (
                     "payload:\n" + "".join(f"  - '{row}'\n" for row in rows)).encode()
@@ -722,7 +722,6 @@ def classical_rows():
                         else:
                             data = compile_source(root, source)
                             assert report(root, data)["valid"] and server.hits == 0, label
-                            failure = dependency
                             if expected == "BB":
                                 failure = "rule_provider:0:503" if server.status == 503 else "rule_provider:0:content"
                             process = run.core(data, failure=failure)
@@ -738,9 +737,8 @@ def classical_rows():
                             with run.core(data):
                                 assert route("example.org") + route("other.example.org") == expected
                                 assert ("rule_cache", "0:1") in rule_events()
-                        hits = 0 if failure == "process_lookup_failed" else 1
-                        assert server.hits == hits, (label, native, server.hits)
-                print("PASS classical", label, "native", expected, 1, "core", failure or expected, hits)
+                        assert server.hits == 1, (label, native, server.hits)
+                print("PASS classical", label, "native", expected, 1, "core", failure or expected, server.hits)
         finally:
             server.shutdown()
             thread.join()
@@ -770,15 +768,26 @@ def routing_rules():
 
 
 def routing_policy():
-    for predicate, code in [("PROCESS-NAME,Example", "process_disabled"), ("REMATCH-NAME,Example", "unsafe_rule")]:
+    for predicate, expected in [
+        ("PROCESS-NAME,Example", "B"),
+        ("NOT,((PROCESS-PATH,/example))", "A"),
+        ("OR,((PROCESS-NAME,Example),(PROCESS-NAME-REGEX,^$))", "A"),
+        ("PROCESS-PATH-REGEX,^$", "A"),
+        ("REMATCH-NAME,Example", "B"),
+    ]:
         with TemporaryDirectory(dir=work) as tmp:
             root = Path(tmp)
             source = {"proxies": [node("A"), node("B")], "find-process-mode": "off",
                       "rules": [f"AND,((NETWORK,TCP),({predicate})),A", "MATCH,B"]}
             with reference(root, source):
-                assert route() == "B"
-            assert compile_source(root, source).strip() == ("compile:" + code).encode()
-            print("PASS routing policy", predicate.split(",")[0], "native B", code)
+                assert route() == expected
+            data = compile_source(root, source)
+            if predicate.startswith("REMATCH-"):
+                assert data.strip() == b"compile:unsafe_rule"
+                continue
+            with run.core(data):
+                assert route() == expected
+            print("PASS routing lookup off", predicate, expected)
 
     # The generated other-traffic entry must skip the next personal rule.
     with TemporaryDirectory(dir=work) as tmp:
@@ -919,6 +928,20 @@ def rule_files():
             path.write_bytes(body)
             with run.core(data):
                 assert route() + route(ALTERNATE) == "AB"
+            if (behavior, fmt) == ("classical", "text"):
+                source.pop("sub-rules")
+                source["rules"] = [rule, "MATCH,B"]
+                source["rule-providers"]["Sites"]["payload"] = [row]
+                with TemporaryDirectory(dir=work) as other:
+                    local = Path(other)
+                    local_data = compile_source(local, source, None)
+                    for content in (b"", b"GEOIP,CN\n"):
+                        write_pool(local, content)
+                        with reference(local, source):
+                            assert route() == "B"
+                        with run.core(local_data):
+                            assert route() == "B" and ("rule_file", "0:0") in rule_events()
+                print("PASS empty text and missing database file supersede backup A")
             path.unlink()
             path.symlink_to(root / "pool.yaml")
             with run.core(data, failure="rule_provider:0:0"):
@@ -946,6 +969,12 @@ def rule_lifecycle():
                 self.connection.settimeout(28)
                 if self.connection.recv(1) == b"":
                     closed.set()
+                return
+            if status == -1:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body) + 8))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             self.send_response(status)
             if status == 200:
@@ -1023,6 +1052,30 @@ def rule_lifecycle():
                         server.reply = 503, b""
             print("PASS zero-byte HTTP 204 replaces backup, zero requests on restart")
 
+            # A successful empty strategy replaces a usable backup, even
+            # when this makes the loopback target reachable directly.
+            for native in (True, False):
+                with TemporaryDirectory(dir=work) as other:
+                    home = Path(other)
+                    hits.clear()
+                    test = dict(source, rules=["RULE-SET,Sites,A", "MATCH,DIRECT"])
+                    test["rule-providers"] = {"Sites": dict(provider, proxy="DIRECT", url=base + "/rules",
+                                                            payload=["NETWORK,TCP"])}
+                    if not native:
+                        compiled = compile_source(home, test)
+                    server.reply = 503, b""
+                    with (reference(home, test) if native else run.core(compiled)):
+                        assert route(HOST) == "A" and len(hits) == 1
+                    hits.clear()
+                    server.reply = 200, b"payload:\n  - GEOIP,CN\n"
+                    with (reference(home, test) if native else run.core(compiled)):
+                        before = len(run.lab.attempts)
+                        assert route(HOST) == "" and len(run.lab.attempts) == before
+                        assert len(hits) == 1
+                        if not native:
+                            assert ("rule_http", "0:0") in rule_events()
+            print("PASS missing database supersedes A, target received DIRECT without proxy")
+
             # Check the intermediate publication before allowing a clean update
             # that would otherwise hide a rejected second response.
             provider.update(url=base + "/rules", proxy="DIRECT", interval=1)
@@ -1051,7 +1104,7 @@ def rule_lifecycle():
                                 raise AssertionError((native, count, hits))
                             assert len(hits) == count and hits[-1][:2] == ("/rules", "DIRECT")
                             if not native:
-                                assert rule_events() == [("rule_http", "0:1")] * count, rule_events()
+                                assert rule_events()[-1] == ("rule_http", "0:1"), rule_events()
                                 cache, = (home / OWNER / "ProviderCache").iterdir()
                                 assert cache.read_bytes() == body
                     print("PASS skipped geo update", "native" if native else "core", "AB->BA->BA", len(hits))
@@ -1064,30 +1117,54 @@ def rule_lifecycle():
             with run.core(data):
                 expect("rule_http", 1, "AB")
                 fresh, = (root / OWNER / "ProviderCache").iterdir()
-                for i, (body, reason) in enumerate([
-                    (b"broken", "content"),
-                    (b"payload:\n  - PROCESS-NAME,Example\n", "process"),
-                    (b"payload:\n  - GEOIP,CN\n", "geo"),
-                ], 2):
-                    server.reply = 200, body
-                    expect("rule_failed", reason, "AB")
-                    assert len(hits) == i and fresh.read_bytes() == first, (hits, rule_events())
-                # Native YAML skips this row and publishes a zero-count strategy.
-                server.reply = 200, b"payload:\n  - NETWORK,icmp\n"
+                server.reply = -1, second
+                expect("rule_failed", 0, "AB")
+                assert fresh.read_bytes() == first
+                server.reply = 200, b"broken"
+                expect("rule_failed", "content", "AB")
+                assert fresh.read_bytes() == first
+                server.reply = 200, b"payload:\n  - PROCESS-NAME,Example\n"
+                expect("rule_http", 1, "BB")
+                missing = b"payload:\n  - GEOIP,CN,no-resolve\n"
+                server.reply = 200, missing
                 expect("rule_http", 0, "BB")
+                assert fresh.read_bytes() == missing and len(hits) == 5
+            # Reopen the same response without another GET. The synthetic
+            # database maps 127.0.0.1 to CN. The fallback matches only ALTERNATE.
+            provider["interval"] = 0
+            # The fixture registers the same synthetic source on each compilation.
+            (root / OWNER / "source.json").unlink()
+            cached = compile_source(root, source)
+            with run.core(cached):
+                expect("rule_cache", 0, "BB")
+            db = root / "synthetic.metadb"
+            subprocess.run(sandbox("tests", "-test.run=^TestCountry$", policy=OFFLINE),
+                           cwd=root, env=dict(env(root), WAYLINE_SYNTHETIC_DB=str(db),
+                                              GORACE="atexit_sleep_ms=0"), check=True)
+            with run.core(cached, country=db.read_bytes()):
+                assert ("rule_cache", "0:1") in rule_events() and route(HOST) == "A"
+            assert len(hits) == 5
+            provider["interval"] = 1
+            os.utime(fresh)
+            server.reply = 200, first
+            with run.core(data):
+                expect("rule_http", 1, "AB")
                 server.reply = 200, second
+                deadline = time.monotonic() + 4
+                while len(rule_events()) < 3 and time.monotonic() < deadline:
+                    time.sleep(.04)
                 expect("rule_http", 1, "BA")
-                assert len(hits) == 6 and fresh.read_bytes() == second, hits
+                assert len(hits) == 7 and fresh.read_bytes() == second, hits
                 assert all(h[:2] == ("/rules", "DIRECT") for h in hits)
                 server.reply = 0, b""
                 deadline = time.monotonic() + 4
-                while len(hits) < 7 and time.monotonic() < deadline:
+                while len(hits) < 8 and time.monotonic() < deadline:
                     time.sleep(.03)
-                assert len(hits) == 7 and hits[-1][2] == '"sample"', hits
+                assert len(hits) == 8 and hits[-1][2] == '"sample"', hits
             assert closed.wait(3) and fresh.read_bytes() == second
             time.sleep(1.2)
-            assert len(hits) == 7
-            print("PASS rule updates AB, 3 rejected, BB empty, BA recovered, in-flight request closed", len(hits))
+            assert len(hits) == 8
+            print("PASS interrupted and malformed updates retained AB, process BB, missing DB BB, cached zero, restored DB A, AB to BA, in-flight request closed", len(hits))
 
             os.utime(fresh, (1, 1))
             hits.clear()

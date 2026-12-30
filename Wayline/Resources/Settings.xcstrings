@@ -14529,53 +14529,19 @@
         }
       }
     },
-    "分流规则「%@」需要进程查找。" : {
+    "关闭后，内核不再查找进程。应用规则的匹配结果和连接出口可能改变。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The routing rule “%@” requires process lookup."
+            "value" : "When lookup is off, the core skips process identification. This can change which app rules match and where connections go."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分流规则「%@」需要进程查找。"
-          }
-        }
-      }
-    },
-    "当前配置中的规则需要进程查找。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routing rules in the current profile require process lookup."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前配置中的规则需要进程查找。"
-          }
-        }
-      }
-    },
-    "若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If active rules or rule sets require process lookup, turning it off prevents startup or applying changes. A running proxy may keep using the previous configuration."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。"
+            "value" : "关闭后，内核不再查找进程。应用规则的匹配结果和连接出口可能改变。"
           }
         }
       }

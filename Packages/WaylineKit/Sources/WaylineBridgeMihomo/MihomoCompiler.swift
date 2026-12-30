@@ -149,14 +149,12 @@ enum MihomoCompiler {
         var names = try RuntimeNames(input, kinds: kinds)
         var fields = try MihomoSettings.compile(input)
         let proxies = try MihomoProxies.compile(input, resources: resources, names: &names, measurement: measurement, preview: preview)
-        var country: CountrySnapshot?
-        let routes = try MihomoRules.compile(input, names: names, country: &country, providerCountry: proxies.needsCountry, loadCountry: loadCountry)
+        let routes = try MihomoRules.compile(input, names: names)
         // External classical rows are unknown until Initial and can change on refresh.
-        if country == nil, providerOwners.keys.contains(where: {
+        let usesCountry = routes.needsCountry || proxies.needsCountry || providerOwners.keys.contains {
             resources[$0]?.type != "inline" && resources[$0]?.values["behavior"] == "classical"
-        }), let data = try loadCountry() {
-            country = CountrySnapshot(data)
         }
+        let country = usesCountry ? try loadCountry().map(CountrySnapshot.init) : nil
         for section in [proxies.fields, routes.fields] {
             try fields.merge(section) { _, _ in throw CompilationDiagnostic("duplicate_section", String(localized: "运行配置区块冲突。", table: "Runtime")) }
         }

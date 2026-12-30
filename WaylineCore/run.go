@@ -53,7 +53,6 @@ type runtimePlan struct {
 	requiredExits []string
 	restartOnly   bool
 	country       bool
-	processRules  bool
 }
 type localRuntime struct {
 	C.Tunnel
@@ -74,7 +73,6 @@ type localRuntime struct {
 	ports        ports
 	listeners    []io.Closer
 	events       eventLog
-	peers        peerLookups
 }
 
 func runtimeConfig(data []byte) (*runtimePlan, ports, string) {
@@ -187,7 +185,6 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 	// together. A worker already queued must never see old rules with new
 	// names (a missing adapter can fall through to DIRECT).
 	tunnel.UpdateRules([]C.Rule{rules.NewMatch("REJECT")}, nil, nil)
-	rt.peers.install(cfg)
 	cfg.guardDNS(rt.dnsLinks.version)
 	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 	tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
@@ -234,8 +231,6 @@ func (rt *localRuntime) HandleTCPConn(conn net.Conn, m *C.Metadata) {
 		_ = conn.Close()
 		return
 	}
-	rt.peers.pending.Store(m, struct{}{})
-	defer rt.peers.pending.Delete(m)
 	rt.Tunnel.HandleTCPConn(conn, m)
 }
 
@@ -558,8 +553,6 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	defer unsubscribe()
 	if !delayOnly {
 		cfg.observeServices()
-		rt.peers.lookup = localTCPPeer
-		rt.peers.install(cfg)
 	}
 	// ApplyConfig resets all global resolvers before calling Initial, which
 	// can start native health checks immediately. Install resolvers and

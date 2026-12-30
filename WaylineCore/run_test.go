@@ -5,8 +5,6 @@ import (
 	"github.com/metacubex/mihomo/component/process"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
-	"github.com/metacubex/mihomo/rules/common"
-	"github.com/metacubex/mihomo/rules/wrapper"
 	"golang.org/x/sys/unix"
 	"io"
 	"net"
@@ -81,14 +79,14 @@ func TestUDPScope(t *testing.T) {
 	record(2)
 }
 
-func TestProcessGuard(t *testing.T) {
+func TestProcessOff(t *testing.T) {
 	C.SetHomeDir(t.TempDir())
 	const cfg = "mode: rule\nport: 8000\nfind-process-mode: off\nrules: ['AND,((PROCESS-NAME,example),(DST-PORT,81)),REJECT','MATCH,DIRECT']"
 	if d := check([]byte(cfg)); d != nil {
 		t.Fatal("offline path must never perform a live lookup")
 	}
-	if _, _, code := runtimeConfig([]byte(cfg)); code != "process_lookup_failed" {
-		t.Fatalf("guard returned %q", code)
+	if _, _, code := runtimeConfig([]byte(cfg)); code != "" {
+		t.Fatalf("runtime returned %q", code)
 	}
 }
 
@@ -105,30 +103,6 @@ func localPeerConnection(t *testing.T) *net.TCPConn {
 	}
 	t.Cleanup(func() { client.Close() })
 	return client.(*net.TCPConn)
-}
-
-func TestLocalTCPPeer(t *testing.T) {
-	client := localPeerConnection(t)
-	source := client.LocalAddr().(*net.TCPAddr).AddrPort().Port()
-	port := client.RemoteAddr().(*net.TCPAddr).AddrPort().Port()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pid, path := localTCPPeer(source, port); pid != os.Getpid() || path != exe {
-		t.Fatal("could not verify the live loopback pair")
-	}
-	if pid, path := localTCPPeer(source, source); pid != 0 || path != "" {
-		t.Fatal("source port alone must never identify an application")
-	}
-	client.Close()
-	if pid, path := localTCPPeer(source, port); pid != 0 || path != "" {
-		t.Fatal("stale process after close")
-	}
 }
 
 // Some updaters move the running image aside, install a replacement and
@@ -202,77 +176,6 @@ func TestLocalTCPPeerAfterUpdate(t *testing.T) {
 	}
 	if _, err := updated.Write([]byte{1}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestPeerLookup(t *testing.T) {
-	const path = "/Applications/Example.app/Contents/MacOS/Example"
-	ip := netip.MustParseAddr(loopback)
-	peer := C.Metadata{NetWork: C.TCP, Type: C.SOCKS5, SrcIP: ip, InIP: ip, SrcPort: 50001, InPort: 8000}
-	predicate, err := common.NewProcess(path, "A", C.ProcessPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name         string
-		always, want bool
-		calls        int
-	}{
-		{"always", true, true, 1},
-		{"strict", false, true, 1},
-		{"reported", true, false, 0},
-		{"reported-on-demand", false, false, 0},
-		{"unresolved", false, false, 1},
-		{"inner", true, false, 0},
-		{"udp", true, false, 0},
-		{"nonlocal", true, false, 0},
-		{"expired", true, false, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m, calls := peer, 0
-			h := C.RuleMatchHelper{FindProcess: func() {}}
-			switch tc.name {
-			case "reported":
-				m.ProcessPath = "/example/other"
-			case "reported-on-demand":
-				h.FindProcess = func() { m.ProcessPath = "/example/other" }
-			case "inner":
-				m.Type = C.INNER
-			case "udp":
-				m.NetWork = C.UDP
-			case "nonlocal":
-				m.InIP = netip.MustParseAddr("192.0.2.12")
-			}
-			p := &peerLookups{lookup: func(source, listener uint16) (int, string) {
-				calls++
-				if source != peer.SrcPort || listener != peer.InPort {
-					t.Fatal("wrong socket pair")
-				}
-				if tc.name == "unresolved" {
-					return 0, ""
-				}
-				return 42, path
-			}}
-			if tc.name != "expired" {
-				p.pending.Store(&m, struct{}{})
-			}
-			if !tc.always {
-				first := peerRule{wrapper.NewRuleWrapper(common.NewMatch("B")), false, p}
-				first.Match(&m, h)
-				if calls != 0 {
-					t.Fatal("eager process lookup in strict mode")
-				}
-			}
-			r := peerRule{wrapper.NewRuleWrapper(predicate), tc.always, p}
-			for range 2 {
-				if ok, _ := r.Match(&m, h); ok != tc.want || ok && m.Process != "Example" {
-					t.Fatal("unexpected application match")
-				}
-			}
-			if calls != tc.calls {
-				t.Fatalf("expected %d fallback calls, got %d", tc.calls, calls)
-			}
-		})
 	}
 }
 

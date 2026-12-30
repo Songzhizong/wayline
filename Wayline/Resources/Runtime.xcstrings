@@ -69,23 +69,6 @@
         }
       }
     },
-    "规则集所需的地理数据库不可用。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The geographic database required by the rule set is unavailable."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则集所需的地理数据库不可用。"
-          }
-        }
-      }
-    },
     "内核无法解析规则集内容。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2925,23 +2908,6 @@
         }
       }
     },
-    "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The GeoIP database is not available. Please check the update in \"core settings → Geographic Database\"."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。"
-          }
-        }
-      }
-    },
     "GeoIP 数据库未通过离线校验。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3073,23 +3039,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分流规则身份重复。"
-          }
-        }
-      }
-    },
-    "分流规则需要启用进程识别。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routing rules need to enable process recognition."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分流规则需要启用进程识别。"
           }
         }
       }
@@ -4316,23 +4265,6 @@
         }
       }
     },
-    "系统未返回本机进程信息，无法安全启用应用规则。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The system did not return the local process information and could not safely enable the application rules."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统未返回本机进程信息，无法安全启用应用规则。"
-          }
-        }
-      }
-    },
     "绕过列表包含无效地址。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4672,23 +4604,6 @@
         }
       }
     },
-    "配置规则需要启用进程识别。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configuration rules need to enable process recognition."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置规则需要启用进程识别。"
-          }
-        }
-      }
-    },
     "集合中存在重复或无效的节点名称。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4787,23 +4702,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认分流"
-          }
-        }
-      }
-    },
-    "缺少规则所需的 GeoSite 或 ASN 数据库。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The GeoSite or ASN database required by this rule is unavailable."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "缺少规则所需的 GeoSite 或 ASN 数据库。"
           }
         }
       }
@@ -5195,23 +5093,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在恢复 TUN 路由"
-          }
-        }
-      }
-    },
-    "规则集需要启用进程识别。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A rule set requires process lookup."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则集需要启用进程识别。"
           }
         }
       }

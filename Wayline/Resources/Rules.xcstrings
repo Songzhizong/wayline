@@ -5543,23 +5543,6 @@
         }
       }
     },
-    "应用规则需要开启进程识别。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App rules require process identification."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用规则需要开启进程识别。"
-          }
-        }
-      }
-    },
     "本地代理未运行，请在概览检查运行状态。" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -679,3 +679,61 @@ func TestProviderHTTPCommit(t *testing.T) {
 		t.Fatal("touched a different response")
 	}
 }
+
+func TestProviderHTTPRuleCommit(t *testing.T) {
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	t.Cleanup(func() { C.SetHomeDir(old) })
+	var body atomic.Value
+	body.Store("DOMAIN,a.example.org")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, body.Load())
+	}))
+	defer server.Close()
+	dir := poolDirectory(t, "ProviderCache")
+	data := fmt.Sprintf("mode: rule\nmixed-port: 7890\nrule-providers: {Sites: {type: http, url: %q, behavior: classical, format: text, wayline-directory: %q}}\nrules: ['RULE-SET,Sites,REJECT','MATCH,DIRECT']", server.URL, dir)
+	var events eventLog
+	plan, _, code := runtimeConfigWithLogs([]byte(data), &events)
+	if code != "" {
+		t.Fatal(code)
+	}
+	defer closeProviders(plan)
+	if code := plan.startProviders(); code != "" {
+		t.Fatal(code)
+	}
+	p := plan.RuleProviders["Sites"]
+	hit := func() bool { return p.Match(&C.Metadata{Host: "a.example.org"}, C.RuleMatchHelper{}) }
+	if !hit() {
+		t.Fatal("initial rule missing")
+	}
+	body.Store("GEOIP,CN")
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	err := p.Update()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if err == nil || !hit() {
+		t.Fatal("write failure published an empty strategy")
+	}
+	if err := p.Update(); err != nil || hit() || p.Count() != 0 {
+		t.Fatal("zero-count update", err)
+	}
+	if err := p.Update(); err != nil {
+		t.Fatal(err)
+	}
+	body.Store("DOMAIN,a.example.org")
+	if err := p.Update(); err != nil || !hit() {
+		t.Fatal("recovery", err)
+	}
+	var got []string
+	for _, event := range events.snapshot(0) {
+		if strings.HasPrefix(event.Code, "rule_") {
+			got = append(got, event.Code+":"+event.Message)
+		}
+	}
+	if !slices.Equal(got, []string{"rule_http:0:1", "rule_failed:0:0", "rule_http:0:0", "rule_http:0:1"}) {
+		t.Fatal(got)
+	}
+}

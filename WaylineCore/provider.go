@@ -293,11 +293,7 @@ func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 			defer func() {
 				if recover() != nil || err != nil {
 					var empty T
-					reason, ok := err.(ruleIssue)
-					if !ok {
-						reason = "content"
-					}
-					out, err = empty, v.rule.failure(reason)
+					out, err = empty, v.rule.failure("content")
 				}
 			}()
 			return parse(buf)

@@ -224,7 +224,11 @@ func ruleLocationsFromIsolatedCore() async throws {
         var settings = AppSettings()
         settings.kernel.processMode = .off
         let input = try compilationInput(doc, settings: settings)
-        #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+        if row.hasPrefix("REMATCH-") {
+            #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+        } else {
+            #expect(try String(decoding: MihomoCompiler.compile(input).yaml, as: UTF8.self).contains(row))
+        }
     }
 }
 

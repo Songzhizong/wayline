@@ -16,7 +16,7 @@ import WaylineRuntimeAPI
     #expect(doc.notices.contains { $0.contains("Hosts") })
     #expect(!doc.notices.joined().contains("example.invalid"))
     let input = try compilationInput(doc)
-    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
+    #expect(try MihomoCompiler.compile(input).country == nil)
     let a = try MihomoCompiler.compile(input) { Data([1]) }
     let b = try MihomoCompiler.compile(input) { Data([2]) }
     #expect(a.yaml == b.yaml)

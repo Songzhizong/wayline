@@ -6,8 +6,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,9 +17,6 @@ import (
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
-	"github.com/metacubex/mihomo/rules"
-	"github.com/metacubex/mihomo/rules/common"
-	"github.com/metacubex/mihomo/rules/logic"
 	RP "github.com/metacubex/mihomo/rules/provider"
 	"go.yaml.in/yaml/v3"
 )
@@ -155,72 +150,6 @@ func (cfg *runtimePlan) startProviders() string {
 	return cfg.startRuleProviders()
 }
 
-// Geography constructors can initialize databases, so inspect types before
-// insertion. Let Mihomo split logical children and decide which rows to skip.
-type ruleResources struct {
-	country, otherDatabase bool
-}
-
-func (r *ruleResources) inspect(row string, routing bool) {
-	tp, payload, target, _ := common.ParseRulePayload(row, routing)
-	if routing && tp == "SUB-RULE" {
-		_, _ = logic.NewSubRule(payload, target, nil, r.visit)
-		return
-	}
-	_, _ = r.inspectRule(tp, payload, "", nil, nil)
-}
-
-// Only a logical child can prevent a later condition from being constructed.
-// Return native parse errors to the logical parent, which stops at that child.
-func (r *ruleResources) visit(tp, payload, target string, params []string, _ map[string][]C.Rule) (C.Rule, error) {
-	return r.inspectRule(tp, payload, target, params, rules.ParseRule)
-}
-
-func (r *ruleResources) inspectRule(tp, payload, target string, params []string, leaf common.ParseRuleFunc) (C.Rule, error) {
-	if payload != "" {
-		switch tp {
-		case "AND":
-			return logic.NewAND(payload, target, r.visit)
-		case "OR":
-			return logic.NewOR(payload, target, r.visit)
-		case "NOT":
-			return logic.NewNOT(payload, target, r.visit)
-		case "GEOSITE", "IP-ASN", "SRC-IP-ASN":
-			r.otherDatabase = true
-			return nil, ruleIssue("geo")
-		case "GEOIP", "SRC-GEOIP":
-			if !strings.EqualFold(payload, "lan") {
-				r.country = true
-				return nil, nil
-			}
-		}
-	}
-	if leaf != nil {
-		return leaf(tp, payload, target, params, nil)
-	}
-	return nil, nil
-}
-
-func needsProcess(rule C.Rule) bool {
-	if wrapped, ok := rule.(C.RuleWrapper); ok {
-		rule = wrapped.Unwrap()
-	}
-	return requireNoProcess(rule) != nil
-}
-
-// Only retained rules need process lookup. This runs on the native fallback
-// strategy and on each new strategy before the fetcher publishes it.
-func requireNoProcess(rule C.Rule) error {
-	if group, ok := rule.(*logic.Logic); ok {
-		return group.WaylineValidateChildren(requireNoProcess)
-	}
-	switch rule.RuleType() {
-	case C.ProcessName, C.ProcessPath, C.ProcessNameRegex, C.ProcessPathRegex, C.ProcessNameWildcard, C.ProcessPathWildcard:
-		return ruleIssue("process")
-	}
-	return nil
-}
-
 // Only fixed reasons and sorted definition ordinals cross the controller.
 // Initial can start an expired cache refresh before it returns. Record each
 // publication at the swap, not by sampling the strategy after Initial.
@@ -267,20 +196,6 @@ func (cfg *runtimePlan) startRuleProviders() string {
 		}
 		p := cfg.RuleProviders[name].(*RP.RuleSetProvider)
 		fallback := p.Count() > 0
-		if p.Behavior() == P.Classical {
-			if !cfg.processRules {
-				p.WaylineValidate = requireNoProcess
-			}
-			country := cfg.country
-			p.WaylineCheck = func(row string) error {
-				var needs ruleResources
-				needs.inspect(row, false)
-				if needs.otherDatabase || needs.country && !country {
-					return ruleIssue("geo")
-				}
-				return nil
-			}
-		}
 		obs := &ruleObservation{events: v.events, index: i}
 		v.rule = obs
 		if h, ok := p.Vehicle().(*resource.HTTPVehicle); ok {

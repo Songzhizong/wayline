@@ -248,7 +248,7 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
             process: "", processPath: "", sniffHost: "")
         let item = MihomoController.Connection(id: UUID(), start: date.addingTimeInterval(age).ISO8601Format(),
             rule: rule, rulePayload: "", chains: path ?? [relay], upload: 0, download: 0, metadata: metadata)
-        return MihomoBridge.observe(item, state, date: date, processes: .init(listeners: .init()))
+        return MihomoBridge.observe(item, state, date: date, processes: .init())
     }
     let row = observe(live)
     #expect(row.process.label == "Wayline 内核" && row.process.name == nil && row.isInternal)

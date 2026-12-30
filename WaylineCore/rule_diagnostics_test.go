@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/component/dialer"
 	C "github.com/metacubex/mihomo/constant"
 )
 
@@ -85,6 +88,9 @@ func TestRuleValidationPaths(t *testing.T) {
 			t.Fatal("native nested regex changed")
 		}
 	}
+	if plan, status := rt.prepare(config("PROCESS-NAME,example,REJECT")); status != 0 || plan == nil {
+		t.Fatal("process rule rejected with lookup off")
+	}
 	for _, tc := range []struct {
 		data []byte
 		code int
@@ -92,7 +98,6 @@ func TestRuleValidationPaths(t *testing.T) {
 		{config("DOMAIN-REGEX,[,REJECT"), 400},
 		{config("DST-PORT,65537,REJECT"), 400},
 		{config("DOMAIN,example.org,missing"), 400},
-		{config("PROCESS-NAME,example,REJECT"), 422},
 		{[]byte(header + "rules: ['MATCH,DIRECT']\nsub-rules: {a: ['MATCH,REJECT']}"), 409},
 		{[]byte(header + "rules: ['MATCH,DIRECT']\nrule-providers: {a: {type: inline, behavior: classical, payload: ['DOMAIN,example.org']}}"), 409},
 	} {
@@ -123,19 +128,25 @@ func TestRuleValidationPaths(t *testing.T) {
 	}
 }
 
-// MMDB is a process singleton. Keep the synthetic database out of other tests.
 func TestParsedRuleDependencies(t *testing.T) {
 	C.SetHomeDir(t.TempDir())
+	var sockets atomic.Int32
+	old := dialer.DefaultSocketHook
+	defer func() { dialer.DefaultSocketHook = old }()
+	dialer.DefaultSocketHook = func(_, _ string, _ syscall.RawConn) error {
+		sockets.Add(1)
+		return syscall.EPERM
+	}
 	const header = "mode: rule\nmixed-port: 7890\nfind-process-mode: off\n"
 	for _, tc := range []struct{ predicate, failure string }{
 		{"DOMAIN-REGEX,^(process-name,foo|geosite:foo|geoip,cn|app)$", ""},
 		{"SRC-GEOIP,LAN", ""},
-		{"PROCESS-PATH-WILDCARD,/example/*", "process_lookup_failed"},
-		{"PROCESS-NAME-WILDCARD,test*", "process_lookup_failed"},
-		{"PROCESS-PATH-REGEX,two", "process_lookup_failed"},
-		{"PROCESS-NAME,one", "process_lookup_failed"},
-		{"GEOIP,CN", "invalid_country"},
-		{"GEOSITE,example", "offline_unsupported"},
+		{"PROCESS-PATH-WILDCARD,/example/*", ""},
+		{"PROCESS-NAME-WILDCARD,test*", ""},
+		{"PROCESS-PATH-REGEX,two", ""},
+		{"PROCESS-NAME,one", ""},
+		{"GEOIP,CN", "invalid_rule"}, {"SRC-GEOIP,CN", "invalid_rule"},
+		{"GEOSITE,example", "invalid_rule"}, {"IP-ASN,64500", "invalid_rule"}, {"SRC-IP-ASN,64500", "invalid_rule"},
 	} {
 		nested := "AND,((NETWORK,TCP),(NOT,((" + tc.predicate + "))))"
 		for _, body := range []string{
@@ -144,13 +155,26 @@ func TestParsedRuleDependencies(t *testing.T) {
 			"rules: ['SUB-RULE,(NETWORK,TCP),a','MATCH,DIRECT']\nsub-rules: {a: ['" + nested + ",REJECT']}",
 			"rules: ['RULE-SET,a,REJECT','MATCH,DIRECT']\nrule-providers: {a: {type: inline, behavior: classical, payload: ['" + nested + "']}}",
 		} {
-			if _, _, failure := runtimeConfig([]byte(header + body)); failure != tc.failure {
-				t.Fatalf("%s: got %q, want %q", body, failure, tc.failure)
+			want := tc.failure
+			if want != "" && strings.Contains(body, "type: inline") {
+				want = "provider_content"
+			}
+			data := []byte(header + body)
+			d := check(data)
+			if d != nil && d.Code != want || d == nil && want != "" {
+				t.Errorf("offline %s: %v want %q", body, d, want)
+			}
+			if _, _, failure := runtimeConfig(data); failure != want {
+				t.Errorf("%s: got %q, want %q", body, failure, want)
 			}
 		}
 	}
+	if sockets.Load() != 0 {
+		t.Fatal("unexpected geodata socket", sockets.Load())
+	}
 }
 
+// MMDB is a process singleton. Keep the synthetic database out of other tests.
 func TestRuleCountries(t *testing.T) {
 	if os.Getenv("WAYLINE_RULE_COUNTRIES") != "1" {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestRuleCountries$")
@@ -191,6 +215,7 @@ func TestRuleCountries(t *testing.T) {
 			}
 		}
 	}
+	t.Setenv("WAYLINE_COUNTRY_SHA256", "")
 	if _, status := rt.prepare([]byte("mode: rule\nmixed-port: 7890\nrules: ['MATCH,REJECT']")); status != 409 {
 		t.Fatal("database change requires restart")
 	}
@@ -244,40 +269,36 @@ func TestExternalClassicalResources(t *testing.T) {
 	dir := poolDirectory(t, "Providers")
 	data := []byte(fmt.Sprintf("mode: rule\nmixed-port: 7890\nfind-process-mode: off\nrule-providers: {Sites: {type: file, behavior: classical, format: text, path: list, wayline-directory: %q}}\nrules: ['RULE-SET,Sites,REJECT','MATCH,DIRECT']", dir))
 	t.Setenv("WAYLINE_COUNTRY_SHA256", "")
-	for row, expected := range map[string]string{
-		"PROCESS-NAME-REGEX,^Example$":      "process_lookup_failed",
-		"NOT,((PROCESS-PATH,Example))":      "process_lookup_failed",
-		"AND,((NETWORK,TCP),(GEOIP,CN))":    "invalid_country",
-		"OR,((NETWORK,TCP),(IP-ASN,64500))": "offline_unsupported",
-	} {
+	for _, row := range []string{"PROCESS-NAME-REGEX,^Example$", "NOT,((PROCESS-PATH,Example))",
+		"AND,((NETWORK,TCP),(GEOIP,CN))", "OR,((NETWORK,TCP),(IP-ASN,64500))"} {
 		t.Run("fallback/"+row, func(t *testing.T) {
 			C.SetHomeDir(t.TempDir())
 			cfg := bytes.Replace(data, []byte("path: list"), []byte("path: list, payload: ['"+row+"']"), 1)
-			if _, _, code := runtimeConfig(cfg); code != expected {
-				t.Fatalf("fallback dependency: got %q, want %q", code, expected)
+			if _, _, code := runtimeConfig(cfg); code != "" {
+				t.Fatal(code)
 			}
 		})
 	}
 	for _, tc := range []struct {
 		row   string
-		count int // Zero means a missing resource must prevent startup.
+		count int
 	}{
 		{"NETWORK,icmp", 1},
 		{"AND,((NETWORK,icmp),(GEOIP,CN))", 1},
 		{"OR,((DOMAIN-REGEX,[bad),(GEOSITE,example))", 1},
 		{"AND,((OR,((NETWORK,icmp),(DOMAIN,example.org))),(IP-ASN,64500))", 1},
-		{"AND,((GEOIP,CN),(NETWORK,icmp))", 0},
+		{"AND,((GEOIP,CN),(NETWORK,icmp))", 1},
 		{"IP-CIDR,192.0.2.0/33", 1},
 		{"IP-SUFFIX,192.0.2.0/33", 1},
 		{"DOMAIN-REGEX,[bad", 1},
 		{"PROCESS-NAME-REGEX,[bad", 1},
 		{"AND,((NETWORK,icmp),(PROCESS-NAME,Example))", 1},
 		{"AND,((PROCESS-NAME,Example),(NETWORK,icmp))", 1},
-		{"PROCESS-NAME-REGEX,^Example$", 0},
-		{"AND,((NETWORK,TCP),(OR,((GEOIP,CN),(DOMAIN,example.org))))", 0},
-		{"GEOSITE,example", 0},
-		{"GEOIP,CN", 0},
-		{"AND,((NETWORK,TCP),(PROCESS-NAME,Example))", 0},
+		{"PROCESS-NAME-REGEX,^Example$", 2},
+		{"AND,((NETWORK,TCP),(OR,((GEOIP,CN),(DOMAIN,example.org))))", 1},
+		{"GEOSITE,example", 1},
+		{"GEOIP,CN", 1},
+		{"AND,((NETWORK,TCP),(PROCESS-NAME,Example))", 2},
 		{"GEOIP,LAN", 2},
 		{"GEOIP,CN,no-resolve", 2},
 	} {
@@ -300,16 +321,6 @@ func TestExternalClassicalResources(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = plan.startProviders()
-			if tc.count == 0 {
-				reason := "geo"
-				if strings.Contains(tc.row, "PROCESS-") {
-					reason = "process"
-				}
-				if code != "rule_provider:0:"+reason {
-					t.Fatalf("missing dependency not reported: %q", code)
-				}
-				return
-			}
 			p := plan.RuleProviders["Sites"]
 			if code != "" || p.Count() != tc.count || !p.Match(&C.Metadata{Host: "example.org"}, C.RuleMatchHelper{}) {
 				t.Fatalf("valid classical entry lost: %q, count %d", code, p.Count())

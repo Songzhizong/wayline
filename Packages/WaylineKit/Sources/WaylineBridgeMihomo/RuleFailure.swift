@@ -44,8 +44,6 @@ extension MihomoCompilation {
     private static func reason(_ code: String) -> String {
         switch code {
         case "timeout": return String(localized: "规则集下载超时。", table: "Runtime")
-        case "geo": return String(localized: "规则集所需的地理数据库不可用。", table: "Runtime")
-        case "process": return String(localized: "规则集需要启用进程识别。", table: "Runtime")
         case "content": return String(localized: "内核无法解析规则集内容。", table: "Runtime")
         default:
             if let status = Int(code), (100...599).contains(status) { return "HTTP \(status)" }

@@ -335,7 +335,7 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 | 主资源保留有效进程正则或有效嵌套进程条件 | 各一次 AB | 各一次，均报 `rule_provider:0:0` |
 | 备用声明保留同样两种真实进程依赖 | 各一次 AB | 均在请求前报 `process_lookup_failed` |
 
-首次运行时，额外的备用逻辑样例含编辑器已拒绝的 `NETWORK,icmp`，未到达 Core。改用可导入的无效正则作为后一个子项，保持主资源的原始反例。新增[逻辑子项回调](../../WaylineCore/mihomo-logic-children.patch)只读已解析子项，未改上游插入、匹配或更新策略。
+首次运行时，额外的备用逻辑样例含编辑器已拒绝的 `NETWORK,icmp`，未到达 Core。改用可导入的无效正则作为后一个子项，保持主资源的原始反例。新增逻辑子项回调（`33ec7ec:WaylineCore/mihomo-logic-children.patch`）只读已解析子项，未改上游插入、匹配或更新策略。
 
 - 本机复跑 `./Scripts/test-configuration.sh`，两组 Go 及完整 Swift 包测试通过，13 个套件共 757 项。仍仅 `trafficDiskReplay`、`serviceLibraryReleaseBundle` 按条件跳过。复跑 `./Scripts/test-runtime.sh --race` 通过，另用禁网竞态构建运行 `TestExternalClassicalResources`，18 个子项通过，含进程条件先后两种顺序。
 - 复跑本机构建和深度严格签名校验通过。签名 Core 与竞态 Core 分别通过最终 21 组对照。竞态 Core 补验六组文件格式，签名 Core 另用临时文件实测嵌套进程名，strict、always 的正反例分别走 A、B，off 返回 `rule_provider:0:0`。

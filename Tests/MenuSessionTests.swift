@@ -1827,6 +1827,7 @@ private struct MenuSessionTests {
         var environment = AppEnvironment.preview
         var follow = ruleExamples().0
         follow.exit = .unassigned
+        follow.processes = ["worker"]
         let rule = follow
         var target = PersonalRule()
         target.name = "示例规则"
@@ -1837,6 +1838,9 @@ private struct MenuSessionTests {
         environment.previewLibrary = { try PersonalLibrary().replacingRules([rule, disabled]) }
         let session = AppSession(environment: environment)
         let model = session.overview
+        guard model.settings.update({ $0.kernel.processMode = .off }) else {
+            throw Failure("未关闭模拟进程查找")
+        }
         model.togglePower()
         try await waitFor("分流验证示例未就绪") { model.running && !model.personal.value.rules.isEmpty }
         let request = VerificationRequest(id: rule.id)

@@ -137,11 +137,8 @@ extension MihomoProxies {
             guard let text = node.string, !text.isEmpty, !text.contains(where: \.isNewline) else { throw invalid }
             if behavior == "classical" {
                 let rule = ParsedRule(text, scope: .compiledClassical)
-                needsCountry = needsCountry || rule.requiresGeodata
-                guard rule.issue == nil, !rule.requiresOtherDatabase, !rule.requiresRematch else { throw invalid }
-                if rule.requiresProcess && input.settings.kernel.processMode == .off {
-                    throw CompilationDiagnostic("process_disabled", String(localized: "规则集需要启用进程识别。", table: "Runtime"), resource: id, index: index)
-                }
+                needsCountry = needsCountry || rule.usesCountry
+                guard rule.issue == nil, !rule.requiresRematch else { throw invalid }
             }
             return text
         }

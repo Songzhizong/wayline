@@ -11,17 +11,14 @@ import (
 	"strings"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
-	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
-	P "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/rules/common"
-	RP "github.com/metacubex/mihomo/rules/provider"
 	"github.com/metacubex/tls"
 	"go.yaml.in/yaml/v3"
 )
 
-// A candidate in rule text still needs a type check before loading a database.
+// Only the sniffer has a separate restriction on geodata.
 var geo = regexp.MustCompile("(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOIP|GEOSITE|IP-ASN)[[:space:]]*[:,]")
 
 func check(data []byte) *diagnostic { return checkedConfig(data, nil, nil) }
@@ -51,7 +48,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	if err != nil {
 		return parserFailure(root, err)
 	}
-	var needs ruleResources
+	country := os.Getenv("WAYLINE_COUNTRY_SHA256")
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
 		if key == "proxies" && value.Kind == yaml.SequenceNode {
@@ -60,7 +57,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			}
 			continue
 		}
-		if !allowed(key, value, raw, &needs) {
+		if !allowed(key, value, raw) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
 	}
@@ -71,7 +68,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		return &diagnostic{Code: "invalid_configuration"}
 	}
 	if output != nil {
-		output.country = needs.country
+		output.country = country != ""
 		if bind := field(root, "bind-address"); bind.Kind != 0 && bind.Value != "127.0.0.1" {
 			return &diagnostic{Code: "unsafe_listener"}
 		}
@@ -133,10 +130,8 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return failure
 		}
 	} else {
-		if needs.country {
-			if prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
-				return &diagnostic{Code: "invalid_country"}
-			}
+		if country != "" && prepareCountry(country) != nil {
+			return &diagnostic{Code: "invalid_country"}
 		}
 		parsed, err = parseOfflineRaw(raw)
 	}
@@ -196,26 +191,6 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		}
 	}
 	if output != nil {
-		required := slices.ContainsFunc(parsed.Rules, needsProcess)
-		for _, rows := range parsed.SubRules {
-			required = required || slices.ContainsFunc(rows, needsProcess)
-		}
-		externalClassical := false
-		for name, p := range parsed.RuleProviders {
-			if p.Behavior() == P.Classical {
-				_, external := output.ruleSources[name]
-				externalClassical = externalClassical || external
-				if RP.WaylineValidateRules(p.Strategy(), requireNoProcess) != nil {
-					required = true
-					break
-				}
-			}
-		}
-		// External rows can introduce a dependency at Initial or on update.
-		output.processRules = (required || externalClassical) && parsed.General.FindProcessMode != process.FindProcessOff && canIdentifyPeer()
-		if required && !output.processRules {
-			return &diagnostic{Code: "process_lookup_failed"}
-		}
 		output.Config = parsed
 		if start > 0 {
 			if parsed.SubRules == nil {
@@ -515,7 +490,7 @@ func noGeodata(n *yaml.Node) bool {
 
 const adapterOverrides = "tfo mptcp udp udp-over-tcp up down skip-cert-verify name-cert-verify ip-version interface-name routing-mark"
 
-func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResources) bool {
+func allowed(key string, n *yaml.Node, raw *config.RawConfig) bool {
 	checkRules := func(rows *yaml.Node) bool {
 		if rows.Kind != yaml.SequenceNode {
 			return false
@@ -524,11 +499,9 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResourc
 			if row.Kind != yaml.ScalarNode {
 				return false
 			}
-			if geo.MatchString(row.Value) {
-				needs.inspect(row.Value, key != "rule-providers")
-			}
+
 		}
-		return !needs.otherDatabase
+		return true
 	}
 	switch key {
 	case "wayline-other-traffic":
@@ -601,17 +574,8 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResourc
 					field(provider, "wayline-directory").Kind == 0 || payload.Kind != 0 && payload.Kind != yaml.SequenceNode {
 					return false
 				}
-				if field(provider, "behavior").Value == "classical" {
-					for _, row := range payload.Content {
-						if row.Kind != yaml.ScalarNode {
-							return false
-						}
-						needs.inspect(row.Value, false)
-					}
-					if needs.otherDatabase {
-						return false
-					}
-					needs.country = needs.country || os.Getenv("WAYLINE_COUNTRY_SHA256") != ""
+				if field(provider, "behavior").Value == "classical" && payload.Kind != 0 && !checkRules(payload) {
+					return false
 				}
 				continue
 			}

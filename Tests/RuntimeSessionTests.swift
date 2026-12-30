@@ -750,8 +750,8 @@ import WaylineRuntime
                         if await session.status == nil {
                             do {
                                 try valid.write(to: candidateFile, options: .atomic)
-                                if restoreFails {
-                                    try Data("payload:\n  - GEOSITE,example\n".utf8).write(to: recoveryFile, options: .atomic)
+                                if restoreFails && FileManager.default.fileExists(atPath: recoveryFile.path) {
+                                    try FileManager.default.removeItem(at: recoveryFile)
                                 }
                             } catch { return false }
                         }
@@ -764,7 +764,7 @@ import WaylineRuntime
                                  failure.location?.group == (candidateFails ? 0 : 1))
                     precondition(message.contains("#1") == candidateFails && message.contains("#2") == restoreFails)
                     precondition(message.contains("内核无法解析规则集内容。") == candidateFails &&
-                                 message.contains("规则集所需的地理数据库不可用。") == restoreFails &&
+                                 message.contains("无法加载配置所需的集合或规则集，请检查来源、权限和格式。") == restoreFails &&
                                  message.contains("本地代理已停止") == restoreFails)
                     if candidateFails && restoreFails {
                         precondition(message.range(of: "#1")!.lowerBound < message.range(of: "#2")!.lowerBound)

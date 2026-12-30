@@ -51,7 +51,7 @@ public struct Connection: Identifiable, Sendable {
     }
     public struct Process: Sendable {
         public enum Evidence: String, Sendable {
-            case kernel = "内核上报", socket = "本机连接补查", verified = "内核上报与本机连接一致"
+            case kernel = "内核上报"
             case disabled = "进程查找已关闭", onDemand = "按需查找，内核未返回进程"
             case missing = "内核未返回进程，无法确认本机归属"
         }

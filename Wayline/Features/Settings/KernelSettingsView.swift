@@ -220,18 +220,6 @@ struct KernelSettingsView: View {
         }
     }
 
-    private var processConflict: String? {
-        guard editor.draft.processMode == .off else { return nil }
-        var issues = [String]()
-        if let rule = model.rulePlan.personal.first(where: { !$0.applications.isEmpty }) {
-            issues.append(String(localized: "分流规则「\(rule.name)」需要进程查找。", table: "Settings"))
-        }
-        if model.effective?.rules?.requiresProcess == true {
-            issues.append(String(localized: "当前配置中的规则需要进程查找。", table: "Settings"))
-        }
-        return issues.isEmpty ? nil : issues.joined(separator: "\n")
-    }
-
     private var identification: some View {
         Group {
             WaylineSettingsSection(String(localized: "进程识别", table: "Settings"), icon: SettingsIcon.process) {
@@ -239,11 +227,7 @@ struct KernelSettingsView: View {
                        [(.strict, String(localized: "自动（按需）", table: "Settings")), (.always, String(localized: "始终", table: "Settings")), (.off, String(localized: "关闭", table: "Settings"))]).setting(.process)
                     .padding(.bottom, theme.metrics.small)
                 if editor.draft.processMode == .off {
-                    if let processConflict {
-                        Text(processConflict).foregroundStyle(theme.colors.error).fixedSize(horizontal: false, vertical: true)
-                            .padding(.bottom, theme.metrics.small)
-                    }
-                    Text("若生效规则或规则集依赖进程，关闭后新配置将无法启动或应用。运行中的代理可能继续使用上次配置。", tableName: "Settings")
+                    Text("关闭后，内核不再查找进程。应用规则的匹配结果和连接出口可能改变。", tableName: "Settings")
                         .foregroundStyle(theme.colors.warning).fixedSize(horizontal: false, vertical: true)
                 } else {
                     note(String(localized: "默认始终尝试识别新连接的进程。选择自动时，仅在分流规则需要时查找进程。", table: "Settings"))
@@ -497,7 +481,7 @@ struct KernelSettingsView: View {
                     core.speedTest = KernelSettings().speedTest
                     do {
                         _ = try core.validated(force: editor.force, skip: editor.skip)
-                        checkMessage = processConflict
+                        checkMessage = nil
                     } catch { checkMessage = error.localizedDescription }
                     check = true
                 }.setting(.check)

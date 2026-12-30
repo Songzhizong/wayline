@@ -19,10 +19,9 @@ enum RuleOrigin: Equatable, Sendable {
 }
 
 enum MihomoRules {
-    static func compile(_ input: RuntimeConfiguration, names: RuntimeNames, country: inout CountrySnapshot?,
-                        providerCountry: Bool, loadCountry: () throws -> Data?) throws ->
-        (fields: [String: Node], rules: [RuleOrigin], subrules: [String: [RuleOrigin]]) {
-        var needsCountry = providerCountry
+    static func compile(_ input: RuntimeConfiguration, names: RuntimeNames) throws ->
+        (fields: [String: Node], rules: [RuleOrigin], subrules: [String: [RuleOrigin]], needsCountry: Bool) {
+        var needsCountry = false
         let plan = input.configuration
         var rules = [Node]()
         var origins = [RuleOrigin]()
@@ -33,7 +32,6 @@ enum MihomoRules {
             origins.append(origin)
         }
 
-        let processOff = input.settings.kernel.processMode == .off
         let resolved = input.library.rules.resolvedRules
         let personal = Dictionary(resolved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard personal.count == resolved.count else {
@@ -43,9 +41,6 @@ enum MihomoRules {
         for binding in plan.personal {
             guard var rule = personal[binding.id], rule.participatesInRouting, rule.issue == nil else {
                 throw CompilationDiagnostic("stale_rule", String(localized: "分流规则已失效。", table: "Runtime"), resource: binding.id.uuidString)
-            }
-            guard !processOff || rule.applications.isEmpty else {
-                throw CompilationDiagnostic("process_disabled", String(localized: "分流规则需要启用进程识别。", table: "Runtime"), resource: binding.id.uuidString)
             }
             if binding.target == EffectiveConfiguration.Personal.otherTraffic {
                 followsDefault = true
@@ -85,13 +80,7 @@ enum MihomoRules {
                 guard !rule.requiresRematch else {
                     throw CompilationDiagnostic("unsafe_rule", String(localized: "暂不支持重新匹配规则。", table: "Runtime"), index: binding.index)
                 }
-                guard !rule.requiresProcess || !processOff else {
-                    throw CompilationDiagnostic("process_disabled", String(localized: "配置规则需要启用进程识别。", table: "Runtime"), index: binding.index)
-                }
-                if rule.requiresOtherDatabase {
-                    throw CompilationDiagnostic("geodata_unsupported", String(localized: "缺少规则所需的 GeoSite 或 ASN 数据库。", table: "Runtime"), index: binding.index)
-                }
-                needsCountry = needsCountry || rule.requiresGeodata
+                needsCountry = needsCountry || rule.usesCountry
                 return try rule.replacing(target: names.resolve(binding.target), providers: binding.sets.map(names.resolve))
             }
             for binding in bound.rows {
@@ -130,12 +119,6 @@ enum MihomoRules {
             }
         }
 
-        if needsCountry {
-            guard let bytes = try loadCountry() else {
-                throw CompilationDiagnostic("geodata_required", String(localized: "GeoIP 数据库不可用。请在「内核设置 → 地理数据库」中检查更新。", table: "Runtime"))
-            }
-            country = CountrySnapshot(bytes)
-        }
         let fallback = try names.resolve(plan.fallback)
         let configured = plan.rules.flatMap { bound in bound.fallbackIndex.map { (bound.source, $0) } }
         let origin = configured.map { RuleOrigin.configuration($0.0, $0.1) } ?? .fallback
@@ -153,7 +136,7 @@ enum MihomoRules {
         var fields = ["rules": YAML.list(rules)]
         if followsDefault { fields["wayline-other-traffic"] = Node(String(otherTrafficStart)) }
         if !nested.isEmpty { fields["sub-rules"] = YAML.map(nested) }
-        return (fields, origins, nestedOrigins)
+        return (fields, origins, nestedOrigins, needsCountry)
     }
 
     private static func tcpOnly(_ rule: ParsedRule) -> Bool {

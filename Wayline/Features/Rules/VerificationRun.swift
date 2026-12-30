@@ -63,7 +63,6 @@ struct VerificationCheck {
             target = model.local == nil ? "preview" : nil
         }
         let exitOwner = owner?.id ?? rule.id
-        let processDisabled = model.settings.settings.kernel.processMode == .off
         unavailable = active.first { missing.contains($0.id) }
         if current == nil {
             issue = String(localized: "规则已移除。", table: "Rules")
@@ -91,9 +90,6 @@ struct VerificationCheck {
             issue = String(localized: "请检查出口来源、代理链或策略组成员。", table: "Rules")
             invalidOutlet = true
             action = .edit(exitOwner)
-        } else if processDisabled && active.contains(where: { !$0.applications.isEmpty }) {
-            issue = String(localized: "应用规则需要开启进程识别。", table: "Rules")
-            action = .settings
         } else if let unavailable, active.allSatisfy({ missing.contains($0.id) && $0.applications.count == 1 }) {
             issue = String(localized: "应用已移动或不可用，请重新绑定。", table: "Rules")
             action = .edit(unavailable.id)

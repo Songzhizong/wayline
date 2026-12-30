@@ -29,7 +29,6 @@ public enum RuntimeFailure: String, LocalizedError {
     case untrustedCore = "内核签名或文件摘要不匹配，请重新安装。"
     case environmentUnavailable = "无法创建内核运行环境。"
     case startupTimeout = "等待内核启动超时。"
-    case processLookup = "系统未返回本机进程信息，无法安全启用应用规则。"
     case providerSelection = "代理集合的指定出口不可用，请在代理页重新选择。"
     case providerFailed = "无法加载代理集合，请检查下载地址、文件权限和节点格式后重试。"
     case startupFailed = "内核启动失败，请检查监听端口和运行配置。"
@@ -39,7 +38,7 @@ public enum RuntimeFailure: String, LocalizedError {
 
     package var isStartupFailure: Bool {
         switch self {
-        case .alreadyRunning, .untrustedCore, .environmentUnavailable, .startupTimeout, .processLookup, .startupFailed, .providerFailed, .providerSelection: true
+        case .alreadyRunning, .untrustedCore, .environmentUnavailable, .startupTimeout, .startupFailed, .providerFailed, .providerSelection: true
         default: false
         }
     }

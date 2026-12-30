@@ -71,8 +71,6 @@ func (rt *localRuntime) prepare(data []byte) (*runtimePlan, int) {
 		switch d.Code {
 		case "restart_required":
 			return nil, 409
-		case "process_lookup_failed":
-			return nil, 422
 		default:
 			return nil, 400
 		}

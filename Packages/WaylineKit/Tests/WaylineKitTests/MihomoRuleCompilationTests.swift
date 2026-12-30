@@ -43,11 +43,10 @@ rules:
     }
 }
 
-@Test func processLookupConflictsFollowReachableRules() throws {
+@Test func processRulesCompileWithLookupOff() throws {
     var settings = AppSettings()
     settings.kernel.processMode = .off
     let unused = try compilationDocument("rules: ['MATCH,DIRECT', 'PROCESS-NAME,Example,REJECT']")
-    #expect(try ConfigurationRules(unused).requiresProcess == false)
     _ = try MihomoCompiler.compile(compilationInput(unused, settings: settings))
 
     let nested = try compilationDocument("""
@@ -55,7 +54,6 @@ rules:
     sub-rules:
       Apps: ['PROCESS-NAME,Example,REJECT']
     """)
-    #expect(try ConfigurationRules(nested).requiresProcess)
     let provider = try compilationDocument("""
     rule-providers:
       Apps: {type: inline, behavior: classical, payload: ['PROCESS-NAME,Example']}
@@ -63,12 +61,8 @@ rules:
     """)
     for doc in [nested, provider] {
         _ = try MihomoCompiler.compile(compilationInput(doc))
-        do {
-            _ = try MihomoCompiler.compile(compilationInput(doc, settings: settings))
-            Issue.record("未拒绝依赖进程查找的规则")
-        } catch let issue as CompilationDiagnostic {
-            #expect(issue.code == "process_disabled")
-        }
+        let result = try MihomoCompiler.compile(compilationInput(doc, settings: settings))
+        #expect(String(decoding: result.yaml, as: UTF8.self).contains("PROCESS-NAME,Example"))
     }
 }
 
@@ -115,8 +109,8 @@ rules:
     }
 
     settings.kernel.processMode = .off
-    let invalid = try compilationInput(doc, library: library, settings: settings)
-    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(invalid) }
+    let disabled = try compilationInput(doc, library: library, settings: settings)
+    #expect(try MihomoCompiler.compile(disabled).rules.first == .personal(rule.id))
     let paused = try compilationInput(doc, library: library, mode: .direct, paused: true, settings: settings)
     #expect(try MihomoCompiler.compile(paused).rules == [.fallback])
     settings.kernel.processMode = .strict
@@ -139,7 +133,7 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
         process: "", processPath: "", sniffHost: "", specialRules: specialRules, rematchName: rematchName)
     let item = MihomoController.Connection(id: UUID(), start: date.addingTimeInterval(age).ISO8601Format(), rule: type,
         rulePayload: payload, chains: chain, upload: 0, download: 0, metadata: meta)
-    return MihomoBridge.observe(item, live, date: date, processes: .init(listeners: .init()))
+    return MihomoBridge.observe(item, live, date: date, processes: .init())
 }
 
 @Test func connectionUsesInstalledPersonalRuleNameForLogicalMatch() throws {
@@ -317,12 +311,12 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     #expect(throws: CompilationDiagnostic.self) { try MihomoSettings.compile(noDNS) }
 }
 
-@Test func unsupportedNestedGeodataAndPassFallbackBlocked() throws {
-    for rules in ["['AND,((NETWORK,TCP),(GEOSITE,cn)),DIRECT', 'MATCH,REJECT']", "['MATCH,PASS']"] {
-        let doc = try compilationDocument("rules: " + rules)
-        let input = try compilationInput(doc)
-        #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(input) }
-    }
+@Test func nestedGeodataReachesCoreAndPassFallbackStaysBlocked() throws {
+    let doc = try compilationDocument("rules: ['AND,((NETWORK,TCP),(GEOSITE,cn)),DIRECT', 'MATCH,REJECT']")
+    let output = try MihomoCompiler.compile(compilationInput(doc))
+    #expect(String(decoding: output.yaml, as: UTF8.self).contains("GEOSITE,cn"))
+    let pass = try compilationInput(compilationDocument("rules: ['MATCH,PASS']"))
+    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(pass) }
 }
 
 @Test func externalRuleProtectionPreservesOptions() throws {

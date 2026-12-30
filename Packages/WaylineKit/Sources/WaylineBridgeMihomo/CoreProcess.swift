@@ -12,7 +12,7 @@ struct RuleLoadError: Error {
 }
 
 enum CoreProcessError: Error, Sendable {
-    case alreadyRunning, untrustedCore, unavailable, timeout, failed, processLookup, provider, providerSelection
+    case alreadyRunning, untrustedCore, unavailable, timeout, failed, provider, providerSelection
 }
 
 /// Injected only for the live desktop instance. No executable, arguments,
@@ -174,7 +174,6 @@ actor CoreProcess {
                         }
                         if event.code == "provider_selection" { throw CoreProcessError.providerSelection }
                         if event.code == "provider_failed" { throw CoreProcessError.provider }
-                        if event.code == "process_lookup_failed" { throw CoreProcessError.processLookup }
                         guard event.event == "ready", event.version == Self.expectedVersion,
                               event.tunSession == tunGrant?.id.uuidString, event.countrySHA256 == country?.hex else { throw CoreProcessError.failed }
                         // Only one startup frame is allowed. No log stream shares this pipe.

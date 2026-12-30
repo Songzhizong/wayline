@@ -15,62 +15,30 @@
 @@ -84 +86 @@
 -	return bp.strategy
 +	return bp.strategy.Load()
-@@ -86,0 +89,11 @@
-+func WaylineValidateRules(strategy any, validate func(C.Rule) error) error {
-+	if c, ok := strategy.(*classicalStrategy); ok {
-+		for _, rule := range c.rules {
-+			if err := validate(rule); err != nil {
-+				return err
-+			}
-+		}
-+	}
-+	return nil
-+}
-+
-@@ -87,0 +101,3 @@
+@@ -87,0 +90 @@
 +	WaylinePublished func(int)
-+	WaylineCheck     func(string) error
-+	WaylineValidate  func(C.Rule) error
-@@ -113 +129 @@
+@@ -113 +116 @@
 -			RuleCount:   rp.strategy.Count(),
 +			RuleCount:   rp.Count(),
-@@ -134 +150,4 @@
+@@ -134 +137,4 @@
 -		rp.strategy = strategy
 +		rp.strategy.Store(strategy)
 +		if rp.WaylinePublished != nil {
 +			rp.WaylinePublished(strategy.Count())
 +		}
-@@ -138 +157 @@
+@@ -138 +144 @@
 -	rp.strategy = newStrategy(behavior, parse)
 +	initial := newStrategy(behavior, parse)
-@@ -140 +159 @@
+@@ -140 +146 @@
 -		rp.strategy = rulesParseInline(payload, rp.strategy)
 +		initial = rulesParseInline(payload, initial)
-@@ -141,0 +161 @@
+@@ -141,0 +148 @@
 +	rp.strategy.Store(initial)
-@@ -143 +163,5 @@
--		return rulesParse(bytes, newStrategy(behavior, parse), format)
-+		strategy, err := parseRows(bytes, newStrategy(behavior, parse), format, rp.WaylineCheck)
-+		if err == nil && rp.WaylineValidate != nil {
-+			err = WaylineValidateRules(strategy, rp.WaylineValidate)
-+		}
-+		return strategy, err
-@@ -175,0 +200,4 @@
-+	return parseRows(buf, strategy, format, nil)
-+}
-+
-+func parseRows(buf []byte, strategy ruleStrategy, format P.RuleFormat, check func(string) error) (ruleStrategy, error) {
-@@ -260,0 +289,5 @@
-+		if check != nil {
-+			if err := check(str); err != nil {
-+				return nil, err
-+			}
-+		}
-@@ -314 +347 @@
+@@ -314 +321 @@
 -			RuleCount:   i.strategy.Count(),
 +			RuleCount:   i.Count(),
-@@ -326 +358,0 @@
+@@ -326 +332,0 @@
 -			strategy: newStrategy(behavior, parse),
-@@ -332 +364 @@
+@@ -332 +338 @@
 -	ip.strategy = rulesParseInline(payload, ip.strategy)
 +	ip.strategy.Store(rulesParseInline(payload, newStrategy(behavior, parse)))

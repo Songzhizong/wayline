@@ -13,7 +13,6 @@ private extension CoreProcessError {
         case .untrustedCore: .untrustedCore
         case .unavailable: .environmentUnavailable
         case .timeout: .startupTimeout
-        case .processLookup: .processLookup
         case .provider: .providerFailed
         case .providerSelection: .providerSelection
         case .failed: .startupFailed
@@ -305,9 +304,8 @@ public struct MihomoBridge: CoreBridge {
             return verified
         } catch {
             if let old, case ControllerError.rejected(let code) = error,
-               [400, 409, 422].contains(code),
+               [400, 409].contains(code),
                (try? await verify(old.candidate, old.controller, old.status.session, old.generation, previous: old)) != nil {
-                if code == 422 { throw CoreRejection(.processLookup) }
                 if code == 400, next.output.selection != nil, !next.output.names.nativeGroups.isEmpty {
                     throw CoreRejection(.providerSelection)
                 }
@@ -711,7 +709,7 @@ public struct MihomoBridge: CoreBridge {
     public func closedTraffic(_ token: UUID, after cursor: UInt64, in live: Active) async throws -> ClosedTraffic {
         let batch = try await live.controller.closedTraffic(token, after: cursor)
         // A closed socket may already have a different owner.
-        let processes = ConnectionProcesses(listeners: live.candidate.listeners, lookup: { _ in [:] })
+        let processes = ConnectionProcesses()
         return try ClosedTraffic(cursor: batch.cursor, rows: batch.rows.map { item in
             guard let ended = item.ended.flatMap(Self.connectionStart) else { throw RuntimeFailure.communication }
             let flow = CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
@@ -733,7 +731,7 @@ public struct MihomoBridge: CoreBridge {
             let snapshot = try await live.controller.connections()
             let events = try await live.controller.events(after: eventID)
             let date = Date()
-            let processes = ConnectionProcesses(listeners: live.candidate.listeners)
+            let processes = ConnectionProcesses()
             let rows = snapshot.connections.map { item in
                 CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
                     Self.observe(item, live, date: date, processes: processes)
@@ -814,7 +812,7 @@ public struct MihomoBridge: CoreBridge {
         }
         let exit = c.connectionExit(chain, known: known)
         var row = Connection(id: item.id, session: live.status.sessionStarted, started: start ?? date,
-            process: processes.resolve(meta, started: start, mode: c.kernel.processMode),
+            process: processes.resolve(meta, mode: c.kernel.processMode),
             host: meta.host.isEmpty ? nil : meta.host, ip: meta.destinationIP.isEmpty ? nil : meta.destinationIP,
             port: Int(meta.destinationPort) ?? 0, transport: meta.network.uppercased(), inbound: meta.type,
             capture: internalFlow ? "内核内部" : "仅本地代理", domainSource: nil, origin: origin,

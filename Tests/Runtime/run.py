@@ -100,11 +100,15 @@ class StartupFailure(AssertionError):
 
 
 @contextmanager
-def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0):
+def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0, country=None):
     global uds
     with tempfile.TemporaryDirectory(dir='/tmp') as work:
         uds = Path(work) / 'core.sock'
         env = {'HOME': work, 'TMPDIR': work, 'PATH': '/usr/bin:/bin'}
+        if country is not None:
+            from hashlib import sha256
+            (Path(work) / "country.snapshot").write_bytes(country)
+            env["WAYLINE_COUNTRY_SHA256"] = sha256(country).hexdigest()
         if links:
             env['WAYLINE_DNS_DIR'] = links
         if race_check:

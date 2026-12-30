@@ -1750,23 +1750,6 @@
         }
       }
     },
-    "内核上报与本机连接一致" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the core escalation is consistent with the local connection"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内核上报与本机连接一致"
-          }
-        }
-      }
-    },
     "内核内部" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5893,23 +5876,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机"
-          }
-        }
-      }
-    },
-    "本机连接补查" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local connection supplementary check"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机连接补查"
           }
         }
       }

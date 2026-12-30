@@ -113,7 +113,7 @@
 
 ### 应用匹配与生效条件
 
-**已接入本地代理，含应用规则时启动与重载会检查系统进程查询能力。** 「选择整个应用」将应用包绝对路径写入可选字段 `bundlePaths`。精确进程名和完整路径沿用 `processes`，新通配条件单独保存到 `processPatterns`。旧个人库、复制和数据备份恢复均保留原范围，旧名称与路径中的星号、问号、引号和 `.app` 后缀不重新解析。系统代理、TUN 和本地端口共用同一份规则与顺序，切换方式不改变启停状态。
+**应用规则使用 Mihomo 原生进程信息。** 「选择整个应用」将应用包绝对路径写入可选字段 `bundlePaths`。精确进程名和完整路径沿用 `processes`，新通配条件单独保存到 `processPatterns`。旧个人库、复制和数据备份恢复均保留原范围，旧名称与路径中的星号、问号、引号和 `.app` 后缀不重新解析。系统代理、TUN 和本地端口共用同一份规则与顺序，切换方式不改变启停状态。
 
 | 用户选择 | 匹配范围 |
 | --- | --- |
@@ -177,9 +177,9 @@
 
 连接页、路径详情与概览最近连接从 [Connection.Exit](../Packages/WaylineKit/Sources/WaylineDomain/Connection.swift) 读取实际出口名称和地区。Mihomo 上报路径的首项标识实际出口，个人代理链按最终节点确定地区。地区图标反映当时的节点标识，不能据此确认公网 IP 所在地。切换策略组、改名或修改地区不会更新既有连接记录。详细模式用圆点和文字区分分流结果。直连、拒绝和无法判定地区的出口不显示地区图标。复制、筛选和排序仍使用原名。
 
-[连接进程识别](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/ConnectionProcesses.swift)在首次采样时读取 Mihomo 的进程名和路径。路径位于有效应用包中时按外层应用包路径分组，显示应用名称和图标。详情保留实际进程、识别依据、Bundle ID、PID 和原始路径。独立命令行程序显示进程名，不计入应用数量。转发程序或系统共享进程无法证明最初调用者的身份。
+[连接进程识别](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/ConnectionProcesses.swift)在首次采样时读取 Mihomo 的进程名和路径。路径位于有效应用包中时按外层应用包路径分组，显示应用名称和图标。详情保留实际进程、识别依据、Bundle ID 和原始路径。独立命令行程序显示进程名，不计入应用数量。转发程序或系统共享进程无法证明最初调用者的身份。
 
-「始终」模式允许从本机连接补查缺失的进程。「自动（按需）」只补充已有进程线索，「关闭」和内核内部连接不做补查。同一轮有新连接时最多查询一次当前用户的套接字。只接受源地址和对端均为 IPv4 回环、对端端口属于本次代理监听、协议和源端口匹配的已建立 TCP 或已连接 UDP。归属不唯一、进程启动晚于连接或与内核线索冲突时不填 PID。补查只用于展示，不改变已执行的分流。查不到进程时保留未知，已结束记录沿用首次采样结果。
+连接详情区分关闭、按需未返回、归属未知与内核内部连接。仅有进程名时仍展示名称，无可靠证据时保留未知，不查询本机套接字或补填 PID。已结束记录沿用首次采样结果。未知归属仍可统计流量、目标和出口。
 
 内核发起的 `Inner` 连接显示为「Wayline 内核」，不计入应用数量。连接页搜索区的「隐藏内部连接」默认开启，活跃连接和最近结束的列表、顶栏计数、空状态及筛选菜单都按此设置显示。开启隐藏时移除内部连接专属筛选条件。从日志定位内部连接时，连接页临时取消隐藏并打开详情，可用眼睛图标恢复隐藏。概览的活跃连接数、「流量分流」和「最近连接」始终排除内部连接。此项只影响展示，不断开连接或清除历史。
 
@@ -259,7 +259,7 @@
 
 旧版管理的 [GroupForm](../Wayline/Features/Subscriptions/GroupForm.swift) 支持手动选择、自动选择、故障转移和负载均衡。可搜索多选成员、调整顺序、选择代理集合、动态引入与筛选，配置健康检查、默认成员、延迟容差、分配算法和空组回退。表单与 YAML 通过 [GroupYAML](../Packages/WaylineKit/Sources/WaylinePersistence/GroupYAML.swift) 校验。成员在编辑期间按独立行排序，可搜索默认成员与回退出口、批量移除失效成员。循环检查包含本地动态引入的拨号节点，支持有执行时间限制的正则与反引号分段排序。编辑预览不加载外部集合。名称冲突暂停的附加节点与策略组仍保护其显式引用。旧 relay 可查看，不能新建。上游变化导致明确成员或集合缺失时保留覆写并暂停合并输出，修复后恢复。
 
-旧版管理中的 [RuleForm](../Wayline/Features/Subscriptions/RuleForm.swift) 支持表单和单条规则文本编辑，按用途搜索类型、出口和规则集，可从 macOS 应用或可执行文件提取进程名与路径。AND、OR、NOT、SUB-RULE 使用文本编辑。切换类型保留会话草稿，未修改时保留原始规则字符串。[RuleParser](../Packages/WaylineKit/Sources/WaylineDomain/RuleParser.swift) 按 Mihomo v1.19.36 区分普通、正则、逻辑和兜底字段，引用按准确位置联动。列表复用索引阶段生成的摘要。规则错误、失效目标和子规则循环会暂停合并输出，仍可查看原文和修复覆写。来源主规则的首个兜底允许 FINAL，编译为 MATCH。编辑和子规则使用 MATCH。UID 在 macOS 不可用。索引阶段不启动内核。应用前用签名内核检查正则、地理依赖和已授权的内联规则集。
+旧版管理中的 [RuleForm](../Wayline/Features/Subscriptions/RuleForm.swift) 支持表单和单条规则文本编辑，按用途搜索类型、出口和规则集，可从 macOS 应用或可执行文件提取进程名与路径。AND、OR、NOT、SUB-RULE 使用文本编辑。切换类型保留会话草稿，未修改时保留原始规则字符串。[RuleParser](../Packages/WaylineKit/Sources/WaylineDomain/RuleParser.swift) 按 Mihomo v1.19.36 区分普通、正则、逻辑和兜底字段，引用按准确位置联动。列表复用索引阶段生成的摘要。规则错误、失效目标和子规则循环会暂停合并输出，仍可查看原文和修复覆写。来源主规则的首个兜底允许 FINAL，编译为 MATCH。编辑和子规则使用 MATCH。UID 在 macOS 不可用。索引阶段不启动内核。应用前用签名内核检查正则、规则构造结果和已授权的内联规则集。
 
 旧版管理中的 [RuleProviderForm](../Wayline/Features/Subscriptions/RuleProviderForm.swift) 支持 HTTP、文件、内联规则集的表单及单项 YAML 编辑。支持下载代理、多值请求头、更新间隔、大小限制、文件与 Bundle 路径。HTTP 和文件可配置备用内容。域名、IP 范围和经典规则按行校验，经典规则复用无出口解析模式。切换类型保留会话草稿，链接、请求头值及已有规则内容默认隐藏。[RuleProviderDiagnostics](../Packages/WaylineKit/Sources/WaylinePersistence/RuleProviderDiagnostics.swift) 检查格式、本地文件路径、代理及引用用途。补齐 Sniffer、DNS 与暂停规则集的引用保护。失效定义可修复，明确错误会暂停合并输出。编辑器只管理配置。[运行时](local-runtime.md#配置兼容性)由 Mihomo 读取外部内容并更新，支持域名和 IP 范围的 MRS。
 
