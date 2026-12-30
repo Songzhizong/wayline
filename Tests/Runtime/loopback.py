@@ -75,6 +75,7 @@ class Lab(ExitStack):
             self.dns = self.listener('dns')
             self.smart = self.listener('smart')
             self.dns_paths = []
+            self.dns_ports = []
             self.dns_held = threading.Event()
             self.dns_release = threading.Event()
             self.target = self.listener('target')
@@ -129,6 +130,7 @@ class Lab(ExitStack):
                     query = read(client, int.from_bytes(read(client, 2), 'big'))
                     # Echo just the single uncompressed question, stripping OPT.
                     end = query.index(0, 12) + 5
+                    self.dns_ports.append(port(client))
                     self.dns_paths.append(path)
                     if query[12:].startswith(b'\x07pending') and (name, path) in (('dns', 'A'), ('smart', '')):
                         self.dns_held.set()

@@ -376,6 +376,39 @@ def collections():
             print(f"PASS control/{label} provider_failed")
 
 
+def node_dns():
+    host = "cold.example.org"
+    dns = {"enable": True, "proxy-server-nameserver-policy": {host: f"tcp://{HOST}:{run.lab.smart}"}}
+    for kind in ("static", "inline", "file"):
+        for fields in [{"server": host}, {"SERVER": host}, {"SeRvEr": host},
+                       {"SERVER": "other.example.org", "server": host}]:
+            with TemporaryDirectory(dir=work) as tmp:
+                root = Path(tmp)
+                member = dict(name="A", type="socks5", port=run.lab.a, **fields)
+                source = pool()
+                if kind == "static":
+                    source = {"proxies": [member], "rules": ["MATCH,A"]}
+                elif kind == "inline":
+                    source["proxy-providers"]["Pool"] = dict(type="inline", payload=[member])
+                else:
+                    write_pool(root, encoded({"proxies": [member]}))
+                data = compile_source(root, dict(source, dns=dns))
+                before = len(run.lab.dns_ports)
+                with run.core(data):
+                    run.probe("A", DOMAIN)
+                assert set(run.lab.dns_ports[before:]) == {run.lab.smart}
+        print(f"PASS T19/{kind} server aliases and exact key priority via source DNS to A")
+
+    with TemporaryDirectory(dir=work) as tmp:
+        member = dict(name="B", type="socks5", SERVER=host, port=run.lab.b, **{"dialer-proxy": "A"})
+        data = compile_source(Path(tmp), dict(dns=dns, proxies=[node("A"), member], rules=["MATCH,B"]))
+        before = len(run.lab.dns_paths)
+        with run.core(data):
+            run.probe("AB", DOMAIN)
+        assert len(run.lab.dns_paths) == before
+        print("PASS T19/relay A resolves the B endpoint without source DNS")
+
+
 def empty_fallback_relay():
     source = pool()
     source["proxies"] = [node("A"), {**node("B"), "dialer-proxy": "Relay"}]
@@ -1244,6 +1277,7 @@ if __name__ == "__main__":
         check_options()
         collections()
         selections()
+        node_dns()
         download_checks()
         download_routes()
         rule_sets()

@@ -158,6 +158,9 @@ enum ProxyProviderYAML {
             if settings.known && !expression && included == true {
                 // Validate the effective node, without mutating the original payload.
                 var effective = item
+                if effective["server"] == nil, let alias = NodeSettings.serverAlias(in: map.keys.compactMap(\.string)) {
+                    effective["server"] = item[alias]
+                }
                 if let common { effective["dialer-proxy"] = string(common) }
                 for (key, value) in node["override"]?.mapping ?? [:] {
                     guard let key = key.string, !["additional-prefix","additional-suffix","proxy-name","override-expr"].contains(key),

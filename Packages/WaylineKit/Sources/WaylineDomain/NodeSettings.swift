@@ -67,6 +67,17 @@ public struct NodeSettings: Sendable {
         return Int(port).map((1...65535).contains) == true
     }
 
+    // Only consult aliases when the exact server key is absent. As in
+    // Core's proxyOption, don't guess between multiple folded matches.
+    package static func serverAlias(in keys: some Sequence<String>) -> String? {
+        var alias: String?
+        for key in keys where key.caseInsensitiveCompare("server") == .orderedSame {
+            guard alias == nil else { return nil }
+            alias = key
+        }
+        return alias
+    }
+
     public static func validHost(_ host: String) -> Bool {
         var ipv6 = in6_addr()
         if host.contains(":") { return inet_pton(AF_INET6, host, &ipv6) == 1 }

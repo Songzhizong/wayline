@@ -192,7 +192,8 @@ struct MihomoProxies {
                 node = .mapping(clean)
             }
         }
-        if let host = fields["server"], (fields["dialer-proxy"] ?? "").isEmpty,
+        let server = original["server"] ?? NodeSettings.serverAlias(in: fields.keys).flatMap { original[$0] }
+        if let host = server?.string, (fields["dialer-proxy"] ?? "").isEmpty,
            let servers = nodeServers(host, id: id), !servers.isEmpty {
             node["wayline-node-dns"] = YAML.map(["host": YAML.string(host), "servers": YAML.list(servers.map(YAML.string))])
         }

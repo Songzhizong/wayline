@@ -613,10 +613,13 @@ def fixtures(program):
     buf = ctypes.create_string_buffer(4096)
     assert ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidpath(os.getpid(), buf, len(buf)) > 0
     ports = [str(x) for x in (http, socks, mixed, lab.a, lab.b, lab.dead, target)]
-    for case in ('rule', 'global', 'direct', 'chain', 'udpChain', 'dead', 'udp', 'fallback', 'app', 'cross'):
+    for case in ('rule', 'global', 'direct', 'chain', 'udpChain', 'dead', 'udp', 'fallback', 'app', 'cross', 'crossDNS'):
         command = [program.resolve(strict=True), case, *ports]
         if case == 'app':
             command.append(buf.value.decode())
+        if case == 'crossDNS':
+            other_dns = lab.listener('smart')
+            command.extend([str(lab.smart), str(other_dns)])
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
             payload = subprocess.check_output(command, timeout=30, cwd=tmp, stderr=subprocess.DEVNULL,
                                               env={'HOME': tmp, 'TMPDIR': tmp, 'PATH': '/usr/bin:/bin'})
@@ -628,6 +631,11 @@ def fixtures(program):
                     send_packet(u, socks, target, False)
                     if case == 'udp':
                         send_packet(u, socks, blocked, True)
+            elif case == 'crossDNS':
+                for path, host, resolver in [('A', DOMAIN, lab.smart), ('B', HOST, other_dns)]:
+                    start = len(lab.dns_ports)
+                    probe(path, host)
+                    assert set(lab.dns_ports[start:]) == {resolver}
             elif case == 'udpChain':
                 with bind(socket.SOCK_DGRAM) as u, connect(mixed) as c:
                     assert handshake(c, port(u), cmd=3)

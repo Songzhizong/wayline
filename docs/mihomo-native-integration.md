@@ -83,7 +83,7 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 ## 节点参数与资源归属
 
-[Swift 编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)负责名称、拨号引用、来源 DNS 和指纹。普通节点与集合成员由 Mihomo 的 `adapter.ParseProxy` 解析。内核报告普通节点序号时，Swift 用同一份候选的输出顺序还原资源身份。个人节点编辑仍执行表单契约。订阅中的同名请求头、路径或扩展字段不按名称递归拦截。
+[Swift 编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)负责名称、拨号引用、来源 DNS 和指纹。普通节点与集合成员由 Mihomo 的 `adapter.ParseProxy` 解析。顶层节点与内联成员的来源 DNS 优先读取精确的 `server`，缺省时按[唯一大小写别名](../Packages/WaylineKit/Sources/WaylineDomain/NodeSettings.swift)取值。多个别名且无精确键时，和外部集合的 `proxyOption` 一样不猜测入口。[集合声明](../Packages/WaylineKit/Sources/WaylinePersistence/ProxyProviderYAML.swift)仅在校验副本中补入别名对应的服务器字段，原始 payload 和交给适配器的键名保持不变。内核报告普通节点序号时，Swift 用同一份候选的输出顺序还原资源身份。个人节点编辑仍执行表单契约。订阅中的同名请求头、路径或扩展字段不按名称递归拦截。
 
 [节点拨号](../WaylineCore/mihomo-node-dns.patch)优先使用 API 指定的拨号器，其次是 `dialer-proxy`。两者都未指定时，才按来源创建带原生拨号选项的[节点解析器](../WaylineCore/dns_link.go)。仅入口主机名匹配且用户节点 DNS 未生效时使用来源解析。[Shadowsocks](../WaylineCore/mihomo-ss-dns.patch) 的普通 UDP 路径在 ListenPacket 前就需要服务器地址，因此在[解析入口](../WaylineCore/mihomo-udp-resolver.patch)传入同一拨号器。启用 UDP over TCP 时，Shadowsocks 调用 `DialContext`。通常底层使用 TCP，启用 kcptun 时则由 `OpenStream` 通过 UDP 建立传输。
 

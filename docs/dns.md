@@ -4,7 +4,7 @@
 
 **修正旧地址。** 本机旧设置中若有带多余前导零的 IP 或经过百分号编码的服务器主机名，停止保护后可分别在「服务器」和「解析策略」中修正，先后顺序不限。每次保存至少修好一项，尚未修正的地址须保持原值。全部修好前不能清空全局引导 DNS 或启动保护。含不兼容 DNS 的备份仍可读取，合并或覆盖恢复都会在写入前拒绝。请先在来源设备修正地址并重新备份。
 
-**订阅节点入口。** 未使用独立保护或 TUN 会话 DNS 时，启用 `dns.enable` 的订阅可以为本来源的原始节点指定解析上游。优先读取 `proxy-server-nameserver-policy`，缺省时读取 `nameserver-policy`。支持完整域名、`+.example.org`（含根域）、`.example.org`（仅子域）和 `*.example.org`（一层子域）。仅匹配入口主机名，不沿用订阅的全局 DNS、Hosts、监听或路由设置。没有策略的订阅、个人服务器、附加节点、IP 入口和网站查询仍走原有路径。同名入口不会跨订阅共享策略。
+**订阅节点入口。** 未使用独立保护或 TUN 会话 DNS 时，启用 `dns.enable` 的订阅可以为本来源的原始节点指定解析上游。优先读取 `proxy-server-nameserver-policy`，缺省时读取 `nameserver-policy`。支持完整域名、`+.example.org`（含根域）、`.example.org`（仅子域）和 `*.example.org`（一层子域）。仅匹配入口主机名，不沿用订阅的全局 DNS、Hosts、监听或路由设置。节点入口优先取精确的 `server`，缺省时识别 `SERVER` 等唯一的大小写别名。没有策略的订阅、个人服务器、附加节点、IP 入口和网站查询仍走原有路径。同名入口不会跨订阅共享策略。
 
 [配置编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)只把匹配的上游交给对应适配器。[内核](../WaylineCore/dns_link.go)通过 Mihomo 的原生解析器和拨号选项执行查询。支持普通 UDP、TCP、TLS 和 HTTPS 上游，不导入带出口选择、凭据或查询参数的上游。覆盖使用原生通用拨号器的直拨节点以及 Shadowsocks UDP。指定前置代理的出口仍由前置代理拨号。独立保护或 TUN 会话 DNS 生效后，新拨号优先使用用户的节点解析设置。
 

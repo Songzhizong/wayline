@@ -126,10 +126,11 @@ import WaylineDomain
             catch let failure as CompilationDiagnostic { try FileHandle.standardOutput.write(contentsOf: Data(failure.code.utf8)) }
             return
         }
-        guard (9...10).contains(args.count) else { throw SourceIssue.stale }
+        guard (9...11).contains(args.count) else { throw SourceIssue.stale }
         let ports = args[2...8].compactMap { Int($0) }.filter { (1...65535).contains($0) }
         guard ports.count == 7 else { throw SourceIssue.stale }
-        let kind = args[1]
+        let crossDNS = args[1] == "crossDNS"
+        let kind = crossDNS ? "cross" : args[1]
         var settings = AppSettings()
         settings.proxy.httpPort = .init(enabled: true, port: ports[0])
         settings.proxy.socksPort = .init(enabled: true, port: ports[1])
@@ -138,6 +139,17 @@ import WaylineDomain
             "{name: \(name), type: socks5, server: 127.0.0.1, port: \(port), udp: \(kind == "udpChain")}"
         }
         func document(_ port: Int) throws -> SourceDocument {
+            if crossDNS {
+                guard args.count == 11, let dnsPort = UInt16(args[port == ports[3] ? 9 : 10]) else { throw SourceIssue.stale }
+                let raw = try SourceYAML.document("""
+                dns:
+                  enable: true
+                  proxy-server-nameserver-policy: {cold.example.org: 'tcp://127.0.0.1:\(dnsPort)'}
+                proxies: [{name: Same, type: socks5, SERVER: cold.example.org, port: \(port)}]
+                rules: ['MATCH,Same']
+                """, id: UUID(), version: UUID())
+                return try SourceOverrides().merge(raw)
+            }
             let raw = try SourceYAML.document("""
             proxies: [\(server(port, "Same"))]
             rules: ['DOMAIN,app.invalid,Same', 'MATCH,Same']

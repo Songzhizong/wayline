@@ -384,7 +384,9 @@ func nodeErrorsComeFromIsolatedCore() async throws {
       - {name: Second, type: socks5, server: other.example.org, port: 1081}
       - {name: Outside, type: socks5, server: notexample.org, port: 1082}
       - {name: Literal, type: socks5, server: 192.0.2.12, port: 1083}
-    proxy-groups: [{name: Select, type: select, proxies: [First, Second, Outside, Literal]}]
+      - {name: Alias, type: socks5, SeRvEr: entry.example.org, port: 1085}
+      - {name: Exact, type: socks5, SERVER: entry.example.org, server: other.example.org, port: 1086}
+    proxy-groups: [{name: Select, type: select, proxies: [First, Second, Outside, Literal, Alias, Exact]}]
     rules: ['MATCH,Select']
     """)
     let b = try compilationDocument("""
@@ -414,6 +416,11 @@ func nodeErrorsComeFromIsolatedCore() async throws {
         #expect(try servers(1080) == ["tcp://resolver.example.org:5353"])
         #expect(try servers(1081) == ["192.0.2.1", "192.0.2.2"])
         for port in 1082...1084 { #expect(try servers(port) == nil) }
+        let alias = try #require(proxies.first { $0["port"]?.int == 1085 })
+        #expect(alias["SeRvEr"]?.string == "entry.example.org")
+        #expect(alias["server"] == nil)
+        #expect(try servers(1085) == servers(1080))
+        #expect(try servers(1086) == servers(1081))
     }
 }
 
