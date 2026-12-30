@@ -103,7 +103,7 @@ struct AnalysisProfile: View {
             Divider()
             metrics(row)
         }.id("metrics")
-        AnalysisTrend(snapshot: snapshot, bars: page == .exits) { state.query.zoom = $0 }
+        AnalysisTrend(snapshot: snapshot) { state.query.zoom = $0 }
             .frame(height: 192).id("trend")
         Divider()
         if page == .exits {

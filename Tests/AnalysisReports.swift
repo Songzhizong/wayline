@@ -49,6 +49,14 @@ import WaylineRuntimeAPI
             precondition(page.proxy == 60_000_000 && page.connections == (tab == .exits ? 1 : 3))
             precondition(page.series.points.reduce(0) { $0 + $1.down + $1.up } == page.total)
             precondition(page.timeline.gaps.count == 1)
+            let series = page.series
+            precondition(series.step == 300 && series.points.allSatisfy { $0.downloadY == -$0.down })
+            precondition(!series.usesBars(width: 144, end: end))
+            precondition(series.usesBars(width: 143, end: end))
+            let week = DateInterval(start: start, duration: 7 * 86400)
+            let merged = AnalysisSeries(page.timeline, range: week)
+            precondition(merged.step == 3600 && merged.usesBars(width: 600, end: week.end))
+            precondition(merged.points.count == 1 && merged.points[0].up + merged.points[0].down == page.total)
             if tab != .exits {
                 precondition(page.series.points.count == 2 && page.series.points.first?.group != page.series.points.last?.group)
             }

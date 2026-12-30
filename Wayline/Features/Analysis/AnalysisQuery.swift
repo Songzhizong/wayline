@@ -89,18 +89,23 @@ struct AnalysisSeries: Sendable {
         var down, up: Int
         let group: Int
         var uploadGroup: Int { -group }
+        var downloadY: Int { -down }
     }
 
     let step: TimeInterval
     let start: Date
     let points: [Point]
 
-    init(_ report: TrafficReport, range: DateInterval, bars: Bool) {
+    func usesBars(width: Double, end: Date) -> Bool {
+        width * step < 12 * end.timeIntervalSince(start)
+    }
+
+    init(_ report: TrafficReport, range: DateInterval) {
         let base = Double(report.resolution)
         start = Date(timeIntervalSince1970: ceil(range.start.timeIntervalSince1970 / base) * base)
-        // Keep the two bars in each time slot readable. Sum whole buckets, including partial edge slots.
+        // Keep up to a week of hourly slots legible. Sum whole buckets, including partial edges.
         let widths: [Double] = [300, 900, 1800, 3600, 10800, 21600, 43200, 86400]
-        step = bars ? widths.first { $0 >= base && range.duration <= $0 * 36 } ?? 86400 : base
+        step = widths.first { $0 >= base && range.duration <= $0 * 168 } ?? 86400
         var values = [Point]()
         var group = 0
         var gaps = report.gaps[...]
@@ -198,7 +203,7 @@ extension TrafficHistory {
             }
             if page == .websites { services = try read(.service).rows }
         }
-        return AnalysisSnapshot(series: AnalysisSeries(timeline, range: range, bars: page == .exits),
+        return AnalysisSnapshot(series: AnalysisSeries(timeline, range: range),
                                 range: range, items: items, apps: apps, targets: targets, timeline: timeline, selected: selected,
                                 results: results, services: services, outlets: outlets, details: details,
                                 inbounds: page == .apps ? try read(.inbound).rows : [], paths: paths)

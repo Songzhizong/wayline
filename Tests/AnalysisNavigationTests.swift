@@ -198,6 +198,14 @@ private extension MenuSessionTests {
             }
             return
         }
+        state.open(.total)
+        window.setContentSize(.init(width: 1140, height: 740))
+        let end = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970 / 300) * 300)
+        for hours in [8, 1] {
+            state.query.zoom = DateInterval(start: end.addingTimeInterval(-Double(hours * 3600)), end: end)
+            try await capture("trend-\(hours)h")
+        }
+        state.query.zoom = nil
         for (field, key, width) in [(TrafficDimension.total, "", 1370), (.app, "com.apple.Safari", 1370),
                                     (.site, "qq.com.cn", 1370), (.service, "github", 1370), (.path, "", 1370),
                                     (.total, "", 900), (.app, "com.apple.Safari", 900), (.site, "openai.com", 900),
