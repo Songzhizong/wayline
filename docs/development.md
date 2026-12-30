@@ -64,7 +64,7 @@
 
 ## 真实本地代理
 
-见[运行边界与独立验收](local-runtime.md)。`./Scripts/test-runtime.sh --stress` 与包测试分开，使用合成回环流量。旧模拟交互验收使用隔离预览。
+见[运行边界与独立验收](local-runtime.md)。`./Scripts/test-runtime.sh --stress` 与包测试分开，使用合成回环流量。配置集成已含完整 Swift 包测试，压力已含普通运行。竞态和原生全矩阵单独执行，见[回环入口及宿主差异](../Tests/Runtime/README.md)。旧模拟交互验收使用隔离预览。
 
 ## 运行配置离线校验
 

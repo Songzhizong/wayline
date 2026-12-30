@@ -140,13 +140,15 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 - [健康检查补丁](../WaylineCore/mihomo-health-snapshot.patch)在原有锁内读写成员切片，每轮检查使用同一份快照，网络请求期间不持锁。上游同步成员读写后，用文件原子替换与回环健康检查的竞态测试验证，移除此补丁。
 - [下载出口](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift)按来源将 `proxy` 映射为运行名称，内置出口保留原名。组合时单独收集下载依赖，允许集合通过自身备用成员或缓存启动。节点拨号依赖仍核对循环。Core 在首次下载前绑定显式手选，加载完再核验实际路径。预览仅装入内部隧道、出口、地址族和 Hosts 等必要设置，不启监听、周期更新或健康检查。[预览和运行](local-runtime.md)未声明下载出口时的路由条件不同。
 - [原生 HTTPVehicle](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/resource/vehicle.go#L124-L171)处理请求头、重定向、代理、超时、2xx、条件请求及摘要。v1.19.36 的限长读取可能返回有效前缀。[来源适配](../WaylineCore/provider.go)保留每份 10 MiB 和更小的正数 `size-limit`，多读一个字节检查完整性。文件仍通过不跟随链接的描述符读取。
-- [Fetcher 接入](../WaylineCore/mihomo-fetcher-vehicle.patch)在初始化前绑定来源存储、解析错误脱敏与代理集合发布观察。新手选只在归属集合检查缓存。存在缺少归属后缀的旧手选时，各集合先发布缓存或完成首次加载，再在原组所有来源中找完整摘要。其他来源已提供该成员时不补取。确认缓存缺项后，在原生计时器启动前调用同一 Fetcher 更新，避免两个更新同时运行。原生配置解析已构造 Provider、解析器和更新回调，公开接口无法替换其中的载体。单个 Fetcher 负责解析、写入成功后发布、定时刷新、退避和文件监听。双层 `SideUpdate` 会在来源写入失败前发布新成员，见[阶段 4 复验](research/mihomo-baseline.md#阶段-4-复验与交接)。
-- [HTTP 缓存](../WaylineCore/provider_cache.go)按来源和请求区分原始字节。核对目录、权限和归属后，将有界副本及修改时间交给 Fetcher。新响应以会话用户身份归属，原子替换。每个内核使用独立的临时 `cache.db`，Mihomo 按 URL 保存 ETag。同一内核中只有一个代理集合或规则集使用该 URL 时，按来源目录与请求定位响应文件上的扩展属性，跨进程保留 ETag 和摘要，由 HTTPVehicle 核对摘要并处理条件请求。多个集合共用 URL 时无法确认原生记录对应哪次响应，因此不恢复或写回共享验证器，刷新时取完整响应。旧的无归属属性不再读取，原有响应仍可用。
+- [Fetcher 接入](../WaylineCore/mihomo-fetcher-vehicle.patch)在初始化前绑定来源存储、解析错误脱敏与代理集合发布观察。新手选只在归属集合检查缓存。旧手选缺少归属后缀，[初始化](../WaylineCore/provider_groups.go)只等原组各来源的本地读取结果，再按完整摘要核对。HTTP 无可用缓存时在请求前通知同组，重叠组先全部通知再等待。另一缓存已提供原成员时不为该手选补取。零间隔的手动刷新与手选缺项共用一次原生更新，失败保留缓存和未确认手选。无可用缓存时沿用原生首次下载。定时更新和退避仍由 Fetcher 管理。原生配置解析已构造 Provider、解析器和更新回调，公开接口无法替换其中的载体。单个 Fetcher 负责解析、写入成功后发布、定时刷新、退避和文件监听。双层 `SideUpdate` 会在来源写入失败前发布新成员，见[阶段 4 复验](research/mihomo-baseline.md#阶段-4-复验与交接)。
+- [HTTP 缓存](../WaylineCore/provider_cache.go)按来源和请求区分原始字节。核对目录、权限和归属后，将有界副本及修改时间交给 Fetcher。新响应以会话用户身份归属，原子替换。每个内核使用独立的临时 `cache.db`，Mihomo 按 URL 保存 ETag。同一内核中只有一个代理集合或规则集使用该 URL 时，按来源目录与请求定位响应文件上的扩展属性，跨进程保留 ETag 和摘要，由 HTTPVehicle 核对摘要并处理条件请求。多个集合共用 URL 时无法确认原生记录对应哪次响应，因此不恢复或写回共享验证器，刷新时取完整响应。旧的无归属属性不再读取，原有响应仍可用。绕过会话锁的独立内核若共写同一缓存，迟到且内容不同的 200 仍可能覆盖新内容。
 - 代理集合的过期预览尝试一次更新。间隔为零或未设置时，若缓存早于最近一次成功手动更新订阅的时间，下一次预览或应用调用原生 `Update`。更新失败保留有效内容。正式运行的正间隔刷新由内核调度。
 
 - [离线校验缓存](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)只证明配置声明和国家数据库通过校验。缓存保存原始响应，重新加载时仍经过[外部集合成员解析](#外部集合成员解析)。
 
 ### 外部规则集
+
+本地空文件与缺失文件须分开验收。有效的空文本可发布零条，HTTP 204 也可产生可重用的零字节缓存。使用备用时，父目录已存在可监听后续补入的文件，父目录缺失时补齐后可能需重启。见[文件监听与缓存实测](research/mihomo-baseline.md#阶段-5c-复验与交接)。
 
 - [编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift)保留规则集声明，按所属来源改写下载代理。文件路径相对于来源的 `Providers/`。HTTP 响应在 `ProviderCache/` 中单独按请求、行为、格式、下载出口和声明路径区分。声明路径不授予写入权。与代理集合共同统计 URL 后才暂存验证器。两类资源共享存储适配，各自只运行一个原生 Fetcher。
 - [离线检查](../WaylineCore/check.go)仅对内联规则集核对完整行数。HTTP 和文件声明保留来源与下载出口核验，备用内容中原生实际保留的条目可用于回退。外部响应和文件内容不计入配置摘要。[运行](../WaylineCore/run.go)先安装规则表、解析器和代理集合，再调用外部规则集的 `Initial`。原生执行器只记初始化错误，Core 另需在开放监听前确认结果。加载失败时已有原生备用内容可用则保留，否则将规则集序号和已知 HTTP 状态交给 [Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift) 还原来源位置。代理预览不启动规则集。
