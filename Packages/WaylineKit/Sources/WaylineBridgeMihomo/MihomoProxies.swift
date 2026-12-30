@@ -304,36 +304,39 @@ struct MihomoProxies {
                 throw CompilationDiagnostic("unsafe_fallback", String(localized: "空组回退出口失效或可能造成意外直连。", table: "Runtime"), resource: id)
             }
         }
-        // A stale saved pool member must not block browsing its replacements.
-        var selection = plan.selections[id]
-        if preview, let choice = selection, choice.contains(":member:") || choice.hasPrefix("wl_pick_") {
-            let resolved = names.forward[choice]
-            let available = native ? (resolved != nil || choice.hasPrefix("wl_pick_")) : extras.contains { $0.name == resolved }
-            if !available { selection = nil }
-        }
-        if native {
+        let selection = plan.selections[id]
+        let pinned = type == "select" && plan.pinnedGroups.contains(id)
+        let resolved = selection.flatMap { $0.hasPrefix("wl_pick_") ? $0 : names.forward[$0] }
+        let available = resolved.map { name in native || members.contains(name) || extras.contains { $0.name == name } } ?? false
+        if pinned && !available {
+            guard preview || !plan.activeGroups.contains(id) else {
+                throw CompilationDiagnostic("invalid_selection", String(localized: "代理集合的指定出口不可用，请在代理页重新选择。", table: "Runtime"), resource: id)
+            }
+            // No identity in this graph. Keep the original ID in SessionState
+            // and explicitly leave the selector unbound until reselected.
+            fields["wayline-selected"] = YAML.string("")
+            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback)]) }
+        } else if native {
             if type == "select" {
                 if original { fields["default-selected"] = source["default-selected"] }
-                if let chosen = selection, plan.pinnedGroups.contains(id) {
-                    fields["wayline-selected"] = YAML.string(chosen.hasPrefix("wl_pick_") ? chosen : try names.resolve(chosen))
-                }
+                if pinned, let resolved { fields["wayline-selected"] = YAML.string(resolved) }
             }
         } else if members.isEmpty && extras.isEmpty {
-            guard original, (preview || !plan.pinnedGroups.contains(id)), plan.pools[id]?.isEmpty == false else {
+            guard original, plan.pools[id]?.isEmpty == false else {
                 throw CompilationDiagnostic("empty_group", String(localized: "策略组没有可用成员。", table: "Runtime"), resource: id)
             }
             if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback)]) }
-            if type == "select" { fields["default-selected"] = YAML.string(fallback) }
+            // EmptyFallback is not a selectable member. Mihomo supplies it when filtering leaves no candidates.
         } else if type == "select" {
-            let preferred = original && !plan.pinnedGroups.contains(id) ? source["default-selected"]?.string : nil
+            let preferred = original && !pinned ? source["default-selected"]?.string : nil
             let selected: String
-            if let choice = selection {
+            if selection != nil {
                 // The static preview could only see the explicit candidates.
                 if let preferred, !preferred.isEmpty, extras.contains(where: { $0.title.utf8.elementsEqual(preferred.utf8) }) {
                     throw CompilationDiagnostic("ambiguous_default", String(localized: "集合展开后默认成员重名，请明确选择成员。", table: "Runtime"), resource: id)
                 }
-                selected = try names.resolve(choice)
-                guard members.contains(selected) || extras.contains(where: { $0.name == selected }) else { throw invalid }
+                guard available, let resolved else { throw invalid }
+                selected = resolved
             } else if let preferred, !preferred.isEmpty {
                 let hits = extras.filter { $0.title.utf8.elementsEqual(preferred.utf8) }
                 // A source default may disappear on refresh. Resolve only

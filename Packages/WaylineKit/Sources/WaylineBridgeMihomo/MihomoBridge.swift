@@ -285,7 +285,8 @@ public struct MihomoBridge: CoreBridge {
                 session = tunGrant?.id ?? UUID()
                 generation = 1
             }
-            let verified = try await verify(next, api, session, generation, previous: old)
+            let verified = try await verify(next, api, session, generation, previous: old,
+                                            changedGroup: next.output.selection?.group)
             if let daily = await process.daily {
                 // Core has retired the old graph and DNS pools. Republish
                 // the policy for the verified graph before accepting it.
@@ -307,7 +308,7 @@ public struct MihomoBridge: CoreBridge {
                [400, 409, 422].contains(code),
                (try? await verify(old.candidate, old.controller, old.status.session, old.generation, previous: old)) != nil {
                 if code == 422 { throw CoreRejection(.processLookup) }
-                if code == 400, let change = next.output.selection, next.output.names.nativeGroups.contains(change.group) {
+                if code == 400, next.output.selection != nil, !next.output.names.nativeGroups.isEmpty {
                     throw CoreRejection(.providerSelection)
                 }
                 throw CoreRejection(RuntimeFailure.invalid)
@@ -417,7 +418,8 @@ public struct MihomoBridge: CoreBridge {
         } catch { throw RuntimeFailure.sanitized(error) }
     }
 
-    private func verify(_ candidate: Candidate, _ api: MihomoController, _ session: UUID, _ generation: Int, previous: Active?) async throws -> Active {
+    private func verify(_ candidate: Candidate, _ api: MihomoController, _ session: UUID, _ generation: Int, previous: Active?,
+                        changedGroup: String? = nil) async throws -> Active {
         let listener = candidate.listeners
         func port(_ item: ProxyPort) -> Int { item.enabled ? item.port : 0 }
         async let version = api.version()
@@ -433,18 +435,18 @@ public struct MihomoBridge: CoreBridge {
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
         else { throw RuntimeFailure.mismatch }
-        let native = candidate.output.names.nativeGroups
-        let fixedPins = candidate.pins.filter { !native.contains($0.key) }
-        if !fixedPins.isEmpty {
-            let proxies = try await api.proxies()
-            for (name, member) in fixedPins {
-                guard proxies[name]?.now == member, proxies[name]?.all?.contains(member) == true else { throw RuntimeFailure.mismatch }
+        if !candidate.pins.isEmpty {
+            // Core checks the selected paths on this same membership snapshot.
+            // A spare provider may have lost its pin, never substituted another.
+            let current: [String: String]
+            do { current = try await api.selections() }
+            catch ControllerError.rejected(400) { throw RuntimeFailure.providerSelection }
+            for (name, member) in candidate.pins {
+                guard let actual = current[name] else { throw RuntimeFailure.mismatch }
+                if actual == member { continue }
+                guard actual.isEmpty, candidate.output.names.nativeGroups.contains(name),
+                      changedGroup != name else { throw RuntimeFailure.mismatch }
             }
-        }
-        // Native pins are explicit choices. Source defaults stay in Mihomo.
-        for (name, member) in candidate.pins where native.contains(name) {
-            guard let group = try await api.group(name), group.Current == member,
-                  group.Members.contains(where: { $0.ID == member }) else { throw RuntimeFailure.mismatch }
         }
         let rules = try await ruleReport
         guard rules.count == candidate.output.rules.count, rules.last?.proxy == candidate.fallback,

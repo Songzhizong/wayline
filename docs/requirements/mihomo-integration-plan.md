@@ -77,7 +77,7 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ## 阶段 1 节点字段与健康检查
 
-**已完成**　[阶段 1 复验与交接](../research/mihomo-baseline.md#阶段-1-复验与交接)记录本阶段结果和未处理差异。阶段 2 与阶段 3 可分别从对应章节开始。
+**已完成**　[阶段 1 复验与交接](../research/mihomo-baseline.md#阶段-1-复验与交接)记录本阶段结果和未处理差异。
 
 ### 1.1 精简节点字段审核
 
@@ -112,9 +112,11 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ## 阶段 2 失效资源与手选
 
+**已完成**　[阶段 2 复验与交接](../research/mihomo-baseline.md#阶段-2-复验与交接)记录静态与动态手选、嵌套切换和恢复。以下保留原验收范围。
+
 ### 2.1 区分完整资源定义与当前运行依赖
 
-核对 [ConfigurationComposer.swift](../../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationComposer.swift#L347)、[ProxySelection.swift](../../Packages/WaylineKit/Sources/WaylineApplication/ProxySelection.swift) 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L313)。现有 `required` 同时承担保留可切换定义和判断启动依赖的职责。
+核对 [ConfigurationComposer.swift](../../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationComposer.swift#L347)、[ProxySelection.swift](../../Packages/WaylineKit/Sources/WaylineApplication/ProxySelection.swift) 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L313)。原有 `required` 同时承担保留可切换定义和判断启动依赖的职责。
 
 | 资源范围 | 处理方式 |
 | --- | --- |
@@ -453,8 +455,8 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 | 01 | 0 | 建立原生对照和关键回归样例 | [已完成](../research/mihomo-baseline.md) |
 | 02 | 1 | 删除健康检查地址分类 | [已完成](../research/mihomo-baseline.md#阶段-1-复验与交接) |
 | 03 | 1 | 精简节点字段与协议预检 | [已完成](../research/mihomo-baseline.md#阶段-1-复验与交接) |
-| 04 | 2 | 缩小静态配置的失效手选阻断范围 | 独立验收 |
-| 05 | 2 | 统一动态集合启动、切换和核验范围 | 依赖 04 |
+| 04 | 2 | 缩小静态配置的失效手选阻断范围 | [已完成](../research/mihomo-baseline.md#阶段-2-复验与交接) |
+| 05 | 2 | 统一动态集合启动、切换和核验范围 | [已完成](../research/mihomo-baseline.md#阶段-2-复验与交接) |
 | 06 | 3 | 恢复原生集合格式及筛选顺序 | 依赖 03 |
 | 07 | 3 | 收敛 DNS、指纹及成员附加处理 | 依赖 06 |
 | 08 | 4 | 删除来源地址分类和附加字段 | 可独立验收 |

@@ -124,6 +124,8 @@ public struct EffectiveConfiguration: Sendable {
     package let excludedNames: [String: Set<Data>]
     package let compatible: [String: [ConfigurationCatalog.CompatibleMember]]
     package let healthOnly: Set<String>
+    /// Known paths before native provider loading.
+    package let activeGroups: Set<String>
     /// Saved identities take precedence over name-based YAML defaults.
     package let pinnedGroups: Set<String>
     public let selections: [String: String]
@@ -250,7 +252,7 @@ public enum ConfigurationComposer {
         case .direct: fallback = ProxyMember.direct.id
         }
         required.insert(fallback)
-        required.formUnion(measurementNodes)
+        var definitionsToKeep = required.union(measurementNodes)
 
         var independent = [UUID: [Data: String]]()
         var owners = [String: UUID]()
@@ -346,8 +348,8 @@ public enum ConfigurationComposer {
             }
             if mode == .rule {
                 // Keep the owner's switchable groups and definitions without importing other profiles wholesale.
-                required.formUnion(active.ownedNodes.map(\.id))
-                required.formUnion(groups.map { "group:" + $0.id })
+                definitionsToKeep.formUnion(active.ownedNodes.map(\.id))
+                definitionsToKeep.formUnion(groups.map { "group:" + $0.id })
                 if groups.count < active.definitions.count { throw Issue.configuration }
                 // An external pin must still be an independent node, even if the old ID survived an edit.
                 for token in active.links.ruleTargets.values where required.contains(token) {
@@ -379,16 +381,15 @@ public enum ConfigurationComposer {
                 if let group = groupInfo[id] {
                     let chosen = route.selection.selected(group)
                     let poolChoice = route.selection.poolChoice(group)
+                    if route.selection.hasPin(group) { pinnedGroups.insert(id) }
                     if let poolChoice {
                         selections[id] = poolChoice
-                        pinnedGroups.insert(id)
                     } else if group.mode == .select, let chosen, let i = group.members.firstIndex(where: { $0.id == chosen.id }),
                        let ids = membership[id], ids.indices.contains(i) {
                         selections[id] = ids[i]
-                        if route.selection.hasPin(group) { pinnedGroups.insert(id) }
                     }
-                    let unresolved = group.mode == .select && chosen == nil
-                    if invalid.contains(id) || (poolChoice == nil && route.selection.lostPin(group)) || (!pending.contains(id) && (group.members.isEmpty || unresolved)) {
+                    let unresolved = group.mode == .select && chosen == nil && !pinnedGroups.contains(id)
+                    if invalid.contains(id) || (!pending.contains(id) && (group.members.isEmpty || unresolved)) {
                         if let rule {
                             let problem: RuleFailure.GroupProblem
                             if invalid.contains(id) { problem = .members }
@@ -406,6 +407,29 @@ public enum ConfigurationComposer {
                 stack.append((id, true))
                 for child in edges[id] ?? [] { stack.append((child, false)) }
                 for child in health[id] ?? [] { stack.append((child, false)) }
+            }
+        }
+        // Keep every switchable definition, but follow only known manual
+        // choices for execution. Mihomo resolves provider defaults after loading.
+        var activeGroups = Set<String>()
+        var visited = Set<String>()
+        func checkPath(_ root: String, rule: PersonalRule? = nil) throws {
+            var stack = [root]
+            while let id = stack.popLast() {
+                guard visited.insert(id).inserted else { continue }
+                guard let group = groupInfo[id] else {
+                    stack += edges[id] ?? []
+                    continue
+                }
+                activeGroups.insert(id)
+                guard group.mode == .select else { continue }
+                if group.pendingProviders && !pinnedGroups.contains(id) { continue }
+                if let member = selections[id] {
+                    stack.append(member)
+                } else if pinnedGroups.contains(id) {
+                    if let rule { throw failure(rule, .group(group.id, group.name, .selection)) }
+                    throw Issue.group(group.name)
+                }
             }
         }
         for rule in plan.personal {
@@ -431,16 +455,20 @@ public enum ConfigurationComposer {
                 throw failure(rule, .services(missing))
             }
             if let message = rule.issue { throw failure(rule, .condition(message)) }
-            if rule.exit != .unassigned { try collect(target, rule: rule) }
+            if rule.exit != .unassigned {
+                try collect(target, rule: rule)
+                try checkPath(target, rule: rule)
+            }
             prefix.append(.init(id: rule.id, target: target))
         }
-        for id in required.sorted() { try Task.checkCancellation(); try collect(id) }
+        for id in definitionsToKeep.sorted() { try Task.checkCancellation(); try collect(id) }
+        for id in required.sorted() { try checkPath(id) }
         // The health graph can reach nodes (including dialers) that were
         // never available for DNS or manual measurements in this mode.
         var healthOnly = Set<String>()
         if !health.isEmpty {
             healthOnly = Set(selected.keys)
-            var stack = Array(required) + prefix.map(\.target).filter { $0 != EffectiveConfiguration.Personal.otherTraffic }
+            var stack = Array(definitionsToKeep) + prefix.map(\.target).filter { $0 != EffectiveConfiguration.Personal.otherTraffic }
             while let id = stack.popLast() {
                 if healthOnly.remove(id) != nil { stack += edges[id] ?? [] }
             }
@@ -471,6 +499,7 @@ public enum ConfigurationComposer {
                                       pools: pools.filter { selected[$0.key] != nil },
                                       excludedNames: excludedNames.filter { selected[$0.key] != nil },
                                       compatible: compatible.filter { selected[$0.key] != nil }, healthOnly: healthOnly,
-                                      pinnedGroups: pinnedGroups, selections: selections, pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision, serviceRevision: library.services.revision)
+                                      activeGroups: activeGroups, pinnedGroups: pinnedGroups, selections: selections,
+                                      pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision, serviceRevision: library.services.revision)
     }
 }

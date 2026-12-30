@@ -275,7 +275,7 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 		return 400
 	}
 	resolve := rt.active.selection(selector, member)
-	if resolve == nil || rt.active.checkExits(group, member) != "" {
+	if resolve == nil || rt.active.checkExits(rt.active.exitStates(), group, member) != "" {
 		return 400
 	}
 	if !rt.ready.Load() || ctx.Err() != nil {
@@ -284,6 +284,10 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 	if !rt.permitsTUNReload(rt.active) || !rt.beginGraphChange(rt.active) {
 		return 409
 	}
+	if rt.active.choices == nil {
+		rt.active.choices = map[string]string{}
+	}
+	rt.active.choices[group] = member
 	selector.WaylineSelect(resolve)
 	if version := rt.dnsLinks.version; version != "" {
 		cfg := rt.active
@@ -417,6 +421,20 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			after = n
 		}
 		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot(after)})
+		return
+	case "GET /wayline/selections":
+		states := rt.active.exitStates()
+		if code := rt.active.checkExits(states, "", ""); code != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		current := make(map[string]string)
+		for name, state := range states {
+			if rt.active.Proxies[name].Type() == C.Selector {
+				current[name] = state.Current
+			}
+		}
+		_ = json.NewEncoder(w).Encode(current)
 		return
 	case "GET /wayline/groups":
 		_ = json.NewEncoder(w).Encode(rt.active.groupStates(r.URL.Query().Get("group")))

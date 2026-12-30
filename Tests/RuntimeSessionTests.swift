@@ -764,6 +764,80 @@ import WaylineRuntime
                 fatalError("accepted unavailable provider")
             } catch RuntimeFailure.providerFailed {}
             print("PASS missing provider startup diagnosis")
+            let spare = try SourceOverrides().merge(SourceYAML.document("""
+            proxy-providers: {Pool: {type: file, path: sample.yaml}}
+            proxy-groups:
+              - {name: Pick, type: select, use: [Pool]}
+              - {name: Parent, type: select, proxies: [DIRECT, Pick]}
+            rules: ['MATCH,Parent']
+            """, id: pool.id, version: UUID()))
+            let spareSource = try await SubscriptionFiles(data: locks, subscriptions: locks)
+                .runtimeDocument(spare, plan: input(port, .rule, source: spare).configuration)
+            try Data("proxies: [{name: A, type: direct}]".utf8).write(to: path, options: .atomic)
+            let stale = try input(port, .rule, choice, source: spareSource)
+            let cold = try await session.apply(stale)
+            let repeated = try await session.apply(stale)
+            let available = try await session.providerGroup(group, revision: repeated.revision)
+            guard repeated.session == cold.session, available?.currentID == nil,
+                  let replacementID = available?.members.first?.id else { throw RuntimeFailure.mismatch }
+            do {
+                _ = try await session.apply(input(unavailable, .rule, choice, source: spareSource))
+                fatalError("accepted occupied port with stale spare pin")
+            } catch RuntimeFailure.restored {}
+            let recovered = try await session.sample().status
+            let spareGroup = try await session.providerGroup(group, revision: recovered.revision)
+            guard recovered.session != cold.session, spareGroup?.currentID == nil,
+                  spareGroup?.members.first?.id == replacementID else { throw RuntimeFailure.mismatch }
+            let repaired = try await session.apply(input(port, .rule, replacementID, source: spareSource))
+            let fixed = try await session.providerGroup(group, revision: repaired.revision)
+            precondition(repaired.session == recovered.session && fixed?.currentID == replacementID)
+            await session.stop()
+            print("PASS unselected stale child, verified reapply, rollback and live re-selection")
+            // Force a 409 on the first PUT by preventing DNS link rotation
+            // only in this test process. Remove the requested member before
+            // the replacement child loads the file. Both generations are 1.
+            guard let links = Child.linkDirectory else { throw RuntimeFailure.failed }
+            let refreshedPool = directory.appending(path: "refreshed.yaml")
+            try Data("proxies: [{name: C, type: direct}, {name: B, type: direct}]".utf8).write(to: refreshedPool)
+            var bridge = MihomoBridge(executable: core, expectedSHA256: digest, lockDirectory: locks)
+            bridge.beforeListenerStop = {
+                guard access(links, W_OK) != 0 else { return }
+                precondition(chmod(links, 0o700) == 0)
+                precondition(rename(refreshedPool.path, path.path) == 0)
+            }
+            let retry = RuntimeSession(bridge: bridge)
+            let initialSpare = try await retry.apply(stale)
+            guard chmod(links, 0o500) == 0 else { throw RuntimeFailure.failed }
+            defer { _ = chmod(links, 0o700) }
+            do {
+                _ = try await retry.apply(input(port, .rule, replacementID, source: spareSource))
+                await retry.stop()
+                throw RuntimeFailure.mismatch
+            } catch RuntimeFailure.restored {
+                let rollback = try await retry.sample().status
+                let result = try await retry.providerGroup(group, revision: rollback.revision)
+                precondition(rollback.session != initialSpare.session && result?.currentID == choice)
+                precondition(result?.members.map(\.name) == ["C", "B"])
+                await retry.stop()
+                print("PASS rejected missing replacement after 409 and restored spare")
+            }
+            for fallback in ["REJECT", "DIRECT"] {
+                let empty = try SourceOverrides().merge(SourceYAML.document("""
+                proxy-providers:
+                  Pool:
+                    type: inline
+                    health-check: {enable: true, url: http://127.0.0.1:\(unavailable)/health}
+                    payload: [{name: Alpha, type: direct}]
+                proxy-groups:
+                  - {name: Spare, type: select, use: [Pool], filter: '^none', empty-fallback: \(fallback)}
+                rules: ['MATCH,DIRECT']
+                """, id: UUID(), version: UUID()))
+                let config = try input(port, .rule, source: empty)
+                _ = try await session.apply(config)
+                _ = try await session.apply(config)
+                await session.stop()
+                print("PASS filtered inline spare with empty fallback", fallback)
+            }
             let beforeChain = try await session.apply(input(port, .direct))
             let withChain = try await session.apply(input(port, .rule, chain: true))
             precondition(withChain.session != beforeChain.session)

@@ -138,7 +138,7 @@ def core(payload, failure=False, program=None, command="run", links=None):
                     raise
                 if race_check:
                     assert not list(Path(work).glob('race-report.*')), 'Go race detector reported concurrent access'
-                    assert proc.returncode == 0
+                    assert (proc.returncode != 0) == bool(failure)
 
 
 def routed(*rules, selected='A'):
@@ -985,6 +985,25 @@ def provider_pins():
             probe("B")
         with core(cfg, failure="provider_selection"):
             pass
+        # Unselected child is stale. Reject switching into it without
+        # publishing the change. A fresh choice repairs the same graph.
+        outer["proxies"] = ["A", "Pick"]
+        cfg["proxies"] = [dict(name="A", type="socks5", server=HOST, port=lab.a)]
+        with core(cfg):
+            assert api("/wayline/selections") == {"Outer": "A", "Pick": ""}
+            probe("A")
+            api("/proxies/Outer", "PUT", {"name": "Pick"}, 400)
+            probe("A")
+            api("/proxies/Pick", "PUT", {"name": state()["Members"][1]["ID"]}, 204)
+            api("/proxies/Outer", "PUT", {"name": "Pick"}, 204)
+            probe("B")
+        (folder / "pool.yaml").unlink()
+        with core(cfg):
+            assert state()["Failed"] and not state()["Current"]
+            api("/proxies/Outer", "PUT", {"name": "Pick"}, 400)
+            probe("A")
+        outer["proxies"] = ["Pick"]
+        publish(("A", lab.a), ("B", lab.b))
         del pick["wayline-selected"]
         with core(cfg):
             probe("A")
@@ -1154,8 +1173,7 @@ def main():
             lifecycle()
         dns_routes()
         provider_routes()
-        if not race_check:
-            provider_pins()
+        provider_pins()
         udp_cases()
         tcp_cases()
         concurrent_reload()

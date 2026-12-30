@@ -278,7 +278,7 @@ def selections():
             except run.StartupFailure as failure:
                 actual = str(failure)
             target = "provider_selection" if case == "T10" else ("B" if used else "A")
-            record(case, actual, target, "provider_selection" if case == "T09" else None)
+            record(case, actual, target)
 
     with TemporaryDirectory(dir=work) as tmp:
         root = Path(tmp)
@@ -286,13 +286,10 @@ def selections():
                   "proxy-groups": [dict(name="Spare", type="select", proxies=["B"])],
                   "rules": ["MATCH,A"]}
         data = compile_source(root, source, pin="removed")
-        if data.strip() == b"compose:group":
-            actual = "compose:group"
-        else:
-            with run.core(data):
-                run.probe("A", DOMAIN)
-            actual = "A"
-        record("T09/static", actual, "A", "compose:group")
+        with run.core(data):
+            group, = run.api("/wayline/groups").values()
+            assert not group["Current"] and len(group["Members"]) == 1
+            record("T09/static", route(), "A")
 
 
 class Rules(BaseHTTPRequestHandler):
@@ -379,6 +376,17 @@ def rule_sets():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            with TemporaryDirectory(dir=work) as tmp:
+                server.hits, server.status, server.key, server.domain = 0, 503, "payload", DOMAIN
+                base = f"http://{HOST}:{server.server_port}"
+                source = pool()
+                source["proxy-providers"]["Pool"] = dict(type="http", url=base + "/rules")
+                source["proxies"] = [node("A")]
+                source["rules"] = ["MATCH,A"]
+                with run.core(compile_source(Path(tmp), source, base + "/source")):
+                    group, = run.api("/wayline/groups").values()
+                    assert server.hits > 0 and group["Failed"] and not group["Members"]
+                    record("T09/503", route(), "A")
             for case, known in [
                 ("same", None), ("T11", ("stage:credentials", 0)), ("T12", ("stage:invalid", 0)),
                 ("T13", ("stage:invalid", 0)), ("T14", ("stage:invalid", 1)),

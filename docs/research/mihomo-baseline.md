@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -51,7 +51,7 @@ git rev-parse HEAD
 | T19 | `TestDNSSubscriptionNode` | 不同来源的同域名节点使用各自解析结果 |
 | T20 | `TestServiceSelectionCancel`、`TestServiceSelectionBackoff`、`TestServiceSelectionLazySelector`、`TestTrafficTrackerDelivery`、`TestTrafficForcedClose` | 取消、退避、延迟选择、短连接关闭补采与重复关闭处理通过 |
 
-T09～T10 检查 Wayline 保存的选择。阶段 2 仍需核对 [MihomoBridge.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 的 `verify`、嵌套依赖、切换、重载和恢复。T17～T20 的 11 个 Go 用例逐一用普通构建标签及 `-race` 执行，核对名称、通过状态和跳过记录。这些是产品能力的回归证据，不能单独证明某个自研实现或补丁必须保留。
+T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 的 `verify`、嵌套依赖、切换、重载和恢复，补验见[阶段 2](#阶段-2-复验与交接)。T17～T20 的 11 个 Go 用例逐一用普通构建标签及 `-race` 执行，核对名称、通过状态和跳过记录。这些是产品能力的回归证据，不能单独证明某个自研实现或补丁必须保留。
 
 ## 规则集下载、备用和更新
 
@@ -141,6 +141,37 @@ T09～T10 检查 Wayline 保存的选择。阶段 2 仍需核对 [MihomoBridge.s
 
 从[分阶段复验入口](#分阶段复验入口)选择严格参数，先检查当前工作区与上述版本的差异。T01～T05 和 T08 的标记变体已移除旧结果容许分支。20 项中剩余 10 项差异，另有 HTTP 补充检查。
 
-- [阶段 2](../requirements/mihomo-integration-plan.md#阶段-2-失效资源与手选)仍需处理 T09 静态与动态手选。保留 T10、T18 的失败与恢复验证。
+- [阶段 2](../requirements/mihomo-integration-plan.md#阶段-2-失效资源与手选)的 T09 静态与动态手选已在[阶段 2 复验](#阶段-2-复验与交接)处理，保留 T10、T18 的失败与恢复验证。
 - [阶段 3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析)仍需处理 T06、T07 和 T08 的失效拨号引用。T08 的标记变体已实际走 A。动态集合仍经过 `checkedPayload` 的 YAML 预扫描，迁移时保留资源归属、来源 DNS 和身份。
 - [阶段 4](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载)的 HTTP 检查和阶段 5 的 T11～T16 结果未变。健康检查 URL 的调整不影响集合下载授权。
+
+## 阶段 2 复验与交接
+
+从干净的 `main` 提交 `dcf440b` 开始，核对了阶段 0 的 `278c17c`、测试提交 `d9babd9` 和阶段 1 交接。沿用 Mihomo v1.19.36 和原有九份补丁。当前行为见[应用与恢复](../local-runtime.md#应用与恢复)和[最终成员与依赖](../mihomo-native-integration.md#最终成员与依赖)。
+
+| 场景 | 实测与判定 |
+| --- | --- |
+| T09 | 备用静态组已删除手选、备用文件组缺少已保存的 B 时，均无当前成员，规则实际走 A。另测无缓存 HTTP 集合返回 503，确认收到请求、备用组报告失败且 A 可达。矩阵删除两处旧失败容许分支。 |
+| T10 | 规则指向缺少 B 的组时返回 `provider_selection`。同一身份可用时实际走 B。父组未选失效子组时走 A，尝试切入失效分支返回 400，仍走 A。重新选择有效成员后切入成功，实际走 B。 |
+| T18 | 保留跨集合重名、覆写后冲突、原成员移除与重新选择的检查。显式手选失效期间不采用同名成员。 |
+
+### 阶段 2 验证
+
+- `./Scripts/test-mihomo-baseline.sh --require T09 T10 T18` 通过。阶段 1 的 T01～T05、T17 及 T08 标记变体仍通过。T18 三个 Go 用例均命中，另有 `external_provider` 的回环请求和实际出口对照。
+- `./Scripts/test.sh` 和 `./Scripts/test-configuration.sh` 均通过，Swift 报告 13 个套件共 755 项。后者含两组 Go 检查并启用隔离内核，覆盖纯内联手选移除、混合组身份和预览重选。后者仅跳过需要单独输入的 `trafficDiskReplay` 和 `serviceLibraryReleaseBundle`。
+- `./Scripts/test-runtime.sh` 通过。签名内核与 Swift 会话覆盖必要文件缺失、全局与个人规则拒绝错误切换、备用子组手选失效时冷启动和重复应用。换到占用端口失败后，上一个候选重新启动并核验，失效子组仍无选中成员，可在同一会话重选。
+- 隔离签名应用的 `--rule-diagnostic` 在简体中文和英文下通过。代理页显示「请重新选择」，菜单栏无勾选。当前组失效时启动失败，从菜单重选后启动成功，运行中可重选备用组。随后切到错误配置，保留原运行版本和 DNS 映射。使用原生窗口和菜单项执行动作，未操作日常实例。
+- 单独运行签名应用的 `Tests/LocalApp.py` 全部通过。`./Scripts/test-menu-session.sh --local-runtime` 在通用菜单测试的「策略组测试内容未滚动」断言处中断。用阶段 1 提交 `dcf440b` 的应用和测试在同机复跑，也在 [ServerSessionTests.swift](../../Tests/ServerSessionTests.swift#L1301) 同一断言失败。本阶段未修改该滚动行为或断言。
+- `./Scripts/test-runtime.sh --race` 通过。新增父子组切换和集合失败场景也在竞态模式运行。预期启动失败的用例同时断言错误码、非零退出和无竞态报告。首轮复验发现预览不应跳过加载失败检查，恢复后链接文件和超限响应仍拒绝加载。
+- 另用签名开发版内核和回环沙箱检查组内显式含 REJECT、保存的 B 在冷启动时不存在的情形。备用组无当前成员，父组走 A。原集合重新发布 B 后恢复同一 ID，切入该组实际走 B。
+- `./Scripts/build.sh` 完成本机 x86_64 开发版构建，`codesign --verify --deep --strict .build/Wayline.app` 通过。仅有 Command Line Tools，未运行完整 Xcode Scheme 或另一架构上的应用。使用合成配置及回环服务，未接管系统代理、DNS 或 TUN。
+
+### 阶段 2 专项复查
+
+- **筛空的内联组**　保留健康检查的纯内联集合筛空后，修复前 `/proxies` 分别读到 REJECT 和 DIRECT，`/wayline/selections` 均返回空 ID。编译器把回退写成默认手选，导致备用组也能阻止启动。去掉该组多余的 `default-selected`，保留 `empty-fallback` 和原有显式手选失效判断。[编译测试](../../Packages/WaylineKit/Tests/WaylineKitTests/ProviderIntegrationTests.swift)核对回退和健康任务，[签名会话](../../Tests/RuntimeSessionTests.swift)覆盖冷启动和重复应用。
+- **切换转为重启**　临时禁止测试进程专用目录写入，使首次 PUT 在轮换 DNS 授权时返回 409，停止监听前恢复权限并更换集合。修复前新旧进程代次均为 1，新进程只剩 C、实际选择为空，切换到 A 仍报告成功。安装时改为明确传递本次切换组，要求读回 A。回归用例在重启前发布 C、B，确认切换失败并回滚，按原身份选回第二项 B。另测回滚时仅有 C，备用组仍为空，未改选 C。
+- **修复后复验**　重新运行 T09、T10、T18 严格基线、Swift 全量、配置集成、运行时及竞态测试、本机构建与签名检查，均通过。更新了筛空后仍要求默认手选的旧断言，字节级重名用例同时核对未筛空时保留的成员 ID。一次并行执行中 `compiledInlinePoolScopedFilteringAndRules` 报 `unsupported_filter`，未改代码，配置集成和独立 Swift 全量复跑均通过，原因未确定。界面沿用上次验收，本轮未复跑通用菜单测试。
+
+### 后续阶段交接
+
+20 项中剩余 9 项差异，另有 HTTP 补充检查。[阶段 3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析)从 T06、T07、T08 的失效拨号引用继续，复验 T18、T19 时保留 T09、T10，尤其检查过滤后成员、重名与失效重选。阶段 4 的下载行为和阶段 5 的 T11～T16 保持原状。后续迁移需继续区分未保存手选、原身份暂时不可用、集合加载失败三种状态。保留筛空后仍有健康任务的内联组及 409 重启时成员变化的回归用例。

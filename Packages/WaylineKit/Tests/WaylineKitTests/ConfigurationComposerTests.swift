@@ -377,3 +377,33 @@ proxies:
     #expect(throws: ConfigurationComposer.Issue.self) { try combine(library: library, mode: .direct) }
     #expect(try combine(library: library, mode: .direct, paused: true).personal.isEmpty)
 }
+
+@Test func stalePinOnlyBlocksSelectedBranches() throws {
+    let doc = try compilationDocument(nodes + """
+
+    proxy-groups:
+      - {name: Child, type: select, proxies: [JP, DIRECT]}
+      - {name: Parent, type: select, proxies: [US, Child]}
+    rules: ['MATCH,Parent']
+    """)
+    let source = ConfigurationCatalog(doc, label: "A")
+    let groups = source.preview(in: [source], personal: nil).groups
+    let child = groups[0].id, parent = groups[1].id
+    let spare = [child: "removed"]
+    let plan = try combine(doc, selections: spare)
+    #expect(plan.members["group:" + child]?.count == 2)
+    #expect(plan.selections["group:" + child] == nil)
+    #expect(try combine(doc, mode: .global, pin: "group:" + parent, selections: spare).members.count == 2)
+    var active = spare
+    active[parent] = "group:" + child
+    #expect(throws: ConfigurationComposer.Issue.group("Child")) { try combine(doc, selections: active) }
+    active[child] = source.nodes[1].id
+    #expect(try combine(doc, selections: active).selections["group:" + child] == source.nodes[1].id)
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.addresses = ["login.example.org"]
+    rule.exit = .configurationGroup(source: doc.id, name: "Child")
+    let library = try PersonalLibrary().replacingRules([rule])
+    #expect(throws: ConfigurationComposer.Issue.self) { try combine(doc, library: library, selections: spare) }
+    #expect(try combine(doc, library: library, paused: true, selections: spare).personal.isEmpty)
+}

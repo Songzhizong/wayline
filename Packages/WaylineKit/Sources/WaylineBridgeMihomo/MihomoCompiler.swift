@@ -196,7 +196,7 @@ enum MihomoCompiler {
         var pins = [String: String]()
         for group in root["proxy-groups"]?.sequence ?? [] {
             guard let name = group["name"]?.string else { continue }
-            if let member = group[names.nativeGroups.contains(name) ? "wayline-selected" : "default-selected"]?.string {
+            if let member = group["wayline-selected"]?.string ?? (names.nativeGroups.contains(name) ? nil : group["default-selected"]?.string) {
                 pins[name] = member
             }
         }
@@ -216,7 +216,8 @@ enum MihomoCompiler {
         var selection: MihomoCompilation.Selection?
         if let previous, previous.country?.digest == country?.digest, previous.pins != pins {
             let changes = pins.filter { previous.pins[$0.key] != $0.value }
-            if changes.count == 1, let (group, member) = changes.first, previous.pins[group] != nil || names.nativeGroups.contains(group),
+            if changes.count == 1, let (group, member) = changes.first, !member.isEmpty,
+               previous.pins[group]?.isEmpty == false || names.nativeGroups.contains(group),
                let index = root["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }),
                var row = root["proxy-groups"]?[index]?.mapping {
                 var restored = root

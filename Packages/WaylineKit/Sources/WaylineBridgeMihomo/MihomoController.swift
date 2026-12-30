@@ -358,6 +358,10 @@ struct MihomoController: Sendable {
         try await get("/wayline/groups?group=" + resource(name), [String: ProviderGroupState].self)[name]
     }
 
+    func selections() async throws -> [String: String] {
+        try await get("/wayline/selections", [String: String].self)
+    }
+
     func proxies() async throws -> [String: Proxy] {
         struct Proxies: Decodable { let proxies: [String: Proxy] }
         return try await get("/proxies", Proxies.self).proxies

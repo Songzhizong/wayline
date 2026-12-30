@@ -53,7 +53,9 @@ private extension MenuSessionTests {
         let invalid = model.profile
         let valid = root.appending(path: "valid.yaml")
         try Data("""
-        proxy-groups: [{name: Sample, type: select, proxies: [REJECT, DIRECT]}]
+        proxy-groups:
+          - {name: Sample, type: select, proxies: [REJECT, DIRECT]}
+          - {name: Spare, type: select, proxies: [DIRECT, REJECT]}
         rules: ['MATCH,Sample']
         """.utf8).write(to: valid)
         await session.subscriptions.importFiles([valid])
@@ -61,10 +63,47 @@ private extension MenuSessionTests {
         guard let good = model.configurations.first(where: { $0.key != invalid }) else { throw Failure("配置缺失") }
         model.profile = good.key
         try await waitFor("未准备可用配置") {
-            model.current?.defaultOutlet != nil && model.isCurrent(model.generation, store: session.subscriptions)
+            model.current?.defaultOutlet != nil && model.effective != nil && model.configuredGroups.count == 2 &&
+            model.isCurrent(model.generation, store: session.subscriptions)
         }
+        let groups = model.configuredGroups
+        model.settings.updateState { state in
+            state.mockSelections[good.key] = [groups[0].id: "removed", groups[1].id: "removed"]
+        }
+        try await waitFor("未提示当前手选失效") { model.compositionIssue == .group("Sample") }
+        model.settings.startLocal()
+        try await waitFor("失效手选未阻止启动") { model.power.phase == .failed && model.local?.status == nil }
+        let proxies = NSHostingView(rootView: ProxiesView(model: model, layout: ProxyLayout(width: 1040))
+            .background(Color(nsColor: .windowBackgroundColor)).waylineTheme(.standard))
+        proxies.sizingOptions = []
+        window.contentView = proxies
+        window.setContentSize(.init(width: 1040, height: 620))
+        let bar = WaylineMenu(session: session)
+        func repair(_ group: ProxyGroup) async throws {
+            model.browsing[good.key] = group.id
+            try await Task.sleep(for: .milliseconds(250))
+            proxies.layoutSubtreeIfNeeded()
+            let snapshot = model.proxies
+            let label = String(localized: "请重新选择", table: "Proxies")
+            guard snapshot.selectionLabel(group) == label else { throw Failure("代理页误用了默认成员") }
+            if let folder = ProcessInfo.processInfo.environment["WAYLINE_OVERVIEW_PREVIEW"],
+               let rep = proxies.bitmapImageRepForCachingDisplay(in: proxies.bounds) {
+                proxies.cacheDisplay(in: proxies.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder)
+                    .appendingPathComponent("pin-\(group.name)-\(english).png"))
+            }
+            try bar.reselect(group, label: label)
+            try await waitFor("未保存重新选择的成员") {
+                model.settings.state.mockSelections[good.key]?[group.id] == ProxyMember.reject.id && model.effective != nil
+            }
+        }
+        try await repair(groups[0])
         model.settings.startLocal()
         try await waitFor("未启动可用配置") { model.power.phase == .localOnly && session.dns.routes["main"] != nil }
+        try await repair(groups[1])
+        guard model.local?.status != nil else { throw Failure("重选备用成员后服务停止") }
+        print("PASS missing active pin, proxy window, menu repair, startup and spare re-selection")
+        window.contentView = host
         let previous = session.dns.routeSnapshot
         let revision = model.local?.status?.revision
         model.profile = invalid
@@ -474,5 +513,19 @@ private extension MenuSessionTests {
         }
         await resolver.stop()
         await local.stop()
+    }
+}
+
+private extension WaylineMenu {
+    func reselect(_ group: ProxyGroup, label: String) throws {
+        menuNeedsUpdate(menu)
+        guard let row = menu.items.first(where: { $0.attributedTitle?.string.hasPrefix(group.name) == true }),
+              row.attributedTitle?.string.hasSuffix(label) == true, let list = row.submenu else {
+            throw MenuSessionTests.Failure("菜单栏未标出失效手选")
+        }
+        menuNeedsUpdate(list)
+        guard let target = list.item(withTitle: ProxyMember.reject.name), target.isEnabled,
+              list.items.allSatisfy({ $0.state == .off }) else { throw MenuSessionTests.Failure("菜单栏误选或不可重选") }
+        list.performActionForItem(at: list.index(of: target))
     }
 }

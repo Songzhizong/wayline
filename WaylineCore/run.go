@@ -168,6 +168,10 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 			return 400
 		}
 	}
+	if cfg.applyChoices() != "" {
+		closeProviders(cfg)
+		return 400
+	}
 	cfg.observeServices()
 	if !rt.permitsTUNReload(cfg) || !rt.beginGraphChange(cfg) {
 		closeProviders(cfg)
@@ -592,6 +596,8 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 			closeProviders(cfg)
 			return code
 		}
+	} else if code := cfg.applyChoices(); code != "" {
+		return code
 	}
 	defer func() {
 		for _, l := range rt.listeners {

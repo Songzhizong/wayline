@@ -91,38 +91,55 @@ func (cfg *runtimePlan) startProviders() string {
 		wg.Go(func() { _ = p.Initial() })
 	}
 	wg.Wait()
+	return cfg.applyChoices()
+}
+
+func (cfg *runtimePlan) applyChoices() string {
 	for name, choice := range cfg.choices {
 		s, ok := cfg.Proxies[name].Adapter().(*outboundgroup.Selector)
 		if !ok {
 			return "provider_selection"
 		}
-		if resolve := cfg.selection(s, choice); resolve != nil {
-			s.WaylineSelect(resolve)
-		} else if !cfg.preview {
-			if cfg.groupStates(name)[name].Failed {
-				return "provider_failed"
+		resolve := cfg.selection(s, choice)
+		if resolve == nil {
+			// Keep the selector unbound, including when REJECT is itself
+			// a member. A refresh may restore the exact saved identity.
+			reject := &unavailableChoice{cfg.Proxies["REJECT"]}
+			resolve = func(items []C.Proxy) C.Proxy {
+				if choice != "" {
+					if restored := cfg.resolveMember(items, choice); restored != nil {
+						return restored(items)
+					}
+				}
+				return reject
 			}
-			return "provider_selection"
 		}
+		s.WaylineSelect(resolve)
 	}
-	return cfg.checkExits("", "")
+	if len(cfg.external) == 0 && len(cfg.choices) == 0 && len(cfg.requiredExits) == 0 {
+		return ""
+	}
+	return cfg.checkExits(cfg.exitStates(), "", "")
 }
+
+type unavailableChoice struct{ C.Proxy }
 
 // Validate a proposed selection before publishing it. The group graph is
 // unchanged, including any required parent pointing at the changed child.
-func (cfg *runtimePlan) checkExits(changed, choice string) string {
-	if len(cfg.requiredExits) == 0 && (changed != "" || len(cfg.external) == 0) {
-		return ""
-	}
+func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice string) string {
 	// Follow selectors only. Inspecting automatic groups must not pick a
 	// new route or advance a load balancer. A failed sibling is harmless
 	// when the actual route is still usable.
-	states := cfg.groupStates("")
 	check := func(name string, required bool) string {
 		affected := changed == ""
 		for {
 			g, ok := states[name]
 			if !ok {
+				if p := cfg.Proxies[name]; p != nil && p.ProxyInfo().DialerProxy != "" {
+					name = p.ProxyInfo().DialerProxy
+					required = false
+					continue
+				}
 				return ""
 			}
 			manual := cfg.Proxies[name].Type() == C.Selector
@@ -136,6 +153,14 @@ func (cfg *runtimePlan) checkExits(changed, choice string) string {
 				}
 				name = g.Current
 				continue
+			}
+			if manual && g.Current == "" {
+				if _, pinned := cfg.choices[name]; pinned {
+					if g.Failed {
+						return "provider_failed"
+					}
+					return "provider_selection"
+				}
 			}
 			if len(g.Members) == 0 && g.Failed {
 				return "provider_failed"
@@ -153,11 +178,20 @@ func (cfg *runtimePlan) checkExits(changed, choice string) string {
 		}
 	}
 	if changed == "" {
+		for _, rules := range cfg.SubRules {
+			for _, rule := range rules {
+				if code := check(rule.Adapter(), false); code != "" {
+					return code
+				}
+			}
+		}
 		for _, rule := range cfg.Rules {
 			if code := check(rule.Adapter(), false); code != "" {
 				return code
 			}
 		}
+	} else if code := check(changed, false); code != "" {
+		return code
 	}
 	for _, name := range cfg.requiredExits {
 		if code := check(name, true); code != "" {
@@ -231,12 +265,15 @@ func memberID(p C.Proxy) string {
 // Resolve the durable ID once. On every use, match the current adapter
 // in the native list, never a stale connection target or a namesake.
 func (cfg *runtimePlan) selection(s *outboundgroup.Selector, choice string) func([]C.Proxy) C.Proxy {
-	items := s.Proxies()
+	return cfg.resolveMember(s.Proxies(), choice)
+}
+
+func (cfg *runtimePlan) resolveMember(items []C.Proxy, choice string) func([]C.Proxy) C.Proxy {
 	for _, candidate := range items {
 		if memberID(candidate) != choice {
 			continue
 		}
-		reject := cfg.Proxies["REJECT"]
+		reject := &unavailableChoice{cfg.Proxies["REJECT"]}
 		source := candidate.ProxyInfo().ProviderName
 		if !nativePool.MatchString(source) {
 			// Compatible and scoped inline members are immutable.
@@ -275,6 +312,14 @@ func (cfg *runtimePlan) selection(s *outboundgroup.Selector, choice string) func
 }
 
 func (cfg *runtimePlan) groupStates(only string) map[string]groupState {
+	return cfg.readGroups(only, !cfg.preview)
+}
+
+func (cfg *runtimePlan) exitStates() map[string]groupState {
+	return cfg.readGroups("", false)
+}
+
+func (cfg *runtimePlan) readGroups(only string, displayFallback bool) map[string]groupState {
 	states := map[string]groupState{}
 	for name, p := range cfg.Proxies {
 		if only != "" && name != only {
@@ -306,7 +351,7 @@ func (cfg *runtimePlan) groupStates(only string) map[string]groupState {
 		}
 		var selected C.Proxy
 		// Do not advance a load balancer or seed a URLTest choice on read.
-		if g.Type() == C.Selector || (!cfg.preview && g.Type() == C.Fallback) {
+		if g.Type() == C.Selector || (displayFallback && g.Type() == C.Fallback) {
 			selected = g.Unwrap(nil, false)
 		}
 		members := g.Proxies()

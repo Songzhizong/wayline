@@ -100,7 +100,8 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     for suffix in ["", ", empty-fallback: DIRECT"] {
         let doc = try compilationDocument(pair + "\nproxy-groups: [{name: Empty, type: select, use: [A], filter: '^none'\(suffix)}]")
         let yaml = try poolOutput(doc)
-        #expect(yaml["proxy-groups"]?[0]?["default-selected"]?.string == (suffix.isEmpty ? "REJECT" : "DIRECT"))
+        #expect(yaml["proxy-groups"]?[0]?["default-selected"] == nil)
+        #expect(yaml["proxy-groups"]?[0]?["empty-fallback"]?.string == (suffix.isEmpty ? "REJECT" : "DIRECT"))
         #expect(yaml["proxy-providers"] == nil)
     }
 }
@@ -421,7 +422,8 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
         let group = try #require(yaml["proxy-groups"]?[0])
         let pool = try #require(yaml["proxy-providers"]?.mapping?.first?.value)
         #expect(pool["payload"]?.sequence?.count == 2)
-        #expect(group["default-selected"]?.string == selected)
+        #expect(group["default-selected"] == nil)
+        #expect(group["empty-fallback"]?.string == selected)
         #expect(group["proxies"] == nil)
         if filter == "^none" {
             #expect(group["filter"]?.string == "^$")
@@ -595,8 +597,14 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
         proxy-groups: [{name: Main, type: select, proxies: ['\(composed)'], use: [Pool], filter: '.*\u{60}^Z', exclude-type: Http}]
         """)
         let yaml = try poolOutput(doc)
-        let selected = try #require(yaml["proxy-groups"]?[0]?["default-selected"]?.string)
-        #expect((selected == "REJECT") == title.utf8.elementsEqual(composed.utf8))
+        let group = try #require(yaml["proxy-groups"]?[0])
+        if title.utf8.elementsEqual(composed.utf8) {
+            #expect(group["default-selected"] == nil)
+            #expect(group["empty-fallback"]?.string == "REJECT")
+        } else {
+            let member = try #require(yaml["proxy-providers"]?.mapping?.first?.value["payload"]?[0]?["name"]?.string)
+            #expect(group["default-selected"]?.string == member)
+        }
     }
 }
 
