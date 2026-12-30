@@ -3,6 +3,18 @@ import Foundation
 import WaylineApplication
 import WaylineDomain
 
+/// The controller returns membership and the observed selection, never node
+/// definitions, servers, credentials or provider request parameters.
+struct ProviderGroupState: Decodable, Sendable {
+    struct Member: Decodable, Sendable {
+        let ID, Name, Provider, Kind: String
+        let Ambiguous: Bool?
+    }
+    let Members: [Member]
+    let Current: String
+    let Failed: Bool
+}
+
 enum ControllerError: Error, Sendable {
     case unavailable, descriptorLimit, invalidResponse, invalidRequest, rejected(Int)
 }
@@ -340,6 +352,10 @@ struct MihomoController: Sendable {
         let result = try JSONDecoder().decode(DNSResponse.self, from: data)
         guard result.ok else { throw ControllerError.invalidResponse }
         return result
+    }
+
+    func group(_ name: String) async throws -> ProviderGroupState? {
+        try await get("/wayline/groups?group=" + resource(name), [String: ProviderGroupState].self)[name]
     }
 
     func proxies() async throws -> [String: Proxy] {

@@ -10,7 +10,7 @@ struct RuntimeNames: Sendable {
     private(set) var reverse = [String: [String]]()
 
     // Join source to CompilationRevision.sources, never to the currently
-    // selected document. Do not retain provider display names or credentials.
+    // selected document. Keep display names separate from these identities.
     struct PoolOrigin: Sendable, Equatable {
         let source: UUID
         let pool, group, originalDigest: String
@@ -18,6 +18,9 @@ struct RuntimeNames: Sendable {
         // independent of prefix/suffix edits, segment order and list position.
         let variant: String?
     }
+    var nativeGroups = Set<String>()
+    var poolTitles = [String: String]()
+    var providerTitles = [String: String]()
     private(set) var poolMembers = [String: PoolOrigin]()
 
     mutating func registerMember(_ origin: PoolOrigin) throws -> String {

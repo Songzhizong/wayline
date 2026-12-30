@@ -84,11 +84,19 @@ public final class ProxyGroup: Identifiable, Sendable {
     public let duplicateNames: Set<String>
     public let currentID: String?
     public let pendingProviders: Bool
+    public let providerFailure: Bool
+    public let liveSelection: Bool
+    /// A native selector can only address the first occurrence of a name.
+    public let shadowedIDs: Set<String>
 
     public init(id: String, name: String, mode: Mode = .select, members: [ProxyMember], currentID: String?,
-                pendingProviders: Bool = false, addedIDs: Set<String> = []) {
+                pendingProviders: Bool = false, providerFailure: Bool = false, liveSelection: Bool = false,
+                shadowedIDs: Set<String> = [], addedIDs: Set<String> = []) {
         self.addedIDs = addedIDs
         self.pendingProviders = pendingProviders
+        self.providerFailure = providerFailure
+        self.liveSelection = liveSelection
+        self.shadowedIDs = shadowedIDs
         self.id = id
         self.name = name
         self.mode = mode
@@ -113,7 +121,7 @@ public final class ProxyGroup: Identifiable, Sendable {
         self.nodeCount = nodeCount
         self.sources = sources.sorted()
         self.transports = transports.sorted()
-        displayMembers = addedIDs.isEmpty ? members :
+        displayMembers = liveSelection || addedIDs.isEmpty ? members :
             members.filter { addedIDs.contains($0.id) } + members.filter { !addedIDs.contains($0.id) }
     }
 

@@ -1,6 +1,57 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "代理集合的指定出口不可用，请在代理页重新选择。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected provider exit is unavailable. Choose another member in Proxies."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理集合的指定出口不可用，请在代理页重新选择。"
+          }
+        }
+      }
+    },
+    "请检查代理集合的地址、文件路径和加载选项。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the proxy provider URL, file path, and loading options."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查代理集合的地址、文件路径和加载选项。"
+          }
+        }
+      }
+    },
+    "无法加载代理集合，请检查下载地址、文件权限和节点格式后重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not load a proxy provider. Check its URL, file permissions, and node format, then retry."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载代理集合，请检查下载地址、文件权限和节点格式后重试。"
+          }
+        }
+      }
+    },
     "系统代理已指向 Wayline。重新接管后，停止接管时会关闭这些代理。" : {
       "extractionState" : "manual",
       "localizations" : {

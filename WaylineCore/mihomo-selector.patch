@@ -5,31 +5,45 @@
 @@ -10,0 +12,7 @@
 +
 +// WaylineSelectorRevision identifies synchronized selection (Wayline, 2026-12-25).
-+const WaylineSelectorRevision = 1
++const WaylineSelectorRevision = 2
 +
 +// WaylineComparison marks an internal comparison. Keep native selection and
 +// chain reporting without activating lazy health checks on live providers.
 +type WaylineComparison struct{}
-@@ -19 +27 @@
+@@ -15,0 +24,10 @@
++type selection struct {
++	name    string
++	resolve func([]C.Proxy) C.Proxy
++}
++
++// WaylineSelect binds an explicit choice to the current native member list.
++func (s *Selector) WaylineSelect(resolve func([]C.Proxy) C.Proxy) {
++	s.selected.Store(selection{resolve: resolve})
++}
++
+@@ -19 +37 @@
 -	selected   string
-+	selected   atomic.TypedValue[string]
-@@ -25 +33 @@
++	selected   atomic.TypedValue[selection]
+@@ -25 +43 @@
 -	c, err := s.selectedProxy(true).DialContext(ctx, metadata)
 +	c, err := s.selectedProxy(ctx.Value(WaylineComparison{}) == nil).DialContext(ctx, metadata)
-@@ -34 +42 @@
+@@ -34 +52 @@
 -	pc, err := s.selectedProxy(true).ListenPacketContext(ctx, metadata)
 +	pc, err := s.selectedProxy(ctx.Value(WaylineComparison{}) == nil).ListenPacketContext(ctx, metadata)
-@@ -86 +94 @@
+@@ -86 +104 @@
 -			s.selected = name
-+			s.selected.Store(name)
-@@ -95 +103 @@
++			s.selected.Store(selection{name: name})
+@@ -95 +113 @@
 -	s.selected = name
-+	s.selected.Store(name)
-@@ -104,0 +113 @@
++	s.selected.Store(selection{name: name})
+@@ -104,0 +123,4 @@
 +	selected := s.selected.Load()
-@@ -106 +115 @@
++	if selected.resolve != nil {
++		return selected.resolve(proxies)
++	}
+@@ -106 +128 @@
 -		if proxy.Name() == s.selected {
-+		if proxy.Name() == selected {
-@@ -137 +146 @@
++		if proxy.Name() == selected.name {
+@@ -137 +159 @@
 -		selected:   selectorOption.DefaultSelected,
-+		selected:   atomic.NewTypedValue(selectorOption.DefaultSelected),
++		selected:   atomic.NewTypedValue(selection{name: selectorOption.DefaultSelected}),

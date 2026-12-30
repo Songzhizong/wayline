@@ -68,6 +68,8 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
     let country: CountrySnapshot?
     let names: RuntimeNames
     let pins: [String: String]
+    // The pinned HTTP vehicle allows 20 s, plus process launch and validation.
+    var startupTimeout: Duration { names.nativeGroups.isEmpty ? .seconds(15) : .seconds(35) }
     struct Selection: Sendable {
         let base: Data
         let group, member: String
@@ -100,9 +102,9 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
 }
 
 enum MihomoCompiler {
-    static func compile(_ input: RuntimeConfiguration, measurement: Bool = false, previous: MihomoCompilation? = nil, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
+    static func compile(_ input: RuntimeConfiguration, measurement: Bool = false, preview: Bool = false, previous: MihomoCompilation? = nil, loadCountry: () throws -> Data? = { nil }) throws -> MihomoCompilation {
         do {
-            return try build(input, measurement: measurement, previous: previous, loadCountry: loadCountry)
+            return try build(input, measurement: measurement, preview: preview, previous: previous, loadCountry: loadCountry)
         } catch let issue as CompilationDiagnostic {
             throw issue
         } catch is CancellationError {
@@ -113,7 +115,7 @@ enum MihomoCompiler {
         }
     }
 
-    private static func build(_ input: RuntimeConfiguration, measurement: Bool, previous: MihomoCompilation?, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
+    private static func build(_ input: RuntimeConfiguration, measurement: Bool, preview: Bool, previous: MihomoCompilation?, loadCountry: () throws -> Data?) throws -> MihomoCompilation {
         try Task.checkCancellation()
         let plan = input.configuration
         let stale = CompilationDiagnostic("stale", String(localized: "配置来源或个人库已变更，请重新组合。", table: "Runtime"))
@@ -143,7 +145,7 @@ enum MihomoCompiler {
         }
         var names = try RuntimeNames(input, kinds: kinds)
         var fields = try MihomoSettings.compile(input)
-        let proxies = try MihomoProxies.compile(input, resources: resources, names: &names, measurement: measurement)
+        let proxies = try MihomoProxies.compile(input, resources: resources, names: &names, measurement: measurement, preview: preview)
         var country: CountrySnapshot?
         let routes = try MihomoRules.compile(input, names: names, country: &country, providerCountry: proxies.needsCountry, loadCountry: loadCountry)
         for section in [proxies.fields, routes.fields] {
@@ -192,7 +194,8 @@ enum MihomoCompiler {
         }
         var pins = [String: String]()
         for group in root["proxy-groups"]?.sequence ?? [] {
-            if let name = group["name"]?.string, let member = group["default-selected"]?.string {
+            guard let name = group["name"]?.string else { continue }
+            if let member = group[names.nativeGroups.contains(name) ? "wayline-selected" : "default-selected"]?.string {
                 pins[name] = member
             }
         }
@@ -208,10 +211,12 @@ enum MihomoCompiler {
         var selection: MihomoCompilation.Selection?
         if let previous, previous.country?.digest == country?.digest, previous.pins != pins {
             let changes = pins.filter { previous.pins[$0.key] != $0.value }
-            if changes.count == 1, let (group, member) = changes.first, let old = previous.pins[group],
-               let index = root["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }) {
+            if changes.count == 1, let (group, member) = changes.first, previous.pins[group] != nil || names.nativeGroups.contains(group),
+               let index = root["proxy-groups"]?.sequence?.firstIndex(where: { $0["name"]?.string == group }),
+               var row = root["proxy-groups"]?[index]?.mapping {
                 var restored = root
-                restored["proxy-groups"]?[index]?["default-selected"] = YAML.string(old)
+                row[names.nativeGroups.contains(group) ? "wayline-selected" : "default-selected"] = previous.pins[group].map(YAML.string)
+                restored["proxy-groups"]?[index] = .mapping(row)
                 if let encoded = try? Yams.serialize(node: restored, width: -1, allowUnicode: true, sortKeys: true),
                    previous.yaml.elementsEqual(encoded.utf8) {
                     selection = .init(base: previous.revision.contentDigest, group: group, member: member)
@@ -242,12 +247,18 @@ enum MihomoCompiler {
             try add(node, targets: [node["dialer-proxy"]?.string].compactMap { $0 })
         }
         for node in root["proxies"]?.sequence ?? [] { try addProxy(node) }
-        for (_, pool) in root["proxy-providers"]?.mapping ?? [:] {
+        for (name, pool) in root["proxy-providers"]?.mapping ?? [:] {
+            if let key = name.string, key.hasPrefix("wl_pd_") {
+                edges[key] = Set([pool["dialer-proxy"]?.string].compactMap { $0 }.filter { !$0.isEmpty }).subtracting(builtins)
+                continue
+            }
             for node in pool["payload"]?.sequence ?? [] { try addProxy(node) }
         }
         for group in root["proxy-groups"]?.sequence ?? [] {
             var targets = group["proxies"]?.array(of: String.self) ?? []
+            var native = false
             for pool in group["use"]?.array(of: String.self) ?? [] {
+                if pool.hasPrefix("wl_pd_") { native = true; targets.append(pool); continue }
                 guard let payload = root["proxy-providers"]?[pool]?["payload"]?.sequence else { throw invalid }
                 targets += payload.compactMap { $0["name"]?.string }
             }
@@ -266,7 +277,7 @@ enum MihomoCompiler {
                 if selectable.isEmpty { selectable.insert(fallback) }
                 targets.append(fallback)
             }
-            if let selected = group["default-selected"]?.string, !selectable.contains(selected) { throw invalid }
+            if !native, let selected = group["default-selected"]?.string, !selectable.contains(selected) { throw invalid }
             try add(group, targets: targets)
         }
         var dependents = [String: [String]]()

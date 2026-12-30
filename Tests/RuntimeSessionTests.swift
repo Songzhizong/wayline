@@ -684,6 +684,86 @@ import WaylineRuntime
                 precondition(remaining == nil && DNSChannel.snapshot().version == nil)
             }
             print("PASS rollback denied across network and outbound interface changes")
+            let pool = try SourceOverrides().merge(SourceYAML.document("""
+            proxies: [{name: Static, type: direct}]
+            proxy-providers: {Pool: {type: file, path: sample.yaml}}
+            proxy-groups: [{name: Pick, type: select, include-all: true, filter: '^A`^S`^B'}]
+            rules: ['MATCH,Pick']
+            """, id: UUID(), version: UUID()))
+            let directory = locks.appending(path: pool.id.uuidString + "/Providers")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let staged = try await SubscriptionFiles(data: locks, subscriptions: locks)
+                .runtimeDocument(pool, plan: input(port, .rule, source: pool).configuration)
+            let catalog = ConfigurationCatalog(staged, label: "A")
+            let group = catalog.preview(in: [catalog], personal: nil).groups[0]
+            let path = directory.appending(path: "sample.yaml")
+            try Data("proxies: [{name: B, type: direct}, {name: A, type: direct}]".utf8).write(to: path)
+            let started = try await session.apply(input(port, .rule, source: staged))
+            guard let actual = try await session.providerGroup(group, revision: started.revision),
+                  actual.members.map(\.name) == ["A", "Static", "B"], let choice = actual.members.last?.id else {
+                throw RuntimeFailure.mismatch
+            }
+            let pinned = try await session.apply(input(port, .rule, choice, source: staged))
+            let current = try await session.providerGroup(group, revision: pinned.revision)
+            precondition(pinned.session == started.session && current?.currentID == choice)
+            try Data("proxies: [{name: A, type: direct}]".utf8).write(to: path, options: .atomic)
+            var observed = current
+            for _ in 0..<50 where observed?.members.count != 2 {
+                try await Task.sleep(for: .milliseconds(100))
+                observed = try await session.providerGroup(group, revision: pinned.revision)
+            }
+            precondition(observed?.members.map(\.name) == ["A", "Static"] && observed?.currentID == nil)
+            await session.stop()
+            do {
+                _ = try await session.apply(input(port, .rule, choice, source: staged))
+                fatalError("silently restored a stale provider pin")
+            } catch RuntimeFailure.providerSelection {}
+            try Data("proxies: [{name: B, type: socks5, server: 127.0.0.1, port: 81}, {name: A, type: direct}]".utf8)
+                .write(to: path, options: .atomic)
+            let global = try await session.apply(input(port, .global, choice, source: staged))
+            let restoredGroup = try await session.providerGroup(group, revision: global.revision)
+            precondition(restoredGroup?.currentID == choice)
+            let directChoice = actual.members[0].id
+            do {
+                _ = try await session.apply(input(port, .global, directChoice, source: staged))
+                fatalError("switched global proxy to a named direct adapter")
+            } catch RuntimeFailure.providerSelection {}
+            let keptGlobal = try await session.providerGroup(group, revision: global.revision)
+            precondition(keptGlobal?.currentID == choice)
+            await session.stop()
+            do {
+                _ = try await session.apply(input(port, .global, directChoice, source: staged))
+                fatalError("started global proxy with a named direct adapter")
+            } catch RuntimeFailure.providerSelection {}
+            var providerRule = PersonalRule()
+            providerRule.name = "Example"
+            providerRule.addresses = ["login.example.org"]
+            providerRule.exit = .configurationGroup(source: staged.id, name: "Pick")
+            let ruleStatus = try await session.apply(input(port, .direct, choice, source: staged, rules: [providerRule]))
+            let routed = try await session.providerGroup(group, revision: ruleStatus.revision)
+            precondition(routed?.currentID == choice)
+            do {
+                _ = try await session.apply(input(port, .direct, directChoice, source: staged, rules: [providerRule]))
+                fatalError("switched a personal rule to a named direct adapter")
+            } catch RuntimeFailure.providerSelection {}
+            let keptRule = try await session.providerGroup(group, revision: ruleStatus.revision)
+            precondition(keptRule?.currentID == choice)
+            await session.stop()
+            print("PASS live provider removal, rejected stale pin, cold global and rule restoration")
+            let unavailablePool = try SourceOverrides().merge(SourceYAML.document("""
+            proxy-providers: {Pool: {type: file, path: missing.yaml}}
+            proxy-groups:
+              - {name: Pick, type: select, include-all: true}
+              - {name: Parent, type: select, proxies: [Pick]}
+            rules: ['MATCH,Parent']
+            """, id: UUID(), version: UUID()))
+            let missingSource = try await SubscriptionFiles(data: locks, subscriptions: locks)
+                .runtimeDocument(unavailablePool, plan: input(port, .rule, source: unavailablePool).configuration)
+            do {
+                _ = try await session.apply(input(port, .rule, source: missingSource))
+                fatalError("accepted unavailable provider")
+            } catch RuntimeFailure.providerFailed {}
+            print("PASS missing provider startup diagnosis")
             let beforeChain = try await session.apply(input(port, .direct))
             let withChain = try await session.apply(input(port, .rule, chain: true))
             precondition(withChain.session != beforeChain.session)

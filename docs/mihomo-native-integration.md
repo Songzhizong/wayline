@@ -8,7 +8,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 | [日常 TUN](#原生-tun-监听) | Mihomo 与 sing-tun 管理网卡、自动路由、出站选卡和网络变化 | Helper 核验身份和会话归属，管理租约与恢复。WaylineCore 处理原生启动错误、协调会话 DNS 并确认设备释放。路由表用于[验收和诊断](research/tun-validation.md#双栈托管内核实测)，不逐条匹配来决定启停成败 |
 | [个人代理测速](#个人代理测速) | 节点解析、出站选卡、拨号和 URLTest 采样 | 仅连接模式的握手范围、状态解释与地区展示 |
 | [DNS 解析](#dns-解析) | 通过已核验的代理适配器拨号 | 独立解析服务、专用后缀保护、出口版本和系统租约 |
-| [代理集合与策略组](#代理集合与策略组) | 解析内联快照、选组和健康检查 | 资源授权、身份与顺序校验、按组展开 |
+| [代理集合与策略组](#代理集合与策略组) | 集合解析与更新、选组和健康检查 | 资源授权、身份与顺序校验、纯内联组展开 |
 | [规则解析与校验](#规则解析与校验) | 原生表达式解析、匹配和部分经典规则值校验 | 结构、引用、保护规则与来源诊断 |
 | [测速与健康检查](#测速与健康检查) | 运行适配器拨号、自动组调度 | 隔离手测历史、取消失效任务、显示本次结果 |
 
@@ -83,27 +83,33 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 ## 代理集合与策略组
 
-[有效配置组合](configuration-and-proxies.md#有效配置组合)按来源和组展开集合。跨组共享同一实例时，相同 URL 上不同的期望状态码可能共用健康结果，因此保留组内副本。静态预览不下载外部资源。
+[有效配置组合](configuration-and-proxies.md#有效配置组合)保留外部代理集合的原生定义，同一集合可供多个组使用。纯内联组仍按来源和组展开。跨组共享同一实例时，相同 URL 上不同的期望状态码可能共用健康结果，纯内联组保留组内副本。外部集合遵循 Mihomo 的共享健康检查语义。静态索引不下载外部资源。
 
 ### 名称与稳定身份
 
 - 从 [ProxyProviderYAML](../Packages/WaylineKit/Sources/WaylinePersistence/ProxyProviderYAML.swift) 的导入和拨号依赖检查，经 [ConfigurationCatalog](../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationCatalog.swift) 的成员预览，到 [MihomoProviders](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift) 的运行展开，核对同一份输入。预览不能确认的动态成员保持待核验，避免提前拒绝有效输入或展示不完整的确定结果。
-- 对照上游 [Provider](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L396-L466) 和 [GroupBase](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outboundgroup/groupbase.go#L140-L228)。集合按段扫描，按本段输入名去重后应用拨号选项与覆写。下一段可再次命中改名后的同一行，首次沿用原身份，后续命中再以本段输入名摘要区分。组筛选可见改名后的名称，多 Provider 多段筛选先整体排序并按名称去重，再按名称和类型排除。仅有兼容 Provider 时，`include-all-proxies` 按普通节点原有的 UTF-8 排序追加匹配项，保留多段重复命中。
-- 每个输出成员须能追溯到来源版本、集合和原始成员。收藏、分流规则、代理链及手选绑定稳定 ID，[运行名称](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuntimeNames.swift)隔离重名。禁止在内部编号上执行原名筛选，或只按最终名称、列表位置反推身份。重名、覆写碰撞或成员消失时不得静默错绑。
+- 对照上游 [Provider](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L396-L466) 和 [GroupBase](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/outboundgroup/groupbase.go#L140-L228)。集合按段扫描，按本段输入名去重后应用拨号选项与覆写。下一段可再次命中改名后的同一行，内联成员首次沿用原身份，后续命中再以本段输入名摘要区分。组筛选可见改名后的名称，多 Provider 多段筛选先整体排序并按名称去重，再按名称和类型排除。仅有兼容 Provider 时，`include-all-proxies` 按普通节点原有的 UTF-8 排序追加匹配项，保留多段重复命中。
+- 独立节点和内联成员保留原有身份，包括同组新增外部集合的情况。外部集合的手选按来源内的集合标识和最终名称区分，名称改变视为旧选择失效。收藏、分流规则、代理链及手选绑定稳定 ID，[运行名称](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuntimeNames.swift)隔离重名。禁止在内部编号上执行原名筛选，或只按最终名称、列表位置反推身份。重名、覆写碰撞或成员消失时不得静默错绑。
 - 保留 [GroupSettings](../Packages/WaylineKit/Sources/WaylineDomain/GroupSettings.swift) 的资源保护。当前 Foundation 匹配有约 20 毫秒的进度检查、取消及 4096 字节的表达式、名称和替换输出限制。regexp2 默认没有等价的匹配时限。长输入、复杂表达式和大量成员须在受限环境验证，匹配中止不得被当作正常无匹配。
 - 显式引用、去重、排除占位和默认名称按 UTF-8 字节区分，不合并规范等价的不同拼写。显式成员保留配置顺序，不能因集合筛选重排而意外优先选中 DIRECT。排除条件同时核对配置名和内核类型。Foundation 与 regexp2 在反向引用、Unicode 大小写折叠和替换模板上存在差异。使用 `\w`、`\W`、`\b` 或 `\B` 时，名称含标记、连接控制符或具有 Alphabetic 属性的非字母类别字符（如带圈字母）会阻止安装。对其余非 ASCII 字符，使用 Foundation 正则实测单词分类并与固定版 regexp2 的类别规则核对。单词边界另排除格式字符并核对边界行为。分类不一致的私用字符只影响依赖单词语义的表达式。模式内反向引用或大小写折叠无法确认一致时也拒绝候选。对 `(?i)^us` 一类锚定的 ASCII 字面前缀，受检部分全为 ASCII 时允许其后带重音字母。反例见[问题与回归](research/mihomo-round-three.md#确认问题及回归)。
 
 ### 最终成员与依赖
 
-[离线检查](../WaylineCore/check.go)拒绝来源的未展开筛选与覆写。跨集合重排或保留健康任务需要的筛选只允许编译器生成的锚定运行名称清单。按组计算候选数与清单项数的乘积，全配置累计上限为 2²⁵。按内联定义复核数量、顺序、运行名称和拨号依赖。[最终依赖图审计](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift)保留来源关联，区分合法排除、重复、解析丢弃和异常空组。
+纯内联组的[离线检查](../WaylineCore/check.go)拒绝来源的未展开筛选与覆写。跨集合重排或保留健康任务需要的筛选只允许编译器生成的锚定运行名称清单。按组计算候选数与清单项数的乘积，全配置累计上限为 2²⁵。按内联定义复核数量、顺序、运行名称和拨号依赖。[最终依赖图审计](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift)保留来源关联，区分合法排除、重复、解析丢弃和异常空组。
 
 **验收**　对照同源与跨来源同名、多个集合和显式成员混用、反引号分段排序、类型排除、改名碰撞、清空拨号代理、循环依赖及订阅更新。核对预览、实际成员、选中项、最终出口和健康请求次数。来源默认值消失按已有规则回退，用户固定身份失效必须提示。空组默认 REJECT，只有来源明确允许时才可回退 DIRECT。错绑、异常丢行或意外直连均阻止应用。
 
 ### 外部资源边界
 
-[RuntimeProviders](../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 继续管理同源下载、禁止重定向、下载代理限制、请求头、路径与链接检查、容量、备用内容及版本事务。仅向内核提交授权后的内联快照。保留 `interval` 到期后下次应用时刷新的语义。
+[RuntimeProviders](../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 只为代理集合提供所属来源的目录。规则集继续使用同源下载、禁止重定向、容量限制、备用内容和内联快照，到期后下次应用时再刷新。
 
-- **不启用原生后台更新。** [校验缓存](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)依赖编译内容和国家数据库摘要。资源若能在 YAML 不变时自行变化，已有摘要无法证明运行内容仍受核验。
+- [集合接入](../WaylineCore/provider_groups.go)复用 Mihomo 的解析、改名、分段筛选、去重、排序和选组。混合组保留排除前的显式候选，静态与内联适配器按原名参与组筛选，底层连接和引用仍使用原 ID。
+- 原生 Selector 按名称选首项，找不到时回退列表首项。订阅默认选择沿用该行为。显式手选通过 [Selector 补丁](../WaylineCore/mihomo-selector.patch)在每次选择时核对当次成员身份。组筛选可能合并同名项，因此先在所属集合的覆写结果中核对名称唯一，再确认同一适配器仍在原生组内。缺失或歧义返回 REJECT，不能静默换到同名节点。要求代理的全局和个人规则出口在启动和手选切换前共用出口检查，沿嵌套手选路径检查实际适配器。普通订阅组保留原有直连语义。原生支持稳定选择身份后，用跨集合重名、集合内改名碰撞叠加筛选、热更新、嵌套组和重启恢复用例核对，再删除对应入口。
+- [健康检查补丁](../WaylineCore/mihomo-health-snapshot.patch)在原有锁内读写成员切片，每轮检查使用同一份快照，网络请求期间不持锁。上游同步成员读写后，用文件原子替换与回环健康检查的竞态测试验证，移除此补丁。
+- [受限读写](../WaylineCore/provider.go)使用 Go HTTP 客户端核验实际拨号地址、重定向和响应容量，文件通过不跟随链接的描述符读取。单个响应最多 10 MiB，较小的 HTTP `size-limit` 优先。v1.19.36 的原生 Vehicle 缺少逐跳授权，Fetcher 还会直接按路径读本地文件。Wayline 在原生 Fetcher 上安装受限 Vehicle，调用未启动定时器的原始 Fetcher 的 `SideUpdate` 复用解析器和更新通知。仅外层实例负责定时刷新、退避或文件监听。
+- [HTTP 缓存](../WaylineCore/provider_cache.go)按用户身份核对目录和文件，将内容及修改时间复制到内核私有工作目录供原生 Fetcher 采用。新响应通过解析后原子替换，托管内核按会话用户设置归属。一次性预览不启动监听器、周期更新和健康检查，过期时尝试一次刷新。未设置间隔或设为零时，下次加载若缓存早于最近一次成功手动更新订阅的时间，调用原生 Update。失败继续使用有效缓存。内核提供安全打开、原子写入和 HTTP 授权接口后，核对跨进程复用、权限、断网和损坏更新即可删除对应适配。
+
+- [离线校验缓存](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)只证明配置声明和国家数据库通过校验。每次读取新集合内容时，先检查文件型凭据和覆写后生效的拨号依赖，再补入原订阅节点的 DNS 策略与用户默认客户端指纹。已有指纹优先，指定拨号代理的节点不注入 DNS。缓存保存原始响应。
 - **当前不支持 MRS。** 支持该格式需要限制压缩输入、解压输出、声明数量、内存与耗时，验证类型不符、截断和损坏数据。解析失败不得扩大文件权限或自动发起下载。
 
 ## 规则解析与校验

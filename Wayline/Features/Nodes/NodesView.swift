@@ -1,6 +1,7 @@
 import SwiftUI
 import WaylineDomain
 import WaylineApplication
+import WaylineRuntimeAPI
 
 /// Both layouts render the same group, filters and selection.
 struct NodesView: View {
@@ -17,9 +18,47 @@ struct NodesView: View {
     @ViewState private var status: NodesViewModel.MeasurementStatus?
     @ViewState private var selection: SelectionRequest?
     @ViewState private var detail: ProxyMember?
+    @Environment(\.isEnabled) private var isEnabled
+    @ViewState private var retry = 0
+    @ViewState private var providerError: String?
     @ViewState private var locateSelection = false
     @ViewState private var filteredRows: FilteredRows?
     @Environment(\.waylineNotify) private var notify
+
+    private struct ProviderRequest: Equatable {
+        let source: ObjectIdentifier
+        let revision: UUID?
+        let retry: Int
+    }
+
+    private var providerSource: ProxyGroup? {
+        model.configuredGroups.first { $0.id == group.id && $0.pendingProviders }
+    }
+
+    private func loadProviders() async {
+        providerError = nil
+        guard isEnabled, let source = providerSource, let local = model.local else { return }
+        repeat {
+            do {
+                let result = try await local.loadGroup(source)
+                guard !Task.isCancelled, providerSource === source else { return }
+                let old = model.providerGroups[source.id]
+                if old?.members != result.members || old?.currentID != result.currentID ||
+                    old?.shadowedIDs != result.shadowedIDs || old?.providerFailure != result.providerFailure || old?.liveSelection != result.liveSelection {
+                    model.providerGroups[source.id] = result
+                }
+                providerError = result.providerFailure ? RuntimeFailure.providerFailed.localizedDescription : nil
+                if !result.liveSelection { return }
+            } catch {
+                guard !Task.isCancelled else { return }
+                model.providerGroups[source.id] = nil
+                providerError = (error as? CompilationDiagnostic)?.message ?? (error as? RuntimeFailure)?.localizedDescription
+                    ?? RuntimeFailure.providerFailed.localizedDescription
+                if local.status == nil || error is CompilationDiagnostic { return }
+            }
+            try? await Task.sleep(for: .seconds(2))
+        } while !Task.isCancelled
+    }
 
     private var list: Bool { model.settings.state.proxyListLayout == true }
     private var speed: KernelSettings.SpeedTest { model.settings.settings.kernel.speedTest }
@@ -75,7 +114,7 @@ struct NodesView: View {
         let members = result?.members ?? group.displayMembers
         let choice = snapshot.selected(group)
         let hidden = choice.map { result?.ids.contains($0.id) == false } ?? false
-        let count = result?.nodeCount ?? group.nodeCount
+        let count = providerSource == nil ? (result?.nodeCount ?? group.nodeCount) : members.filter { $0.node != nil && model.globalID(for: $0) != nil }.count
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
                 header(choice, hidden: hidden, loading: loading, members: members).padding([.top, .horizontal], theme.metrics.large)
@@ -84,7 +123,23 @@ struct NodesView: View {
                                    measure: measure, controls: .init(status: $status, order: $filter.order))
                     .padding(.horizontal, theme.metrics.large)
                     .disabled(loading && !model.nodes.measuring)
-                if group.mode == .select && choice == nil && !group.members.isEmpty {
+                if let providerError {
+                    WaylineNotice(providerError, kind: .error) {
+                        Button(group.liveSelection ? String(localized: "重新检查", table: "Nodes") : String(localized: "重试")) {
+                            retry += 1
+                        }.buttonStyle(.waylineSecondary).controlSize(.small)
+                    }.padding(.horizontal, theme.metrics.large)
+                } else if group.pendingProviders && model.local != nil {
+                    WaylineLoadingState(String(localized: "正在加载代理集合", table: "Nodes"), style: .local, delayed: true)
+                }
+                if !group.shadowedIDs.isEmpty {
+                    Text("同一集合中有重名成员，无法单独选择。", tableName: "Nodes").foregroundStyle(theme.colors.muted)
+                        .padding(.horizontal, theme.metrics.large)
+                }
+                if providerSource != nil && snapshot.lostPin(group) && !group.pendingProviders {
+                    Text("已保存的成员已失效，请重新选择。", tableName: "Nodes").foregroundStyle(theme.colors.warning)
+                        .padding(.horizontal, theme.metrics.large)
+                } else if group.mode == .select && choice == nil && !group.members.isEmpty {
                     Text(snapshot.selectionLabel(group)).foregroundStyle(theme.colors.warning)
                         .padding(.horizontal, theme.metrics.large)
                 }
@@ -104,6 +159,9 @@ struct NodesView: View {
             Button(String(localized: "搜索成员", table: "Nodes")) { searchFocused = true }
                 .keyboardShortcut("f").hidden().accessibilityHidden(true)
         }
+        .task(id: isEnabled ? providerSource.map { ProviderRequest(source: ObjectIdentifier($0), revision: model.local?.status?.revision, retry: retry) } : nil) {
+            await loadProviders()
+        }
         .task(id: request) {
             guard let request else { filteredRows = nil; return }
             let worker = Task.detached(priority: .userInitiated) { try FilteredRows(request) }
@@ -120,7 +178,12 @@ struct NodesView: View {
     }
 
     @ViewBuilder private func content(_ members: [ProxyMember], selected: String?) -> some View {
-        if members.isEmpty {
+        if members.isEmpty, group.members.isEmpty, providerSource != nil, model.local != nil {
+            if !group.pendingProviders && providerError == nil {
+                WaylineEmptyState(title: String(localized: "筛选后没有可用成员", table: "Nodes"),
+                                  detail: String(localized: "请检查策略组的配置。", table: "Nodes"))
+            } else { Spacer() }
+        } else if members.isEmpty {
             let empty = group.members.isEmpty
             WaylineEmptyState(title: empty ? (group.pendingProviders ? String(localized: "代理集合尚未加载", table: "Nodes") : String(localized: "暂无成员")) : String(localized: "没有匹配的成员"),
                               detail: empty ? (group.pendingProviders ? String(localized: "当前未下载代理集合，请检查配置来源。", table: "Nodes") : String(localized: "请检查策略组的配置。", table: "Nodes")) : String(localized: "请尝试其他关键词或筛选条件。"),
@@ -138,7 +201,7 @@ struct NodesView: View {
                         MemberCell(identity: MemberIdentity(member, personal: model.personal),
                                    added: group.addedIDs.contains(member.id), showSource: group.duplicateNames.contains(member.name),
                                    list: list, index: index, selected: member.id == selected,
-                                   manual: group.mode == .select, nodes: model.nodes,
+                                   manual: group.mode == .select && !group.shadowedIDs.contains(member.id), nodes: model.nodes,
                                    speed: speed,
                                    choose: { model.select(member, in: group, using: snapshot) },
                                    inspect: { detail = member }, browse: browse) {
@@ -152,18 +215,20 @@ struct NodesView: View {
     }
 
     @ViewBuilder private func memberActions(_ member: ProxyMember) -> some View {
-        if group.mode == .select {
+        if group.mode == .select && !group.shadowedIDs.contains(member.id) {
             Button(String(localized: "选用此成员", table: "Nodes")) { model.select(member, in: group, using: snapshot) }
         }
         if case .group(let child, _) = member {
             Button("查看策略组") { browse(child) }
         }
         if let node = member.node {
-            Button(selectionText("比较服务响应")) {
-                selection = .init(group: group.id, scope: (filteredRows?.members ?? group.displayMembers).compactMap { model.globalID(for: $0) },
-                                  selected: [model.globalID(for: member) ?? node.id])
+            if let id = model.globalID(for: member) {
+                Button(selectionText("比较服务响应")) {
+                    selection = .init(group: group.id, scope: (filteredRows?.members ?? group.displayMembers).compactMap { model.globalID(for: $0) },
+                                      selected: [id])
+                }
+                Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
             }
-            Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
             let favorite = model.nodes.favorites.contains(node.id)
             Button(favorite ? String(localized: "取消节点收藏", table: "Nodes") : String(localized: "收藏节点"),
                    systemImage: favorite ? "star.slash" : "star") {
@@ -283,7 +348,7 @@ struct NodesView: View {
             Image(systemName: list ? "list.bullet" : "square.grid.2x2.fill").font(theme.fonts.input)
         }.controlSize(.large).frame(width: 94)
         Button {
-            measure(members.compactMap(\.node))
+            measure(members.compactMap { model.globalID(for: $0) == nil ? nil : $0.node })
         } label: {
             Label(count == group.nodeCount ? String(localized: "延迟测速") : String(localized: "测速 (\(count))", table: "Nodes"), systemImage: "speedometer")
         }.buttonStyle(.waylineSecondary).controlSize(.large).fixedSize()

@@ -27,11 +27,12 @@ type diagnostic struct {
 }
 
 type result struct {
-	SchemaVersion int          `json:"schemaVersion"`
-	MihomoVersion string       `json:"mihomoVersion"`
-	Valid         bool         `json:"valid"`
-	Countries     []string     `json:"countries,omitempty"`
-	Diagnostics   []diagnostic `json:"diagnostics"`
+	SchemaVersion int                   `json:"schemaVersion"`
+	MihomoVersion string                `json:"mihomoVersion"`
+	Valid         bool                  `json:"valid"`
+	Countries     []string              `json:"countries,omitempty"`
+	Groups        map[string]groupState `json:"groups,omitempty"`
+	Diagnostics   []diagnostic          `json:"diagnostics"`
 }
 
 func moduleVersion() string {
@@ -124,7 +125,7 @@ func main() {
 }
 
 func run(response *result) *diagnostic {
-	if len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "countries") {
+	if len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "countries" && os.Args[1] != "preview") {
 		return &diagnostic{Code: "invalid_command"}
 	}
 	const limit = 16 << 20
@@ -164,5 +165,16 @@ func run(response *result) *diagnostic {
 	}
 	defer os.RemoveAll(dir)
 	C.SetHomeDir(dir)
+	if os.Args[1] == "preview" {
+		syscall.Umask(0077)
+		plan := &runtimePlan{preview: true}
+		if failure := checkedConfig(data, plan, nil); failure != nil {
+			return failure
+		}
+		defer closeProviders(plan)
+		plan.startProviders()
+		response.Groups = plan.groupStates("")
+		return nil
+	}
 	return check(data)
 }

@@ -15,8 +15,19 @@ extension MihomoProxies {
 
     mutating func compileProviders(_ ids: [String]) throws -> [String: Node] {
         var sets = [String: Node]()
+        // Keep original names across all pools in a mixed group.
+        let groups = input.configuration.pools
+        nativeGroups = Set(groups.keys.filter { group in
+            groups[group]?.contains { resources[$0]?.type != "inline" } == true
+        })
         for id in ids {
             guard let row = resources[id], let key = row.values["provider"] else { continue }
+            if row.type != "inline" && row.values["behavior"] == nil {
+                let name = try names.register(id, prefix: "pd")
+                providers[name] = try providerDefinition(row, key: key, id: id)
+                names.providerTitles[name] = key
+                continue
+            }
             guard row.type == "inline" else {
                 throw CompilationDiagnostic("external_provider", String(localized: "外部集合或规则集尚未准备，不能离线编译。", table: "Runtime"), resource: id)
             }
@@ -30,11 +41,54 @@ extension MihomoProxies {
                 guard row.providerIssue == nil else {
                     throw CompilationDiagnostic("invalid_provider", String(localized: "请检查内联资源的定义及内容。", table: "Runtime"), resource: id)
                 }
+                names.providerTitles[id] = key
                 pools[id] = try pool(source, id: id)
                 poolHealth[id] = source["health-check"]
             }
         }
         return sets
+    }
+
+    private func providerDefinition(_ row: SourceRow, key: String, id: String) throws -> Node {
+        let invalid = CompilationDiagnostic("invalid_provider", String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"), resource: id)
+        guard let source = try YAML.parse(row.yaml)[key], let mapping = source.mapping,
+              let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid],
+              ["file", "http"].contains(row.type),
+              source["age-secret-key"] == nil, source["path-in-bundle"] == nil,
+              source["proxy"] == nil || source["proxy"]?.string == "" || source["proxy"]?.string == "DIRECT",
+              source["override"]?["override-expr"] == nil else { throw invalid }
+        let kept: Set<String> = ["type", "filter", "exclude-filter", "exclude-type", "health-check",
+                                 "override", "dialer-proxy", "payload"]
+        var fields = Node(mapping.filter { kept.contains($0.key.string ?? "") }.map { ($0.key, $0.value) })
+        guard let root = doc.providerDirectory else { throw invalid }
+        if row.type == "file" {
+            guard let path = source["path"]?.string.flatMap(RuleProviderSettings.normalizedPath) else { throw invalid }
+            fields["path"] = YAML.string(path)
+            fields["wayline-directory"] = YAML.string(root + "/Providers")
+        } else {
+            fields["wayline-directory"] = YAML.string(root + "/ProviderCache")
+            if (source["interval"]?.int ?? 0) == 0, let refresh = doc.providerRefresh {
+                fields["wayline-refresh"] = YAML.string(String(Int64(refresh.timeIntervalSince1970 * 1000)))
+            }
+            for key in ["url", "header", "size-limit", "interval"] {
+                if let value = source[key] { fields[key] = value }
+            }
+        }
+        if row.origin == .original, !doc.local, !doc.nodeDNSPolicies.isEmpty {
+            fields["wayline-node-policy"] = YAML.map(doc.nodeDNSPolicies.mapValues { YAML.list($0.map(YAML.string)) })
+        }
+        let fingerprint = input.settings.kernel.fingerprint
+        if fingerprint != .automatic { fields["wayline-fingerprint"] = YAML.string(fingerprint.rawValue) }
+        let dialer = source["override"]?["dialer-proxy"] ?? source["dialer-proxy"]
+        if let dialer { fields["dialer-proxy"] = dialer }
+        if let target = dialer?.string, !target.isEmpty, target != "DIRECT" {
+            guard let token = local[owner(id)]?[Data(target.utf8)],
+                  input.configuration.dependencies[id]?.contains(token) == true else { throw invalid }
+            let name = YAML.string(try names.resolve(token))
+            fields["dialer-proxy"] = name
+            if fields["override"]?["dialer-proxy"] != nil { fields["override"]?["dialer-proxy"] = name }
+        }
+        return fields
     }
 
     private mutating func ruleProvider(_ source: Node, id: String, behavior: String) throws -> Node {
@@ -170,6 +224,7 @@ extension MihomoProxies {
     // group tasks against the include filter, before any exclusions.
     mutating func groupPools(_ id: String, source: Node, explicit: [String], fields: inout [String: Node]) throws
         -> [(title: String, name: String)] {
+        let native = nativeGroups.contains(id)
         let refs = input.configuration.pools[id] ?? []
         let compatible = input.configuration.compatible[id] ?? []
         let healthOnly = compatible.filter(\.hidden)
@@ -203,12 +258,17 @@ extension MihomoProxies {
         }
         var total = explicitNames.count
         let groupHealth = !(source["url"]?.string ?? "").isEmpty
-        if !refs.isEmpty && groupHealth && !pattern.isEmpty {
+        if !native && !refs.isEmpty && groupHealth && !pattern.isEmpty {
             // Extra URL tasks trim and skip empty segments, unlike GroupBase.
             let parts = pattern.components(separatedBy: "\u{60}")
             guard parts.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }) else { throw unsupported }
         }
+        var inlineTitles = [String: Node]()
         for pool in refs {
+            if native && pools[pool] == nil {
+                use.append(try names.resolve(pool))
+                continue
+            }
             guard let members = pools[pool], seen.insert(pool).inserted,
                   let owner = UUID(uuidString: owner(pool)), input.configuration.versions[owner] != nil else {
                 throw CompilationDiagnostic("invalid_pool_reference", String(localized: "策略组的集合引用失效或重复。", table: "Runtime"), resource: id)
@@ -218,16 +278,21 @@ extension MihomoProxies {
             var payload = [Node]()
             for member in members {
                 try Task.checkCancellation()
-                guard let rank = filter.rank(member.title) else { throw unsupported }
-                let first = rank >= 0 && (!global || titles.insert(Data(member.title.utf8)).inserted)
+                guard let rank = native ? 0 : filter.rank(member.title) else { throw unsupported }
+                let first = !native && rank >= 0 && (!global || titles.insert(Data(member.title.utf8)).inserted)
                 guard let eligible = first ? filter.eligible(member.title, type: member.type, group: true) : false else { throw unsupported }
-                if !eligible && !keepHealth && !repeated { continue }
+                if !native && !eligible && !keepHealth && !repeated { continue }
                 let name = try names.registerMember(.init(source: owner, pool: pool, group: id, originalDigest: member.originalDigest, variant: member.variant))
+                names.poolTitles[name] = member.title
                 remainingPoolBytes -= member.bytes + name.utf8.count
                 guard remainingPoolBytes >= 0 else { throw unsupported }
                 var node = member.node
                 node["name"] = YAML.string(name)
                 payload.append(node)
+                if native {
+                    inlineTitles[name] = YAML.string(member.title)
+                    continue
+                }
                 if rank < 0 { filtered = true; continue }
                 reordered = reordered || rank < lastRank
                 lastRank = rank
@@ -241,6 +306,14 @@ extension MihomoProxies {
             if let health { remainingPoolBytes -= Self.scalarBytes(health) }
             providers[provider] = Self.inline(payload, health: health)
             use.append(provider)
+        }
+        if native {
+            fields["use"] = YAML.list(use.map(YAML.string))
+            if fields["wayline-titles"] == nil { fields["wayline-titles"] = YAML.map(inlineTitles) }
+            else {
+                for (name, title) in inlineTitles { fields["wayline-titles"]?[name] = title }
+            }
+            return []
         }
         let extras = visible.keys.sorted().flatMap { visible[$0]! }
         if global && !explicit.isEmpty {

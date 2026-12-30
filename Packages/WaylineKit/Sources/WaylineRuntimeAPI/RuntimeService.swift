@@ -30,6 +30,8 @@ public enum RuntimeFailure: String, LocalizedError {
     case environmentUnavailable = "无法创建内核运行环境。"
     case startupTimeout = "等待内核启动超时。"
     case processLookup = "系统未返回本机进程信息，无法安全启用应用规则。"
+    case providerSelection = "代理集合的指定出口不可用，请在代理页重新选择。"
+    case providerFailed = "无法加载代理集合，请检查下载地址、文件权限和节点格式后重试。"
     case startupFailed = "内核启动失败，请检查监听端口和运行配置。"
     case controllerUnavailable = "内核状态暂时不可用，正在复查。"
     case communication = "读取配置或验证本地代理失败，请检查来源、认证及监听端口。"
@@ -37,7 +39,7 @@ public enum RuntimeFailure: String, LocalizedError {
 
     package var isStartupFailure: Bool {
         switch self {
-        case .alreadyRunning, .untrustedCore, .environmentUnavailable, .startupTimeout, .processLookup, .startupFailed: true
+        case .alreadyRunning, .untrustedCore, .environmentUnavailable, .startupTimeout, .processLookup, .startupFailed, .providerFailed, .providerSelection: true
         default: false
         }
     }
@@ -148,6 +150,7 @@ public protocol RuntimeService: ProxyEngine {
     func prepareComparison(_ target: ServiceTarget, input: RuntimeConfiguration?, revision: UUID) async throws -> ServiceProbe
     func checkService(_ target: ServiceTarget, revision: UUID) async throws -> ServiceResult
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64]
+    func providerGroup(_ group: ProxyGroup, revision: UUID) async throws -> ProxyGroup?
     func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits]
     /// Start a fresh window (also used for clear), or discard it. Scoped to the current core session.
     func setTrafficRecording(_ enabled: Bool) async throws
@@ -166,6 +169,7 @@ public extension RuntimeService {
     }
 
     func ruleHits(revision: UUID) async throws -> [UUID: UInt64] { [:] }
+    func providerGroup(_ group: ProxyGroup, revision: UUID) async throws -> ProxyGroup? { nil }
     func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits] { [:] }
     func exitLookup(_ query: ExitQuery, revision: UUID) async throws -> ExitReply { throw RuntimeFailure.unavailable }
 }

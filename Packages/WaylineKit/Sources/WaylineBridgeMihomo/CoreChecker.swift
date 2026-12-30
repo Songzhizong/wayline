@@ -28,6 +28,7 @@ struct CoreChecker: Sendable {
         let valid: Bool
         let diagnostics: [Issue]
         let countries: [String]?
+        var groups: [String: ProviderGroupState]? = nil
     }
 
     func check(_ candidate: MihomoCompilation) async throws -> Report {
@@ -37,6 +38,10 @@ struct CoreChecker: Sendable {
     func check(_ candidate: MihomoCompilation, timeout: Duration) async throws -> Report {
         try Task.checkCancellation()
         return try await check(yaml: candidate.yaml, country: candidate.country, timeout: timeout)
+    }
+
+    func preview(_ candidate: MihomoCompilation) async throws -> Report {
+        try await check(yaml: candidate.yaml, country: nil, timeout: candidate.startupTimeout, command: "preview")
     }
 
     func validateCountry(_ data: Data) async throws {
@@ -84,6 +89,12 @@ struct CoreChecker: Sendable {
         """
         process.arguments = ["-D", "WORK=" + String(cString: canonical), "-D", "USERHOME=" + manager.homeDirectoryForCurrentUser.path,
                              "-p", policy, core.path, command]
+        if command == "preview" {
+            // Unlike offline check, this one-shot command can access the compiled
+            // providers. It never calls ApplyConfig or creates listeners.
+            process.executableURL = core
+            process.arguments = [command]
+        }
         process.currentDirectoryURL = work
         process.environment = ["HOME": work.path, "TMPDIR": work.path, "PATH": "/usr/bin:/bin"]
         try country?.stage(work, for: process)
@@ -128,7 +139,7 @@ struct CoreChecker: Sendable {
             let count = Darwin.read(reader.fileDescriptor, &buffer, buffer.count)
             if count > 0 {
                 response.append(contentsOf: buffer.prefix(count))
-                guard response.count <= 64 * 1024 else { throw failure }
+                guard response.count <= (command == "preview" ? YAML.byteLimit : 64 * 1024) else { throw failure }
                 progressed = true
             } else if count == 0 && !process.isRunning { break }
             else if count < 0 && errno != EAGAIN && errno != EINTR { throw failure }

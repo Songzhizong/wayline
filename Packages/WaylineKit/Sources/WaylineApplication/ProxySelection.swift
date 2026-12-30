@@ -36,14 +36,22 @@ public struct ProxySelection: Sendable {
         group.mode == .select && choices[group.id] != nil
     }
 
-    func lostPin(_ group: ProxyGroup) -> Bool {
-        hasPin(group) && selected(group) == nil
+    func poolChoice(_ group: ProxyGroup) -> String? {
+        guard group.pendingProviders, group.mode == .select, let id = choices[group.id],
+              id.hasPrefix("wl_pick_") || id.contains(":member:") && id.hasSuffix(":group:group:" + group.id) else { return nil }
+        return id
+    }
+
+    public func lostPin(_ group: ProxyGroup) -> Bool {
+        guard hasPin(group), let saved = choices[group.id] else { return false }
+        return group.member(id: saved) == nil || group.shadowedIDs.contains(saved)
     }
 
     public func selected(_ group: ProxyGroup) -> ProxyMember? {
+        if group.liveSelection { return group.currentID.flatMap(group.member(id:)) }
         // Never silently switch a pinned personal exit to a same-named member or DIRECT.
         if group.mode == .select, let saved = choices[group.id] {
-            return group.member(id: saved)
+            return group.shadowedIDs.contains(saved) ? nil : group.member(id: saved)
         }
         return group.selection(preferred: choices[group.id])
     }
@@ -74,7 +82,7 @@ public struct ProxySelection: Sendable {
 
     public func canChoose(_ memberID: String, in id: String, state: SessionState) -> Bool {
         guard isCurrent(state), let group = groups.first(where: { $0.id == id }) else { return false }
-        return group.mode == .select && group.member(id: memberID) != nil
+        return group.mode == .select && !group.shadowedIDs.contains(memberID) && group.member(id: memberID) != nil
     }
 
     /// Commit only a manual selection, after runtime verification if the core is running.

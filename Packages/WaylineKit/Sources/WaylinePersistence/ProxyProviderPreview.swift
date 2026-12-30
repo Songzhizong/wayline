@@ -120,12 +120,17 @@ extension SubscriptionFiles {
         proxy-providers:
           远程示例: {type: http, url: https://example.invalid/feed, interval: 43200}
           本地文件: {type: file, path: providers/example.yaml}
+          重名示例: {type: file, path: sample.yaml, override: {proxy-name: [{pattern: '-[12]$', target: ''}]}}
           内联示例:
             type: inline
             payload:
               - {name: 示例一, type: socks5, server: example.invalid, port: 1080}
               - {name: 示例二, type: http, server: example.invalid, port: 8080}
-        proxy-groups: [{name: 手动选择, type: select, use: [内联示例]}]
+        proxy-groups:
+          - {name: 手动选择, type: select, use: [内联示例]}
+          - {name: 示例空组, type: select, use: [内联示例], filter: '^none$'}
+          - {name: 示例文件组, type: select, use: [本地文件]}
+          - {name: 示例重名组, type: select, use: [重名示例], filter: '.*'}
         rules: ['MATCH,手动选择']
         """
         secrets.insert(try JSONEncoder().encode(SourceAddress(url: nil)), id: item.id)
@@ -136,6 +141,10 @@ extension SubscriptionFiles {
         }
         let content = try LocalContent(yaml: Data(yaml.utf8), links: links).encoded()
         try files.writeCache(content, for: item.id, version: version)
+        let folder = secrets.root.appending(path: item.id.uuidString + "/Providers")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let nodes = "proxies: [{name: 示例节点-1, type: direct}, {name: 示例节点-2, type: direct}, {name: 示例三, type: direct}]"
+        try Data(nodes.utf8).write(to: folder.appending(path: "sample.yaml"))
         try files.save([item])
         return files
     }

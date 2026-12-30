@@ -340,7 +340,7 @@ struct WaylineApp: App {
         }
         if CommandLine.arguments.contains("-RuntimePreview") {
             session = AppSession(environment: .localTest)
-            initialPage = .overview
+            initialPage = CommandLine.arguments.contains("-OpenProxies") ? .proxies : .overview
             delegate.session = session
             delegate.launchSilently = false
             return

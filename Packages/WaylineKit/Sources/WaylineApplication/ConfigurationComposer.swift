@@ -378,13 +378,17 @@ public enum ConfigurationComposer {
                 guard visiting.insert(id).inserted else { throw rule.map { failure($0, .cycle) } ?? Issue.cycle }
                 if let group = groupInfo[id] {
                     let chosen = route.selection.selected(group)
-                    if group.mode == .select, let chosen, let i = group.members.firstIndex(where: { $0.id == chosen.id }),
+                    let poolChoice = route.selection.poolChoice(group)
+                    if let poolChoice {
+                        selections[id] = poolChoice
+                        pinnedGroups.insert(id)
+                    } else if group.mode == .select, let chosen, let i = group.members.firstIndex(where: { $0.id == chosen.id }),
                        let ids = membership[id], ids.indices.contains(i) {
                         selections[id] = ids[i]
                         if route.selection.hasPin(group) { pinnedGroups.insert(id) }
                     }
                     let unresolved = group.mode == .select && chosen == nil
-                    if invalid.contains(id) || route.selection.lostPin(group) || (!pending.contains(id) && (group.members.isEmpty || unresolved)) {
+                    if invalid.contains(id) || (poolChoice == nil && route.selection.lostPin(group)) || (!pending.contains(id) && (group.members.isEmpty || unresolved)) {
                         if let rule {
                             let problem: RuleFailure.GroupProblem
                             if invalid.contains(id) { problem = .members }
@@ -408,7 +412,7 @@ public enum ConfigurationComposer {
             let target: String?
             switch rule.exit {
             case .defaultProxy?, .configurationGroup?:
-                target = rule.exit.flatMap(route.ruleTarget)
+                target = rule.exit.flatMap { route.ruleTarget($0, compiling: true) }
             case .direct: target = ProxyMember.direct.id
             case .reject: target = ProxyMember.reject.id
             case .personal(let id):

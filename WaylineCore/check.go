@@ -103,6 +103,9 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	if err != nil {
 		return parserFailure(root, err)
 	}
+	if failure := prepareProviders(root, raw, output, events); failure != nil {
+		return failure
+	}
 	start := 0
 	if entry := field(root, "wayline-other-traffic"); entry.Kind != 0 {
 		start, err = strconv.Atoi(entry.Value)
@@ -143,6 +146,12 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return &diagnostic{Code: "unsafe_fallback", Section: "proxy-groups", Index: &i}
 		}
 		proxy := parsed.Proxies[field(group, "name").Value]
+		if nativeGroup(group) {
+			if proxy == nil || !bindTitles(group, proxy) {
+				return &diagnostic{Code: "group_content", Section: "proxy-groups", Index: &i}
+			}
+			continue
+		}
 		if !matchesGroup(group, proxy, parsed) {
 			return &diagnostic{Code: "group_content", Section: "proxy-groups", Index: &i}
 		}
@@ -169,6 +178,10 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 				if p := parsed.RuleProviders[name]; p == nil || p.Count() != count {
 					return droppedRule(providers, name, provider, p != nil)
 				}
+			} else if nativePool.MatchString(name) {
+				if parsed.Providers[name] == nil {
+					return &diagnostic{Code: "provider_content", Section: key}
+				}
 			} else if parsed.Providers[name] == nil || !matchesPool(field(provider, "payload").Content, parsed.Providers[name].Proxies()) {
 				return &diagnostic{Code: "provider_content", Section: key}
 			}
@@ -190,8 +203,8 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	return nil
 }
 
-// A generated group filter is a finite manifest, never a subscription
-// expression. Restrict every term before regexp2 compiles it (including
+// Pure inline groups use a finite manifest. Check those terms before
+// regexp2 compiles them (including
 // health-task alternations) and compare actual membership independently.
 var runtimeLiteral = regexp.MustCompile("^\\^(wl_[ngpc]_[0-9a-f]{32}|DIRECT|REJECT|REJECT-DROP)\\$$")
 
@@ -227,6 +240,9 @@ func safeManifests(root *yaml.Node) bool {
 	}
 	budget := 1 << 25
 	for _, group := range field(root, "proxy-groups").Content {
+		if nativeGroup(group) {
+			continue
+		}
 		terms := 0
 		for _, key := range []string{"filter", "exclude-filter"} {
 			node := field(group, key)
@@ -371,7 +387,7 @@ func matchesPool(rows []*yaml.Node, members []C.Proxy) bool {
 		return false
 	}
 	for i, member := range members {
-		if member.Name() != field(rows[i], "name").Value ||
+		if memberID(member) != field(rows[i], "name").Value ||
 			member.ProxyInfo().DialerProxy != field(rows[i], "dialer-proxy").Value {
 			return false
 		}
@@ -519,7 +535,7 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 			if !groupURLAllowed(field(group, "type").Value, field(group, "url").Value, field(group, "interval").Value) {
 				return false
 			}
-			if !keys(group, "name type proxies use filter exclude-filter url interval timeout max-failed-times empty-fallback lazy disable-udp expected-status hidden tolerance strategy hash-key default-selected") {
+			if !keys(group, "name type proxies use wayline-titles wayline-selected wayline-require-proxy filter exclude-filter exclude-type url interval timeout max-failed-times empty-fallback lazy disable-udp expected-status hidden tolerance strategy hash-key default-selected") {
 				return false
 			}
 		}
@@ -531,6 +547,16 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 		for i := 1; i < len(n.Content); i += 2 {
 			provider := n.Content[i]
 			payload := field(provider, "payload")
+			if key == "proxy-providers" && nativePool.MatchString(n.Content[i-1].Value) {
+				if !keys(provider, "type url path wayline-directory wayline-refresh wayline-node-policy wayline-fingerprint header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
+					!safeHealth(field(provider, "health-check")) || (payload.Kind != 0 && !safeProxies(payload)) {
+					return false
+				}
+				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name additional-prefix additional-suffix proxy-name") {
+					return false
+				}
+				continue
+			}
 			if field(provider, "type").Value != "inline" || payload.Kind != yaml.SequenceNode || len(payload.Content) == 0 {
 				return false
 			}

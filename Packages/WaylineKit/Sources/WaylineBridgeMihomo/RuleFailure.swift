@@ -15,6 +15,8 @@ extension CoreChecker.Report {
             location = candidate.groupLocation(issue, groups: candidate.subrulePositions, kind: .subRule)
         case ("rule-providers", "provider_content"), ("rule-providers", "offline_unsupported"):
             location = candidate.groupLocation(issue, groups: candidate.providerPositions, kind: .ruleProvider)
+        case ("proxy-providers", _), ("proxy-groups", _):
+            return CompilationDiagnostic(issue.code, String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"))
         case (_, "invalid_country"):
             return CompilationDiagnostic("invalid_country", String(localized: "GeoIP 数据库未通过离线校验。", table: "Runtime"))
         default:

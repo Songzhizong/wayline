@@ -9,7 +9,8 @@ public struct RulePlan: Sendable {
     /// Keep the intended group ID, not a guessed final node. A missing global target cannot fall through.
     public let globalTarget: String?
     public init(_ rules: [PersonalRule], paused: Bool, mode: RoutingMode, global: GlobalRoute? = nil) {
-        globalTarget = mode == .global && global?.result.usable == true ? global?.target : nil
+        if mode == .global, let global, global.canCompile(global.target) { globalTarget = global.target }
+        else { globalTarget = nil }
         personal = paused ? [] : PersonalRuleSet.prioritizingBlocklist(rules).resolvedRules.filter(\.participatesInRouting)
         self.mode = mode
     }

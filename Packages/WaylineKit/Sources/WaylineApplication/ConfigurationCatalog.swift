@@ -313,7 +313,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
                         break
                     }
                     if count > 0 {
-                        if checks && scope == nil { runs.append((node.id, count)) }
+                        if checks || fields["filter"]?.contains("\u{60}") == true { runs.append((node.id, count)) }
                         if eligible {
                             list.append(.node(node))
                             automatic.append((node.id, count))
@@ -347,7 +347,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             } else { unverified.insert(groupID) }
             let global = pending && fields["filter"]?.contains("\u{60}") == true
             let repeats = !automatic.isEmpty && (automatic.contains { $0.1 > 1 } || Set(list.map(\.id)).count != list.count)
-            if checks && scope == nil && (excludedNames[groupID] != nil || (global && repeats)) {
+            if (global || checks && scope == nil) && (excludedNames[groupID] != nil || (global && repeats)) {
                 if global {
                     // The compatible provider bypasses per-provider filters.
                     // Keep visible slots in global segment order after exclusions.

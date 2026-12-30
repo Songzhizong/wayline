@@ -45,10 +45,14 @@ const loopback = "127.0.0.1"
 type ports struct{ HTTP, SOCKS, Mixed int }
 type runtimePlan struct {
 	*config.Config
-	fixed        [32]byte
-	restartOnly  bool
-	country      bool
-	processRules bool
+	fixed         [32]byte
+	preview       bool
+	external      map[string]*scopedVehicle
+	choices       map[string]string
+	requiredExits []string
+	restartOnly   bool
+	country       bool
+	processRules  bool
 }
 type localRuntime struct {
 	C.Tunnel
@@ -559,7 +563,7 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		cfg.guardDNS(rt.dnsLinks.version)
 	}
 	bootstrap := *cfg.Config
-	if linked || nodeOnly {
+	if linked || nodeOnly || len(cfg.external) > 0 {
 		bootstrap.Providers = nil
 	}
 	executor.ApplyConfig(&bootstrap, true)
@@ -582,13 +586,11 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if nodeOnly {
 		resolver.ProxyServerHostResolver = linkedResolver{resolver.SystemResolver, "node"}
 	}
-	if linked || nodeOnly {
+	if linked || nodeOnly || len(cfg.external) > 0 {
 		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
-		for _, provider := range cfg.Providers {
-			if err := provider.Initial(); err != nil {
-				closeProviders(cfg)
-				return "controller_failed"
-			}
+		if code := cfg.startProviders(); code != "" {
+			closeProviders(cfg)
+			return code
 		}
 	}
 	defer func() {

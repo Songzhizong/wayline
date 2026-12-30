@@ -131,6 +131,56 @@ private final class TestSecrets: SubscriptionSecrets {
     #expect(title([:]) == nil)
 }
 
+@Test @MainActor func explicitSubscriptionNamesCanRepeatPathAndEachOther() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { address in
+        let response = HTTPURLResponse(url: address, statusCode: 200, httpVersion: nil, headerFields: ["Profile-Title": "Example"])
+        return SubscriptionPayload(data: Data("rules: ['MATCH,DIRECT']".utf8), response: response)
+    }
+    let store = SubscriptionStore(repository: files)
+    let url = try #require(subscriptionURL("https://example.org/config/Example?token=private-value"))
+    for _ in 0..<2 {
+        #expect(store.addSource(url, name: "Example"))
+        try await settle(store)
+    }
+    #expect(Set(store.items.map(\.id)).count == 2)
+    #expect(Set(store.items.map(store.displayLabel(for:))).count == 2)
+    #expect(try files.load().map(\.name) == ["Example", "Example"])
+    #expect(!store.addSource(url, name: "private-value"))
+    #expect(!store.addSource(url, name: "token=private-value"))
+    #expect(!store.addSource(url, name: "Example\nName"))
+    #expect(store.addSource(url))
+    try await settle(store)
+    #expect(store.selected?.name == "example.org")
+}
+
+@Test @MainActor func inactiveFullSubscriptionUpdatesWithoutFetchingProviders() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let requests = Mutex([String]())
+    let files = SubscriptionFiles(data: root, subscriptions: root, secrets: TestSecrets()) { url in
+        requests.withLock { $0.append(url.path) }
+        return SubscriptionPayload(data: Data("""
+        proxy-providers: {Pool: {type: http, url: https://cdn.example.org/pool}}
+        proxy-groups: [{name: Main, type: select, include-all: true}]
+        rules: ['MATCH,Main']
+        """.utf8))
+    }
+    let store = SubscriptionStore(repository: files)
+    for path in ["first", "second"] {
+        let url = try #require(subscriptionURL("https://example.org/" + path))
+        #expect(store.addSource(url, name: path))
+        try await settle(store)
+    }
+    let inactive = try #require(store.items.first { $0.id != store.selected?.id })
+    store.refreshDue(at: .distantFuture)
+    try await settle(store)
+    let current = try #require(store.items.first { $0.id == inactive.id })
+    #expect(current.history.first?.automatic == true && current.cacheID == inactive.cacheID)
+    #expect(requests.withLock { $0.sorted() } == ["/first", "/first", "/second", "/second"])
+}
+
 @Test @MainActor func quickAndCustomSubscriptions() async throws {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

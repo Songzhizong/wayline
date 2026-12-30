@@ -227,14 +227,12 @@ private func pool(_ yaml: String, source: String = "rules: ['MATCH,DIRECT']") th
 @Test func proxyProviderPathSafetyAndCache() throws {
     let source = "proxy-providers: {\(remote)}"
     let shared = try pool(remote.replacingOccurrences(of:"P:",with:"Other:"), source:source)
-    #expect(shared[.proxyProviders][1].providerWarning != nil)
-    #expect(throws: SourceIssue.self) {
-        try pool("Q: {type: http, url: https://example.invalid/feed, header: {X: [sample]}}", source:source)
-    }
+    #expect(!shared.mergeBlocked && shared[.proxyProviders][1].providerWarning == nil)
+    let separate = try pool("Q: {type: http, url: https://example.invalid/feed, header: {X: [sample]}}", source:source)
+    #expect(!separate.mergeBlocked && separate[.proxyProviders].count == 2)
     let rules = "rule-providers: {Rules: {type: file, behavior: domain, path: shared/list}}"
-    #expect(throws: SourceIssue.self) {
-        try pool("Q: {type: http, url: https://example.invalid, path: ./shared/x/../list}", source:rules)
-    }
+    let isolated = try pool("Q: {type: http, url: https://example.invalid, path: ./shared/x/../list}", source:rules)
+    #expect(!isolated.mergeBlocked && isolated[.ruleProviders].first?.values["path"] == "shared/list")
     let local = try pool("Q: {type: file, path: shared/list}", source:rules)
     #expect(!local.mergeBlocked && local[.proxyProviders][0].providerWarning != nil)
 }

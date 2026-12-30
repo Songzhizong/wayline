@@ -217,6 +217,10 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         try await measure(revision: revision) { try await bridge.ruleHits(in: $0) }
     }
 
+    public func providerGroup(_ group: ProxyGroup, revision: UUID) async throws -> ProxyGroup? {
+        try await measure(revision: revision) { try await bridge.providerGroup(group, in: $0) }
+    }
+
     public func ruleStatistics(revision: UUID) async throws -> [UUID: RuleHits] {
         try await measure(revision: revision) { try await bridge.ruleStatistics(in: $0) }
     }

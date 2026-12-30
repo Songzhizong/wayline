@@ -3,9 +3,12 @@
 package main
 
 import (
+	"net/netip"
 	"net/url"
 	"strconv"
 )
+
+func providerAddress(ip netip.Addr) bool { return ip.Unmap().IsLoopback() }
 
 // Dedicated synthetic fixtures only. Never include this variant in the app.
 // Prevent the implicit upstream default health URL on automatic groups.

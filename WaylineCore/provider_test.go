@@ -1,0 +1,397 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	C "github.com/metacubex/mihomo/constant"
+)
+
+const testPool = "wl_pd_00000000000000000000000000000001"
+
+func poolDirectory(t *testing.T, kind string) string {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "00000000-0000-4000-8000-000000000001", kind)
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func loadPool(t *testing.T, fields string, preview bool) (*runtimePlan, bool) {
+	t.Helper()
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	t.Cleanup(func() { C.SetHomeDir(old) })
+	data := fmt.Sprintf("mode: rule\nproxy-providers:\n  %s: {%s, override: {additional-prefix: 'N-'}}\nproxy-groups: [{name: Main, type: select, use: [%s], filter: '^N-', exclude-filter: 'Skip', empty-fallback: REJECT}]\nrules: ['DOMAIN,login.example.org,Main','MATCH,REJECT']", testPool, fields, testPool)
+	cfg := &runtimePlan{preview: preview}
+	if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+		t.Fatal(d)
+	}
+	t.Cleanup(func() { closeProviders(cfg) })
+	return cfg, cfg.startProviders() == ""
+}
+
+func poolContent(names ...string) string {
+	nodes := "proxies:\n"
+	for _, name := range names {
+		nodes += fmt.Sprintf(" - {name: %q, type: http, server: 127.0.0.1, port: 80}\n", name)
+	}
+	return nodes
+}
+
+func expectMembers(t *testing.T, cfg *runtimePlan, want ...string) groupState {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := cfg.groupStates("")["Main"]
+		names := []string{}
+		for _, m := range got.Members {
+			names = append(names, m.Name)
+		}
+		if slices.Equal(names, want) {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("unexpected group: %+v", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestProviderFileRefresh(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	file := filepath.Join(dir, "pool.yaml")
+	fields := fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q", dir)
+	write := func(path string, names ...string) {
+		if err := os.WriteFile(path, []byte(poolContent(names...)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(file, "A", "B", "Skip")
+	cfg, ok := loadPool(t, fields, false)
+	if !ok {
+		t.Fatal("file startup")
+	}
+	before := expectMembers(t, cfg, "N-A", "N-B")
+	selector := cfg.Proxies["Main"].Adapter().(*outboundgroup.Selector)
+	if selector.Set(before.Members[1].Name) != nil {
+		t.Fatal("selection")
+	}
+	write(file, "B", "A", "C")
+	after := expectMembers(t, cfg, "N-B", "N-A", "N-C")
+	if after.Current != before.Members[1].ID {
+		t.Fatal("lost selection")
+	}
+	write(file+".tmp", "C")
+	if err := os.Rename(file+".tmp", file); err != nil {
+		t.Fatal(err)
+	}
+	after = expectMembers(t, cfg, "N-C")
+	if after.Current != after.Members[0].ID {
+		t.Fatal("removed member still current")
+	}
+	write(file+"-outside", "Other")
+	for _, link := range []func(string, string) error{os.Symlink, os.Link} {
+		if os.Remove(file) != nil || link(file+"-outside", file) != nil {
+			t.Fatal("link fixture")
+		}
+		if _, ok := loadPool(t, fields, true); ok {
+			t.Fatal("unsafe file")
+		}
+		expectMembers(t, cfg, "N-C")
+	}
+}
+
+func TestProviderPayloadBoundary(t *testing.T) {
+	events := &eventLog{}
+	v := &scopedVehicle{events: events}
+	if _, err := v.checkedPayload([]byte("proxies: [{name: A, type: http, password: sample-value}]")); err != nil || !events.secrets["sample-value"] {
+		t.Fatal("downloaded credentials not protected")
+	}
+	for _, input := range []string{"123, type: http, server: 127.0.0.1, port: 80", "A, type: ssh, private-key: local.pem", "A, type: rematch", "A, type: http, dialer-proxy: Unknown"} {
+		if _, err := v.checkedPayload([]byte("proxies: [{name: " + input + "}]")); err == nil {
+			t.Fatal("invalid member passed admission")
+		}
+	}
+}
+
+func TestProviderHTTPAccess(t *testing.T) {
+	if providerAddress(netip.MustParseAddr("127.0.0.1")) {
+		t.Skip("production boundary only")
+	}
+	for address, allowed := range map[string]bool{
+		"https://cdn.example.org:8443/feed": true,
+		"http://example.org/list":           true,
+		"http://127.0.0.1/feed":             false,
+		"http://[::ffff:127.0.0.1]/feed":    false,
+		"http://localhost/feed":             false,
+		"http://user@example.org/feed":      false,
+	} {
+		u, err := url.Parse(address)
+		if err != nil || providerURL(u) != allowed {
+			t.Error("unexpected provider access", address)
+		}
+	}
+}
+
+func TestProviderHTTPRefresh(t *testing.T) {
+	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
+		t.Skip("requires wayline_loopback")
+	}
+	var requests atomic.Int32
+	var content atomic.Value
+	content.Store(poolContent("First"))
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Secret") != "" || r.Header.Get("Authorization") != "" || r.Referer() != "" {
+			t.Error("cross-origin header")
+		}
+		requests.Add(1)
+		fmt.Fprint(w, content.Load())
+	}))
+	defer endpoint.Close()
+	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Secret") == "" {
+			t.Error("missing authorization")
+		}
+		http.Redirect(w, r, endpoint.URL, http.StatusFound)
+	}))
+	defer start.Close()
+	dir := poolDirectory(t, "ProviderCache")
+	fields := fmt.Sprintf("type: http, interval: 3600, url: %q, header: {X-Secret: [sample]}, wayline-directory: %q", start.URL, dir)
+	for _, preview := range []bool{true, false, false} {
+		cfg, ok := loadPool(t, fields, preview)
+		if !ok {
+			t.Fatal("startup")
+		}
+		expectMembers(t, cfg, "N-First")
+		closeProviders(cfg)
+	}
+	if requests.Load() != 1 {
+		t.Fatal("cache not reused", requests.Load())
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatal("expected one cache entry")
+	}
+	path := filepath.Join(dir, files[0].Name())
+	expired := time.Now().Add(-2 * time.Hour)
+	if os.Chtimes(path, expired, expired) != nil {
+		t.Fatal("cache timestamp")
+	}
+	content.Store(poolContent("Renewed"))
+	renewed, ok := loadPool(t, fields, true)
+	if !ok || requests.Load() != 2 {
+		t.Fatal("expired preview was not refreshed once")
+	}
+	expectMembers(t, renewed, "N-Renewed")
+	closeProviders(renewed)
+	cfg, ok := loadPool(t, strings.Replace(fields, "3600", "1", 1), false)
+	if !ok {
+		t.Fatal("startup")
+	}
+	content.Store(poolContent("Second", "Skip"))
+	expectMembers(t, cfg, "N-Second")
+	// Manual Update and the timer are independent writers in v1.19.36.
+	// The app only enables the timer. Exercise a forced invalid response
+	// on a fresh instance with no timer, using the last committed cache.
+	closeProviders(cfg)
+	cfg, ok = loadPool(t, strings.Replace(fields, "3600", "0", 1), false)
+	if !ok {
+		t.Fatal("reload")
+	}
+	expectMembers(t, cfg, "N-Second")
+	content.Store("proxies: [{name: 123, type: http}]")
+	if cfg.Providers[testPool].Update() == nil {
+		t.Fatal("invalid update accepted")
+	}
+	expectMembers(t, cfg, "N-Second")
+	closeProviders(cfg)
+	endpoint.Close()
+	offline, ok := loadPool(t, fields, false)
+	if !ok {
+		t.Fatal("offline startup")
+	}
+	expectMembers(t, offline, "N-Second")
+	if _, ok := loadPool(t, strings.Replace(fields, "sample", "changed", 1), false); ok {
+		t.Fatal("cross-auth cache reuse")
+	}
+	if _, ok := loadPool(t, strings.Replace(fields, dir, poolDirectory(t, "ProviderCache"), 1), false); ok {
+		t.Fatal("cross-source cache reuse")
+	}
+}
+
+func TestProviderMixedAndPartialFailure(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	t.Cleanup(func() { C.SetHomeDir(old) })
+	file := filepath.Join(dir, "pool.yaml")
+	if err := os.WriteFile(file, []byte(poolContent("B", "Same", "A")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := "wl_pd_00000000000000000000000000000002"
+	missing := "wl_pd_00000000000000000000000000000003"
+	data := fmt.Sprintf("mode: rule\nproxies: [{name: wl_static, type: direct}]\nproxy-providers:\n"+
+		"  %s: {type: file, path: pool.yaml, wayline-directory: %q}\n"+
+		"  %s: {type: inline, payload: [{name: Same, type: direct}, {name: C, type: direct}]}\n"+
+		"  %s: {type: file, path: missing.yaml, wayline-directory: %q}\n"+
+		"proxy-groups:\n"+
+		" - {name: Main, type: select, proxies: [wl_static], wayline-titles: {wl_static: Static}, use: [%s,%s,%s], filter: '^A`^St`.*', wayline-selected: wl_static, empty-fallback: REJECT}\n"+
+		" - {name: Other, type: select, use: [%s,%s], empty-fallback: REJECT}\n"+
+		" - {name: Missing, type: select, use: [%s], empty-fallback: REJECT}\n"+
+		"rules: ['DOMAIN,login.example.org,Main','MATCH,REJECT']", testPool, dir, other, missing, dir, testPool, other, missing, testPool, other, missing)
+	cfg := &runtimePlan{}
+	if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+		t.Fatal(d)
+	}
+	defer closeProviders(cfg)
+	if cfg.startProviders() != "" {
+		t.Fatal("failed sibling blocked working members")
+	}
+	state := expectMembers(t, cfg, "A", "Static", "B", "Same", "C")
+	if !state.Failed || state.Current != "wl_static" {
+		t.Fatal(state)
+	}
+	group := cfg.groupStates("")["Other"]
+	if len(group.Members) != 5 || group.Members[1].ID == group.Members[3].ID {
+		t.Fatal(group)
+	}
+	selector := cfg.Proxies["Other"].Adapter().(*outboundgroup.Selector)
+	resolve := cfg.selection(selector, group.Members[3].ID)
+	if resolve == nil {
+		t.Fatal("distinct source could not be selected")
+	}
+	selector.WaylineSelect(resolve)
+	if selector.Unwrap(nil, false).ProxyInfo().ProviderName != other {
+		t.Fatal("selected wrong provider")
+	}
+}
+
+func TestProviderHealthDuringRefresh(t *testing.T) {
+	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
+		t.Skip("requires wayline_loopback")
+	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	dir := poolDirectory(t, "Providers")
+	path := filepath.Join(dir, "sample.yaml")
+	write := func(name string) {
+		data := fmt.Sprintf("proxies: [{name: %s, type: direct}]", name)
+		if os.WriteFile(path+".new", []byte(data), 0600) != nil || os.Rename(path+".new", path) != nil {
+			t.Fatal("file replacement")
+		}
+	}
+	write("A")
+	fields := fmt.Sprintf("type: file, path: sample.yaml, wayline-directory: %q, health-check: {enable: true, url: %q, interval: 1, lazy: false}", dir, server.URL+"/204")
+	cfg, ok := loadPool(t, fields, false)
+	if !ok {
+		t.Fatal("file startup")
+	}
+	expectMembers(t, cfg, "N-A")
+	for _, name := range []string{"B", "C", "D"} {
+		write(name)
+		expectMembers(t, cfg, "N-"+name)
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for requests.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if requests.Load() < 2 {
+		t.Fatal("native health check did not run")
+	}
+}
+
+func TestProviderZeroIntervalRefresh(t *testing.T) {
+	if !providerAddress(netip.MustParseAddr("127.0.0.1")) {
+		t.Skip("requires wayline_loopback")
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, poolContent(fmt.Sprint(calls.Add(1))))
+	}))
+	defer server.Close()
+	dir := poolDirectory(t, "ProviderCache")
+	fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q", server.URL, dir)
+	check := func(fields string, preview bool, want string) {
+		cfg, ok := loadPool(t, fields, preview)
+		defer closeProviders(cfg)
+		if !ok {
+			t.Fatal("missing cache")
+		}
+		expectMembers(t, cfg, want)
+	}
+	check(fields, true, "N-1")
+	check(fields, false, "N-1")
+	time.Sleep(5 * time.Millisecond)
+	fields += fmt.Sprintf(", wayline-refresh: '%d'", time.Now().UnixMilli())
+	check(fields, true, "N-2")
+	check(fields, false, "N-2")
+	if calls.Load() != 2 {
+		t.Fatal("unexpected requests", calls.Load())
+	}
+	server.Close()
+	time.Sleep(5 * time.Millisecond)
+	offline := strings.Split(fields, ", wayline-refresh:")[0] + fmt.Sprintf(", interval: 0, wayline-refresh: '%d'", time.Now().UnixMilli())
+	check(offline, false, "N-2")
+}
+
+func TestProviderMemberOptions(t *testing.T) {
+	v := scopedVehicle{fingerprint: "safari", policy: map[string][]string{"+.example.org": {"192.0.2.1"}}}
+	rows := []map[string]any{
+		{"type": "trojan", "server": "entry.example.org"},
+		{"type": "vless", "tls": true, "client-fingerprint": "chrome"},
+		{"type": "vmess", "tls": false, "dialer-proxy": "DIRECT", "server": "entry.example.org"},
+	}
+	if v.applyDefaults(rows) != nil || rows[0]["client-fingerprint"] != "safari" || rows[0]["wayline-node-dns"] == nil || rows[1]["client-fingerprint"] != "chrome" || rows[2]["client-fingerprint"] != nil || rows[2]["wayline-node-dns"] != nil {
+		t.Fatal("member defaults or dialer precedence")
+	}
+	dir := poolDirectory(t, "Providers")
+	path := filepath.Join(dir, "pool.yaml")
+	if err := os.WriteFile(path, []byte("proxies: [{name: A, type: http, server: 127.0.0.1, port: 80, dialer-proxy: DIRECT}]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q", dir), true)
+	defer closeProviders(cfg)
+	if !ok || cfg.Providers[testPool].Proxies()[0].ProxyInfo().DialerProxy != "DIRECT" {
+		t.Fatal("builtin dialer")
+	}
+}
+
+func TestProviderAmbiguousChoice(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	if err := os.WriteFile(filepath.Join(dir, "pool.yaml"), []byte(poolContent("One", "Two")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := fmt.Sprintf("mode: rule\nproxy-providers:\n  %s: {type: file, path: pool.yaml, wayline-directory: %q, override: {proxy-name: [{pattern: '^.*$', target: Same}]}}\nproxy-groups: [{name: Main, type: select, use: [%s], empty-fallback: REJECT}]\nrules: ['DOMAIN,login.example.org,Main','MATCH,REJECT']", testPool, dir, testPool)
+	cfg := &runtimePlan{preview: true}
+	if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+		t.Fatal(d)
+	}
+	defer closeProviders(cfg)
+	if cfg.startProviders() != "" {
+		t.Fatal("cannot load")
+	}
+	group := expectMembers(t, cfg, "Same", "Same")
+	if cfg.selection(cfg.Proxies["Main"].Adapter().(*outboundgroup.Selector), group.Members[0].ID) != nil {
+		t.Fatal("accepted ambiguous member")
+	}
+}

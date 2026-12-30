@@ -50,18 +50,32 @@ import WaylineDomain
             (doc, source) = try await refreshed(bytes.prefix(upTo: split), Data(bytes.dropFirst(split + 1)))
         } else {
             let yaml = String(decoding: bytes, as: UTF8.self)
-            doc = try SourceOverrides().merge(SourceYAML.document(yaml, id: UUID(), version: UUID()))
+            let id = ProcessInfo.processInfo.environment["WAYLINE_POOL_ID"].flatMap(UUID.init(uuidString:)) ?? UUID()
+            doc = try SourceOverrides().merge(SourceYAML.document(yaml, id: id, version: UUID()))
             source = ConfigurationCatalog(doc, label: "Example")
         }
         let preview = source.preview(in: [source], personal: nil)
-        let selection = ProxySelection(profile: source.key, groups: preview.groups, state: .init())
+        var state = SessionState()
+        if let saved = ProcessInfo.processInfo.environment["WAYLINE_POOL_PIN"], let group = preview.groups.first {
+            state.mockSelections[source.key] = [group.id: saved]
+        }
+        let selection = ProxySelection(profile: source.key, groups: preview.groups, state: state)
         let route = GlobalRoute(selection: selection, sources: [source], library: nil,
                                 primary: source.defaultOutlet, pin: nil)
         let library = PersonalLibrary()
         let plan = try ConfigurationComposer.compose(route: route, preview: preview,
             rules: ConfigurationRules(doc), library: library, personal: nil, paused: false, mode: .rule)
-        let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: doc],
-            library: library, settings: .init(), target: .localOnly, dnsPrimary: plan.fallback)
+        var staged = doc
+        var settings = AppSettings()
+        if let root = ProcessInfo.processInfo.environment["WAYLINE_POOL_ROOT"],
+           let port = Int(ProcessInfo.processInfo.environment["WAYLINE_POOL_PORT"] ?? "") {
+            staged = try await RuntimeProviders().stage(doc, plan: plan, root: URL(fileURLWithPath: root)) {
+                throw Subscription.Failure.credentials
+            }
+            settings.proxy.mixedPort.port = port
+        }
+        let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: staged],
+            library: library, settings: settings, target: .localOnly, dnsPrimary: plan.fallback)
         let candidate = try MihomoBridge.Candidate(input, profile: source.key,
             labels: [plan.fallback: "Pick"])
         // The native comparisons use one labeled group. Changing its member

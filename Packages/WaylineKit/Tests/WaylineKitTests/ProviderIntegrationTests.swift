@@ -177,18 +177,40 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     }
 }
 
-@Test func providerIntegrationInvalidExternalMemberCannotDisappear() async throws {
-    let source = try compilationDocument("""
+// The file and HTTP parsers reject invalid external members in
+// WaylineCore/TestProviderPayloadBoundary, including numeric names.
+@Test func providerIntegrationFullConfiguration() async throws {
+    let yaml = """
+    common: &http
+      type: http
+      interval: 3600
     proxy-providers:
-      Pool: {type: http, url: https://example.org/pool, interval: 3600}
-    proxy-groups: [{name: Main, type: select, use: [Pool]}]
-    """)
-    let plan = try combine(source)
-    let loader = RuntimeProviders { _, _ in
-        Data("proxies: [{name: 123, type: http, server: 127.0.0.1, port: 80}]".utf8)
+      Remote:
+        <<: *http
+        url: https://cdn.example.org/pool
+        override: {additional-prefix: 'N-'}
+    proxy-groups:
+      - {name: Main, type: select, include-all: true, filter: '^N-'}
+    rules: ['MATCH,Main']
+    """
+    for local in [true, false] {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var source = try compilationDocument(yaml)
+        source.local = local
+        let plan = try combine(source)
+        let staged = try await RuntimeProviders().stage(source, plan: plan, root: root) {
+            if local { throw Subscription.Failure.credentials }
+            return URL(string: "http://example.org/source")!
+        }
+        let output = try poolOutput(staged)
+        let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
+        #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
+        #expect(output["proxy-providers"]?[ref]?["interval"]?.int == 3600)
+        #expect(output["proxy-groups"]?[0]?["filter"]?.string == "^N-")
+        #expect(try combine(source, mode: .direct).pools.isEmpty)
+        #expect(source.text == staged.text)
     }
-    let staged = try await loader.stage(source, plan: plan, root: .temporaryDirectory) { URL(string: "https://example.org")! }
-    #expect(throws: CompilationDiagnostic.self) { _ = try poolOutput(staged) }
 }
 
 @Test func providerIntegrationGroupModesAreIndependentOfDisplayLanguage() throws {

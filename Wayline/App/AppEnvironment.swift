@@ -285,8 +285,13 @@ struct AppEnvironment: Sendable {
         var bridge = bundledBridge(root: nil)
         bridge.beforeListenerStop = { await capture?.suspend() }
         let engine = RuntimeSession(bridge: bridge)
-        return Self(capture: capture, runtime: engine, service: NodeService(nodes: [], repository: MemoryFavorites(), engine: engine),
-                    portChecker: MacPortAvailabilityChecker(), subscriptions: [])
+        var environment = Self(capture: capture, runtime: engine, service: NodeService(nodes: [], repository: MemoryFavorites(), engine: engine),
+                               portChecker: MacPortAvailabilityChecker(), subscriptions: [])
+        if CommandLine.arguments.contains("-PreviewProxyProviders") {
+            environment.tunBridge = bridge
+            environment.repository = try? SubscriptionFiles.providerPreview()
+        }
+        return environment
     }
     #endif
 

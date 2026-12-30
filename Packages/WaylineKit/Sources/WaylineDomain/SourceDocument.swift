@@ -118,6 +118,9 @@ public struct SourceDocument: Sendable {
             self[kind].contains { $0.type == "http" || $0.type == "file" }
         })
     }
+    // Only the repository may grant access. Never populated by subscription YAML.
+    package var providerDirectory: String?
+    package var providerRefresh: Date?
     public var local = false
     public var links = ConfigurationLinks()
     public var enabled = true

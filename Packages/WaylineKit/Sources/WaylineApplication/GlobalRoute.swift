@@ -55,12 +55,23 @@ public struct GlobalRoute: Sendable {
     }
 
     /// Manual groups follow their saved selection. Policy groups have no known final node in preview.
-    public func resolve(_ id: String?) -> Result {
+    public func resolve(_ id: String?) -> Result { resolve(id, compiling: false) }
+
+    // A declared provider group can only be verified after native loading.
+    func canCompile(_ id: String?) -> Bool {
+        let value = resolve(id, compiling: true)
+        return value.usable || value == .pending
+    }
+
+    private func resolve(_ id: String?, compiling: Bool) -> Result {
         guard let id else { return .unselected }
         guard var value = member(id) else { return .missing }
         var seen = Set<String>()
         while case .group(let key, _) = value {
             guard seen.insert(key).inserted, let group = selection.groups.first(where: { $0.id == key }) else { return .missing }
+            if compiling && group.pendingProviders && (!selection.hasPin(group) || selection.poolChoice(group) != nil) {
+                return .pending
+            }
             if group.members.isEmpty { return group.pendingProviders ? .pending : .missing }
             if group.mode != .select {
                 return group.members.contains { $0 != .direct && $0 != .reject } ? .available(value) : .missing
@@ -73,6 +84,10 @@ public struct GlobalRoute: Sendable {
 
     /// Rule targets are independent of the global pin. Keep the group token for Mihomo.
     public func ruleTarget(_ exit: PersonalRule.Exit) -> String? {
+        ruleTarget(exit, compiling: false)
+    }
+
+    func ruleTarget(_ exit: PersonalRule.Exit, compiling: Bool) -> String? {
         guard let active = sources.first(where: { $0.key == profile }) else { return nil }
         let token: String?
         switch exit {
@@ -81,7 +96,7 @@ public struct GlobalRoute: Sendable {
             token = groups.first { $0.name.utf8.elementsEqual(name.utf8) }?.id
         default: return nil
         }
-        return resolve(token).usable ? token : nil
+        return (compiling ? canCompile(token) : resolve(token).usable) ? token : nil
     }
 
     public var result: Result { resolve(target) }

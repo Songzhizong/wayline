@@ -208,6 +208,7 @@ final class OverviewModel {
     }
 
     func globalID(for member: ProxyMember) -> String? {
+        if member.id.hasPrefix("wl_pick_") || member.id.contains(":member:") { return nil }
         if let owner = personal.catalog?.dynamicOwners[member.id] {
             return configurations.first { $0.id == owner }?.node(named: member.name)?.id
         }
@@ -240,8 +241,12 @@ final class OverviewModel {
         settings.updateState { _ = route.apply(to: &$0) }
     }
 
-    private(set) var configuredGroups = [ProxyGroup]()
+    private(set) var configuredGroups = [ProxyGroup]() {
+        didSet { providerGroups.removeAll() }
+    }
+    var providerGroups = [String: ProxyGroup]()
     private(set) var configurationNotice: String?
+
     var primaryID: String {
         if !usingFiles { return Policy.primary.rawValue }
         return current?.primary ?? (configuredGroups.count == 1 ? configuredGroups[0].id : "")
@@ -374,7 +379,7 @@ final class OverviewModel {
                           store: SubscriptionStore, token: UUID) async throws -> EffectiveConfiguration {
         let active = current, result = previewCache?.result
         let selectedMode = self.mode
-        let route = GlobalRoute(selection: selection(desiredState), sources: configurations, library: catalog,
+        let route = GlobalRoute(selection: selection(desiredState, display: false), sources: configurations, library: catalog,
                                 primary: active?.defaultOutlet, pin: input.pin)
         if let active, mode == .rule, ruleCache?.matches(active) != true,
            let item = input.items.first(where: { $0.id == active.id }) {
@@ -590,11 +595,12 @@ final class OverviewModel {
 
     var proxies: ProxySelection { selection(settings.state) }
 
-    private func selection(_ state: SessionState) -> ProxySelection {
+    private func selection(_ state: SessionState, display: Bool = true) -> ProxySelection {
         let key = profile
         let prefix = key + ":"
         let groups = usingFiles ? (key.isEmpty ? [] : configuredGroups.filter { $0.id.hasPrefix(prefix) }) : data.groups[key] ?? []
-        return ProxySelection(profile: key, groups: groups + personal.groups, state: state)
+        let visible = display ? groups.map { providerGroups[$0.id] ?? $0 } : groups
+        return ProxySelection(profile: key, groups: visible + personal.groups, state: state)
     }
 
     func select(_ member: ProxyMember, in group: ProxyGroup, using snapshot: ProxySelection) {

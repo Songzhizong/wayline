@@ -8,7 +8,9 @@ The Wayline-specific host, controller and configuration checks are in the
 top-level Go files. Upstream package sources and notices are under vendor/.
 Wayline modified common/queue/queue.go to lock the empty checks in Last and Pop
 and adapter/outboundgroup/selector.go to synchronize selection with active dials
-and avoid touching lazy providers during comparisons.
+and avoid touching lazy providers during comparisons. The selector also accepts
+an identity resolver for explicit choices. In adapter/provider/healthcheck.go
+Wayline synchronizes health check snapshots with provider updates.
 Wayline also modified tunnel/tunnel.go to give forwarded TCP connections a
 10-second dial budget shared across retries and allow internal TCP service comparisons
 to provide a request-scoped outbound and cancellation context for rule lookup,

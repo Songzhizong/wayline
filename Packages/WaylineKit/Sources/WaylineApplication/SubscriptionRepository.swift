@@ -127,13 +127,17 @@ public func subscriptionURL(_ input: String) -> URL? {
     return address.url
 }
 
-/// Names are persisted separately from the source. Reject URL fragments echoed by a server.
-public func safeSourceName(_ name: String, address: URL? = nil) -> Bool {
+/// A title suggested by a server must not echo any part of a private path.
+public func safeSourceName(_ name: String, address: URL? = nil, automatic: Bool = false) -> Bool {
     let decoded = name.removingPercentEncoding ?? name
     guard !SourcePrivacy.sensitive(name), !SourcePrivacy.sensitive(decoded) else { return false }
     guard let address, let parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { return true }
     let query = (parts.queryItems ?? []).map { $0.value ?? $0.name }
-    let values = address.pathComponents + query + [parts.fragment ?? ""]
+    let path = address.pathComponents
+    let protected = path.indices.filter { index in
+        automatic || (index > 0 && ["token", "password", "auth", "key"].contains(path[index - 1].lowercased()))
+    }.map { path[$0] }
+    let values = protected + query + [parts.fragment ?? ""]
     return !values.contains { !$0.isEmpty && $0 != "/" &&
         ($0 == decoded || ($0.count >= 6 && decoded.localizedCaseInsensitiveContains($0))) }
 }

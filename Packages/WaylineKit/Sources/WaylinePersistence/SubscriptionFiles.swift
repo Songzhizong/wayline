@@ -671,7 +671,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
         let root = try payload.validate(allowEmpty: item.isLocal)
         var metadata = links ?? ConfigurationLinks()
         var previousIDs = [String: UUID]()
-        let title = payload.title.flatMap { safeSourceName($0, address: secret.url) ? $0 : nil }
+        let title = payload.title.flatMap { safeSourceName($0, address: secret.url, automatic: true) ? $0 : nil }
         var kindChanged = false
         var lostAssociations = [SubscriptionPreview.DroppedLink]()
         var comparison: (SourceDocument, SourceDocument, Node)?

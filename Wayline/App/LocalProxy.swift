@@ -32,6 +32,7 @@ final class LocalProxy {
     private(set) var status: RuntimeStatus? {
         didSet {
             if status == nil { managed = false }
+            if oldValue?.session != status?.session { model?.providerGroups.removeAll() }
             if oldValue?.revision != status?.revision { model?.exitIP.invalidatePath() }
             if let status { model?.checks.applied(status.revision) }
         }
@@ -111,8 +112,8 @@ final class LocalProxy {
     }
 
     func connectTUN(_ bridge: MihomoBridge, dns: DNSModel) {
-        guard capture != nil else { return }
         tunBridge = bridge
+        guard capture != nil else { return }
         self.dns = dns
         model?.power.launchTUN = { [weak self] in
             guard let self else { throw CancellationError() }
@@ -371,7 +372,7 @@ final class LocalProxy {
         for id in plan.versions.keys {
             try Task.checkCancellation()
             guard let item = self.sources.items.first(where: { $0.id == id }) else { throw RuntimeFailure.invalid }
-            docs[id] = try await self.sources.document(for: item, cacheForEditing: false)
+            docs[id] = try await self.sources.runtimeDocument(for: item, plan: plan)
         }
         try Task.checkCancellation()
         guard stamp == model.generation, usingTUN == expectedTUN else { throw CancellationError() }
@@ -555,6 +556,16 @@ final class LocalProxy {
         guard model.generation == stamp else { throw CancellationError() }
     }
 
+    func loadGroup(_ group: ProxyGroup) async throws -> ProxyGroup {
+        guard let model, let tunBridge else { throw RuntimeFailure.unavailable }
+        if let status, status.profile == model.profile,
+           let live = try await engine.providerGroup(group, revision: status.revision) {
+            return live
+        }
+        let input = try await measurementInput(["group:" + group.id], usingTUN: usingTUN)
+        return try await tunBridge.previewGroup(group, input: input)
+    }
+
     func preflight(_ library: PersonalLibrary, generation stamp: UUID, using bridge: MihomoBridge) async throws {
         guard let model, status == nil else { throw SourceIssue.stale }
         let plan = try await model.servicePlan(library, sources: sources)
@@ -594,7 +605,7 @@ final class LocalProxy {
         guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
               (!usingTUN || saved.tun == model.settings.settings.tun),
               saved.kernel.runtimeSettings == model.settings.settings.kernel.runtimeSettings else { throw RuntimeFailure.invalid }
-        let dynamicTUN = tunBridge != nil
+        let dynamicTUN = tunBridge != nil && capture != nil
         return ({ network in
             RuntimeConfiguration(configuration: plan, documents: docs, library: library,
                 settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,

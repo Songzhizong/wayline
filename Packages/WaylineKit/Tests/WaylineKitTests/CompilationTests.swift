@@ -380,3 +380,147 @@ func checkCompiledFixturesInIsolatedCore() async throws {
         for port in 1082...1084 { #expect(try servers(port) == nil) }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"] != nil))
+func providerPreviewAndSelectionInIsolatedCore() async throws {
+    let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"]))
+    let executable = dir.appending(path: "WaylineCore")
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: executable, options: .mappedIfSafe)))
+    let bridge = MihomoBridge(executable: executable, expectedSHA256: digest)
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = try compilationDocument("""
+    proxy-providers:
+      Pool: {type: file, path: sample.yaml, override: {proxy-name: [{pattern: '^Alias$', target: B}], additional-prefix: 'N-'}}
+    proxy-groups: [{name: Main, type: select, include-all: true, filter: '^N-'}]
+    rules: ['MATCH,Main']
+    """)
+    let folder = root.appending(path: source.id.uuidString + "/Providers")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let doc = try await RuntimeProviders().stage(source, plan: combine(source), root: root) { throw Subscription.Failure.credentials }
+    let catalog = ConfigurationCatalog(doc, label: "A")
+    let group = try #require(catalog.preview(in: [catalog], personal: nil).groups.first)
+    let input = try compilationInput(doc)
+    let missing = try await bridge.previewGroup(group, input: input)
+    #expect(missing.providerFailure && missing.members.isEmpty)
+    let file = folder.appending(path: "sample.yaml")
+    try Data("proxies: [{name: A, type: direct}, {name: B, type: direct}]".utf8).write(to: file)
+    let first = try await bridge.previewGroup(group, input: input)
+    #expect(first.members.map(\.name) == ["N-A", "N-B"])
+    let choice = try #require(first.members.last?.id)
+    let selected = try compilationInput(doc, selections: [group.id: choice])
+    let output = try MihomoCompiler.compile(selected, previous: MihomoCompiler.compile(input))
+    #expect(output.selection?.member == choice)
+    let restored = try await bridge.previewGroup(group, input: selected)
+    #expect(restored.currentID == choice)
+
+    // The native group filter collapses both post-override B entries.
+    try Data("proxies: [{name: Alias, type: direct}, {name: B, type: direct}, {name: A, type: direct}]".utf8).write(to: file)
+    let conflict = try await bridge.previewGroup(group, input: selected)
+    #expect(conflict.members.map(\.name) == ["N-B", "N-A"])
+    #expect(conflict.shadowedIDs == [choice])
+    var session = SessionState()
+    session.mockProfile = catalog.key
+    session.mockSelections[catalog.key] = [group.id: choice]
+    let snapshot = ProxySelection(profile: catalog.key, groups: [conflict], state: session)
+    #expect(snapshot.lostPin(conflict) && snapshot.selected(conflict) == nil)
+    #expect(!snapshot.canChoose(choice, in: group.id, state: session))
+    let other = try #require(conflict.members.last?.id)
+    #expect(snapshot.canChoose(other, in: group.id, state: session))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"] != nil))
+func providerMixedIdentityAndRecovery() async throws {
+    let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WAYLINE_CHECK_BUILD"]))
+    let executable = dir.appending(path: "WaylineCore")
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: executable, options: .mappedIfSafe)))
+    let bridge = MihomoBridge(executable: executable, expectedSHA256: digest)
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = UUID()
+    let folder = root.appending(path: owner.uuidString + "/Providers")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "sample.yaml")
+    try Data("proxies: [{name: Alpha, type: direct}, {name: Beta, type: socks5, server: 127.0.0.1, port: 82}]".utf8).write(to: file)
+    func source(mixed: Bool, removed: Bool = false) throws -> SourceDocument {
+        let text = """
+        proxies: [{name: Alpha, type: http, server: 127.0.0.1, port: 81}]
+        proxy-providers:
+          Local: {type: inline, override: {additional-prefix: 'N-'}, payload: [{name: A, type: direct}\(removed ? "" : ", {name: B, type: direct}")]}
+          Remote: {type: file, path: sample.yaml, dialer-proxy: Obsolete, override: {dialer-proxy: ""}}
+        proxy-groups:
+          - {name: Main, type: select, proxies: [Alpha], use: [Local\(mixed ? ", Remote" : "")], filter: '^A\u{60}^B\u{60}^N-', exclude-type: Http}
+        rules: ['MATCH,Main']
+        """
+        return try SourceOverrides().merge(SourceYAML.document(text, id: owner, version: UUID()))
+    }
+    let first = try source(mixed: false)
+    let catalog = ConfigurationCatalog(first, label: "A")
+    let group = try #require(catalog.preview(in: [catalog], personal: nil).groups.first)
+    let original = try await bridge.previewGroup(group, input: compilationInput(first))
+    let pin = try #require(original.members.first { $0.name == "N-B" }?.id)
+    let saved = [group.id: pin]
+    let mixed = try source(mixed: true)
+    let staged = try await RuntimeProviders().stage(mixed, plan: combine(mixed), root: root) { throw Subscription.Failure.credentials }
+    let actual = try await bridge.previewGroup(group, input: compilationInput(staged, selections: saved))
+    #expect(actual.members.map(\.name) == ["Beta", "N-A", "N-B"])
+    #expect(actual.currentID == pin)
+    let removed = try source(mixed: false, removed: true)
+    let stale = try compilationInput(removed, selections: saved)
+    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(stale) }
+    let remaining = try await bridge.previewGroup(group, input: stale)
+    #expect(remaining.members.map(\.name) == ["N-A"])
+    let replacement = try #require(remaining.members.first?.id)
+    _ = try MihomoCompiler.compile(compilationInput(removed, selections: [group.id: replacement]))
+}
+
+@Test func providerColdTargetAndPersonalMembers() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let yaml = """
+    dns: {enable: true, proxy-server-nameserver-policy: {'+.example.org': ['192.0.2.1']}}
+    proxy-providers: {Remote: {type: http, url: https://cdn.example.org/pool}}
+    proxy-groups: [{name: Main, type: select, use: [Remote]}]
+    rules: ['MATCH,Main']
+    """
+    let source = try compilationDocument(yaml)
+    let group = ConfigurationCatalog.identity(source, source[.groups][0], .groups)
+    let id = "group:" + group
+    let saved = [group: "wl_pick_" + String(repeating: "1", count: 64)]
+    #expect(try combine(source, mode: .global, pin: id, selections: saved).fallback == id)
+    for exit in [PersonalRule.Exit.defaultProxy, .configurationGroup(source: source.id, name: "Main")] {
+        var rule = PersonalRule()
+        rule.name = "Test"
+        rule.addresses = ["login.example.org"]
+        rule.exit = exit
+        let library = try PersonalLibrary().replacingRules([rule])
+        #expect(try combine(source, library: library, selections: saved).personal.first?.target == id)
+    }
+    let other = try compilationDocument("proxies: [{name: Relay, type: socks5, server: relay.invalid, port: 1080}]")
+    let link = PersonalLibrary.Link(source: other.id, original: "Relay", name: "Alias")
+    let server = PersonalLibrary.Entry(yaml: "{name: Exit, type: socks5, server: exit.invalid, port: 1080}")
+    let chain = PersonalLibrary.Chain(name: "Chain", relay: link.id, exit: server.id)
+    var library = PersonalLibrary()
+    library.links = [link]
+    library.servers = [server]
+    library.chains = [chain]
+    var links = ConfigurationLinks()
+    var options = MemberSettings(type: "select")
+    options.additions = [server.id, link.id, chain.id].map(PersonalLibrary.key)
+    links.groups["Main"] = options
+    let edited = try compilationDocument(yaml, links: links)
+    let input = try compilationInput(edited, others: [other], library: library)
+    let staged = try await RuntimeProviders().stage(edited, plan: input.configuration, root: root) { throw Subscription.Failure.credentials }
+    var settings = AppSettings()
+    settings.kernel.fingerprint = .safari
+    let output = try MihomoCompiler.compile(compilationInput(staged, others: [other], library: library, settings: settings))
+    let rootNode = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    let titles = try #require(rootNode["proxy-groups"]?.sequence?.compactMap { $0["wayline-titles"] }.first)
+    for (token, title) in zip(options.additions, ["Exit", "Alias", "Chain"]) {
+        let name = try output.names.resolve(token)
+        #expect(titles[name]?.string == title)
+    }
+    let pool = try #require(rootNode["proxy-providers"]?.mapping?.first?.value)
+    #expect(pool["wayline-fingerprint"]?.string == "safari")
+    #expect(pool["wayline-node-policy"]?["+.example.org"]?[0]?.string == "192.0.2.1")
+}

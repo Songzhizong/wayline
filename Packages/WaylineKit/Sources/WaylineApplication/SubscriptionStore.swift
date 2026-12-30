@@ -669,7 +669,8 @@ public final class SubscriptionStore {
     public func runtimeDocument(for item: Subscription, plan: EffectiveConfiguration) async throws -> SourceDocument {
         let doc = try await document(for: item, cacheForEditing: false)
         guard let repository else { throw Subscription.Failure.storage }
-        let staged = try await repository.runtimeDocument(doc, plan: plan)
+        var staged = try await repository.runtimeDocument(doc, plan: plan)
+        staged.providerRefresh = item.history.first { !$0.automatic && $0.restored != true && $0.result.problem == nil }?.date
         try Task.checkCancellation()
         guard revisions[item.id, default: 0] == doc.revision,
               items.contains(where: { $0.id == item.id && $0.cacheID == doc.version }) else { throw SourceIssue.stale }

@@ -271,7 +271,11 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 		return 400
 	}
 	selector, ok := rt.active.Proxies[group].Adapter().(*outboundgroup.Selector)
-	if !ok || !slices.ContainsFunc(selector.Proxies(), func(p C.Proxy) bool { return p.Name() == member }) {
+	if !ok {
+		return 400
+	}
+	resolve := rt.active.selection(selector, member)
+	if resolve == nil || rt.active.checkExits(group, member) != "" {
 		return 400
 	}
 	if !rt.ready.Load() || ctx.Err() != nil {
@@ -280,9 +284,7 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 	if !rt.permitsTUNReload(rt.active) || !rt.beginGraphChange(rt.active) {
 		return 409
 	}
-	// Only fixed inline sources are admitted. Membership cannot change
-	// under the controller lock between validation and this single store.
-	selector.ForceSet(member)
+	selector.WaylineSelect(resolve)
 	if version := rt.dnsLinks.version; version != "" {
 		cfg := rt.active
 		rules := slices.Clone(cfg.Rules)
@@ -415,6 +417,9 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			after = n
 		}
 		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot(after)})
+		return
+	case "GET /wayline/groups":
+		_ = json.NewEncoder(w).Encode(rt.active.groupStates(r.URL.Query().Get("group")))
 		return
 	case "GET /wayline/stats":
 		_ = json.NewEncoder(w).Encode(map[string]int{"goroutines": runtime.NumGoroutine()})

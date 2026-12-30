@@ -283,20 +283,20 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let file = directory.appending(path: "rules.txt")
     try Data("# test\nexample.org\n".utf8).write(to: file)
-    let loader = RuntimeProviders { url, _ in
-        #expect(url.absoluteString == "https://example.org/pool")
-        return Data("proxies: [{name: Node, type: http, server: example.org, port: 8080}]".utf8)
+    let loader = RuntimeProviders { _, _ in
+        Issue.record("Proxy provider downloaded during compilation")
+        throw Subscription.Failure.network
     }
     func stage(_ origin: String) async throws -> SourceDocument {
         try await loader.stage(profile, plan: plan, root: folder) { URL(string: origin)! }
     }
-    await #expect(throws: Subscription.Failure.self) { try await stage("https://other.example.org") }
+    _ = try await stage("https://other.example.org")
     let doc = try await stage("https://example.org/source")
     let runtime = try root(compilationInput(doc))
     let pool = try #require(runtime["proxy-providers"]?.mapping?.first?.value)
-    #expect(pool["type"]?.string == "inline")
+    #expect(pool["type"]?.string == "http")
     #expect(pool["health-check"]?["url"]?.string == "http://cp.cloudflare.com/generate_204")
-    #expect(pool["url"] == nil && pool["path"] == nil)
+    #expect(pool["url"]?.string == "https://example.org/pool" && pool["path"] == nil)
     #expect(runtime["rule-providers"]?.mapping?.first?.value["payload"]?[0]?.string == "example.org")
     try FileManager.default.removeItem(at: file)
     try FileManager.default.createSymbolicLink(at: file, withDestinationURL: folder)

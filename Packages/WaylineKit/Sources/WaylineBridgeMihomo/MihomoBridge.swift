@@ -14,6 +14,8 @@ private extension CoreProcessError {
         case .unavailable: .environmentUnavailable
         case .timeout: .startupTimeout
         case .processLookup: .processLookup
+        case .provider: .providerFailed
+        case .providerSelection: .providerSelection
         case .failed: .startupFailed
         }
     }
@@ -155,7 +157,7 @@ public struct MihomoBridge: CoreBridge {
     private let process: CoreProcess
     private let dnsOwner = UUID()
     private let publishesDNS: Bool
-    private let checker: CoreChecker
+    let checker: CoreChecker
     // This bridge is bound to one pinned core binary. Keep only digests of
     // successful offline checks, never credentials, YAML or failed results.
     private final class ValidationCache: Sendable {
@@ -271,7 +273,7 @@ public struct MihomoBridge: CoreBridge {
                     }
                     try Task.checkCancellation()
                     await stopForReplacement()
-                    api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
+                    api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country, timeout: next.output.startupTimeout)
                     session = tunGrant?.id ?? UUID()
                     generation = 1
                 }
@@ -279,7 +281,7 @@ public struct MihomoBridge: CoreBridge {
                 if next.output.selection != nil { try await validate(next.output) }
                 if old != nil { await stopForReplacement() }
                 try Task.checkCancellation()
-                api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country)
+                api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country, timeout: next.output.startupTimeout)
                 session = tunGrant?.id ?? UUID()
                 generation = 1
             }
@@ -305,6 +307,9 @@ public struct MihomoBridge: CoreBridge {
                [400, 409, 422].contains(code),
                (try? await verify(old.candidate, old.controller, old.status.session, old.generation, previous: old)) != nil {
                 if code == 422 { throw CoreRejection(.processLookup) }
+                if code == 400, let change = next.output.selection, next.output.names.nativeGroups.contains(change.group) {
+                    throw CoreRejection(.providerSelection)
+                }
                 throw CoreRejection(RuntimeFailure.invalid)
             }
             if let failure = error as? CoreProcessError { throw failure.failure }
@@ -407,7 +412,7 @@ public struct MihomoBridge: CoreBridge {
             guard try await checker.check(old).valid, await isCurrent() else { throw RuntimeFailure.failed }
             try Task.checkCancellation()
             let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country,
-                                              preferManaged: previous.controller.managed)
+                                              preferManaged: previous.controller.managed, timeout: previous.candidate.output.startupTimeout)
             return try await verify(previous.candidate, api, UUID(), 1, previous: nil)
         } catch { throw RuntimeFailure.sanitized(error) }
     }
@@ -428,9 +433,18 @@ public struct MihomoBridge: CoreBridge {
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
         else { throw RuntimeFailure.mismatch }
-        let proxies = candidate.pins.isEmpty ? [:] : try await api.proxies()
-        for (name, member) in candidate.pins {
-            guard proxies[name]?.now == member, proxies[name]?.all?.contains(member) == true else { throw RuntimeFailure.mismatch }
+        let native = candidate.output.names.nativeGroups
+        let fixedPins = candidate.pins.filter { !native.contains($0.key) }
+        if !fixedPins.isEmpty {
+            let proxies = try await api.proxies()
+            for (name, member) in fixedPins {
+                guard proxies[name]?.now == member, proxies[name]?.all?.contains(member) == true else { throw RuntimeFailure.mismatch }
+            }
+        }
+        // Native pins are explicit choices. Source defaults stay in Mihomo.
+        for (name, member) in candidate.pins where native.contains(name) {
+            guard let group = try await api.group(name), group.Current == member,
+                  group.Members.contains(where: { $0.ID == member }) else { throw RuntimeFailure.mismatch }
         }
         let rules = try await ruleReport
         guard rules.count == candidate.output.rules.count, rules.last?.proxy == candidate.fallback,
@@ -468,7 +482,7 @@ public struct MihomoBridge: CoreBridge {
             throw RuntimeFailure.invalid
         }
         let output = try MihomoCompiler.compile(input)
-        let controller = try await process.start(yaml: output.yaml, delayOnly: true, measureDNS: true)
+        let controller = try await process.start(yaml: output.yaml, delayOnly: true, measureDNS: true, timeout: output.startupTimeout)
         do {
             let state = try await controller.configs()
             guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {
@@ -495,7 +509,7 @@ public struct MihomoBridge: CoreBridge {
     /// Only used when the main session is stopped.
     public func measurement(_ input: RuntimeConfiguration, aliases: [String: String]) async throws -> NodeMeasurement {
         let output = try Self.measurementPlan(input)
-        let controller = try await process.start(yaml: output.yaml, delayOnly: true)
+        let controller = try await process.start(yaml: output.yaml, delayOnly: true, timeout: output.startupTimeout)
         do {
             let state = try await controller.configs()
             guard state.port == 0, state.mixedPort == 0, state.socksPort == 0, !state.tun.enable else {

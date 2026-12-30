@@ -18,7 +18,8 @@ struct ProviderPathDiagnostics {
         let age: String?
 
         init?(_ kind: ResourceKind, _ row: SourceRow) {
-            guard row.type != "inline" else { return nil }
+            // HTTP proxy responses use a per-source request digest, never the declared path.
+            guard row.type != "inline", kind != .proxyProviders || row.type != "http" else { return nil }
             self.kind = kind
             id = row.id
             writes = row.type == "http"
@@ -29,7 +30,7 @@ struct ProviderPathDiagnostics {
             if automatic {
                 guard let url = row.values["url"] else { return nil }
                 let hash = Insecure.MD5.hash(data: Data(url.utf8)).map { String(format: "%02x", $0) }.joined()
-                path = (kind == .proxyProviders ? "proxies/" : "rules/") + hash
+                path = "rules/" + hash
             } else if let key = RuleProviderSettings.normalizedPath(raw) { path = key }
             else if raw.hasPrefix("/") { path = raw }
             else { return nil }
@@ -46,7 +47,7 @@ struct ProviderPathDiagnostics {
     }
 
     func check(_ kind: ResourceKind, _ row: SourceRow, excluding id: Int?, editing: Bool) -> Finding {
-        if row.type == "inline" { return Finding() }
+        if row.type == "inline" || (kind == .proxyProviders && row.type == "http") { return Finding() }
         guard let entry = Entry(kind, row), !entry.path.trimmingCharacters(in: .whitespaces).isEmpty else {
             return Finding(error: String(localized: "请填写工作目录内的相对文件路径。", table: "Subscriptions"))
         }

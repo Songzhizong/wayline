@@ -798,6 +798,172 @@ def provider_routes():
     print('PASS renamed inline pool and classical rules, rejected hot swap, restart and removal A/B/A', flush=True)
 
 
+def external_provider(program, fixture):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Feed(BaseHTTPRequestHandler):
+        count = 0
+
+        def do_GET(self):
+            Feed.count += 1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"proxies": [
+                dict(name=name, type="socks5", server=HOST, port=endpoint)
+                for name, endpoint in [("A", lab.a), ("B", lab.b), ("C", lab.dead)]
+            ]}).encode())
+
+        def log_message(self, *_):
+            pass
+
+    with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer((HOST, 0), Feed) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        source = f"""
+base: &base {{type: http, interval: 3600}}
+proxy-providers:
+  Pool:
+    <<: *base
+    url: http://127.0.0.1:{server.server_port}/feed
+    override: {{additional-prefix: 'N-'}}
+proxy-groups:
+  - {{name: Pick, type: select, include-all: true, filter: '^N-[AB]'}}
+rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']
+"""
+        owner = "00000000-0000-4000-8000-000000000001"
+        env = dict(os.environ, WAYLINE_POOL_ROOT=root, WAYLINE_POOL_PORT=str(mixed), WAYLINE_POOL_ID=owner)
+        def compile_source(text, **options):
+            return subprocess.check_output([fixture, "--provider"], input=text.encode(), env=dict(env, **options))
+        cfg = compile_source(source)
+        preview = subprocess.check_output(["/usr/bin/sandbox-exec", "-p", SANDBOX, program, "preview"],
+                                          input=cfg, cwd=root, env=dict(HOME=root, TMPDIR=root))
+        group, state = next(iter(json.loads(preview)["groups"].items()))
+        assert [m["Name"] for m in state["Members"]] == ["N-A", "N-B"]
+        pick = state["Members"][1]["ID"]
+        assert Feed.count == 1
+        with core(cfg, program=program):
+            probe("A", DOMAIN)
+            api("/proxies/" + group, "PUT", {"name": pick}, 204)
+            assert api("/wayline/groups")[group]["Current"] == pick
+            probe("B", DOMAIN)
+            assert Feed.count == 1
+        saved = compile_source(source, WAYLINE_POOL_PIN=pick)
+        server.shutdown()
+        server.server_close()
+        with core(saved, program=program):
+            assert api("/wayline/groups")[group]["Current"] == pick
+            probe("B", DOMAIN)
+        with core(cfg, program=program):
+            probe("A", DOMAIN)
+        assert Feed.count == 1
+
+        # A namesake appears earlier, then the saved member vanishes.
+        directory = Path(root) / owner / "Providers"
+        directory.mkdir(exist_ok=True)
+        def replace(name, members):
+            temp = directory / "new"
+            temp.write_text(json.dumps({"proxies": [
+                dict(name=title, type="socks5", server=HOST, port=endpoint) for title, endpoint in members
+            ]}))
+            temp.replace(directory / name)
+        replace("first", [("A", lab.a)])
+        replace("second", [("B", lab.b)])
+        files = """
+proxy-providers:
+  First: {type: file, path: first}
+  Second: {type: file, path: second}
+proxy-groups:
+  - {name: Pick, type: select, proxies: [DIRECT], use: [First, Second]}
+  - {name: Parent, type: select, proxies: [Pick]}
+rules: ['MATCH,Parent']
+"""
+        with core(compile_source(files), program=program):
+            key, value = next((k, v) for k, v in api("/wayline/groups").items() if len(v["Members"]) == 3)
+            choice = value["Members"][-1]["ID"]
+        with core(compile_source(files, WAYLINE_POOL_PIN=choice), program=program):
+            def changed(names):
+                for _ in range(60):
+                    result = api("/wayline/groups")[key]
+                    if [m["Name"] for m in result["Members"]] == names:
+                        return result
+                    time.sleep(.1)
+                raise AssertionError("provider update not observed")
+            probe("B", DOMAIN)
+            replace("first", [("B", lab.a), ("A", lab.a)])
+            assert changed(["DIRECT", "B", "A", "B"])["Current"] == choice
+            probe("B", DOMAIN)
+            replace("second", [("C", lab.b)])
+            current = changed(["DIRECT", "B", "A", "C"])
+            assert not current["Current"]
+            probe(None, DOMAIN)
+            api("/proxies/" + key, "PUT", {"name": current["Members"][1]["ID"]}, 204)
+            probe("A", DOMAIN)
+    print("PASS provider preview, selection, actual rule routing and offline restart", flush=True)
+
+
+def provider_pins():
+    with tempfile.TemporaryDirectory() as root:
+        folder = Path(root).resolve() / "00000000-0000-4000-8000-000000000001" / "Providers"
+        folder.mkdir(parents=True)
+        pool = "wl_pd_" + "1" * 32
+        cfg = config("NETWORK,TCP,Outer")
+        cfg["proxy-providers"] = {pool: {
+            "type": "file", "path": "pool.yaml", "wayline-directory": str(folder),
+            "override": {"proxy-name": [{"pattern": "^[AB]$", "target": "Same"}]},
+        }}
+        pick = {"name": "Pick", "type": "select", "use": [pool], "filter": ".*", "empty-fallback": "REJECT"}
+        outer = {"name": "Outer", "type": "select", "proxies": ["Pick"], "empty-fallback": "REJECT"}
+        cfg["proxy-groups"] = [pick, outer]
+
+        def publish(*nodes):
+            members = [dict(name=title, type="socks5", server=HOST, port=endpoint) for title, endpoint in nodes]
+            members.append(dict(name="Local", type="direct"))
+            temp = folder / "new"
+            temp.write_text(json.dumps({"proxies": members}))
+            temp.replace(folder / "pool.yaml")
+
+        def state():
+            return api("/wayline/groups")["Pick"]
+
+        publish(("B", lab.b))
+        with core(cfg):
+            saved, local = [m["ID"] for m in state()["Members"]]
+            api("/proxies/Pick", "PUT", {"name": local}, 204)
+            probe("")
+        pick["wayline-selected"] = saved
+        outer["wayline-require-proxy"] = True
+        with core(cfg):
+            probe("B")
+            api("/proxies/Pick", "PUT", {"name": local}, 400)
+            assert state()["Current"] == saved
+            probe("B")
+        pick["wayline-selected"] = local
+        with core(cfg, failure="provider_selection"):
+            pass
+        del outer["wayline-require-proxy"]
+        pick["wayline-selected"] = saved
+        with core(cfg):
+            probe("B")
+            publish(("A", lab.a), ("B", lab.b), ("Other", lab.b))
+            for _ in range(60):
+                updated = state()
+                if len(updated["Members"]) == 3:
+                    break
+                time.sleep(.1)
+            assert [m["Name"] for m in updated["Members"]] == ["Same", "Other", "Local"]
+            probe(None)
+            assert not updated["Current"] and updated["Members"][0]["Ambiguous"]
+            api("/proxies/Pick", "PUT", {"name": saved}, 400)
+            api("/proxies/Pick", "PUT", {"name": updated["Members"][1]["ID"]}, 204)
+            probe("B")
+        with core(cfg, failure="provider_selection"):
+            pass
+        del pick["wayline-selected"]
+        with core(cfg):
+            probe("A")
+    print("PASS filtered rename collision, native default and required nested exit change", flush=True)
+
+
 def concurrent_reload():
     # Disjoint adapter names expose mixed old/new graphs. Either proxy is
     # valid while switching. A transient rejection is safe, DIRECT never is.
@@ -963,6 +1129,8 @@ def main():
             lifecycle()
         dns_routes()
         provider_routes()
+        if not race_check:
+            provider_pins()
         udp_cases()
         tcp_cases()
         concurrent_reload()
@@ -971,6 +1139,7 @@ def main():
         if args.groups:
             automatic(args.groups)
             if args.fixture:
+                external_provider(args.groups, args.fixture)
                 automatic_chains(args.groups, args.fixture)
         if args.stress:
             stress()

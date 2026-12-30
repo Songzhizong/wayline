@@ -1,0 +1,24 @@
+--- a/adapter/provider/healthcheck.go
++++ b/adapter/provider/healthcheck.go
+@@ -64,0 +65 @@
++	hc.mu.Lock()
+@@ -65,0 +67 @@
++	hc.mu.Unlock()
+@@ -124 +126,4 @@
+-	if len(hc.proxies) == 0 {
++	hc.mu.Lock()
++	proxies := hc.proxies
++	hc.mu.Unlock()
++	if len(proxies) == 0 {
+@@ -136 +141 @@
+-		hc.execute(b, hc.url, id, option)
++		hc.execute(proxies, b, hc.url, id, option)
+@@ -141 +146 @@
+-				hc.execute(b, url, id, option)
++				hc.execute(proxies, b, url, id, option)
+@@ -150 +155 @@
+-func (hc *HealthCheck) execute(b *errgroup.Group, url, uid string, option *extraOption) {
++func (hc *HealthCheck) execute(proxies []C.Proxy, b *errgroup.Group, url, uid string, option *extraOption) {
+@@ -171 +176 @@
+-	for _, proxy := range hc.proxies {
++	for _, proxy := range proxies {

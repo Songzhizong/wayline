@@ -5,8 +5,7 @@ import WaylineApplication
 import WaylineDomain
 import Yams
 
-/// Only a live apply may read provider content. The editor, preview and core
-/// checker use immutable documents and never follow a path or download a URL.
+/// Proxy providers stay native. Only rule sets require an immutable inline snapshot.
 actor RuntimeProviders {
     typealias Fetch = @Sendable (URL, [NodeHeader]) async throws -> Data
     private let fetch: Fetch
@@ -21,63 +20,73 @@ actor RuntimeProviders {
         let selected = try plan.resources(in: doc)
         var result = doc
         var budget = SubscriptionPayload.byteLimit
-        for kind in [ResourceKind.proxyProviders, .ruleProviders] {
-            for row in selected[kind] ?? [] where row.type != "inline" {
-                try Task.checkCancellation()
-                let key = row.key(kind)
-                guard let definition = try SourceYAML.parse(row.yaml)[key], let mapping = definition.mapping,
-                      Set(mapping.keys.compactMap(\.string)).count == mapping.count,
-                      definition["path-in-bundle"] == nil, definition["age-secret-key"] == nil,
-                      definition["format"]?.string != "mrs" else { throw Subscription.Failure.invalid }
-                let payload: Node
-                let cacheKey = Data(SHA256.hash(data: Data((doc.id.uuidString + doc.version.uuidString + row.yaml).utf8)))
-                do {
-                    let data: Data
-                    switch row.type {
-                    case "file":
-                        guard let raw = definition["path"]?.string, let path = RuleProviderSettings.normalizedPath(raw) else {
-                            throw Subscription.Failure.invalid
-                        }
-                        data = try Self.read(root: root, id: doc.id, path: path)
-                    case "http":
-                        data = try await remote(definition, key: cacheKey, origin: origin())
-                    default: throw Subscription.Failure.invalid
-                    }
-                    try Task.checkCancellation()
-                    guard data.count <= budget, let text = String(data: data, encoding: .utf8) else { throw Subscription.Failure.invalid }
-                    budget -= data.count
-                    if kind == .ruleProviders && definition["format"]?.string == "text" {
-                        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                        payload = Node(lines.filter { !$0.isEmpty && !$0.hasPrefix("#") && !$0.hasPrefix("//") }
-                            .map { Node($0, .implicit, .doubleQuoted) })
-                    } else {
-                        let parsed = try SourceYAML.expanded(SourceYAML.parse(text))
-                        let field = kind == .proxyProviders ? "proxies" : "payload"
-                        guard parsed.mapping?.filter({ $0.key.string == field }).count == 1,
-                              let rows = parsed[field] else { throw Subscription.Failure.invalid }
-                        payload = rows
-                    }
-                } catch {
-                    cache[cacheKey] = nil
-                    try Task.checkCancellation()
-                    guard let backup = definition["payload"], backup.sequence?.isEmpty == false else { throw error }
-                    payload = backup
-                }
-                guard payload.sequence?.isEmpty == false else {
-                    cache[cacheKey] = nil
-                    throw Subscription.Failure.invalid
-                }
-                // Preserve source identity and override semantics. Never pass transport
-                // URLs, paths, headers or the original download proxy to the checker.
-                let keep: Set<String> = kind == .ruleProviders ? ["behavior"] :
-                    ["filter", "exclude-filter", "exclude-type", "dialer-proxy", "override", "health-check"]
-                var inline = Node(mapping.filter { keep.contains($0.key.string ?? "") }.map { ($0.key, $0.value) })
-                inline["type"] = "inline"
-                inline["payload"] = payload
-                let staged = try SourceYAML.row(kind, row.id, inline, provider: key)
-                guard result[kind].indices.contains(row.id), result[kind][row.id].key(kind) == key else { throw SourceIssue.stale }
-                result.resources[kind]?[row.id] = staged
+        if let pools = selected[.proxyProviders], pools.contains(where: { $0.type != "inline" }) {
+            let base = root.appending(path: doc.id.uuidString)
+            if pools.contains(where: { $0.type == "http" }) {
+                try FileManager.default.createDirectory(at: base.appending(path: "ProviderCache"),
+                    withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             }
+            // URL.path can shorten /private/var back to /var on macOS. Only
+            // canonicalize the repository root, never a user-controlled child.
+            guard let path = realpath(root.path, nil) else { throw Subscription.Failure.storage }
+            defer { free(path) }
+            result.providerDirectory = String(cString: path) + "/" + doc.id.uuidString
+        }
+        let kind = ResourceKind.ruleProviders
+        for row in selected[kind] ?? [] where row.type != "inline" {
+            try Task.checkCancellation()
+            let key = row.key(kind)
+            guard let definition = try SourceYAML.parse(row.yaml)[key], let mapping = definition.mapping,
+                  Set(mapping.keys.compactMap(\.string)).count == mapping.count,
+                  definition["path-in-bundle"] == nil, definition["age-secret-key"] == nil,
+                  definition["format"]?.string != "mrs" else { throw Subscription.Failure.invalid }
+            let payload: Node
+            let cacheKey = Data(SHA256.hash(data: Data((doc.id.uuidString + doc.version.uuidString + row.yaml).utf8)))
+            do {
+                let data: Data
+                switch row.type {
+                case "file":
+                    guard let raw = definition["path"]?.string, let path = RuleProviderSettings.normalizedPath(raw) else {
+                        throw Subscription.Failure.invalid
+                    }
+                    data = try Self.read(root: root, id: doc.id, path: path)
+                case "http":
+                    data = try await remote(definition, key: cacheKey, origin: origin())
+                default: throw Subscription.Failure.invalid
+                }
+                try Task.checkCancellation()
+                guard data.count <= budget, let text = String(data: data, encoding: .utf8) else { throw Subscription.Failure.invalid }
+                budget -= data.count
+                if definition["format"]?.string == "text" {
+                    let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                    payload = Node(lines.filter { !$0.isEmpty && !$0.hasPrefix("#") && !$0.hasPrefix("//") }
+                        .map { Node($0, .implicit, .doubleQuoted) })
+                } else {
+                    let parsed = try SourceYAML.expanded(SourceYAML.parse(text))
+                    let field = "payload"
+                    guard parsed.mapping?.filter({ $0.key.string == field }).count == 1,
+                          let rows = parsed[field] else { throw Subscription.Failure.invalid }
+                    payload = rows
+                }
+            } catch {
+                cache[cacheKey] = nil
+                try Task.checkCancellation()
+                guard let backup = definition["payload"], backup.sequence?.isEmpty == false else { throw error }
+                payload = backup
+            }
+            guard payload.sequence?.isEmpty == false else {
+                cache[cacheKey] = nil
+                throw Subscription.Failure.invalid
+            }
+            // Preserve source identity and override semantics. Never pass transport
+            // URLs, paths, headers or the original download proxy to the checker.
+            let keep: Set<String> = ["behavior"]
+            var inline = Node(mapping.filter { keep.contains($0.key.string ?? "") }.map { ($0.key, $0.value) })
+            inline["type"] = "inline"
+            inline["payload"] = payload
+            let staged = try SourceYAML.row(kind, row.id, inline, provider: key)
+            guard result[kind].indices.contains(row.id), result[kind][row.id].key(kind) == key else { throw SourceIssue.stale }
+            result.resources[kind]?[row.id] = staged
         }
         return result
     }

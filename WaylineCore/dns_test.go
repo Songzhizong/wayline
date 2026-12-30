@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -320,6 +321,16 @@ func TestDNSSubscriptionNode(t *testing.T) {
 	}
 	if calls.Load() != 0 || !dial(proxy) || calls.Load() == 0 {
 		t.Fatal("expected lazy node resolution")
+	}
+	dir := poolDirectory(t, "Providers")
+	data := fmt.Sprintf("proxies: [{name: A, type: http, server: entry.example.org, port: %d}]", peer.Listener.Addr().(*net.TCPAddr).Port)
+	if err := os.WriteFile(filepath.Join(dir, "entry.yaml"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pool, ok := loadPool(t, fmt.Sprintf("type: file, wayline-directory: %q, path: entry.yaml, wayline-node-policy: {'*.example.org': ['tcp://%s']}", dir, good), true)
+	defer closeProviders(pool)
+	if !ok || !dial(pool.Proxies["Main"]) {
+		t.Fatal("provider node did not use the subscription resolver")
 	}
 	rt := new(localRuntime)
 	for _, addr := range []string{empty, good} {

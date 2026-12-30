@@ -34,7 +34,7 @@ struct SubscriptionPayload: Sendable {
     }
 
     init(data: Data, userInfo: String? = nil, response: HTTPURLResponse? = nil) {
-        title = Self.suggestedTitle(response).flatMap { safeSourceName($0, address: response?.url) ? $0 : nil }
+        title = Self.suggestedTitle(response).flatMap { safeSourceName($0, address: response?.url, automatic: true) ? $0 : nil }
         self.data = data
         var fields = [String: UInt64]()
         for pair in (userInfo ?? "").split(separator: ";") {
