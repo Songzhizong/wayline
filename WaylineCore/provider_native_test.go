@@ -211,6 +211,16 @@ func TestServiceProviderManifest(t *testing.T) {
 	}
 }
 
+// Only adapter options may remain after identity and dialer resolution.
+func TestServiceProviderScopedOverrides(t *testing.T) {
+	for _, option := range []string{"additional-prefix: X", "dialer-proxy: DIRECT", "proxy-name: []"} {
+		data := "mode: rule\nproxy-providers: {P: {type: inline, override: {" + option + "}, payload: [{name: A, type: direct}]}}\nrules: ['MATCH,REJECT']"
+		if d := check([]byte(data)); d == nil || d.Code != "offline_unsupported" || d.Section != "proxy-providers" {
+			t.Fatal("scoped identity or transport could change after compilation", d)
+		}
+	}
+}
+
 // A compatible provider still runs health checks on its excluded members.
 // Only identities declared in this group may be removed by a manifest.
 func TestServiceProviderHiddenExplicit(t *testing.T) {
@@ -236,7 +246,7 @@ func TestServiceProviderHiddenExplicit(t *testing.T) {
 		}
 		text := fmt.Sprintf("mode: rule\nproxies: [{name: %s, type: direct}]\nproxy-providers: {P: {type: inline, payload: [{name: A, type: direct}]}}\nproxy-groups: [{name: Main, type: url-test, url: https://example.org/check, proxies: [%s, %s], use: [P], empty-fallback: REJECT%s}]\nrules: ['MATCH,REJECT']", node, node, node, exclude)
 		d := check([]byte(text))
-		if hidden && d != nil || !hidden && (d == nil || d.Code != "group_content") {
+		if d != nil {
 			t.Errorf("unexpected repeated member result hidden=%t: %v", hidden, d)
 		}
 	}
@@ -260,7 +270,9 @@ func TestServiceProviderRepeatedCompatibleManifest(t *testing.T) {
 		{"single-all-filtered", single, []string{a, a, b}},
 		{"single-partial", single + "|^" + c + "$", []string{a, a, b, c}},
 		{"missing-repeat", "^" + a + "$\x60^" + b + "$|^DIRECT$", nil},
-		{"single-missing-prefix", "^" + c + "$", nil},
+		{"single-pool-only", "^" + c + "$", []string{a, a, b, c}},
+		{"single-empty", "^$", []string{a, a, b}},
+		{"single-broken-prefix", "^" + a + "$|^" + c + "$", nil},
 		{"foreign", prefix + "|^REJECT$", nil},
 		{"repeated-pool", prefix + "|^" + c + "$|^" + c + "$", nil},
 	} {

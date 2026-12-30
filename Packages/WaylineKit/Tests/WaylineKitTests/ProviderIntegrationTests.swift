@@ -760,9 +760,30 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
             let members = try #require(group["proxies"]?.array(of: String.self))
             #expect(members.filter { $0 == a }.count == 2)
             #expect(group["use"]?.sequence?.count == 1)
-            let manifest = group["filter"]?.string ?? ""
-            #expect(!manifest.contains("\u{60}"))
-            #expect(manifest.hasPrefix(members.map { "^" + $0 + "$" }.joined(separator: "|")))
+            // Only pool membership needs filtering. Compatible weights live in proxies.
+            #expect(group["filter"]?.string == (pattern.contains("C") ? nil : "^$"))
         }
     }
+}
+
+@Test func providerIntegrationNativeOverridesAndClearedAlias() throws {
+    let doc = try compilationDocument("""
+    proxy-providers:
+      P:
+        type: inline
+        override: {dialer-proxy: "", additional-prefix: X, udp: true, tfo: true, routing-mark: 25}
+        payload: [{name: A, type: socks5, server: 127.0.0.1, port: 8080, dialer_proxy: Missing, udp: false}]
+    proxy-groups: [{name: Pick, type: select, use: [P], filter: ^X, default-selected: XA}]
+    rules: ['MATCH,Pick']
+    """)
+    let yaml = try poolOutput(doc)
+    let pool = try #require(yaml["proxy-providers"]?.mapping?.first?.value)
+    let node = try #require(pool["payload"]?[0])
+    #expect(node["dialer_proxy"] == nil && node["dialer-proxy"] == nil)
+    #expect(node["udp"]?.bool == false && node["tfo"] == nil)
+    #expect(pool["override"]?.mapping?.count == 3)
+    #expect(pool["override"]?["udp"]?.bool == true)
+    #expect(pool["override"]?["tfo"]?.bool == true)
+    #expect(pool["override"]?["routing-mark"]?.int == 25)
+    #expect(yaml["proxy-groups"]?[0]?["default-selected"]?.string == node["name"]?.string)
 }

@@ -323,14 +323,10 @@ func matchesGroup(row *yaml.Node, proxy C.Proxy, parsed *config.Config) bool {
 	// The compatible provider and at least one inline provider trigger
 	// GroupBase's global name deduplication only with multiple segments.
 	global := multi && len(use.Content) > 0
-	repeated := false
 	for _, item := range field(row, "proxies").Content {
 		if seen[item.Value] {
 			if !strings.HasPrefix(item.Value, "wl_n_") || !runtimeLiteral.MatchString("^"+item.Value+"$") {
 				return false
-			}
-			if use.Kind != 0 && !omitted[item.Value] {
-				repeated = true
 			}
 		}
 		seen[item.Value] = true
@@ -350,9 +346,9 @@ func matchesGroup(row *yaml.Node, proxy C.Proxy, parsed *config.Config) bool {
 		}
 	}
 	included, _ := manifest(field(row, "filter"))
-	// Never infer the intended multiplicity from a pool filter alone.
-	// Require the complete compatible prefix, including health repetitions.
-	if multi || repeated {
+	// A single segment never filters the compatible provider. Older
+	// compilers also listed its full prefix for repeated slots.
+	if multi || len(included) > 0 && len(expected) > 0 && included[0] == expected[0] {
 		if len(included) < len(expected) || !slices.Equal(expected, included[:len(expected)]) {
 			return false
 		}
@@ -517,6 +513,8 @@ func noGeodata(n *yaml.Node) bool {
 	return true
 }
 
+const adapterOverrides = "tfo mptcp udp udp-over-tcp up down skip-cert-verify name-cert-verify ip-version interface-name routing-mark"
+
 func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResources) bool {
 	checkRules := func(rows *yaml.Node) bool {
 		if rows.Kind != yaml.SequenceNode {
@@ -593,7 +591,7 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResourc
 					!safeHealth(field(provider, "health-check")) {
 					return false
 				}
-				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name routing-mark additional-prefix additional-suffix proxy-name") {
+				if over := field(provider, "override"); over.Kind != 0 && !keys(over, adapterOverrides+" dialer-proxy additional-prefix additional-suffix proxy-name") {
 					return false
 				}
 				continue
@@ -624,7 +622,9 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResourc
 				if !keys(provider, "type behavior payload") || !checkRules(payload) {
 					return false
 				}
-			} else if !keys(provider, "type payload health-check") || !safeHealth(field(provider, "health-check")) {
+			} else if !keys(provider, "type payload health-check override") || !safeHealth(field(provider, "health-check")) {
+				return false
+			} else if over := field(provider, "override"); over.Kind != 0 && !keys(over, adapterOverrides) {
 				return false
 			}
 		}

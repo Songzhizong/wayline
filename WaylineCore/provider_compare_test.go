@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
 )
@@ -83,6 +84,7 @@ func TestProviderCompareSelection(t *testing.T) {
 		name, src, group, want string
 		reject                 string
 	}{
+		{"cleared-alias", strings.Replace(one("A", "override: {dialer-proxy: ''}, "), "type: http", "type: http, dialer_proxy: Missing", 1), "use: [P]", "A", ""},
 		{"exclude", pair, "use: [P,Q], " + opts, "B", ""},
 		{"reverse", pair, "use: [Q,P], " + opts, "direct", ""},
 		{"same-type", sameType, "use: [P,Q], " + opts, "A", ""},
@@ -438,6 +440,7 @@ func TestProviderCompareRoutes(t *testing.T) {
 		{"hidden-reject", overlap, use, "", "REJECT", "HDHDHD"},
 		{"single", "^(A|B)$", use, "", "DIRECT", "HDHDHD"},
 		{"single-repeat", "^(A|B|C)$", use, "", "DIRECT", "HHDDHH"},
+		{"single-repeat-health", "^(A|B|C)$", use, health, "DIRECT", "HHDDHH"},
 		{"single-repeat-hidden", "^(A|B|C)$", use, "", "REJECT", "HHDDHH"},
 		{"unexcluded", overlap, use, "", "DIRECT", "HDDHDD"},
 		{"compatible", overlap, "", "", "DIRECT", "HHDHHD"},
@@ -451,7 +454,7 @@ func TestProviderCompareRoutes(t *testing.T) {
 				src = strings.Replace(src, ", {name: Z, type: direct}", "", 1)
 			}
 			switch tc.name {
-			case "single-repeat":
+			case "single-repeat", "single-repeat-health":
 				src = strings.Replace(src, "proxies: [DIRECT], exclude-filter: '^DIRECT$'", "proxies: [A]", 1)
 			case "single-repeat-hidden":
 				src = strings.Replace(src, "proxies: [REJECT]", "proxies: [REJECT, A]", 1)
@@ -460,5 +463,149 @@ func TestProviderCompareRoutes(t *testing.T) {
 			}
 			compare(t, src, src, tc.want)
 		})
+	}
+}
+
+// Each HTTP relay answers the same health URL with its own status. Exercise
+// the selector through both fallback groups after one cycle per instance.
+func TestProviderCompareStatusExits(t *testing.T) {
+	old := adapter.UnifiedDelay.Swap(false)
+	defer adapter.UnifiedDelay.Store(old)
+	var heads, exits [2]atomic.Int32
+	relay := func(i, status int) int {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "CONNECT" {
+				t.Error("expected CONNECT")
+				return
+			}
+			if r.Host == "127.0.0.1:8081" {
+				exits[i].Add(1)
+				w.WriteHeader(200)
+				return
+			}
+			if r.Host != "127.0.0.1:8080" {
+				t.Error("wrong health target")
+				return
+			}
+			c, rw, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(3 * time.Second))
+			fmt.Fprint(c, "HTTP/1.1 200 OK\r\n\r\n")
+			req, err := http.ReadRequest(rw.Reader)
+			if err != nil || req.Method != "HEAD" || req.URL.Path != "/check" {
+				t.Error("missing HEAD")
+				return
+			}
+			heads[i].Add(1)
+			fmt.Fprintf(c, "HTTP/1.1 %d %s\r\nContent-Length: 0\r\n\r\n", status, http.StatusText(status))
+		}))
+		t.Cleanup(server.Close)
+		return server.Listener.Addr().(*net.TCPAddr).Port
+	}
+	const url = "http://127.0.0.1:8080/check"
+	raw := fmt.Sprintf(`
+proxy-providers:
+  P: {type: inline, payload: [{name: A, type: http, server: 127.0.0.1, port: %d}, {name: B, type: http, server: 127.0.0.1, port: %d}]}
+proxy-groups:
+  - {name: Accept, type: fallback, use: [P], url: %s, expected-status: 204, interval: 60}
+  - {name: Deny, type: fallback, use: [P], url: %s, expected-status: 403, interval: 61}
+  - {name: Pick, type: select, proxies: [Accept, Deny]}
+rules: ['MATCH,Pick']
+`, relay(0, 204), relay(1, 403), url, url)
+	compiled := compileProviderFixture(t, raw)
+	if d := check(compiled); d != nil {
+		t.Fatal(d.Code)
+	}
+	for i, data := range [][]byte{[]byte(raw), compiled} {
+		cfg, err := parseOffline(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeProviders(&runtimePlan{Config: cfg})
+		pick := cfg.Proxies[cfg.Rules[len(cfg.Rules)-1].Adapter()].Adapter().(*outboundgroup.Selector)
+		groups := pick.Proxies()
+		if len(groups) != 2 {
+			t.Fatal("missing fallback")
+		}
+		first := groups[0].Adapter().(*outboundgroup.Fallback).Providers()[0]
+		second := groups[1].Adapter().(*outboundgroup.Fallback).Providers()[0]
+		if (first == second) != (i == 0) {
+			t.Fatal("unexpected sharing")
+		}
+		first.HealthCheck()
+		if first != second {
+			second.HealthCheck()
+		}
+		// The first registration wins for shared URLs. Parser dependency
+		// order can put either group first.
+		sharedExit := 0
+		if !first.Proxies()[0].AliveForTestUrl(url) {
+			sharedExit = 1
+		}
+		for j, g := range groups {
+			if heads[j].Swap(0) != int32(i+1) {
+				t.Fatal("wrong task count")
+			}
+			members := g.Adapter().(*outboundgroup.Fallback).Proxies()
+			if len(members) != 2 {
+				t.Fatal("missing member")
+			}
+			want := j
+			if first == second {
+				want = sharedExit
+			}
+			for k, p := range members {
+				if len(p.DelayHistory()) != 1 || len(p.ExtraDelayHistories()[url].History) != 1 || p.AliveForTestUrl(url) != (k == want) {
+					t.Fatal("wrong history or status")
+				}
+			}
+			if err := pick.Set(g.Name()); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			conn, err := pick.DialContext(ctx, &C.Metadata{NetWork: C.TCP, DstIP: netip.MustParseAddr("127.0.0.1"), DstPort: 8081})
+			cancel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+			if exits[want].Swap(0) != 1 || exits[1-want].Load() != 0 {
+				t.Fatal("wrong exit")
+			}
+			t.Logf("shared=%t group=%d exit=%d", first == second, j, want)
+		}
+	}
+}
+
+func TestProviderCompareAdapterOverrides(t *testing.T) {
+	const raw = `
+proxy-providers:
+  P:
+    type: inline
+    override: {additional-prefix: X, dialer-proxy: "", tfo: true, mptcp: true, udp: true, routing-mark: 25, interface-name: lo0}
+    payload: [{name: A, type: socks5, server: 127.0.0.1, port: 8080, dialer_proxy: Missing, udp: false, routing-mark: 7}]
+proxy-groups: [{name: Pick, type: select, use: [P], filter: ^X, default-selected: XA}]
+rules: ['MATCH,Pick']
+`
+	compiled := compileProviderFixture(t, raw)
+	if issue := check(compiled); issue != nil {
+		t.Fatal(issue.Code)
+	}
+	for _, data := range [][]byte{[]byte(raw), compiled} {
+		cfg, err := parseOffline(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeProviders(&runtimePlan{Config: cfg})
+		pick := cfg.Proxies[cfg.Rules[len(cfg.Rules)-1].Adapter()].Adapter().(*outboundgroup.Selector)
+		node := pick.Unwrap(nil, false)
+		info := node.ProxyInfo()
+		if node.Type() != C.Socks5 || !node.SupportUDP() || !info.TFO || !info.MPTCP || info.Interface != "lo0" || info.RoutingMark != 25 || info.DialerProxy != "" {
+			t.Fatal("wrong effective adapter options", info)
+		}
 	}
 }

@@ -315,3 +315,58 @@ func TestProviderCompareHealthWeights(t *testing.T) {
 		})
 	}
 }
+
+// The default provider URL ignores extra task filters. A different URL
+// trims each segment and would probe A despite the literal leading space.
+func TestProviderCompareHealthFilterSpace(t *testing.T) {
+	old := adapter.UnifiedDelay.Swap(false)
+	defer adapter.UnifiedDelay.Store(old)
+	const base = "https://example.org"
+	raw := "proxy-providers: {P: {type: inline, payload: [{name: A, type: direct}], health-check: {enable: true, url: " + base + "/main}}}\nproxy-groups: [{name: Pick, type: select, use: [P], filter: ' ^A', empty-fallback: REJECT, url: " + base + "/main}]\nrules: ['MATCH,Pick']"
+	extra := strings.Replace(raw, "REJECT, url: "+base+"/main", "REJECT, url: "+base+"/extra", 1)
+	if string(compileProviderFixture(t, extra)) != "unsupported_filter" {
+		t.Fatal("extra task lost its distinct filter")
+	}
+	compiled := compileProviderFixture(t, raw)
+	if issue := check(compiled); issue != nil {
+		t.Fatal(issue.Code)
+	}
+	for _, tc := range []struct {
+		text       string
+		extraHeads int32
+	}{{raw, 0}, {string(compiled), 0}, {extra, 1}} {
+		text := tc.text
+		var main, other atomic.Int32
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "HEAD" {
+				t.Error("wrong method")
+			}
+			switch r.URL.Path {
+			case "/main":
+				main.Add(1)
+			case "/extra":
+				other.Add(1)
+			default:
+				t.Error("unexpected path")
+			}
+			w.WriteHeader(204)
+		}))
+		defer s.Close()
+		if strings.Contains(strings.ReplaceAll(text, base, ""), "://") {
+			t.Fatal("unexpected URL")
+		}
+		cfg, err := parseOffline([]byte(strings.ReplaceAll(text, base, s.URL)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeProviders(&runtimePlan{Config: cfg})
+		g := cfg.Proxies[cfg.Rules[len(cfg.Rules)-1].Adapter()].Adapter().(*outboundgroup.Selector)
+		if g.Now() != "REJECT" || len(g.Providers()) != 1 {
+			t.Fatal("wrong fallback")
+		}
+		g.Providers()[0].HealthCheck()
+		if main.Load() != 1 || other.Load() != tc.extraHeads {
+			t.Fatal("wrong health targets", main.Load(), other.Load())
+		}
+	}
+}

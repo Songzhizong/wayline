@@ -5,6 +5,11 @@ import WaylineDomain
 import Yams
 
 extension MihomoProxies {
+    struct InlinePool {
+        let members: [PoolMember]
+        let health, overrides: Node?
+    }
+
     struct PoolMember {
         let originalDigest: String
         let variant: String?
@@ -44,7 +49,6 @@ extension MihomoProxies {
                 }
                 names.providerTitles[id] = key
                 pools[id] = try pool(source, id: id)
-                poolHealth[id] = source["health-check"]
             }
         }
         return sets
@@ -150,17 +154,6 @@ extension MihomoProxies {
         return YAML.map(["type": "inline", "behavior": YAML.string(behavior), "payload": YAML.list(rows.map(YAML.string))])
     }
 
-    private static func inline(_ members: [Node], health: Node?) -> Node {
-        var fields: [String: Node] = ["type": "inline", "payload": YAML.list(members)]
-        if let health { fields["health-check"] = health }
-        return YAML.map(fields)
-    }
-
-    private static let overrideFields: Set<String> = [
-        "tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
-        "skip-cert-verify", "name-cert-verify", "ip-version", "interface-name", "routing-mark", "additional-prefix", "additional-suffix", "proxy-name"
-    ]
-
     // Bound amplification before materializing per-group copies. The final
     // serialized document (including quoting and indentation) is checked too.
     private static func scalarBytes(_ value: Node) -> Int {
@@ -178,11 +171,21 @@ extension MihomoProxies {
                               "exclude-type": source["exclude-type"]?.string ?? ""])
     }
 
-    private func pool(_ source: Node, id: String) throws -> [PoolMember] {
+    private func pool(_ source: Node, id: String) throws -> InlinePool {
         let invalid = CompilationDiagnostic("unsupported_pool", String(localized: "集合筛选、覆写或节点无法可靠展开。", table: "Runtime"), resource: id)
         let options = source["override"] ?? [:]
-        guard let fields = options.mapping, fields.allSatisfy({ Self.overrideFields.contains($0.key.string ?? "") }),
-              let payload = source["payload"]?.sequence else { throw invalid }
+        guard var overrides = options.mapping, let payload = source["payload"]?.sequence else { throw invalid }
+        // Resolve identity and transport before the dependency audit. Leave
+        // adapter options on the provider for Mihomo's typed override.Apply.
+        for key in ["additional-prefix", "additional-suffix", "proxy-name", "dialer-proxy"] {
+            overrides[Node(key)] = nil
+        }
+        let adapterFields: Set<String> = [
+            "tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "skip-cert-verify",
+            "name-cert-verify", "ip-version", "interface-name", "routing-mark"
+        ]
+        guard overrides.keys.allSatisfy({ adapterFields.contains($0.string ?? "") }) else { throw invalid }
+        let dialer = options["dialer-proxy"]?.string ?? source["dialer-proxy"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         let replacements = try (options["proxy-name"]?.sequence ?? []).map { item in
             guard let pattern = item["pattern"]?.string, let regex = NameExpression(pattern),
                   let replacement = item["target"]?.string else { throw invalid }
@@ -221,12 +224,8 @@ extension MihomoProxies {
                     continue
                 }
                 used[key] = index
-                // All supported non-name overrides are idempotent assignments.
                 var node = item
-                if let dialer = source["dialer-proxy"]?.string, !dialer.isEmpty { node["dialer-proxy"] = YAML.string(dialer) }
-                for (key, value) in fields where !["additional-prefix","additional-suffix","proxy-name"].contains(key.string) {
-                    node[key] = value
-                }
+                if let dialer { node["dialer-proxy"] = YAML.string(dialer) }
                 var alias = title
                 for (pattern, replacement) in replacements {
                     guard let result = pattern.replacing(alias, with: replacement) else { throw invalid }
@@ -248,7 +247,7 @@ extension MihomoProxies {
             }
         }
         guard !members.isEmpty else { throw invalid }
-        return members
+        return InlinePool(members: members, health: source["health-check"], overrides: overrides.isEmpty ? nil : .mapping(overrides))
     }
 
     // Keep one instance per (group, provider) in original use order. Mihomo
@@ -282,15 +281,18 @@ extension MihomoProxies {
         var visible = [Int: [(title: String, name: String)]]()
         var lastRank = -1, reordered = false, filtered = false
         let explicitNames = fields["proxies"]?.array(of: String.self) ?? []
-        // Repeated compatible names need their complete manifest. With
-        // multiple segments and providers, only the health tasks repeat.
+        // Only global sorting deduplicates compatible slots. For a single
+        // segment GroupBase preserves their weights directly from proxies.
         var visibleIDs = Set<String>()
         let repeated = !refs.isEmpty && compatible.contains {
             !$0.hidden && ($0.count > 1 || !visibleIDs.insert($0.id).inserted)
         }
         var total = explicitNames.count
-        let groupHealth = !(source["url"]?.string ?? "").isEmpty
-        if !native && !refs.isEmpty && groupHealth && !pattern.isEmpty {
+        let url = source["url"]?.string ?? ""
+        let groupHealth = !url.isEmpty
+        if !native && groupHealth && !pattern.isEmpty && refs.contains(where: {
+            pools[$0]?.health?["url"]?.string?.utf8.elementsEqual(url.utf8) != true
+        }) {
             // Extra URL tasks trim and skip empty segments, unlike GroupBase.
             let parts = pattern.components(separatedBy: "\u{60}")
             guard parts.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }) else { throw unsupported }
@@ -301,14 +303,15 @@ extension MihomoProxies {
                 use.append(try names.resolve(pool))
                 continue
             }
-            guard let members = pools[pool], seen.insert(pool).inserted,
+            guard let definition = pools[pool], seen.insert(pool).inserted,
                   let owner = UUID(uuidString: owner(pool)), input.configuration.versions[owner] != nil else {
                 throw CompilationDiagnostic("invalid_pool_reference", String(localized: "策略组的集合引用失效或重复。", table: "Runtime"), resource: id)
             }
-            let health = poolHealth[pool]
+            let health = definition.health
+            // Removing the last provider can also change the compatible health URL.
             let keepHealth = !(health?["url"]?.string ?? "").isEmpty || groupHealth
             var payload = [Node]()
-            for member in members {
+            for member in definition.members {
                 try Task.checkCancellation()
                 guard let rank = native ? 0 : filter.rank(member.title) else { throw unsupported }
                 let first = !native && rank >= 0 && (!global || titles.insert(Data(member.title.utf8)).inserted)
@@ -335,8 +338,13 @@ extension MihomoProxies {
             if payload.isEmpty { continue }
             total += payload.count
             let provider = try names.register(id + ":pool:" + pool, prefix: "pp")
+            var options: [String: Node] = ["type": "inline", "payload": YAML.list(payload)]
+            options["health-check"] = health
+            options["override"] = definition.overrides
             if let health { remainingPoolBytes -= Self.scalarBytes(health) }
-            providers[provider] = Self.inline(payload, health: health)
+            if let overrides = definition.overrides { remainingPoolBytes -= Self.scalarBytes(overrides) }
+            guard remainingPoolBytes >= 0 else { throw unsupported }
+            providers[provider] = YAML.map(options)
             use.append(provider)
         }
         if native {
@@ -361,16 +369,14 @@ extension MihomoProxies {
             names.map { "^" + $0 + "$" }.joined(separator: "|")
         }
         filterBudget -= total * omitted.count
-        if filtered || reordered || repeated {
+        let deduplicate = global && repeated
+        if filtered || reordered || deduplicate {
             var parts = ranked.keys.sorted().map { ranked[$0]! }
-            if repeated && !global {
-                // A single segment must retain the original selection weight.
-                parts = [explicitNames + parts.flatMap { $0 }]
-            } else if repeated && parts.isEmpty {
+            if deduplicate && parts.isEmpty {
                 // All pool members were filtered. Split the complete prefix
                 // into two nonempty segments so GroupBase still deduplicates.
                 parts = [Array(explicitNames.prefix(1)), Array(explicitNames.dropFirst())]
-            } else if repeated && parts.count == 1 {
+            } else if deduplicate && parts.count == 1 {
                 parts.insert(explicitNames, at: 0)
             } else if parts.count > 1 {
                 parts[0].insert(contentsOf: explicitNames, at: 0)

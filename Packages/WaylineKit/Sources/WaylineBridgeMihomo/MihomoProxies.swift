@@ -12,8 +12,7 @@ struct MihomoProxies {
     let resources: [String: SourceRow]
     var names: RuntimeNames
     let preview: Bool
-    var pools = [String: [PoolMember]]()
-    var poolHealth = [String: Node]()
+    var pools = [String: InlinePool]()
     var remainingPoolBytes = YAML.byteLimit
     var filterBudget = 1 << 25 // Keep in sync with WaylineCore.safeManifests.
     var needsCountry = false
@@ -199,7 +198,10 @@ struct MihomoProxies {
         }
         if let dialer = fields["dialer-proxy"] {
             if dialer.isEmpty, var mapping = node.mapping {
-                mapping["dialer-proxy"] = nil
+                // Clearing the exact key must not revive a shadowed alias.
+                for key in mapping.keys where key.string?.lowercased().replacingOccurrences(of: "_", with: "-") == "dialer-proxy" {
+                    mapping[key] = nil
+                }
                 node = .mapping(mapping)
             } else if dialer != "DIRECT" {
                 guard let token = local[owner(id)]?[Data(dialer.utf8)], plan.dependencies[id]?.contains(token) == true else {
