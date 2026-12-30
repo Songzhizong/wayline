@@ -49,7 +49,10 @@ type runtimePlan struct {
 	preview       bool
 	ruleSources   map[string]*scopedVehicle
 	external      map[string]*scopedVehicle
+	choiceMu      sync.Mutex // serialize provider publication with controller choices
 	choices       map[string]string
+	defaults      map[string]string
+	resets        map[string]string
 	requiredExits []string
 	restartOnly   bool
 	country       bool

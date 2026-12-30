@@ -48,7 +48,7 @@ struct RecentMembersButton: View {
                     WaylineScrollView(parentInset: theme.metrics.medium) {
                         VStack(spacing: 0) {
                             ForEach(recent) { entry in
-                                row(entry, current: entry.id == selected, now: context.date)
+                                row(entry, current: selected != nil && group.member(id: entry.id)?.id == selected, now: context.date)
                             }
                         }
                     }

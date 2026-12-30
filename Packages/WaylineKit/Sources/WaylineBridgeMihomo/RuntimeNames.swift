@@ -18,6 +18,7 @@ struct RuntimeNames: Sendable {
         // independent of prefix/suffix edits, segment order and list position.
         let variant: String?
     }
+    var removedChoices = [String: String]()
     var nativeGroups = Set<String>()
     var poolTitles = [String: String]()
     var providerTitles = [String: String]()
@@ -64,6 +65,19 @@ struct RuntimeNames: Sendable {
         if let name = forward.removeValue(forKey: id) { reverse[name] = nil }
     }
 
+    // A rule can require a proxy while another rule targets the same
+    // subscription group with its original semantics.
+    private static let requiredPrefix = "wl_required_"
+
+    static func outlet(in chain: [String]) -> String? {
+        chain.last { !$0.hasPrefix(requiredPrefix) }
+    }
+
+    func route(_ id: String, requireProxy: Bool) throws -> String {
+        let name = try resolve(id)
+        return requireProxy && id.hasPrefix("group:") && !id.hasPrefix("group:personal:") ? Self.requiredPrefix + name : name
+    }
+
     func resolve(_ id: String) throws -> String {
         guard let name = forward[id] else {
             throw CompilationDiagnostic("missing_reference", String(localized: "引用的运行资源不存在。", table: "Runtime"), resource: id)
@@ -85,6 +99,7 @@ struct RuntimeNames: Sendable {
 
     init(_ input: RuntimeConfiguration, kinds: [String: ResourceKind]) throws {
         let plan = input.configuration
+        removedChoices = plan.removedChoices
         for name in RuleChoices.builtins {
             let id = "builtin:" + name
             forward[id] = name

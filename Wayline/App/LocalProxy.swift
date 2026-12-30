@@ -516,7 +516,13 @@ final class LocalProxy {
                     message = reason(error)
                 }
                 if model.isCurrent(generation, store: sources) { configurationFailure = message }
+                if !model.requestedGroups.isEmpty { model.choiceFailure = reason(error) }
                 model.finishChoices(verified: false)
+                // Only the verified survivor can retire a saved choice. The next
+                // sample may already have this revision and identical removals.
+                if let current, current.revision == status?.revision {
+                    model.reconcileChoices(current)
+                }
                 logs.append("运行配置未能应用", .configuration, source: .core, level: .error,
                             preferences: model.settings.settings.advanced)
             }
@@ -606,11 +612,26 @@ final class LocalProxy {
               (!usingTUN || saved.tun == model.settings.settings.tun),
               saved.kernel.runtimeSettings == model.settings.settings.kernel.runtimeSettings else { throw RuntimeFailure.invalid }
         let dynamicTUN = tunBridge != nil && capture != nil
+        let requested = model.requestedGroups
         return ({ network in
             RuntimeConfiguration(configuration: plan, documents: docs, library: library,
                 settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
-                networkRevision: network, dnsPrimary: primary, dynamicTUN: dynamicTUN)
+                networkRevision: network, dnsPrimary: primary, dynamicTUN: dynamicTUN, requestedGroups: requested)
         }, labels)
+    }
+
+    private func refreshChoices(_ result: RuntimeStatus, generation: UUID, includeRequested: Bool = false) async {
+        guard let model, model.isCurrent(generation, store: sources), result.profile == model.profile else { return }
+        var ids = Set(result.removedChoices.keys)
+        if includeRequested { ids.formUnion(model.requestedGroups) }
+        guard !ids.isEmpty else { return }
+        for group in model.configuredGroups where group.pendingProviders && ids.contains(group.id) {
+            let current = try? await engine.providerGroup(group, revision: result.revision)
+            guard status?.revision == result.revision, model.isCurrent(generation, store: sources),
+                  !tearingDown, !model.power.stopping else { return }
+            model.providerGroups[group.id] = current
+        }
+        model.reconcileChoices(result)
     }
 
     private func apply(restart: Bool, generation stamp: UUID) async throws {
@@ -667,6 +688,7 @@ final class LocalProxy {
         }
         managed = await tunBridge?.isManaged == true
         status = result
+        await refreshChoices(result, generation: stamp, includeRequested: true)
         model.settings.runningListeners = ListenerPorts(result.listeners)
         logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core,
                     preferences: saved.advanced)
@@ -822,6 +844,10 @@ final class LocalProxy {
                 }
                 totals = (max(0, sample.download - baseline.down), max(0, sample.upload - baseline.up))
                 if sample.status.revision == status?.revision {
+                    if !applying, let stamp = appliedGeneration, sample.status.removedChoices != status?.removedChoices {
+                        await refreshChoices(sample.status, generation: stamp)
+                        if status?.revision == sample.status.revision { status = sample.status }
+                    }
                     if !usingTUN { model.checks.refresh(model) }
                     if !usingTUN || (verifiedTUNNetwork != nil && !releasingTUN) { checkMeasurements(model) }
                 }

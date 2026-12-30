@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
@@ -735,5 +736,88 @@ func TestProviderHTTPRuleCommit(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"rule_http:0:1", "rule_failed:0:0", "rule_http:0:0", "rule_http:0:1"}) {
 		t.Fatal(got)
+	}
+}
+
+func TestProviderRequiredParent(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	path := filepath.Join(dir, "pool.yaml")
+	if err := os.WriteFile(path, []byte(poolContent("B")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := fmt.Sprintf("mode: rule\nproxy-providers:\n  %s: {type: file, path: pool.yaml, wayline-directory: %q}\nproxy-groups:\n - {name: Pick, type: select, proxies: [DIRECT], use: [%s], wayline-selected: wl_pick_%x.%s, empty-fallback: REJECT}\n - {name: Outer, type: select, proxies: [Pick], wayline-require-proxy: true, empty-fallback: REJECT}\nrules: ['NETWORK,TCP,Outer','MATCH,REJECT']", testPool, dir, testPool, sha256.Sum256([]byte(testPool+"\x00B")), testPool)
+	cfg := &runtimePlan{}
+	if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+		t.Fatal(d)
+	}
+	defer closeProviders(cfg)
+	if code := cfg.startProviders(); code != "" {
+		t.Fatal(code)
+	}
+	if err := os.WriteFile(path, []byte(poolContent("A")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Providers[testPool].Update(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.groupStates("")["Pick"].Current != "DIRECT" || cfg.verifyChoices() != "provider_selection" || cfg.resetSnapshot()["Pick"] == "" {
+		t.Fatal("required parent accepted the ordinary default")
+	}
+}
+
+func TestProviderHTTPChoicePublication(t *testing.T) {
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	defer C.SetHomeDir(old)
+	dir := poolDirectory(t, "ProviderCache")
+	var content atomic.Value
+	content.Store(poolContent("A", "C"))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		switch body := content.Load().(string); body {
+		case "503":
+			w.WriteHeader(503)
+		default:
+			fmt.Fprint(w, body)
+		}
+	}))
+	defer server.Close()
+	start := func(pin string) *runtimePlan {
+		t.Helper()
+		data := fmt.Sprintf("mode: rule\nproxy-providers:\n  %s: {type: http, url: %q, wayline-directory: %q}\nproxy-groups: [{name: Main, type: select, use: [%s], empty-fallback: REJECT%s}]\nrules: ['NETWORK,TCP,Main','MATCH,REJECT']", testPool, server.URL, dir, testPool, pin)
+		cfg := &runtimePlan{}
+		if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+			t.Fatal(d)
+		}
+		if code := cfg.startProviders(); code != "" {
+			t.Fatal(code)
+		}
+		return cfg
+	}
+	closeProviders(start(""))
+	content.Store(poolContent("A", "B"))
+	id := fmt.Sprintf("wl_pick_%x.%s", sha256.Sum256([]byte(testPool+"\x00B")), testPool)
+	cfg := start(", wayline-selected: " + id)
+	defer closeProviders(cfg)
+	if calls.Load() != 2 || expectMembers(t, cfg, "A", "B").Current != id || len(cfg.resetSnapshot()) != 0 {
+		t.Fatal("cache miss consumed pin")
+	}
+	pool := cfg.Providers[testPool]
+	for _, body := range []string{"503", "proxies: [", "proxies: []"} {
+		content.Store(body)
+		if pool.Update() == nil || expectMembers(t, cfg, "A", "B").Current != id {
+			t.Fatal("failed update consumed pin")
+		}
+	}
+	for _, name := range []string{"C", "B"} {
+		content.Store(poolContent("A", name))
+		if err := pool.Update(); err != nil {
+			t.Fatal(err)
+		}
+		state := expectMembers(t, cfg, "A", name)
+		if state.Current != state.Members[0].ID || cfg.resetSnapshot()["Main"] != id {
+			t.Fatal("default was not retained", state)
+		}
 	}
 }

@@ -64,9 +64,19 @@ import WaylineDomain
         let selection = ProxySelection(profile: source.key, groups: preview.groups, state: state)
         let route = GlobalRoute(selection: selection, sources: [source], library: nil,
                                 primary: source.defaultOutlet, pin: nil)
-        let library = PersonalLibrary()
+        var library = PersonalLibrary()
+        let required = ProcessInfo.processInfo.environment["WAYLINE_POOL_REQUIRED"]
+        if let port = required, port != "global" {
+            var rule = PersonalRule()
+            rule.name = "Example"
+            rule.addresses = ["127.0.0.1"]
+            rule.ports = port
+            rule.exit = .configurationGroup(source: doc.id, name: "Outer")
+            library = try library.replacingRules([rule])
+        }
         let plan = try ConfigurationComposer.compose(route: route, preview: preview,
-            rules: ConfigurationRules(doc), library: library, personal: nil, paused: false, mode: .rule)
+            rules: ConfigurationRules(doc), library: library, personal: nil, paused: false,
+            mode: required == "global" ? .global : .rule)
         var staged = doc
         var settings = AppSettings()
         if let root = ProcessInfo.processInfo.environment["WAYLINE_POOL_ROOT"],

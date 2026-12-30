@@ -16,7 +16,7 @@ public struct GlobalRoute: Sendable {
 
     public init(selection: ProxySelection, sources: [ConfigurationCatalog], library: PersonalCatalog?,
                 primary: String?, pin: String?) {
-        self.selection = selection
+        self.selection = selection.reconciling(sources)
         self.sources = sources.filter { !$0.blocked }
         self.pin = pin
         var entries = [ProxyMember]()

@@ -62,7 +62,19 @@ struct MihomoProxies {
         }
         let chains = try personal(measurement: measurement)
         let sets = try compileProviders(ids)
-        let groups = try chains + plan.members.keys.sorted().map { try group($0) }
+        var groups = try chains + plan.members.keys.sorted().map { try group($0) }
+        // One private entry per required target. It references the original
+        // group, sharing its selector, provider updates and health checks.
+        var required = Set(plan.personal.map(\.target))
+        if plan.mode == .global { required.insert(plan.fallback) }
+        for id in required.sorted() where plan.members[id] != nil {
+            let target = try names.resolve(id)
+            let entry = try names.route(id, requireProxy: true)
+            guard entry != target else { continue }
+            groups.append(YAML.map(["name": YAML.string(entry), "type": "select",
+                                    "proxies": YAML.list([YAML.string(target)]),
+                                    "empty-fallback": "REJECT", "wayline-require-proxy": "true"]))
+        }
         if !proxies.isEmpty { output["proxies"] = YAML.list(proxies.keys.sorted().compactMap { proxies[$0] }) }
         if !groups.isEmpty { output["proxy-groups"] = YAML.list(groups) }
         if !providers.isEmpty { output["proxy-providers"] = YAML.map(providers) }
@@ -264,10 +276,6 @@ struct MihomoProxies {
             }
             fields[key] = value
         }
-        if !plan.pools.isEmpty, !id.hasPrefix("group:personal:"),
-           (plan.mode == .global && plan.fallback == id) || plan.personal.contains(where: { $0.target == id }) {
-            fields["wayline-require-proxy"] = "true"
-        }
         let members = try (plan.members[id] ?? []).map { try names.resolve($0) }
         guard Set(members).count == members.count else {
             throw CompilationDiagnostic("duplicate_member", String(localized: "策略组中的多个引用指向同一节点。", table: "Runtime"), resource: id)
@@ -327,8 +335,26 @@ struct MihomoProxies {
                 throw CompilationDiagnostic("unsafe_fallback", String(localized: "空组回退出口失效或可能造成意外直连。", table: "Runtime"), resource: id)
             }
         }
-        let selection = plan.selections[id]
-        let pinned = type == "select" && plan.pinnedGroups.contains(id)
+        var selection = plan.selections[id]
+        var pinned = type == "select" && plan.pinnedGroups.contains(id)
+        if pinned, let saved = selection, let range = saved.range(of: ":member:"),
+           let digest = saved[range.upperBound...].split(separator: ":").first,
+           Data(base64Encoded: String(digest))?.count == 32,
+           let pool = pools[String(saved[..<range.lowerBound])],
+           plan.pools[id]?.contains(String(saved[..<range.lowerBound])) == true,
+           !pool.originals.contains(String(digest)) {
+            names.removedChoices[String(id.dropFirst(6))] = saved
+            // Restore the static part of the unpinned preview, including a
+            // preferred explicit member after the first one. Pool defaults
+            // still resolve against the expanded group below.
+            if original, let preferred = source["default-selected"]?.string, !preferred.isEmpty {
+                let hits = explicit.indices.filter { explicit[$0].utf8.elementsEqual(preferred.utf8) }
+                selection = hits.count == 1 ? plan.members[id]?[hits[0]] : nil
+            } else {
+                selection = plan.members[id]?.first
+            }
+            pinned = false
+        }
         let resolved = selection.flatMap { $0.hasPrefix("wl_pick_") ? $0 : names.forward[$0] }
         let available = resolved.map { name in native || members.contains(name) || extras.contains { $0.name == name } } ?? false
         if pinned && !available {

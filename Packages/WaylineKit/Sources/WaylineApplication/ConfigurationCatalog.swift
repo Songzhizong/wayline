@@ -73,6 +73,17 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
     // Only the owner can use nodes with a dialer. Keep the UI's cross-source list independent.
     let ownedNodes: [ProxyNode]
     private let attachedNodeIDs: Set<String>
+    private let hiddenDefinitions: Set<String>
+
+    func confirmsDeletion(_ id: String) -> Bool {
+        let group = id.hasPrefix("group:")
+        let token = group ? String(id.dropFirst(6)) : id
+        guard !blocked, token.hasPrefix(key + ":"), !hiddenDefinitions.contains(id) else { return false }
+        let suffix = String(token.dropFirst(key.count + 1))
+        guard UUID(uuidString: suffix) != nil || Data(base64Encoded: suffix)?.count == 32 else { return false }
+        if group { return !definitions.contains { $0.values["id"] == token } }
+        return !ownedNodes.contains { $0.id == token }
+    }
     /// Only original, still addressable nodes can share the runtime's delay results.
     public var subscriptionNodes: [ProxyNode] {
         attachedNodeIDs.isEmpty ? ownedNodes : ownedNodes.filter { !attachedNodeIDs.contains($0.id) }
@@ -123,6 +134,13 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
             guard row.title == row.key(.nodes), !doc.hidesName(row.title), !SourcePrivacy.sensitive(row.title) else { return nil }
             return ProxyNode(id: Self.identity(doc, row, .nodes), name: row.title, region: "", source: label, transport: row.type)
         }
+        // A hidden or overridden definition is still present in the source.
+        hiddenDefinitions = Set([ResourceKind.nodes, .groups].flatMap { kind in
+            let hidden = doc[kind].filter { $0.title != $0.key(kind) || doc.hidesName($0.title) || SourcePrivacy.sensitive($0.title) }
+            return (hidden + (doc.removed[kind] ?? [])).map {
+                (kind == .groups ? "group:" : "") + Self.identity(doc, $0, kind)
+            }
+        })
         attachedNodeIDs = doc.local ? [] : Set(doc[.nodes].compactMap {
             $0.origin.custom ? Self.identity(doc, $0, .nodes) : nil
         })
@@ -486,7 +504,7 @@ extension ConfigurationCatalog {
         let savedLinks: ConfigurationLinks
         let enabled: Bool
         let nodes, ownedNodes: [ProxyNode]
-        let attachedNodeIDs: Set<String>
+        let attachedNodeIDs, hiddenDefinitions: Set<String>
         let dependencies: [String: [String]]
         let downloads: [String: String]
         let providerOrder: [String]
@@ -498,7 +516,7 @@ extension ConfigurationCatalog {
 
     package var index: Index {
         Index(overrideDigest: overrideDigest, summary: summary, savedLinks: savedLinks, enabled: links == savedLinks, nodes: nodes,
-              ownedNodes: ownedNodes, attachedNodeIDs: attachedNodeIDs, dependencies: dependencies, downloads: downloads, providerOrder: providerOrder,
+              ownedNodes: ownedNodes, attachedNodeIDs: attachedNodeIDs, hiddenDefinitions: hiddenDefinitions, dependencies: dependencies, downloads: downloads, providerOrder: providerOrder,
               ruleSets: ruleSets, providers: providers,
               groups: definitions.map { .init(id: $0.id, title: $0.title, type: $0.type, fields: $0.values) },
               eligible: eligible, blocked: blocked, local: local, primary: primary, defaultOutlet: defaultOutlet)
@@ -517,6 +535,7 @@ extension ConfigurationCatalog {
         nodeIndex = NodeIndex(nodes)
         ownedNodes = index.ownedNodes
         attachedNodeIDs = index.attachedNodeIDs
+        hiddenDefinitions = index.hiddenDefinitions
         downloads = index.downloads
         dependencies = index.dependencies
         providerOrder = index.providerOrder

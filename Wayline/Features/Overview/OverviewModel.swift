@@ -316,6 +316,35 @@ final class OverviewModel {
     @ObservationIgnored private var lastInput: CompositionInput?
     private var pendingChoices = [String: [String: String]]()
 
+    var requestedGroups: Set<String> {
+        Set(pendingChoices.filter { $0.key == profile || $0.key == "personal" }.flatMap { $0.value.keys })
+    }
+
+    var choiceFailure: String?
+    private var restoredDefaults = Set<String>()
+
+    var selectionNotice: String? {
+        guard running else { return nil }
+        let live = proxies
+        let results = live.groups.compactMap { group -> String? in
+            guard restoredDefaults.contains(group.id) else { return nil }
+            return group.name + " · " + live.selectionLabel(group)
+        }
+        guard !results.isEmpty else { return nil }
+        return String(localized: "原手选成员已移除，已恢复默认选择。", table: "Nodes") + " " + results.joined(separator: " / ")
+    }
+
+    func reconcileChoices(_ status: RuntimeStatus) {
+        guard status.profile == profile, !status.removedChoices.isEmpty else { return }
+        let removed = status.removedChoices.filter { id, member in
+            pendingChoices[profile]?[id] == nil && settings.state.mockSelections[profile]?[id] == member
+        }
+        guard !removed.isEmpty else { return }
+        let live = proxies
+        settings.updateState { live.clearRemoved(removed, state: &$0) }
+        restoredDefaults.formUnion(removed.keys)
+    }
+
     private var desiredState: SessionState {
         var state = settings.state
         for (scope, choices) in pendingChoices {
@@ -330,11 +359,14 @@ final class OverviewModel {
             let accepted = pendingChoices.filter { $0.key == profile || $0.key == "personal" }
             guard !accepted.isEmpty else { return }
             let live = proxies
-            settings.updateState { state in
+            if settings.saveChoice({ state in
                 for choices in accepted.values {
                     for (id, member) in choices { live.choose(member, in: id, state: &state) }
                 }
+            }) {
+                restoredDefaults.subtract(requestedGroups)
             }
+            // On write failure dropping the pending overlay recomposes the saved graph.
             for scope in accepted.keys { pendingChoices[scope] = nil }
         } else {
             pendingChoices.removeAll()
@@ -424,6 +456,9 @@ final class OverviewModel {
             nodes.cancelMeasurement()
         }
         if let previous = lastInput?.profile, previous != input.profile, let id = UUID(uuidString: previous) {
+            restoredDefaults.removeAll()
+            choiceFailure = nil
+            pendingChoices[previous] = nil
             recentProfiles = [id] + recentProfiles.filter { $0 != id }.prefix(1)
         }
         lastInput = input
@@ -607,13 +642,19 @@ final class OverviewModel {
         guard snapshot.profile == profile else { return }
         let live = proxies
         guard !power.stopping else { return }
+        guard live.canChoose(member.id, in: group.id, state: settings.state) else {
+            choiceFailure = RuntimeFailure.providerSelection.localizedDescription
+            return
+        }
+        choiceFailure = nil
         if local == nil || !running {
-            settings.updateState { live.choose(member.id, in: group.id, state: &$0) }
+            if settings.saveChoice({ live.choose(member.id, in: group.id, state: &$0) }) {
+                restoredDefaults.remove(group.id)
+            }
             return
         }
         let scope = live.scope(for: group.id)
-        guard desiredState.mockSelections[scope]?[group.id] != member.id,
-              live.canChoose(member.id, in: group.id, state: settings.state) else { return }
+        guard desiredState.mockSelections[scope]?[group.id] != member.id else { return }
         pendingChoices[scope, default: [:]][group.id] = member.id
     }
 

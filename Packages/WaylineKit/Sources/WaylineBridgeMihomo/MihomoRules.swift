@@ -47,7 +47,7 @@ enum MihomoRules {
                 append(try rule.expression(target: "wl_follow_\(rules.count)"), .otherTraffic(rule.id))
                 continue
             }
-            let target = try names.resolve(binding.target)
+            let target = try names.route(binding.target, requireProxy: true)
             append(try rule.expression(target: target), .personal(rule.id))
             if !binding.target.hasPrefix("builtin:"), rule.transport != .tcp {
                 // Use exactly the same predicates, narrowed to UDP. A skipped UDP adapter must
@@ -119,7 +119,7 @@ enum MihomoRules {
             }
         }
 
-        let fallback = try names.resolve(plan.fallback)
+        let fallback = try names.route(plan.fallback, requireProxy: plan.mode == .global)
         let configured = plan.rules.flatMap { bound in bound.fallbackIndex.map { (bound.source, $0) } }
         let origin = configured.map { RuleOrigin.configuration($0.0, $0.1) } ?? .fallback
         if plan.fallback.hasPrefix("builtin:") {

@@ -220,6 +220,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             }
         }
         if let message = model.local?.message { menu.note(message) }
+        if let notice = model.choiceFailure ?? model.selectionNotice { menu.note(notice) }
         notices()
         if let issue = model.compositionIssue {
             menu.note(String(localized: "配置需要修复 · ", table: "MenuBar") + issue.message)
@@ -469,7 +470,7 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             let label = MemberIdentity(member, personal: model.personal).label(in: group)
             let name = label.title
             let row = submenu.command(name, icon: label.region?.menuImage, checked: current?.id == member.id,
-                                      enabled: group.mode == .select) {
+                                      enabled: group.mode == .select && !group.shadowedIDs.contains(member.id)) {
                 model.select(member, in: group, using: snapshot)
             }
             if let node = member.node {

@@ -274,6 +274,8 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 	if !ok {
 		return 400
 	}
+	rt.active.choiceMu.Lock()
+	defer rt.active.choiceMu.Unlock()
 	resolve := rt.active.selection(selector, member)
 	if resolve == nil || rt.active.checkExits(rt.active.exitStates(), group, member) != "" {
 		return 400
@@ -287,6 +289,7 @@ func (rt *localRuntime) selectMember(ctx context.Context, group, member string) 
 	if rt.active.choices == nil {
 		rt.active.choices = map[string]string{}
 	}
+	delete(rt.active.resets, group)
 	rt.active.choices[group] = member
 	selector.WaylineSelect(resolve)
 	if version := rt.dnsLinks.version; version != "" {
@@ -423,6 +426,8 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 		_ = json.NewEncoder(w).Encode(map[string][]coreEvent{"events": rt.events.snapshot(after)})
 		return
 	case "GET /wayline/selections":
+		rt.active.choiceMu.Lock()
+		defer rt.active.choiceMu.Unlock()
 		states := rt.active.exitStates()
 		if code := rt.active.checkExits(states, "", ""); code != "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -433,6 +438,10 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			if rt.active.Proxies[name].Type() == C.Selector {
 				current[name] = state.Current
 			}
+		}
+		if r.URL.Query().Get("report") == "1" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"current": current, "resets": rt.active.resets})
+			return
 		}
 		_ = json.NewEncoder(w).Encode(current)
 		return
@@ -448,6 +457,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			"mode": g.Mode, "allow-lan": false, "bind-address": loopback, "tun": map[string]any{"enable": g.Tun.Enable || rt.tunSession != "", "session": rt.tunSession},
 			"port": rt.ports.HTTP, "socks-port": rt.ports.SOCKS, "mixed-port": rt.ports.Mixed,
 			"wayline-generation":  rt.generation,
+			"wayline-resets":      rt.active.resetSnapshot(),
 			"wayline-dns-version": rt.dnsLinks.version,
 			"wayline-udp":         len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
 		})

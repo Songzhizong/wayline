@@ -416,3 +416,32 @@ func groupProviderCycleAfterCombination(reference: String) throws {
     #expect(throws: ConfigurationComposer.Issue.self) { try combine(doc, library: library, selections: spare) }
     #expect(try combine(doc, library: library, paused: true, selections: spare).personal.isEmpty)
 }
+
+@Test func deletedStaticChoiceRespectsDefaultAndRequiredParent() throws {
+    let owner = UUID()
+    func source(_ nodes: String, _ members: String) throws -> SourceDocument {
+        try SourceOverrides().merge(SourceYAML.document("""
+        \(nodes)
+        proxy-groups:
+          - {name: Child, type: select, proxies: [\(members)], default-selected: DIRECT}
+          - {name: Parent, type: select, proxies: [Child]}
+        rules: ['MATCH,Parent']
+        """, id: owner, version: UUID()))
+    }
+    let old = try source(nodes, "JP, US, DIRECT")
+    let group = ConfigurationCatalog.identity(old, old[.groups][0], .groups)
+    let member = ConfigurationCatalog.identity(old, old[.nodes][1], .nodes)
+    // Hidden by membership only. The declared node still exists.
+    #expect(throws: ConfigurationComposer.Issue.self) { try combine(source(nodes, "US, DIRECT"), selections: [group: member]) }
+    let next = try source("proxies: [{name: US, type: http, server: 127.0.0.1, port: 80}]", "US, DIRECT")
+    let restored = try combine(next, selections: [group: member])
+    #expect(restored.removedChoices == [group: member])
+    #expect(restored.selections["group:" + group] == ProxyMember.direct.id)
+    #expect(throws: ConfigurationComposer.Issue.global) { try combine(next, mode: .global, selections: [group: member]) }
+    var rule = PersonalRule()
+    rule.name = "Example"
+    rule.addresses = ["login.example.org"]
+    rule.exit = .configurationGroup(source: owner, name: "Parent")
+    let library = try PersonalLibrary().replacingRules([rule])
+    #expect(throws: ConfigurationComposer.Issue.self) { try combine(next, library: library, selections: [group: member]) }
+}

@@ -148,6 +148,15 @@ struct MainWindow: View {
                 if model.running { Button("重新应用") { model.local?.schedule() } }
             }.padding(.horizontal, 20).padding(.top, 10)
         }
+        if page == .overview || page == .proxies {
+            if let failure = model.choiceFailure {
+                if failure != model.local?.message {
+                    WaylineNotice(failure, kind: .error).padding(.horizontal, 20).padding(.top, 10)
+                }
+            } else if model.local?.configurationFailure == nil, let notice = model.selectionNotice {
+                WaylineNotice(notice, kind: .info).padding(.horizontal, 20).padding(.top, 10)
+            }
+        }
         // The rules and proxy pages already show the library failure with a reload action.
         if let issue = model.compositionIssue, page != .rules || model.ruleFailure == nil,
            page == .overview || page == .proxies || page == .rules,

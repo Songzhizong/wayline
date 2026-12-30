@@ -19,7 +19,10 @@ of a tracked connection to the active traffic recording window.
 In rules/provider/provider.go Wayline publishes immutable rule strategies
 atomically for concurrent matches and reports the installed count to the host.
 In component/resource/fetcher.go Wayline binds source-owned storage and
-parser error handling before native initialization.
+parser error handling before native initialization, observes published proxy
+sets and refreshes missing cached choices before starting the native timer.
+In adapter/adapter.go Wayline propagates required proxy exits through actual
+group dials for TCP and UDP, stopping at the first non-group adapter.
 In adapter/provider/override.go a per-provider callback prepares selected
 members after native overrides and before adapter creation.
 Wayline also modified tunnel/tunnel.go to give forwarded TCP connections a
@@ -31,6 +34,7 @@ See vendor/modules.txt for versions and replacements and Go-LICENSE for the
 Go runtime license. This notice applies to WaylineCore.
 
 本源码包包含 WaylineCore、实际使用的 Mihomo 和其他依赖源码、许可及构建脚本。
+代理集合在发布后核对手选，缓存缺项时在原生计时器启动前刷新。必要代理出口的要求沿 TCP 和 UDP 实际组链传递，到首个非组适配器为止。
 规则集策略通过原子替换供并发匹配使用，发布时向宿主报告条数。进程识别、地理规则构造和分享链接指纹转换沿用原生实现。
 WaylineCore 依据 GNU GPL 第 3 版分发，不提供担保。完整条款见 COPYING。
 在安装了 Go 1.27.5 和 Apple Command Line Tools 的 macOS 上，解压后进入 WaylineCore-source/WaylineCore。

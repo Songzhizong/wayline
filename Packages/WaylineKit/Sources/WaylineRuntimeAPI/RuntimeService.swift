@@ -53,6 +53,7 @@ public enum RuntimeFailure: String, LocalizedError {
 }
 
 public struct RuntimeStatus: Sendable {
+    public package(set) var removedChoices = [String: String]()
     public let session, revision: UUID
     public let mode: RoutingMode
     public let listeners: ProxySettings

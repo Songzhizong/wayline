@@ -31,6 +31,8 @@ PATCHES = [
      Path(__file__).resolve().with_name("mihomo-health-queue.patch")),
     ("adapter/provider/healthcheck.go", "b3108ef1530c2bb28ff75928c64dc7150e68e2bb38f4f82e110ebdaff1801c64",
      Path(__file__).resolve().with_name("mihomo-health-snapshot.patch")),
+    ("adapter/adapter.go", "fcd940ca12b7167705b79ebac10dc6027fd259b0a49caf95ce76eb9d56c2d338",
+     Path(__file__).resolve().with_name("mihomo-required-exit.patch")),
     ("adapter/outboundgroup/selector.go", "db50ca838305e1fef4cad4b1d2a070b7043af6a61ef1192bf5516cb9553b6019",
      Path(__file__).resolve().with_name("mihomo-selector.patch")),
     ("tunnel/tunnel.go", "9248f1e12b2db0abd17babcaf82a0b8333d76f44021ecabc62a41bd3c0b87771",

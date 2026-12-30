@@ -815,14 +815,19 @@ import WaylineRuntime
                 try await Task.sleep(for: .milliseconds(100))
                 observed = try await session.providerGroup(group, revision: pinned.revision)
             }
-            precondition(observed?.members.map(\.name) == ["A", "Static"] && observed?.currentID == nil)
+            precondition(observed?.members.map(\.name) == ["A", "Static"] && observed?.currentID == actual.members[0].id)
+            let providerReset = try await session.sample().status
+            precondition(providerReset.removedChoices == [group.id: choice])
             await session.stop()
-            do {
-                _ = try await session.apply(input(port, .rule, choice, source: staged))
-                fatalError("silently restored a stale provider pin")
-            } catch RuntimeFailure.providerSelection {}
+            let coldReset = try await session.apply(input(port, .rule, choice, source: staged))
+            precondition(coldReset.removedChoices == providerReset.removedChoices)
+            await session.stop()
             try Data("proxies: [{name: B, type: socks5, server: 127.0.0.1, port: 81}, {name: A, type: direct}]".utf8)
                 .write(to: path, options: .atomic)
+            let defaults = try await session.apply(input(port, .rule, source: staged))
+            let again = try await session.providerGroup(group, revision: defaults.revision)
+            precondition(again?.currentID == actual.members[0].id && defaults.removedChoices.isEmpty)
+            await session.stop()
             let global = try await session.apply(input(port, .global, choice, source: staged))
             let restoredGroup = try await session.providerGroup(group, revision: global.revision)
             precondition(restoredGroup?.currentID == choice)
@@ -852,7 +857,7 @@ import WaylineRuntime
             let keptRule = try await session.providerGroup(group, revision: ruleStatus.revision)
             precondition(keptRule?.currentID == choice)
             await session.stop()
-            print("PASS live provider removal, rejected stale pin, cold global and rule restoration")
+            print("PASS live provider removal, default after restart, cold global and rule restoration")
             let unavailablePool = try SourceOverrides().merge(SourceYAML.document("""
             proxy-providers: {Pool: {type: file, path: missing.yaml}}
             proxy-groups:
@@ -879,9 +884,10 @@ import WaylineRuntime
             try Data("proxies: [{name: A, type: direct}]".utf8).write(to: path, options: .atomic)
             let stale = try input(port, .rule, choice, source: spareSource)
             let cold = try await session.apply(stale)
-            let repeated = try await session.apply(stale)
+            precondition(cold.removedChoices == [group.id: choice])
+            let repeated = try await session.apply(input(port, .rule, source: spareSource))
             let available = try await session.providerGroup(group, revision: repeated.revision)
-            guard repeated.session == cold.session, available?.currentID == nil,
+            guard repeated.session == cold.session, available?.currentID == available?.members.first?.id,
                   let replacementID = available?.members.first?.id else { throw RuntimeFailure.mismatch }
             do {
                 _ = try await session.apply(input(unavailable, .rule, choice, source: spareSource))
@@ -889,7 +895,7 @@ import WaylineRuntime
             } catch RuntimeFailure.restored {}
             let recovered = try await session.sample().status
             let spareGroup = try await session.providerGroup(group, revision: recovered.revision)
-            guard recovered.session != cold.session, spareGroup?.currentID == nil,
+            guard recovered.session != cold.session, spareGroup?.currentID == replacementID,
                   spareGroup?.members.first?.id == replacementID else { throw RuntimeFailure.mismatch }
             let repaired = try await session.apply(input(port, .rule, replacementID, source: spareSource))
             let fixed = try await session.providerGroup(group, revision: repaired.revision)
@@ -919,7 +925,7 @@ import WaylineRuntime
             } catch RuntimeFailure.restored {
                 let rollback = try await retry.sample().status
                 let result = try await retry.providerGroup(group, revision: rollback.revision)
-                precondition(rollback.session != initialSpare.session && result?.currentID == choice)
+                precondition(rollback.session != initialSpare.session && result?.currentID == result?.members.first?.id && result?.currentID != choice)
                 precondition(result?.members.map(\.name) == ["C", "B"])
                 await retry.stop()
                 print("PASS rejected missing replacement after 409 and restored spare")

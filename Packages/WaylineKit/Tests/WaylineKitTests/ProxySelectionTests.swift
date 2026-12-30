@@ -209,3 +209,32 @@ private func snapshot(_ state: SessionState) -> ProxySelection {
         try filter.apply(to: group.members, delays: [:]) { throw CancellationError() }
     }
 }
+
+@Test @MainActor func retiredChoicePreservesNewerSelectionAndHistory() throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = SettingsFiles(directory: root)
+    let profile = UUID().uuidString, group = profile + ":auto"
+    let digest = "wl_pick_" + String(repeating: "a", count: 64)
+    let id = digest + ".wl_pd_" + String(repeating: "b", count: 32)
+    let node = ProxyNode(id: id, name: "B", region: "", source: "Pool", transport: "http")
+    let item = ProxyGroup(id: group, name: "Pick", members: [.direct, .node(node)], currentID: ProxyMember.direct.id)
+    var state = SessionState()
+    state.mockProfile = profile
+    state.mockSelections = [profile: [group: digest], "other": [group: id], "personal": ["personal:x": id]]
+    let current = ProxySelection(profile: profile, groups: [item], state: state)
+    #expect(current.selected(item)?.id == id)
+    current.choose(id, in: group, state: &state)
+    try files.saveState(state)
+    let settings = SettingsStore(repository: files)
+    #expect(settings.updateState { current.clearRemoved([group: id, "personal:x": id], state: &$0) })
+    let reset = try files.loadState()
+    #expect(reset.mockSelections[profile]?[group] == nil)
+    #expect(reset.mockSelections["personal"] == state.mockSelections["personal"])
+    #expect(reset.mockSelections["other"] == state.mockSelections["other"])
+    #expect(reset.recentChoices == state.recentChoices)
+    #expect(settings.saveChoice { current.choose(ProxyMember.direct.id, in: group, state: &$0) })
+    #expect(settings.updateState { current.clearRemoved([group: id], state: &$0) })
+    #expect(try files.loadState().mockSelections[profile]?[group] == ProxyMember.direct.id)
+}

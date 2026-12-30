@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -76,6 +78,12 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 			delete(group, "interval")
 		}
 		delete(group, "wayline-titles")
+		if name, ok := group["default-selected"].(string); plan != nil && ok {
+			if plan.defaults == nil {
+				plan.defaults = make(map[string]string)
+			}
+			plan.defaults[group["name"].(string)] = name
+		}
 		if plan != nil && field(field(root, "proxy-groups").Content[i], "wayline-require-proxy").Value == "true" {
 			plan.requiredExits = append(plan.requiredExits, group["name"].(string))
 		}
@@ -117,15 +125,50 @@ func (cfg *runtimePlan) startProviders() string {
 		if readers[v.cache.etagURL] > 1 {
 			v.cache.etagURL = ""
 		}
-		v.attach(cfg.Providers[name].(*provider.ProxySetProvider))
+		pool := cfg.Providers[name].(*provider.ProxySetProvider)
+		v.attach(pool)
+		if !cfg.preview {
+			pool.WaylinePublish(func(items []C.Proxy, install func([]C.Proxy)) {
+				cfg.choiceMu.Lock()
+				defer cfg.choiceMu.Unlock()
+				before := pool.Proxies()
+				install(items)
+				// Initial reads the staged HTTP cache without Vehicle.Read.
+				// A fallback, cache hit or failed/unchanged update cannot delete a pin.
+				if v.firstRead.Load() && !v.filtered {
+					cfg.retireChoices(pool, before, items)
+				}
+			})
+		}
 	}
-	var wg sync.WaitGroup
+	// A legacy digest has no owner suffix. Before refreshing a cached
+	// miss, let the other sources expose their initial members too.
+	var initial, wg sync.WaitGroup
+	var legacy bool
+	for _, choice := range cfg.choices {
+		legacy = legacy || providerChoice.MatchString(choice) && !strings.Contains(choice, ".")
+	}
+	initial.Add(len(cfg.external))
 	for name, p := range cfg.Providers {
 		v := cfg.external[name]
 		if cfg.preview && v == nil {
 			continue
 		}
 		wg.Go(func() {
+			if v != nil && !cfg.preview {
+				ready := sync.OnceFunc(initial.Done)
+				defer ready()
+				if v.source == "" {
+					pool := p.(*provider.ProxySetProvider)
+					pool.WaylineRefreshCache = func() bool {
+						ready()
+						if legacy {
+							initial.Wait()
+						}
+						return cfg.missingCachedChoice(pool)
+					}
+				}
+			}
 			if cfg.preview && v.source != "" {
 				_ = p.Update() // No file watcher in a one-shot preview.
 				return
@@ -249,6 +292,63 @@ func (cfg *runtimePlan) startRuleProviders() string {
 	return ""
 }
 
+// The digest remains the identity for older sessions. New choices also
+// name the owning pool so a cold file load can prove a deletion.
+var providerChoice = regexp.MustCompile(`^wl_pick_[a-f0-9]{64}(\.wl_pd_[a-f0-9]{32})?$`)
+
+func matchesChoice(id, choice string) bool {
+	return id == choice || strings.HasPrefix(id, "wl_pick_") && strings.HasPrefix(id, choice+".")
+}
+
+func containsChoice(items []C.Proxy, choice string) bool {
+	return slices.ContainsFunc(items, func(item C.Proxy) bool { return matchesChoice(memberID(item), choice) })
+}
+
+func (cfg *runtimePlan) missingCachedChoice(pool P.ProxyProvider) bool {
+	cfg.choiceMu.Lock()
+	defer cfg.choiceMu.Unlock()
+	for name, choice := range cfg.choices {
+		if !providerChoice.MatchString(choice) {
+			continue
+		}
+		_, owner, scoped := strings.Cut(choice, ".")
+		if scoped && owner != pool.Name() {
+			continue
+		}
+		providers := cfg.Proxies[name].Adapter().(*outboundgroup.Selector).Providers()
+		if slices.Contains(providers, pool) && !slices.ContainsFunc(providers, func(p P.ProxyProvider) bool {
+			return (!scoped || p == pool) && containsChoice(p.Proxies(), choice)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func (cfg *runtimePlan) retireChoices(pool P.ProxyProvider, before, items []C.Proxy) {
+	for name, choice := range cfg.choices {
+		if !providerChoice.MatchString(choice) || !(strings.HasSuffix(choice, "."+pool.Name()) || containsChoice(before, choice)) {
+			continue
+		}
+		s := cfg.Proxies[name].Adapter().(*outboundgroup.Selector)
+		if !slices.Contains(s.Providers(), pool) || containsChoice(items, choice) {
+			continue
+		}
+		s.ForceSet(cfg.defaults[name])
+		delete(cfg.choices, name)
+		if cfg.resets == nil {
+			cfg.resets = make(map[string]string)
+		}
+		cfg.resets[name] = choice
+	}
+}
+
+func (cfg *runtimePlan) resetSnapshot() map[string]string {
+	cfg.choiceMu.Lock()
+	defer cfg.choiceMu.Unlock()
+	return maps.Clone(cfg.resets)
+}
+
 func (cfg *runtimePlan) applyChoices() string {
 	if code := cfg.bindChoices(); code != "" {
 		return code
@@ -282,6 +382,8 @@ func (cfg *runtimePlan) bindChoices() string {
 }
 
 func (cfg *runtimePlan) verifyChoices() string {
+	cfg.choiceMu.Lock()
+	defer cfg.choiceMu.Unlock()
 	if len(cfg.external) == 0 && len(cfg.choices) == 0 && len(cfg.requiredExits) == 0 {
 		return ""
 	}
@@ -435,7 +537,7 @@ func memberID(p C.Proxy) string {
 	if !nativePool.MatchString(pool) {
 		return p.Name()
 	}
-	return fmt.Sprintf("wl_pick_%x", sha256.Sum256([]byte(pool+"\x00"+p.Name())))
+	return fmt.Sprintf("wl_pick_%x.%s", sha256.Sum256([]byte(pool+"\x00"+p.Name())), pool)
 }
 
 // Resolve the durable ID once. On every use, match the current adapter
@@ -446,7 +548,7 @@ func (cfg *runtimePlan) selection(s *outboundgroup.Selector, choice string) func
 
 func (cfg *runtimePlan) resolveMember(items []C.Proxy, choice string) func([]C.Proxy) C.Proxy {
 	for _, candidate := range items {
-		if memberID(candidate) != choice {
+		if !matchesChoice(memberID(candidate), choice) {
 			continue
 		}
 		reject := &unavailableChoice{cfg.Proxies["REJECT"]}
@@ -488,6 +590,8 @@ func (cfg *runtimePlan) resolveMember(items []C.Proxy, choice string) func([]C.P
 }
 
 func (cfg *runtimePlan) groupStates(only string) map[string]groupState {
+	cfg.choiceMu.Lock()
+	defer cfg.choiceMu.Unlock()
 	return cfg.readGroups(only, !cfg.preview)
 }
 

@@ -29,6 +29,7 @@ public struct ClosedTraffic: Sendable {
 }
 
 public struct CoreSnapshot: Sendable {
+    package var removedChoices = [String: String]()
     public let rows: [CoreObservation]
     public let events: [CoreEvent]
     public let upload, download: Int64
@@ -43,12 +44,14 @@ public struct CoreSnapshot: Sendable {
 
 public protocol CoreState: Sendable {
     var status: RuntimeStatus { get }
+    func retiringChoices(_ removed: [String: String]) throws -> Self
     /// A privileged grant ends when its specific child exits, even without another sample.
     var grantTermination: Task<Void, Never>? { get }
     func sameAuthentication(_ input: RuntimeConfiguration) -> Bool
 }
 
 public extension CoreState {
+    func retiringChoices(_ removed: [String: String]) throws -> Self { self }
     var grantTermination: Task<Void, Never>? { nil }
 }
 

@@ -137,7 +137,7 @@ struct NodesView: View {
                         .padding(.horizontal, theme.metrics.large)
                 }
                 if providerSource != nil && snapshot.lostPin(group) && !group.pendingProviders {
-                    Text("已保存的成员已失效，请重新选择。", tableName: "Nodes").foregroundStyle(theme.colors.warning)
+                    Text("暂时无法确认已保存的成员，已保留原选择。", tableName: "Nodes").foregroundStyle(theme.colors.warning)
                         .padding(.horizontal, theme.metrics.large)
                 } else if group.mode == .select && choice == nil && !group.members.isEmpty {
                     Text(snapshot.selectionLabel(group)).foregroundStyle(theme.colors.warning)

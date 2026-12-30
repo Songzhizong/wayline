@@ -135,7 +135,25 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     #expect(throws: SourceIssue.stale) { try first.configuration.resources(in: after) }
     let group = ConfigurationCatalog.identity(before, before[.groups][0], .groups)
     let local = ConfigurationCatalog.identity(before, before[.nodes][0], .nodes)
-    #expect(throws: ConfigurationComposer.Issue.group("Main")) { try combine(after, selections: [group:local]) }
+    let replacement = try combine(after, selections: [group: local])
+    #expect(replacement.removedChoices == [group: local])
+    #expect(replacement.selections["group:" + group] == ConfigurationCatalog.identity(after, after[.nodes][0], .nodes))
+
+    let name = try #require(old.names.poolTitles.first { $0.value == "B" }?.key)
+    let saved = try #require(old.names.reverse[name]?.first)
+    let deleted = try revision("", a, local: "Local")
+    let reset = try MihomoCompiler.compile(compilationInput(deleted, selections: [group: saved]))
+    #expect(reset.names.removedChoices == [group: saved])
+    #expect(reset.yaml == (try MihomoCompiler.compile(compilationInput(deleted))).yaml)
+
+    let preferred = try SourceOverrides().merge(SourceYAML.document("""
+    proxies: [{name: Local, type: http, server: 127.0.0.1, port: 88}]
+    proxy-providers: {First: {type: inline, payload: [\(a)]}}
+    proxy-groups: [{name: Main, type: select, proxies: [DIRECT, Local], use: [First], default-selected: Local}]
+    """, id: source, version: UUID()))
+    let restored = try MihomoCompiler.compile(compilationInput(preferred, selections: [group: saved]))
+    #expect(restored.names.removedChoices == [group: saved])
+    #expect(restored.yaml == (try MihomoCompiler.compile(compilationInput(preferred))).yaml)
 
     let conflict = try revision("", "\(a),\(a.replacingOccurrences(of: "81", with: "89"))", local: "Local")
     #expect(throws: CompilationDiagnostic.self) { _ = try poolOutput(conflict) }
@@ -174,6 +192,13 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
     let pools = try #require(yaml["proxy-providers"]?.mapping)
     #expect(pools.count == 2)
     if external {
+        let group = ConfigurationCatalog.identity(doc, doc[.groups][0], .groups)
+        let id = "wl_pick_" + String(repeating: "a", count: 64) + "." + (try #require(pools.first?.key.string))
+        var pinned = try MihomoCompiler.compile(compilationInput(doc, others: sources, selections: [group: id]))
+        let name = try pinned.names.resolve("group:" + group)
+        #expect(try pinned.retire([name: id]) == [group: id])
+        #expect(pinned.yaml == output.yaml)
+        #expect(pinned.revision.contentDigest == output.revision.contentDigest)
         for owner in sources {
             let id = ConfigurationCatalog.identity(owner, owner[.proxyProviders][0], .proxyProviders)
             let relay = ConfigurationCatalog.identity(owner, owner[.nodes][0], .nodes)

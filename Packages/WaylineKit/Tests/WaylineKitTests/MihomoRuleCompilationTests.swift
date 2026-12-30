@@ -415,8 +415,15 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
     let rows = try #require(yaml["rules"]?.array(of: String.self))
     let source = ConfigurationCatalog(doc, label: "A")
     let group = try #require(source.preview(in: [source], personal: nil).groups.first)
+    let office = try output.names.resolve("group:" + group.id)
+    let groups = try #require(yaml["proxy-groups"]?.sequence)
+    let entry = try #require(groups.first { $0["wayline-require-proxy"]?.string == "true" })
+    let name = try #require(entry["name"]?.string)
+    #expect(name != office)
+    #expect(entry["proxies"]?.array(of: String.self) == [office])
+    #expect(groups.filter { $0["wayline-require-proxy"] != nil }.count == 1)
     let expected = try [rule.expression(target: output.names.resolve(source.nodes[0].id)),
-                        specific.expression(target: output.names.resolve("group:" + group.id)), "MATCH,DIRECT"]
+                        specific.expression(target: name), "MATCH,DIRECT"]
     #expect(rows == expected)
 }
 

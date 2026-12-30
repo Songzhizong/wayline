@@ -1,9 +1,26 @@
 --- a/component/resource/fetcher.go
 +++ b/component/resource/fetcher.go
-@@ -47,0 +48,6 @@
+@@ -23,0 +24 @@
++	WaylineRefreshCache func() bool
+@@ -47,0 +49,12 @@
 +// Wayline binds source-owned storage before Initial, retaining the native updater.
 +func (f *Fetcher[V]) WaylineBind(vehicle P.Vehicle, wrap func(Parser[V]) Parser[V]) {
 +	f.vehicle = vehicle
 +	f.parser = wrap(f.parser)
 +}
 +
++// Observe only successful native swaps, including the initial cache.
++func (f *Fetcher[V]) WaylinePublish(publish func(V, func(V))) {
++	install := f.onUpdate
++	f.onUpdate = func(v V) { publish(v, install) }
++}
++
+@@ -65 +78,7 @@
+-			err = f.startPullLoop(time.Since(modTime) > f.interval)
++			// Resolve a cached miss before starting any concurrent refresh.
++			if f.WaylineRefreshCache != nil && f.WaylineRefreshCache() {
++				_, _, _ = f.Update()
++				err = f.startPullLoop(false)
++			} else {
++				err = f.startPullLoop(time.Since(modTime) > f.interval)
++			}

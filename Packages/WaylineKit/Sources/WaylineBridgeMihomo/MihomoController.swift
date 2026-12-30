@@ -207,10 +207,12 @@ struct MihomoController: Sendable {
         let mode, bindAddress: String
         let tun: Tun
         let dnsVersion: String?
+        let resets: [String: String]?
         enum CodingKeys: String, CodingKey {
             case port, mixedPort = "mixed-port", socksPort = "socks-port", mode, tun
             case allowLan = "allow-lan", bindAddress = "bind-address"
             case generation = "wayline-generation", udp = "wayline-udp"
+            case resets = "wayline-resets"
             case dnsVersion = "wayline-dns-version"
         }
     }
@@ -358,8 +360,13 @@ struct MihomoController: Sendable {
         try await get("/wayline/groups?group=" + resource(name), [String: ProviderGroupState].self)[name]
     }
 
-    func selections() async throws -> [String: String] {
-        try await get("/wayline/selections", [String: String].self)
+    struct Selections: Decodable, Sendable {
+        let current: [String: String]
+        let resets: [String: String]?
+    }
+
+    func selections() async throws -> Selections {
+        try await get("/wayline/selections?report=1", Selections.self)
     }
 
     func proxies() async throws -> [String: Proxy] {

@@ -74,6 +74,10 @@ private func syntheticInput() throws -> RuntimeConfiguration {
     #expect(exit.name == "示例链路 A" && exit.region == .country("US"))
     #expect(exit.hops == ["示例链路 A", "日本组"])
     #expect(exit.groupID == String(group.dropFirst("group:".count)) && exit.group == labels[group])
+    let entry = try candidate.output.names.route(group, requireProxy: true)
+    let required = path + [entry]
+    #expect(entry != path[1] && RuntimeNames.outlet(in: required) == path[1])
+    #expect(candidate.connectionExit(required, known: true) == exit)
     #expect(candidate.connectionExit([path[0]], known: true).group == nil)
     #expect(candidate.connectionExit(path + ["missing"], known: true).group == nil)
     #expect(candidate.connectionExit(path, known: false) == .unknown)
@@ -510,11 +514,15 @@ func providerMixedIdentityAndRecovery() async throws {
     #expect(actual.currentID == pin)
     let removed = try source(mixed: false, removed: true)
     let stale = try compilationInput(removed, selections: saved)
-    #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(stale) }
+    let reset = try MihomoCompiler.compile(stale)
+    #expect(reset.names.removedChoices == saved)
+    #expect(reset.yaml == (try MihomoCompiler.compile(compilationInput(removed))).yaml)
     let remaining = try await bridge.previewGroup(group, input: stale)
     #expect(remaining.members.map(\.name) == ["N-A"])
     let replacement = try #require(remaining.members.first?.id)
-    _ = try MihomoCompiler.compile(compilationInput(removed, selections: [group.id: replacement]))
+    #expect(remaining.currentID == replacement)
+    let reselected = try MihomoCompiler.compile(compilationInput(removed, selections: [group.id: replacement]))
+    #expect(reselected.names.removedChoices.isEmpty)
 }
 
 @Test func providerColdTargetAndPersonalMembers() async throws {

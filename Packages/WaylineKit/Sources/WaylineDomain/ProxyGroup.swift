@@ -126,7 +126,10 @@ public final class ProxyGroup: Identifiable, Sendable {
     }
 
     public func member(id: String) -> ProxyMember? {
-        memberIndices[id].map { members[$0] }
+        if let index = memberIndices[id] { return members[index] }
+        // Older choices and recent history only carried the pool/name digest.
+        guard id.hasPrefix("wl_pick_"), id.utf8.count == 72 else { return nil }
+        return members.first { $0.id.hasPrefix(id + ".") }
     }
 
     public func displayName(_ member: ProxyMember) -> String {

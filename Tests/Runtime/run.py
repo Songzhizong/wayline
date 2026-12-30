@@ -857,6 +857,7 @@ def external_provider(program, fixture):
 
     class Feed(BaseHTTPRequestHandler):
         count = 0
+        members = [("A", lab.a), ("B", lab.b), ("C", lab.dead)]
 
         def do_GET(self):
             Feed.count += 1
@@ -864,7 +865,7 @@ def external_provider(program, fixture):
             self.end_headers()
             self.wfile.write(json.dumps({"proxies": [
                 dict(name=name, type="socks5", server=HOST, port=endpoint)
-                for name, endpoint in [("A", lab.a), ("B", lab.b), ("C", lab.dead)]
+                for name, endpoint in Feed.members
             ]}).encode())
 
         def log_message(self, *_):
@@ -930,6 +931,39 @@ rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']
             finally:
                 server6.shutdown()
 
+        # Even a fresh HTTP cache without the pin isn't proof of removal.
+        with ThreadingHTTPServer((HOST, 0), Feed) as latest:
+            Thread(target=latest.serve_forever, daemon=True).start()
+            try:
+                base = f"http://{HOST}:{latest.server_port}"
+                changed_url = source.replace(f"http://localhost:{server.server_port}", base)
+                changed_url = changed_url.replace("    override:", "    proxy: DIRECT\n    override:")
+                for index, pin in enumerate((pick, pick.split(".")[0])):
+                    single = changed_url.replace("/feed", f"/feed{index}")
+                    Feed.members = [("A", lab.a), ("C", lab.dead)]
+                    _, cached = preview_group(compile_source(single))
+                    assert [m["Name"] for m in cached["Members"]] == ["N-A"]
+                    Feed.members = [("A", lab.a), ("B", lab.b)]
+                    count = Feed.count
+                    with core(compile_source(single, WAYLINE_POOL_PIN=pin), program=program):
+                        assert Feed.count == count + 1 and not api("/configs")["wayline-resets"]
+                        probe("B", DOMAIN)
+                # Fresh caches already contain the selected identity. Even a
+                # legacy digest must not refresh the other pool in either order.
+                dual = single.replace("  Pool:", f"  Other: {{type: http, interval: 3600, url: {base}/other, proxy: DIRECT}}\n  Pool:")
+                for order in ("Pool, Other", "Other, Pool"):
+                    both = dual.replace("include-all: true, filter: '^N-[AB]'", f"use: [{order}]")
+                    _, cached = preview_group(compile_source(both))
+                    assert pick in [m["ID"] for m in cached["Members"]]
+                    count = Feed.count
+                    for pin in (pick, pick.split(".")[0]):
+                        with core(compile_source(both, WAYLINE_POOL_PIN=pin), program=program):
+                            probe("B", DOMAIN)
+                        assert Feed.count == count
+                print("PASS scoped and legacy cached choices, both pool orders, no unrelated download", flush=True)
+            finally:
+                latest.shutdown()
+
         # A namesake appears earlier, then the saved member vanishes.
         directory = Path(root) / owner / "Providers"
         directory.mkdir(exist_ok=True)
@@ -967,11 +1001,40 @@ rules: ['MATCH,Parent']
             probe("B", DOMAIN)
             replace("second", [("C", lab.b)])
             current = changed(["DIRECT", "B", "A", "C"])
-            assert not current["Current"]
-            probe(None, DOMAIN)
+            assert current["Current"] == "DIRECT"
+            assert api("/configs")["wayline-resets"] == {key: choice}
+            probe("")
+            api("/proxies/" + key, "PUT", {"name": choice}, 400)
+            replace("second", [("B", lab.b)])
+            assert changed(["DIRECT", "B", "A", "B"])["Current"] == "DIRECT"
+            probe("")
             api("/proxies/" + key, "PUT", {"name": current["Members"][1]["ID"]}, 204)
             probe("A", DOMAIN)
-    print("PASS provider preview, selection, actual rule routing and offline restart", flush=True)
+
+        # Compile both entries in Swift. Only the personal rule for target
+        # requires a proxy, even when the subscription uses the same Outer.
+        for ordinary in ("Outer", "Pick", None):
+            shared = files.replace("name: Parent", "name: Mid").replace("rules: ['MATCH,Parent']", f"""
+  - {{name: Outer, type: select, proxies: [Mid]}}
+rules: ['DST-PORT,{lab.other},{ordinary or 'Outer'}', 'MATCH,Outer']""")
+            replace("first", [("A", lab.a)])
+            replace("second", [("B", lab.b)])
+            config_bytes = compile_source(shared, WAYLINE_POOL_PIN=choice,
+                                          WAYLINE_POOL_REQUIRED=str(target) if ordinary else "global")
+            with core(config_bytes, program=program):
+                probe("B")
+                probe("B", number=lab.other)
+                replace("second", [("C", lab.b)])
+                assert changed(["DIRECT", "A", "C"])["Current"] == "DIRECT"
+                probe(None)
+                probe("" if ordinary else None, number=lab.other)
+                for number, allowed in [(target, False), (lab.other, ordinary is not None)]:
+                    with bind(socket.SOCK_DGRAM) as udp, connect(mixed) as control:
+                        assert handshake(control, port(udp), cmd=3)[1] == mixed
+                        send_packet(udp, mixed, number, allowed)
+            with core(config_bytes, program=program, failure="provider_selection"):
+                pass
+    print("PASS provider preview, shared and independent rule entries, global TCP/UDP and offline restart", flush=True)
 
 
 def provider_http_cache():
@@ -1123,7 +1186,7 @@ def provider_pins():
         folder = Path(root).resolve() / "00000000-0000-4000-8000-000000000001" / "Providers"
         folder.mkdir(parents=True)
         pool = "wl_pd_" + "1" * 32
-        cfg = config("NETWORK,TCP,Outer")
+        cfg = config(f"DST-PORT,{lab.other},Pick", "NETWORK,TCP,Outer", "NETWORK,UDP,Outer")
         cfg["proxy-providers"] = {pool: {
             "type": "file", "path": "pool.yaml", "wayline-directory": str(folder),
             "override": {"proxy-name": [{"pattern": "^[AB]$", "target": "Same"}]},
@@ -1154,11 +1217,133 @@ def provider_pins():
             api("/proxies/Pick", "PUT", {"name": local}, 400)
             assert state()["Current"] == saved
             probe("B")
+            # A named direct adapter becomes the native default on refresh.
+            publish()
+            for _ in range(60):
+                if state()["Current"] == local:
+                    break
+                time.sleep(.1)
+            assert state()["Current"] == local
+            probe(None)
+            api("/wayline/selections", "GET", None, 400)
+            probe("", number=lab.other)
+            with bind(socket.SOCK_DGRAM) as udp, connect(mixed) as control:
+                assert handshake(control, port(udp), cmd=3)[1] == mixed
+                send_packet(udp, mixed, target, False)
+                send_packet(udp, mixed, lab.other, True)
+            publish(("B", lab.b))
+            for _ in range(60):
+                if len(state()["Members"]) == 2:
+                    break
+                time.sleep(.1)
+            assert api("/configs")["wayline-resets"] == {"Pick": saved}
+            api("/proxies/Pick", "PUT", {"name": saved}, 204)
+            assert not api("/configs")["wayline-resets"]
+            probe("B")
+        # Rejecting a required DIRECT is a routing decision. It must not
+        # count as a dial failure or trigger the group's health threshold.
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+        class Health(BaseHTTPRequestHandler):
+            hits = []
+            def do_HEAD(self):
+                Health.hits.append(self.path)
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer((HOST, 0), Health) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            lab.feed = server.server_port
+            try:
+                cfg["proxy-groups"] = [pick, outer, {
+                    "name": "Balance", "type": "load-balance", "strategy": "round-robin",
+                    "proxies": ["Outer"], "url": f"http://{HOST}:{lab.feed}/health",
+                    "interval": 600, "max-failed-times": 2, "empty-fallback": "REJECT"},
+                    {"name": "Required", "type": "select", "proxies": ["Balance"],
+                     "wayline-require-proxy": True, "empty-fallback": "REJECT"}]
+                cfg["rules"] = ["NETWORK,TCP,Required", "MATCH,REJECT"]
+                del outer["wayline-require-proxy"]
+                publish(("B", lab.b))
+                with core(cfg):
+                    probe("B")
+                    count = len(Health.hits)
+                    # B accepts health traffic but refuses this target.
+                    probe(None, number=lab.dead)
+                    for _ in range(50):
+                        if len(Health.hits) > count:
+                            break
+                        time.sleep(.1)
+                    assert len(Health.hits) > count, Health.hits
+                    time.sleep(1)
+                    publish()
+                    for _ in range(60):
+                        if state()["Current"] == local:
+                            break
+                        time.sleep(.1)
+                    assert state()["Current"] == local
+                    count = len(Health.hits)
+                    for _ in range(4):
+                        api("/wayline/groups")
+                    for _ in range(3):
+                        probe(None)
+                    time.sleep(.5)
+                    assert len(Health.hits) == count, Health.hits
+            finally:
+                lab.feed = None
+                server.shutdown()
+        cfg["proxy-groups"] = [pick, outer]
+        cfg["rules"] = config("NETWORK,TCP,Outer")["rules"]
+        outer["wayline-require-proxy"] = True
+        print("PASS required refusal without health traffic, real failure triggers native HEAD", flush=True)
+        publish()
+        with core(cfg, failure="provider_selection"):
+            pass
+        publish(("B", lab.b))
         pick["wayline-selected"] = local
         with core(cfg, failure="provider_selection"):
             pass
         del outer["wayline-require-proxy"]
+        cfg["rules"] = config("NETWORK,TCP,Outer")["rules"]
         pick["wayline-selected"] = saved
+        # Filtering hides a member without deleting its identity. Keep the
+        # unselected group unbound and its original pin available for repair.
+        outer["proxies"] = ["DIRECT", "Pick"]
+        for definition in (pick, cfg["proxy-providers"][pool]):
+            previous = definition.get("filter")
+            definition["filter"] = "^Local$"
+            with core(cfg):
+                assert not state()["Current"] and not api("/configs")["wayline-resets"], (definition is pick, state(), api("/configs")["wayline-resets"])
+                api("/proxies/Outer", "PUT", {"name": "Pick"}, 400)
+                probe("")
+            if previous is None:
+                del definition["filter"]
+            else:
+                definition["filter"] = previous
+        outer["proxies"] = ["Pick"]
+        # Legacy digest-only identity can be confirmed by a previous publication.
+        pick["wayline-selected"] = saved.split(".")[0]
+        with core(cfg):
+            probe("B")
+            publish(("B", lab.a), ("Other", lab.b))
+            for _ in range(60):
+                if len(state()["Members"]) == 3:
+                    break
+                time.sleep(.1)
+            assert state()["Current"] == saved
+            probe("A")
+            publish()
+            for _ in range(60):
+                if state()["Current"] == local:
+                    break
+                time.sleep(.1)
+            assert state()["Current"] == local
+            probe("")
+        pick["wayline-selected"] = saved
+        publish(("B", lab.b))
         with core(cfg):
             probe("B")
             publish(("A", lab.a), ("B", lab.b), ("Other", lab.b))
@@ -1206,7 +1391,66 @@ def provider_pins():
             probe("A")
         with core(cfg, failure="provider_selection"):
             pass
-    print("PASS filtered rename collision, native default, required nested exit and fallback cycle", flush=True)
+        # Follow a real empty-fallback relay through a long selector chain.
+        cfg = routed("NETWORK,TCP,Empty")
+        cfg["proxy-providers"] = {pool: {"type": "file", "path": "pool.yaml", "wayline-directory": str(folder)}}
+        cfg["proxies"].append(dict(name="Exit", type="socks5", server=HOST, port=lab.b,
+                                   **{"dialer-proxy": "Hop63"}))
+        groups = cfg["proxy-groups"]
+        for i in range(64):
+            groups.append({"name": f"Hop{i}", "type": "select", "proxies": [f"Hop{i-1}" if i else "A"],
+                           "empty-fallback": "REJECT"})
+        groups.append({"name": "Empty", "type": "select", "use": [pool],
+                       "filter": "^Missing$", "empty-fallback": "Exit"})
+        with core(cfg):
+            assert not api("/wayline/selections")["Empty"]
+            probe("AB")
+        groups[1]["wayline-selected"] = ""
+        with core(cfg, failure="provider_selection"):
+            pass
+
+        # A rejected hot replacement leaves the prior required graph live.
+        cfg = routed("NETWORK,TCP,Outer")
+        child = cfg["proxy-groups"][0]
+        child["proxies"].append("DIRECT")
+        cfg["proxy-groups"].append(outer)
+        outer["proxies"] = ["Pick"]
+        outer["wayline-require-proxy"] = True
+        with core(cfg):
+            probe("A")
+            child["default-selected"] = "DIRECT"
+            reload(cfg, 400)
+            probe("A")
+            child["default-selected"] = "B"
+            reload(cfg)
+            probe("B")
+            api("/proxies/Pick", "PUT", {"name": "DIRECT"}, 400)
+            probe("B")
+
+        # Inspecting a required path never consumes a round-robin turn.
+        cfg = routed("NETWORK,TCP,Pick")
+        cfg["proxy-groups"] = [{"name": "Pick", "type": "load-balance", "strategy": "round-robin",
+                                "url": f"http://{HOST}:{target}/204", "interval": 60,
+                                "proxies": ["A", "B"], "empty-fallback": "REJECT", "wayline-require-proxy": True}]
+
+        def sequence(counts):
+            paths = []
+            with core(cfg):
+                for count in counts:
+                    for _ in range(count):
+                        api("/wayline/selections")
+                    with connect(mixed) as sock:
+                        assert handshake(sock, target)
+                        token = secrets.token_bytes(16)
+                        sock.sendall(token)
+                        assert read(sock, 16) == token
+                        paths.append(lab.receipts[token])
+            return paths
+        before = sequence([0] * 4)
+        after = sequence([1, 3, 5, 7])
+        assert set(before) == {"A", "B"} and after == before, (before, after)
+    print("PASS 64-hop fallback relay, round-robin observation, rename collision and required TCP/UDP exits", flush=True)
+
 
 
 def concurrent_reload():

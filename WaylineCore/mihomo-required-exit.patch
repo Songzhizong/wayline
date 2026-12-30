@@ -1,0 +1,34 @@
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -33,0 +34,21 @@
++// Wayline: a private rule entry supplies the native REJECT adapter.
++// Follow the real group chain without another selection. At the first
++// proxy, release the constraint for its own transport.
++type requiredExit struct{}
++
++func (p *Proxy) exitAdapter(ctx context.Context) (context.Context, C.ProxyAdapter) {
++	if p.WaylineRequiredReject != nil {
++		ctx = context.WithValue(ctx, requiredExit{}, p.WaylineRequiredReject)
++	} else if reject, ok := ctx.Value(requiredExit{}).(C.ProxyAdapter); ok {
++		switch p.Type() {
++		case C.Direct:
++			return ctx, reject
++		case C.Selector, C.Fallback, C.URLTest, C.LoadBalance:
++			// The selected member inherits the same context.
++		default:
++			ctx = context.WithValue(ctx, requiredExit{}, nil)
++		}
++	}
++	return ctx, p.ProxyAdapter
++}
++
+@@ -34,0 +56 @@
++	WaylineRequiredReject C.ProxyAdapter
+@@ -57 +79,2 @@
+-	conn, err := p.ProxyAdapter.DialContext(ctx, metadata)
++	ctx, exit := p.exitAdapter(ctx)
++	conn, err := exit.DialContext(ctx, metadata)
+@@ -63 +86,2 @@
+-	pc, err := p.ProxyAdapter.ListenPacketContext(ctx, metadata)
++	ctx, exit := p.exitAdapter(ctx)
++	pc, err := exit.ListenPacketContext(ctx, metadata)

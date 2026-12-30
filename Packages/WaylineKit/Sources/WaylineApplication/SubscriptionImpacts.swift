@@ -141,7 +141,7 @@ public struct SubscriptionImpactIndex: Sendable {
         for catalog in available {
             let preview = catalog.preview(in: all, personal: personal)
             if catalog.key == input.profile { current = preview.groups }
-            let pins = ProxySelection(profile: catalog.key, groups: preview.groups, state: input.state)
+            let pins = ProxySelection(profile: catalog.key, groups: preview.groups, state: input.state).reconciling(all)
             for group in preview.groups {
                 let key = "group:" + group.id
                 let adjusted = catalog.links.groups[exact: group.name] != nil
@@ -151,7 +151,7 @@ public struct SubscriptionImpactIndex: Sendable {
                     edges: members + (preview.pools[group.id] ?? []),
                     broken: pins.lostPin(group) || preview.invalid.contains(group.id) ||
                         (!pending && (members.isEmpty || (group.mode == .select && pins.selected(group) == nil))),
-                    pending: pending, report: adjusted || pins.hasPin(group))
+                    pending: pending, report: adjusted || pins.hasPin(group) || pins.removed[group.id] != nil)
                 resources[group.id] = Step(group.id, group.name)
             }
             let bindings = Array(catalog.links.ruleTargets.values) + Array(catalog.links.ruleSets.values)

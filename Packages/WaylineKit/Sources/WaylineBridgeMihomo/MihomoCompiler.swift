@@ -57,15 +57,15 @@ struct CompilationRevision: Sendable {
     let services: UUID?
     let mode: RoutingMode
     // Includes effective listener, authentication and kernel settings. Never log this digest.
-    let contentDigest: Data
+    var contentDigest: Data
 }
 
 /// Sensitive, in-memory candidate. Validation never installs or activates it.
 struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
-    let yaml: Data
+    var yaml: Data
     let country: CountrySnapshot?
     let names: RuntimeNames
-    let pins: [String: String]
+    var pins: [String: String]
     // The pinned HTTP vehicle allows 20 s, plus process launch and validation.
     var startupTimeout: Duration {
         let rules = providerPositions.contains { $0.remote }
@@ -75,7 +75,30 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
         let base: Data
         let group, member: String
     }
-    let selection: Selection?
+    var selection: Selection?
+
+    // Keep rollback and the next single-selection comparison on the same
+    // defaults as the live graph. Never replay a retired provider pin.
+    mutating func retire(_ resets: [String: String]) throws -> [String: String] {
+        let matching = resets.filter { pins[$0.key] == $0.value && names.nativeGroups.contains($0.key) }
+        guard !matching.isEmpty else { return [:] }
+        var root = try YAML.parse(String(decoding: yaml, as: UTF8.self))
+        var removed = [String: String]()
+        for (i, row) in (root["proxy-groups"]?.sequence ?? []).enumerated() {
+            guard let name = row["name"]?.string, let pin = matching[name],
+                  let token = names.reverse[name]?.first, token.hasPrefix("group:") else { continue }
+            removed[String(token.dropFirst(6))] = pin
+            guard var mapping = row.mapping else { throw RuntimeFailure.mismatch }
+            mapping["wayline-selected"] = nil
+            root["proxy-groups"]?[i] = .mapping(mapping)
+            pins[name] = nil
+        }
+        guard removed.count == matching.count else { throw RuntimeFailure.mismatch }
+        yaml = Data(try Yams.serialize(node: root, width: -1, allowUnicode: true, sortKeys: true).utf8)
+        revision.contentDigest = Data(SHA256.hash(data: yaml + (country?.digest ?? Data())))
+        selection = nil
+        return removed
+    }
     struct DialerEndpoint: Sendable {
         let id, relay, host: String
         let port: Int
@@ -98,7 +121,7 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
     }
     let providerPositions: [RuleGroup]
     let subrulePositions: [RuleGroup]
-    let revision: CompilationRevision
+    var revision: CompilationRevision
     let warnings: [CompilationDiagnostic]
     var description: String { "MihomoCompilation(已隐藏)" }
     var debugDescription: String { description }

@@ -123,3 +123,26 @@ with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as targ
                    timeout=120, check=True)
 
 subprocess.run([sys.argv[1], '--local-runtime', '--service-candidate', str(address[1])], timeout=60, check=True)
+
+# Pair menu and disk checks in the signed app with an independent TCP receiver.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'Runtime'))
+import run
+
+with run.Lab() as run.lab:
+    run.mixed, run.target = address[1], run.lab.target
+    for language in ('en', 'zh-Hans'):
+        command = [sys.argv[1], '--local-runtime',
+                   '--choice-recovery', str(run.mixed), str(run.lab.a), str(run.lab.b), language,
+                   '-PreviewProxyProviders', '-AppleLanguages', f'({language})']
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as app:
+            try:
+                for expected in 'ABAAABAA':
+                    marker(expected.encode())
+                    run.probe(expected)
+                    app.stdin.write(b'ok\n')
+                    app.stdin.flush()
+                assert app.wait(timeout=35) == 0
+                print(app.stdout.read().decode().strip(), 'ABAAABAA')
+            finally:
+                if app.poll() is None:
+                    app.terminate()

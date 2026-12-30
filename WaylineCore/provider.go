@@ -34,6 +34,7 @@ type scopedVehicle struct {
 	rule           *ruleObservation
 	source         string
 	firstRead      atomic.Bool
+	filtered       bool
 	cache          providerCache
 	limit          int
 	interval       time.Duration
@@ -50,6 +51,9 @@ func externalVehicle(n *yaml.Node, options map[string]any, rule bool) (*scopedVe
 		return nil, errProvider
 	}
 	v := &scopedVehicle{limit: providerLimit}
+	for _, key := range []string{"filter", "exclude-filter", "exclude-type"} {
+		v.filtered = v.filtered || field(n, key).Value != ""
+	}
 	switch field(n, "type").Value {
 	case "file":
 		rel := field(n, "path").Value
@@ -153,8 +157,8 @@ func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, u
 		if v.cache.etagURL == "" {
 			previous = utils.HashType{}
 		}
+		v.firstRead.Store(true)
 		if v.rule != nil {
-			v.firstRead.Store(true)
 			v.rule.status.Store(0)
 		}
 		buf, hash, err := v.Vehicle.Read(ctx, previous)

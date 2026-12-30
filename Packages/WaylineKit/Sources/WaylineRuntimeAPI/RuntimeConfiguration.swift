@@ -26,6 +26,8 @@ public enum CompilationTarget: Equatable, Sendable {
 
 public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
     public var description: String { "RuntimeConfiguration(已隐藏)" }
+    /// Groups explicitly changed by this operation, independent of reload vs restart.
+    package let requestedGroups: Set<String>
     public let configuration: EffectiveConfiguration
     public let documents: [UUID: SourceDocument]
     public let library: PersonalLibrary
@@ -42,7 +44,9 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
 
     public init(configuration: EffectiveConfiguration, documents: [UUID: SourceDocument],
                 library: PersonalLibrary, settings: AppSettings, target: CompilationTarget, login: (id: UUID, value: ProxyLogin)? = nil,
-                outletRegions: [String: ServerRegion] = [:], networkRevision: UUID? = nil, dnsPrimary: String? = nil, dynamicTUN: Bool = false) {
+                outletRegions: [String: ServerRegion] = [:], networkRevision: UUID? = nil, dnsPrimary: String? = nil, dynamicTUN: Bool = false,
+                requestedGroups: Set<String> = []) {
+        self.requestedGroups = requestedGroups
         self.dynamicTUN = dynamicTUN
         self.configuration = configuration
         self.documents = documents

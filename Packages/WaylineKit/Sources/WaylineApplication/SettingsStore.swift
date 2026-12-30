@@ -941,24 +941,36 @@ public final class SettingsStore {
 
     @discardableResult
     public func updateState(_ change: (inout SessionState) -> Void) -> Bool {
+        updateState(requireSave: false, change)
+    }
+
+    /// A failed manual choice must not leak into the next unrelated state write.
+    @discardableResult
+    public func saveChoice(_ change: (inout SessionState) -> Void) -> Bool {
+        updateState(requireSave: true, change)
+    }
+
+    private func updateState(requireSave: Bool, _ change: (inout SessionState) -> Void) -> Bool {
         var next = state
         change(&next)
         guard next != state || unsavedBaseline != nil else { return stateReadable }
         let old = state
-        state = next
+        if !requireSave { state = next }
         guard stateReadable else {
+            if requireSave { errorMessage = String(localized: "本次运行状态未能保存。", table: "Settings") }
             logEvent?(.stateTemporary)
             return false
         }
         do {
             try repository?.saveState(next)
+            if requireSave { state = next }
             let baseline = unsavedBaseline ?? old
             if unsavedBaseline != nil { logEvent?(.stateRecovered); unsavedBaseline = nil }
             if baseline != next { stateChanged?(baseline, next) }
             return true
         } catch {
             if unsavedBaseline == nil {
-                unsavedBaseline = old
+                if !requireSave { unsavedBaseline = old }
                 logEvent?(.stateSaveFailed)
             }
             errorMessage = String(localized: "本次运行状态未能保存。", table: "Settings")

@@ -123,6 +123,7 @@ public struct EffectiveConfiguration: Sendable {
     /// Known paths before native provider loading.
     package let activeGroups: Set<String>
     /// Saved identities take precedence over name-based YAML defaults.
+    package let removedChoices: [String: String]
     package let pinnedGroups: Set<String>
     public let selections: [String: String]
     public let pending: Set<String>
@@ -505,7 +506,9 @@ public enum ConfigurationComposer {
                                       pools: pools.filter { selected[$0.key] != nil },
                                       excludedNames: excludedNames.filter { selected[$0.key] != nil },
                                       compatible: compatible.filter { selected[$0.key] != nil }, healthOnly: healthOnly,
-                                      activeGroups: activeGroups, pinnedGroups: pinnedGroups, selections: selections,
+                                      activeGroups: activeGroups,
+                                      removedChoices: route.selection.removed.filter { selected["group:" + $0.key] != nil },
+                                      pinnedGroups: pinnedGroups, selections: selections,
                                       pending: pending.intersection(selected.keys), versions: versions, libraryRevision: library.revision, ruleRevision: library.ruleSet.revision, serviceRevision: library.services.revision)
     }
 }

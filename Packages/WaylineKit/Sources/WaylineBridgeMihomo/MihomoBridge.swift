@@ -31,7 +31,8 @@ public struct MihomoBridge: CoreBridge {
 
     public struct Candidate: Sendable, CustomStringConvertible {
         public var description: String { "MihomoBridge.Candidate(已隐藏)" }
-        let output: MihomoCompilation
+        var output: MihomoCompilation
+        var requested = Set<String>()
         let listeners: ProxySettings
         let login: ProxyLogin?
         let kernel: KernelSettings
@@ -63,6 +64,13 @@ public struct MihomoBridge: CoreBridge {
              previous: MihomoCompilation? = nil, loadCountry: () throws -> Data? = { nil }) throws {
             let result = try MihomoCompiler.compile(input, previous: previous, loadCountry: loadCountry)
             output = result
+            for id in input.requestedGroups {
+                guard result.names.removedChoices[id] == nil,
+                      let name = result.names.forward["group:" + id], result.pins[name]?.isEmpty == false else {
+                    throw RuntimeFailure.providerSelection
+                }
+                requested.insert(name)
+            }
             listeners = input.settings.proxy
             login = input.login?.value
             kernel = input.settings.kernel.runtimeSettings
@@ -84,7 +92,7 @@ public struct MihomoBridge: CoreBridge {
                 }
             }
             ruleSetNames = sets
-            fallback = try result.names.resolve(input.configuration.fallback)
+            fallback = try result.names.route(input.configuration.fallback, requireProxy: input.configuration.mode == .global)
             // Index the exact dialer names and endpoints installed in this generation.
             // Keep collisions, including source nodes that also use dialer-proxy.
             let chains = Dictionary(uniqueKeysWithValues: input.library.chains.map { (PersonalLibrary.key($0.id), $0.name) })
@@ -131,7 +139,7 @@ public struct MihomoBridge: CoreBridge {
             // A subscription node can have several aliases. Never borrow a conflicting alias's flag.
             let regions = ids.compactMap { outletRegions[$0] }
             let region = regions.allSatisfy { $0 == regions.first } ? regions.first : .unknown
-            let group = chain.dropFirst().last.flatMap { output.names.reverse[$0]?.first }
+            let group = RuntimeNames.outlet(in: chain).flatMap { output.names.reverse[$0]?.first }
                 .flatMap { $0.hasPrefix("group:") && labels[$0] != nil ? $0 : nil }
             return .init(.proxy, name, groupID: group.map { String($0.dropFirst("group:".count)) },
                          group: group.flatMap { labels[$0] }, hops: hops, region: region, identity: id)
@@ -141,9 +149,16 @@ public struct MihomoBridge: CoreBridge {
         public func sameAuthentication(_ input: RuntimeConfiguration) -> Bool {
             input.matchesAuthentication(listeners: candidate.listeners, login: candidate.login)
         }
-        let candidate: Candidate
+        public func retiringChoices(_ removed: [String: String]) throws -> Self {
+            var updated = self
+            let changes = try updated.candidate.output.retire(removed)
+            updated.status.removedChoices.merge(changes) { _, new in new }
+            return updated
+        }
+
+        var candidate: Candidate
         let controller: MihomoController
-        public let status: RuntimeStatus
+        public internal(set) var status: RuntimeStatus
         public let grantTermination: Task<Void, Never>?
         let generation: Int
         let dnsVersion: String?
@@ -210,7 +225,7 @@ public struct MihomoBridge: CoreBridge {
                old.candidate.output.country?.digest == next.output.country?.digest {
                 let verified = try await verify(next, old.controller, old.status.session, old.generation, previous: old)
                 try Task.checkCancellation()
-                if old.candidate.kernel == next.kernel, old.candidate.listeners == next.listeners,
+                if old.status.removedChoices == verified.status.removedChoices, old.candidate.kernel == next.kernel, old.candidate.listeners == next.listeners,
                    old.candidate.networkRevision == next.networkRevision,
                    old.candidate.output.revision.mode == next.output.revision.mode,
                    old.candidate.output.revision.sources == next.output.revision.sources,
@@ -436,26 +451,32 @@ public struct MihomoBridge: CoreBridge {
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
         else { throw RuntimeFailure.mismatch }
-        if !candidate.pins.isEmpty {
-            // Core checks the selected paths on this same membership snapshot.
-            // A spare provider may have lost its pin, never substituted another.
-            let current: [String: String]
-            do { current = try await api.selections() }
+        var accepted = candidate
+        var removed = candidate.output.names.removedChoices
+        if !candidate.pins.isEmpty || !candidate.output.names.nativeGroups.isEmpty {
+            // Read defaults and the identities they replaced under the same lock.
+            let report: MihomoController.Selections
+            do { report = try await api.selections() }
             catch ControllerError.rejected(400) { throw RuntimeFailure.providerSelection }
+            let resets = report.resets ?? [:]
             for (name, member) in candidate.pins {
-                guard let actual = current[name] else { throw RuntimeFailure.mismatch }
-                if actual == member { continue }
-                guard actual.isEmpty, candidate.output.names.nativeGroups.contains(name),
-                      changedGroup != name else { throw RuntimeFailure.mismatch }
+                guard let actual = report.current[name] else { throw RuntimeFailure.mismatch }
+                let reset = resets[name] == member
+                if !reset && (actual == member || (member.hasPrefix("wl_pick_") && actual.hasPrefix(member + "."))) { continue }
+                guard changedGroup != name, !candidate.requested.contains(name) else { throw RuntimeFailure.providerSelection }
+                guard (actual.isEmpty || reset), candidate.output.names.nativeGroups.contains(name) else { throw RuntimeFailure.mismatch }
             }
+            removed.merge(try accepted.output.retire(resets)) { _, new in new }
+            accepted.requested.removeAll()
         }
         let rules = try await ruleReport
         guard rules.count == candidate.output.rules.count, rules.last?.proxy == candidate.fallback,
               rules.enumerated().allSatisfy({ $0.offset == $0.element.index }),
               await process.isRunning else { throw RuntimeFailure.mismatch }
-        let status = RuntimeStatus(session: session, revision: UUID(), mode: candidate.output.revision.mode,
+        var status = RuntimeStatus(session: session, revision: UUID(), mode: candidate.output.revision.mode,
             listeners: listener, udp: config.udp, profile: candidate.profile, since: .now,
             sessionStarted: previous.flatMap { $0.status.session == session ? $0.status.sessionStarted : nil } ?? .now)
+        status.removedChoices = removed
         let termination = tunGrant == nil ? nil : await process.termination
         guard tunGrant == nil || termination != nil else { throw RuntimeFailure.mismatch }
         var mixedCounters = Set<Int>()
@@ -472,7 +493,7 @@ public struct MihomoBridge: CoreBridge {
                 }
             }
         }
-        return Active(candidate: candidate, controller: api, status: status,
+        return Active(candidate: accepted, controller: api, status: status,
                       grantTermination: termination, generation: generation,
                       dnsVersion: config.dnsVersion, rules: Dictionary(grouping: rules, by: \.payload),
                       mixedCounters: mixedCounters)
@@ -737,8 +758,10 @@ public struct MihomoBridge: CoreBridge {
                     Self.observe(item, live, date: date, processes: processes)
                 }
             }
-            return CoreSnapshot(rows: rows, events: events.compactMap { Self.event($0) ?? live.candidate.output.ruleEvent($0) },
+            var result = CoreSnapshot(rows: rows, events: events.compactMap { Self.event($0) ?? live.candidate.output.ruleEvent($0) },
                                 upload: snapshot.uploadTotal, download: snapshot.downloadTotal)
+            result.removedChoices = (config.resets ?? [:]).filter { live.candidate.pins[$0.key] == $0.value }
+            return result
         } catch { throw RuntimeFailure.sanitized(error) }
     }
 
@@ -820,7 +843,7 @@ public struct MihomoBridge: CoreBridge {
             exit: exit, revision: known ? live.status.revision : UUID(), profile: known ? live.status.profile : "",
             relayPaths: paths)
         row.sniffHost = meta.sniffHost.isEmpty ? nil : meta.sniffHost
-        if known, let outer = chain.last { row.outletIDs = c.output.names.reverse[outer] ?? [] }
+        if known, let outer = RuntimeNames.outlet(in: chain) { row.outletIDs = c.output.names.reverse[outer] ?? [] }
         if let match = matches.first, matches.count == 1, case .personalProtection = c.output.rules[match.index] {
             row.protection = true
         }

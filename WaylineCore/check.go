@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
@@ -149,6 +150,13 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return &diagnostic{Code: "unsafe_fallback", Section: "proxy-groups", Index: &i}
 		}
 		proxy := parsed.Proxies[field(group, "name").Value]
+		if field(group, "wayline-require-proxy").Value == "true" {
+			p, ok := proxy.(*adapter.Proxy)
+			if !ok {
+				return &diagnostic{Code: "group_content", Section: "proxy-groups", Index: &i}
+			}
+			p.WaylineRequiredReject = parsed.Proxies["REJECT"]
+		}
 		if nativeGroup(group) {
 			if proxy == nil || !bindTitles(group, proxy) {
 				return &diagnostic{Code: "group_content", Section: "proxy-groups", Index: &i}

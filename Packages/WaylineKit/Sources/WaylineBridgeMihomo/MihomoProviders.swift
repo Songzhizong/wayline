@@ -6,6 +6,7 @@ import Yams
 
 extension MihomoProxies {
     struct InlinePool {
+        let originals: Set<String>
         let members: [PoolMember]
         let health, overrides: Node?
     }
@@ -244,7 +245,10 @@ extension MihomoProxies {
             }
         }
         guard !members.isEmpty else { throw invalid }
-        return InlinePool(members: members, health: source["health-check"], overrides: overrides.isEmpty ? nil : .mapping(overrides))
+        let originals = Set(items.compactMap { item in
+            item["name"]?.string.map { Data(SHA256.hash(data: Data($0.utf8))).base64EncodedString() }
+        })
+        return InlinePool(originals: originals, members: members, health: source["health-check"], overrides: overrides.isEmpty ? nil : .mapping(overrides))
     }
 
     // Keep one instance per (group, provider) in original use order. Mihomo

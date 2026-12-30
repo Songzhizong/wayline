@@ -324,7 +324,13 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             batch = traffic?.consume(active: connections.rows, positions: connections.positions,
                                      closed: closed, started: started)
         }
-        return RuntimeSample(status: live.status, rows: connections.rows,
+        var status = live.status
+        if !snapshot.removedChoices.isEmpty {
+            let updated = try live.retiringChoices(snapshot.removedChoices)
+            active = updated
+            status = updated.status
+        }
+        return RuntimeSample(status: status, rows: connections.rows,
                              events: snapshot.events, upload: snapshot.upload, download: snapshot.download,
                              traffic: batch)
     }

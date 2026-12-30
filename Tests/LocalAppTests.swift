@@ -1,6 +1,7 @@
 
 import WaylineBridgeMihomo
 import WaylinePersistence
+import WaylineRuntime
 
 // Optional real-engine session in a disposable, locally signed app bundle.
 private extension MenuSessionTests {
@@ -172,7 +173,161 @@ private extension MenuSessionTests {
         print("PASS signed service candidate, preflight rejection, local-only startup and persisted effective revision")
     }
 
+    static func choiceRecovery() async throws {
+        let args = CommandLine.arguments
+        guard let port = Int(args[3]), let a = Int(args[4]), let b = Int(args[5]) else { throw Failure("缺少回环端口") }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let sources = root.appending(path: "Sources")
+        let state = root.appending(path: "State")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = SettingsFiles(directory: state)
+        var environment = AppEnvironment.localTest
+        environment.settingsRepository = settings
+        environment.repository = SubscriptionFiles(data: root, subscriptions: sources)
+        let contents = Bundle.main.bundleURL.appending(path: "Contents")
+        var bridge = MihomoBridge(executable: contents.appending(path: "Helpers/WaylineCore"),
+                                  expectedSHA256: try Data(contentsOf: contents.appending(path: "Resources/Core.sha256")),
+                                  lockDirectory: root)
+        let armed = root.appending(path: "restore.yaml")
+        bridge.beforeListenerStop = {
+            guard FileManager.default.fileExists(atPath: armed.path),
+                  let entries = try? FileManager.default.contentsOfDirectory(atPath: sources.path),
+                  let owner = entries.first(where: { UUID(uuidString: $0) != nil }) else { return }
+            let file = sources.appending(path: owner + "/Providers/members.yaml")
+            // The candidate has no usable data. Only restoration sees the deletion.
+            if FileManager.default.fileExists(atPath: file.path) {
+                precondition(rename(file.path, root.appending(path: "previous.yaml").path) == 0)
+            } else {
+                precondition(rename(armed.path, file.path) == 0)
+            }
+        }
+        environment.runtime = RuntimeSession(bridge: bridge)
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        let url = root.appending(path: "sample.yaml")
+        try Data("""
+        proxy-providers: {Pool: {type: file, path: members.yaml}}
+        proxy-groups: [{name: Pick, type: select, use: [Pool], default-selected: A}]
+        rules: ['MATCH,Pick']
+        """.utf8).write(to: url)
+        await session.subscriptions.importFiles([url])
+        try await waitFor("未读入本地配置") { model.configurations.count == 1 }
+        let key = model.configurations[0].key
+        let directory = sources.appending(path: key + "/Providers")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        func publish(_ both: Bool) throws {
+            var yaml = "proxies:\n"
+            if both { yaml += " - {name: B, type: socks5, server: 127.0.0.1, port: \(b)}\n" }
+            yaml += " - {name: A, type: socks5, server: 127.0.0.1, port: \(a)}\n"
+            try Data(yaml.utf8).write(to: directory.appending(path: "members.yaml"), options: .atomic)
+        }
+        func check(_ path: String) throws {
+            FileHandle.standardOutput.write(Data((path + "\n").utf8))
+            guard readLine() == "ok" else { throw Failure("未确认实际出口") }
+        }
+        try publish(true)
+        model.profile = key
+        model.mode = .rule
+        model.settings.update { $0.proxy.mixedPort.port = port }
+        try await waitFor("未准备候选") { model.effective != nil && model.configuredGroups.count == 1 }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1060, height: 680),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: MainWindow(session: session))
+        window.contentView = host
+        window.orderBack(nil)
+        session.navigation.destination = .proxies
+        model.settings.startLocal()
+        let id = model.configuredGroups[0].id
+        guard let local = model.local else { throw Failure("缺少测试内核") }
+        try await waitFor("未加载实际成员") { local.verifiedRevision != nil && model.providerGroups[id]?.liveSelection == true }
+        let bar = WaylineMenu(session: session)
+        let snapshot = model.proxies
+        let group = model.providerGroups[id]!
+        guard let choice = group.members.first(where: { $0.name == "B" }) else { throw Failure("缺少成员") }
+        try check("A")
+        try bar.pickMember("B", current: "A")
+        try await waitFor("未保存手选") { local.verifiedRevision != nil && model.settings.state.mockSelections[key]?[id] == choice.id }
+        try check("B")
+        try publish(false)
+        try await waitFor("删除未恢复默认") { local.verifiedRevision != nil && model.selectionNotice != nil && model.settings.state.mockSelections[key]?[id] == nil }
+        let disk = try settings.loadState()
+        guard disk.mockSelections[key]?[id] == nil, disk.recentChoices?[key]?[id]?.first?.id == choice.id,
+              model.selectionNotice?.contains(args[6] == "en" ? "using its default" : "已恢复默认选择") == true,
+              model.selectionNotice?.contains("Pick · A") == true else { throw Failure("默认提示或持久化不一致") }
+        for (appearance, width) in [(NSAppearance.Name.aqua, 1060.0), (.darkAqua, 900.0)] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(.init(width: width, height: 620))
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            guard host.bounds.width <= width + 1 else { throw Failure("手选提示超出窗口") }
+            if let folder = ProcessInfo.processInfo.environment["WAYLINE_OVERVIEW_PREVIEW"],
+               let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder)
+                    .appendingPathComponent("default-\(args[6])-\(Int(width)).png"))
+            }
+        }
+        // The already-open menu still references B. Its action must fail,
+        // even though the group now has a working default.
+        model.select(choice, in: group, using: snapshot)
+        guard model.choiceFailure == RuntimeFailure.providerSelection.localizedDescription,
+              model.requestedGroups.isEmpty, try settings.loadState().mockSelections[key]?[id] == nil else {
+            throw Failure("迟到的切换被误报为成功")
+        }
+        try check("A")
+        try publish(true)
+        let old = local.status?.session
+        await local.schedule(restart: true)?.value
+        try await waitFor("重启未读取默认") {
+            local.verifiedRevision != nil && local.status?.session != old && model.providerGroups[id]?.members.count == 2
+        }
+        try check("A")
+        // Force only state.json persistence to fail. The previous graph must win.
+        let backup = state.appending(path: "state.json.bak")
+        if FileManager.default.fileExists(atPath: backup.path) {
+            try FileManager.default.moveItem(at: backup, to: root.appending(path: "previous.bak"))
+        }
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: false)
+        let previous = local.status?.revision
+        try bar.pickMember("B", current: "A")
+        try await waitFor("未回滚手选") {
+            model.settings.errorMessage != nil && local.verifiedRevision != nil && local.status?.revision != previous &&
+            model.requestedGroups.isEmpty && model.settings.state.mockSelections[key]?[id] == nil
+        }
+        guard try settings.loadState().mockSelections[key]?[id] == nil else { throw Failure("保存失败后状态错误") }
+        try check("A")
+        try FileManager.default.removeItem(at: backup)
+        try await waitFor("未重新加载成员") { model.providerGroups[id]?.members.count == 2 }
+        try bar.pickMember("B", current: "A")
+        try await waitFor("重选未持久化") { local.verifiedRevision != nil && model.settings.state.mockSelections[key]?[id] == choice.id }
+        guard try settings.loadState().mockSelections[key]?[id] == choice.id, model.selectionNotice == nil else { throw Failure("重选未生效") }
+        try check("B")
+        let prior = local.status?.session
+        try Data("proxies: [{name: A, type: socks5, server: 127.0.0.1, port: \(a)}]".utf8).write(to: armed)
+        await local.schedule(restart: true)?.value
+        guard let restored = local.status, restored.session != prior, restored.removedChoices[id] == choice.id else {
+            throw Failure("恢复旧图未确认删除")
+        }
+        try check("A")
+        try await waitFor("恢复后仍保存旧手选") {
+            model.settings.state.mockSelections[key]?[id] == nil && model.selectionNotice?.contains("Pick · A") == true
+        }
+        guard try settings.loadState().mockSelections[key]?[id] == nil else { throw Failure("恢复后未清除磁盘手选") }
+        try publish(true)
+        await local.schedule(restart: true)?.value
+        try await waitFor("恢复后未完成冷启") {
+            local.verifiedRevision != nil && local.status?.session != restored.session && model.providerGroups[id]?.members.count == 2
+        }
+        try check("A")
+        await local.stop()
+        print("PASS signed app selection recovery", args[6])
+    }
+
     static func localApp() async throws {
+        if CommandLine.arguments.contains("--choice-recovery") { return try await choiceRecovery() }
         if CommandLine.arguments.contains("--service-candidate"), let port = Int(CommandLine.arguments.last ?? "") {
             return try await serviceCandidate(port)
         }
@@ -517,6 +672,19 @@ private extension MenuSessionTests {
 }
 
 private extension WaylineMenu {
+    func pickMember(_ name: String, current: String) throws {
+        menuNeedsUpdate(menu)
+        guard let list = menu.items.first(where: { $0.attributedTitle?.string.hasPrefix("Pick") == true })?.submenu else {
+            throw MenuSessionTests.Failure("找不到手选菜单")
+        }
+        menuNeedsUpdate(list)
+        guard let target = list.items.first(where: { $0.attributedTitle?.string.hasPrefix(name) == true || $0.title == name }), target.isEnabled,
+              list.items.first(where: { $0.attributedTitle?.string.hasPrefix(current) == true || $0.title == current })?.state == .on else {
+            throw MenuSessionTests.Failure("菜单当前成员或操作不正确")
+        }
+        list.performActionForItem(at: list.index(of: target))
+    }
+
     func reselect(_ group: ProxyGroup, label: String) throws {
         menuNeedsUpdate(menu)
         guard let row = menu.items.first(where: { $0.attributedTitle?.string.hasPrefix(group.name) == true }),

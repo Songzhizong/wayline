@@ -35,19 +35,36 @@
         }
       }
     },
-    "已保存的成员已失效，请重新选择。" : {
+    "暂时无法确认已保存的成员，已保留原选择。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your saved selection is unavailable. Choose another member."
+            "value" : "The saved member is unavailable. Your choice has been kept."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存的成员已失效，请重新选择。"
+            "value" : "暂时无法确认已保存的成员，已保留原选择。"
+          }
+        }
+      }
+    },
+    "原手选成员已移除，已恢复默认选择。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected member was removed. The group is using its default."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原手选成员已移除，已恢复默认选择。"
           }
         }
       }

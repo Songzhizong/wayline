@@ -245,7 +245,7 @@ def download_routes():
                                 if expected:
                                     member, = members
                                     key = (member["Provider"] + "\0A").encode()
-                                    assert member["Name"] == "A" and member["ID"] == "wl_pick_" + sha256(key).hexdigest()
+                                    assert member["Name"] == "A" and member["ID"] == "wl_pick_" + sha256(key).hexdigest() + "." + member["Provider"]
                                 else:
                                     assert not members
                             else:
@@ -527,14 +527,15 @@ def selections():
             try:
                 with run.core(data):
                     group, = run.api("/wayline/groups").values()
-                    if saved and used:
+                    if case == "control/pinned":
                         assert group["Current"] == pin
                     elif saved:
-                        assert not group["Current"], "stale pin silently replaced"
+                        assert group["Current"] == group["Members"][0]["ID"]
+                        assert list(run.api("/configs")["wayline-resets"].values()) == [pin]
                     actual = route()
             except run.StartupFailure as failure:
                 actual = str(failure)
-            target = "provider_selection" if case == "T10" else ("B" if used else "A")
+            target = "B" if case == "control/pinned" else "A"
             record(case, actual, target)
 
     with TemporaryDirectory(dir=work) as tmp:
