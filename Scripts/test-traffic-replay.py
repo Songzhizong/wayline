@@ -1,4 +1,4 @@
-"""Run the isolated 0.3.1 disk replay. Writes a CSV to stdout."""
+"""Run the isolated network analytics disk replay. Writes a CSV to stdout."""
 import argparse
 import os
 from pathlib import Path

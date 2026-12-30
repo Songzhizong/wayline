@@ -165,7 +165,7 @@ pbcopy < /dev/null
 
 ### 运行发布
 
-使用 [Wayline 发布 Skill](../.agents/skills/wayline-release/SKILL.md) 或按下列步骤操作。打标签前把面向用户的变更写入 `docs/releases/<版本号>.md`（如 `docs/releases/0.1.7.md`），随发布提交交付。流水线读取标签对应的正文，保留升级提示和安装说明。缺少正文时回退到 GitHub 自动生成的说明。已创建的草稿需单独编辑，修改文稿无需移动旧标签。
+使用 [Wayline 发布 Skill](../.agents/skills/wayline-release/SKILL.md) 或手动发布时，均按[需求核对与归档](../.agents/skills/wayline-release/SKILL.md#需求核对与归档)检查目标版本，正式公开后再归档。打标签前把面向用户的变更写入 `docs/releases/<版本号>.md`（如 `docs/releases/0.1.7.md`），随发布提交交付。流水线读取标签对应的正文，保留升级提示和安装说明。缺少正文时回退到 GitHub 自动生成的说明。已创建的草稿需单独编辑，修改文稿无需移动旧标签。
 
 1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
 2. **仅 v0.1.6 自动换证**。要求上一正式版为 0.1.5 Build 17。旧 DMG 和旧 Helper 必须符合旧指纹，新包必须符合不同的新指纹。后续版本忽略旧指纹。标签触发和手动运行使用相同的服务检查，无需预判 Helper 是否变化。失败时可直接重跑原工作流，无需重推标签。
