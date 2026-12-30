@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[批次 16](#批次-16-预检与候选比较) · [批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -531,3 +531,60 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" GOPROXY=off SWT_U
 ### 批次 16 交接
 
 下一批复测普通组与大组时分开记录预检、编译比较和运行耗时，保留上述无覆写对照、旧清单、重名及来源身份、错误位置、健康历史、切换失败恢复样例。使用配套构建，保留旧 Core 拒绝新产物的对照。未提前调整预检、手选比较或阶段 7 的 DNS 与补丁。仅有 Command Line Tools，未跑完整 Xcode Scheme、arm64 应用或官方发布二进制。未提权、接管网络、访问真实订阅、验证公网或长时间运行。
+
+## 批次 16 预检与候选比较
+
+[阶段 6.3](../requirements/mihomo-integration-plan.md#63-精简重复预检和编译比较)代码已通过独立评审，性能验收见[阶段 8](../requirements/mihomo-integration-plan.md#81-自动化验证)。起点为干净的 `main@56a7ace3023e77e724735ab8c4a50461a43ab843`。A 为批次 15 前的 `12d05dc`，B 为本批改前，C 为本批工作区。A 从本地 Git 归档在临时目录构建，使用同一份 Yams 6.2.1 源码。分别保存 Debug 模块、fixture 与配套签名 Core。未改依赖、上游或补丁。
+
+### 五项判断
+
+- **预解析。** [Swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift)从受版本约束的行读取节点，保留原名到运行身份的映射，改写集合、拨号及规则引用，按输出顺序保留来源位置。Yams 在改写前检查重复键和锚点，序列化后可能已丢失这些信息。组装后结构深度会变化，别名、克隆出口和隐藏健康成员还会引入依赖边。保留结构及依赖图审计。[Core](../../WaylineCore/check.go)用 YAML 树定位区段和序号，用 RawConfig 绑定资源、预览和手选，再按运行场景交给原生解析。禁网 check 无监听和实时集合，不能替代启动时加载及核验。兼容热替换仍走分项解析。
+- **成员和数量。** 删除 Swift 依赖图审计中重新拆解运行名正则、构造可选集合、再判默认值的逻辑。[组编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)已从显式可选项和 groupPools 的可见项解析静态选择，包含跨来源、重名、失效和备用组处理。外部组在加载后核对。保留 Core 对真实适配器、旧清单前缀、重复位置、数量、顺序和拨号引用的核验。仅比较名称集合无法发现下面的反例。
+- **单项手选。** 保留还原旧选择后重新序列化并逐字节比较，以及国家库摘要、写前基准摘要与写后实际成员核验。[新增对照](../../Packages/WaylineKit/Tests/WaylineKitTests/CompilationTests.swift)固定来源、库、监听和凭据引用，手选从 DIRECT 到 REJECT，仅改选择可复用，同时更换口令时必须完整校验。版本和手选差异不足以证明其他输入未变。真实会话还会先撤销旧认证监听。未增加缓存或另一套比较。
+- **大小。** [启动帧](../local-runtime.md)和重载均以 16 MiB 为上限。Swift 编译、启动、重载复用 CoreProcess.configurationByteLimit，Go 离线读取复用 maxConfig，保留多读一字节。展开预算在按组复制节点和健康设置时生效，最终上限针对序列化字节。未发现需要提高限额的实际配置误拦。
+- **候选版本。** 删除无消费者的格式常量和仅测试读取的目标副本。目标仍由 Bridge 在准备前校验，设置和偏好规则仍按目标编译，测试直接检查生成的 TUN 字段。内容摘要绑定 YAML 与国家库，用于离线成功结果复用和切换基准。来源版本、修订、覆写摘要与规则版本参与定位。模式、个人库、规则、服务库及集合声明参与状态发布或恢复。[恢复](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)要求旧声明仍有效，同来源同版本也能改变 payload。外部内容在新进程重新加载。相同 YAML 仍须核对名称及 DNS 别名。
+
+### 原生选择、资源与定位
+
+- 同机 macOS 15.7.7 x86_64、Swift 6.2.4、Go 1.27.5。沿用批次 15 临时驱动，`GOWORK=off GOPROXY=off`，从 WaylineCore 用 `go test -mod=readonly -tags wayline_compare -c` 构建临时目录的[集合对照](../../WaylineCore/provider_compare_test.go)、[健康用例](../../WaylineCore/provider_native_health_test.go)和辅助文件。辅助文件导入 hub/executor，parseOffline 直接调用未修改 v1.19.36 的 config.Parse，check 和 checkedConfig 将相同字节交给配套签名 Core。使用运行套件的回环沙箱，B、C 各跑全部九个顶层用例，A 跑 CompiledSelector 和 StatusExits。
+- 新增 TestProviderCompareCompiledSelector。两个回环 HTTP 中继分别标作 A、B，按 A、B 顺序声明。下表每行真实拨号一次，核对 Selector.Now、列表与 CONNECT 计数。三版结果一致。后面三行模拟损坏的**编译产物**，来源默认值失效仍按原约定处理。
+
+| 输入 | 原生成员 / 出口 | Core 结果 |
+| --- | --- | --- |
+| 选 B | A、B / B | 通过 |
+| 选不存在的名称 | A、B / A | invalid_selection，proxy-groups 第 1 组 |
+| 第二行也叫 A，选 A | 仅 A / A | provider_content，仅 proxy-providers 区段 |
+| 单段清单先 B 后 A，选 B | A、B / B | group_content，proxy-groups 第 1 组 |
+
+- [500 节点样例](../../Tests/RuntimeSessionTests.swift)另用固定来源 ID 的 fixture 和空闲回环端口编译。三版均 111104 字节，逐字节相同。用端口改为 8080 加序号的副本反查 1000 个独立运行 ID，读取各版 `/wayline/groups`。First 为 DIRECT、REJECT、N0 至 N499，Second 为 N0 至 N499，分别 502、500 项，顺序逐项相同，当前项分别为 DIRECT、N0。第二个生成组改为不存在的默认值，三版均报 invalid_selection、index 1。集合前两行改为同名均报 provider_content，无虚构行号。第一次直接用默认端口遇到占用，改用隔离样例端口，未操作已有监听。
+- 显式 A、include-all-proxies、节点 A/B 和内联 C，轮询单段筛选。A 产物含四项旧清单，三版 Core 都接受。B、C 省去清单，两版互通，A 拒绝并报 group_content、index 0。500 节点增加 TFO 覆写，三版配套校验通过，A 对 B、C 产物报 offline_unsupported/proxy-providers。继续使用配套内核。
+- 同一 URL 两个中继分别返回 204、403。三版未修改模块的原文共享集合，每个中继一次 HEAD，本次均由 403 先注册，两组切换后 CONNECT 为 BB。期望的注册顺序可能变化。编译后每个中继两次 HEAD，每组每个成员的整体历史和该 URL 历史各一条，只有符合各自期望的成员判活，实际出口 AB。B、C 另核对各 24 项的两组交错顺序、每个地址 24 次 HEAD、峰值并发 20 和停止后无遗留任务，覆盖重复权重及仅供健康检查的隐藏成员。均手动触发，关闭统一延迟。
+- 大小对照在禁网沙箱用 `/usr/bin/time -l` 测签名 Core check，单个内联 HTTP 节点以合成扩展字符串填充。1 MiB 和 16 MiB 均通过，最大 RSS 分别为 B 34.48、179.71 MiB，C 33.78、179.77 MiB。16 MiB 加一字节均报 invalid_input。大标量已产生明显额外内存开销，不能据此推断最佳上限或多节点峰值。
+
+### 已取得的计时和资源检查
+
+按最新验证约定，**性能验收延后到阶段 8**。以下只留存调整前已启动的测量，运行中的命令自然结束。未启动三版串行交错复测。标准入口和采样定义见[批次 14](#实际命中和性能口径)。两版各一次 `./Scripts/test-runtime.sh --benchmark-providers`，各一组七轮 `./Scripts/test-runtime.sh --benchmark`。标准脚本分配临时来源 ID 和端口，C 与其他验证有重叠，不能据单次差异判断退化。
+
+| 观测 | B | C |
+| --- | --- | --- |
+| 500 节点解析合并 / 编译 / 完整启动 / 手选，ms | 191.02 / 310.03 / 2298.83 / 390.91 | 218.82 / 350.80 / 2866.67 / 397.97 |
+| 字节 / CPU 秒 / 最大 RSS MiB / 采样峰值 FD / 套接字 | 111104 / 3.514 / 320.74 / 35 / 18 | 111104 / 4.095 / 319.36 / 23 / 12 |
+| Pick 启动中位数（范围），ms | 1182.03（1119.96–1954.90） | 1237.12（1212.85–2006.71） |
+| Pick 手选中位数（范围），ms | 4.53（4.26–5.78） | 4.75（4.44–5.80） |
+| Pick 重载 / 停止中位数，ms | 3.13 / 11.70 | 3.25 / 13.79 |
+
+- A 仅有一次计时探针试跑。临时副本取会话基准相同的 500 节点两组，固定来源、版本和回环端口，在编译器、Bridge 内记录分段。解析合并 211.13 ms，独立编译 367.40 ms（含结构及依赖图审计 55.64 ms），完整启动 3768.80 ms（含 checker.check 966.64 ms），手选 468.37 ms（含还原旧选择、序列化和字节比较 46.67 ms）。CPU 4.616 秒，最大 RSS 319.95 MiB。20 ms 采样在手选结束附近记录驱动 7 FD、1 套接字和 Core 20 FD、13 套接字，随即仅余驱动 3 FD、零套接字。未捕获 B 的 35 FD 峰值明细。并发控制请求会临时占用套接字，峰值原因未定。
+- 另作释放检查，不计时。C 只启动一个 500 节点 Core，First 在 REJECT、DIRECT 间交替 100 次，每次读回所有手选 ID，另一组保持原身份。再选缺失项，返回 400，旧状态完整。启动、10、50、100 次及拒绝后各静置 300 ms，通过 libproc 和 /wayline/stats 读取，均为 19 FD、12 套接字、19 个 goroutine，关闭输入后正常退出。未观察到持续增长。该项仅测 Core，不能外推应用长期资源使用。
+- 阶段 8 按低负载、同环境、固定输入、配套 Core 串行比较改前与最终集成版，必要时用阶段 5 基线定位变化。保留大组和 Pick 两种输入，区分生成、离线预检、单项比较、启动与切换。批次 15 的波动和本次非串行观察均不作为性能验收结论。
+
+### 验证范围与交接
+
+- 按批次 15 的精简环境运行 `./Scripts/test-configuration.sh`，回环和禁网 Go 两组通过。复用其中完整的 `./Scripts/test.sh`，实际报告 13 套件、762 项通过，trafficDiskReplay 和 serviceLibraryReleaseBundle 按条件跳过。核实新增凭据与手选、目标字段、四种跨来源依赖、来源更新与固定身份、签名 Core 节点及规则定位、集合预览和手选均命中。
+- `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` 通过，20 项零已知差异，HTTP 附加检查通过。T09 备用路径失效仍走 A，T10 必需路径报 provider_selection，拨号依赖失效拒绝切换、修复后可重选。T11～T15 均为 AB，一次请求。T16 从 AB 更新为 BA。另验三次拒绝更新、空内容 BB、恢复 BA、超时和撤销在途请求。主表与子表无效正则报 invalid_rule，内联 classical 原生接受、Core 报 provider_content，均 index 1，后两者 group 0。T17～T20 覆盖健康隔离、更新同名身份、来源 DNS、取消和短连接。
+- 额外运行 `go test -race -mod=vendor -tags wayline_compare -count=3`，使用 C 的 fixture，定向命中 14 个顶层测试各三次。覆盖 TestProviderCompareCompiledSelector、StatusExits、Health 系列、TestServiceProvider 系列和 TestRuleLocations。
+- `./Scripts/test-runtime.sh --race` 通过，含三轮 Provider 和 DNS 冷启动健康用例，以及竞态 Core 的运行路径。`./Scripts/test-runtime.sh --stress` 的集合对照、常规回环运行、Swift 到实际目标、压力段均通过。30 次启动、100 次重载、1000 次请求与快照，压力段四次采样均为 22 FD、22 个 goroutine。按严格与始终模式验证进程规则，覆盖 A/B/A、握手、认证、重载失败和 TCP 保留。
+- **首轮脚本中断及补验。** 压力段之后，Tests/Process 单独编译桥接文件，未包含定义 YAML 的编译器文件，因新增引用报找不到 YAML。将相同的 16 MiB 常量移到 CoreProcess，编译器、启动和控制器共用，未更改数值、传输格式或判断。用修正后的模块单独补跑 `Tests/Process/test.sh`，签名实例、256 个初始描述符、128 个挂起请求和 DNS 子进程回收通过。复用移动前已通过的配置集成、Swift 全量、严格矩阵、未变的 Go 与压力段，未重复运行整条压力脚本。修正后执行 `./Scripts/build.sh` 和 `codesign --verify --deep --strict .build/Wayline.app`，x86_64 应用通过。
+- 用修正后的模块重新编译 [RuntimeSessionTests](../../Tests/RuntimeSessionTests.swift)，普通会话整段通过。覆盖同字节别名取消与接纳、离线子规则失败保留选择与 DNS 版本、同版本声明变化拒绝旧恢复、候选和恢复双重失败、文件修复后重试、失效备用子组重选、409 转重启后成员消失恢复旧组，以及空组 REJECT 和 DIRECT。重新链接 fixture 复验 500 节点，产物与移动前逐字节相同，顺序、选择及错误定位一致。两次签名 Core 整包字节不同，本机 x86_64 切片签名区之前的字节、Go build ID 和 CDHash 一致，均通过严格签名校验。
+- 仅有 Command Line Tools，未验证完整 Xcode Scheme、arm64 应用、正式发布二进制、提权托管、真实接管、用户订阅、公网或长期运行。仅使用隔离样例。临时驱动与产物不入库。
+- 独立评审核对原生驱动与源码、测试日志和最终模块中的共享常量，确认常量移动后的补验覆盖受影响的路径。四份 500 节点产物摘要一致，未发现新增缺陷。上述代理组序号来自 Core 诊断，[应用](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift)仍对代理组与代理集合显示通用提示。
+- 阶段 7 独立对照 DNS、网络执行及补丁，沿用来源隔离、别名换代、实际出口、取消、恢复和释放样例，性能验收由阶段 8 汇总。

@@ -133,9 +133,8 @@ func run(response *result) *diagnostic {
 	if len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "countries" && os.Args[1] != "preview") {
 		return &diagnostic{Code: "invalid_command"}
 	}
-	const limit = 16 << 20
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, limit+1))
-	if err != nil || len(data) == 0 || len(data) > limit {
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxConfig+1))
+	if err != nil || len(data) == 0 || len(data) > maxConfig {
 		return &diagnostic{Code: "invalid_input"}
 	}
 	if os.Args[1] == "countries" {

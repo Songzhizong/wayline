@@ -491,7 +491,7 @@ struct MihomoController: Sendable {
     }
 
     func reload(yaml: Data, force: Bool = false) async throws {
-        guard !yaml.isEmpty, yaml.count <= 16 << 20, let text = String(data: yaml, encoding: .utf8)
+        guard !yaml.isEmpty, yaml.count <= CoreProcess.configurationByteLimit, let text = String(data: yaml, encoding: .utf8)
         else { throw ControllerError.invalidRequest }
         _ = try await request(force ? "/configs?force=true" : "/configs", method: "PUT",
                               body: JSONEncoder().encode(["payload": text]), timeout: 15000)

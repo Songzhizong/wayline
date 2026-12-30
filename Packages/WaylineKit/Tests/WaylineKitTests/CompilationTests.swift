@@ -93,7 +93,6 @@ private func syntheticInput() throws -> RuntimeConfiguration {
     #expect(first.revision.contentDigest == second.revision.contentDigest)
     #expect(first.names.forward == second.names.forward)
     #expect(first.revision.sources.count == 2)
-    #expect(first.revision.target == .capture(.tun))
     let bound = try #require(input.configuration.rules)
     #expect(first.rules.last == .configuration(bound.source, 1))
     #expect(first.sourcePositions.map(\.offset) == [0, 1])
@@ -108,6 +107,7 @@ private func syntheticInput() throws -> RuntimeConfiguration {
     // Assert the actual listener value, not substrings of opaque identifiers.
     let mixed = input.settings.proxy.mixedPort
     #expect(node["mixed-port"]?.int == (mixed.enabled ? mixed.port : 0))
+    #expect(node["tun"]?["enable"]?.bool == true)
     #expect(node["dns"] == nil)
     #expect(node["mode"]?.string == "rule")
     let proxies = try #require(node["proxies"]?.sequence)
@@ -282,6 +282,31 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     settings.proxy.mixedPort.port = 17896
     let changed = try compilationInput(doc, selections: pins, settings: settings)
     #expect(try MihomoCompiler.compile(changed, previous: first).selection == nil)
+}
+
+@Test func selectorChangeCannotHideNewCredentialsUnderTheSameReference() throws {
+    let doc = try compilationDocument("""
+    proxy-groups: [{name: Sample, type: select, proxies: [DIRECT, REJECT]}]
+    rules: ['MATCH,Sample']
+    """)
+    let group = ConfigurationCatalog.identity(doc, doc[.groups][0], .groups)
+    let library = PersonalLibrary()
+    let reference = UUID()
+    var settings = AppSettings()
+    settings.proxy.credentialID = reference
+    func input(_ member: ProxyMember, _ password: String) throws -> RuntimeConfiguration {
+        let plan = try combine(doc, library: library, selections: [group: member.id])
+        return .init(configuration: plan, documents: [doc.id: doc], library: library, settings: settings,
+                     target: .localOnly, login: (reference, try ProxyLogin(username: "test", password: password)))
+    }
+    let first = try MihomoCompiler.compile(input(.direct, "first"))
+    let pin = try MihomoCompiler.compile(input(.reject, "first"), previous: first)
+    let both = try MihomoCompiler.compile(input(.reject, "second"), previous: first)
+    #expect(pin.selection?.member == "REJECT")
+    #expect(both.pins == pin.pins)
+    #expect(both.revision.sources == pin.revision.sources)
+    #expect(both.revision.contentDigest != pin.revision.contentDigest)
+    #expect(both.selection == nil)
 }
 
 @Test func explicitSelectorDefaultMustBeUniqueAfterExpansion() throws {

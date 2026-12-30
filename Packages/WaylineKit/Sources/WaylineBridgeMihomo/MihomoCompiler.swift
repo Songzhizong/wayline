@@ -12,7 +12,7 @@ enum YAML {
     }
     static func list(_ items: [Node]) -> Node { Node(items) }
 
-    static let byteLimit = 16 * 1024 * 1024
+    static let byteLimit = CoreProcess.configurationByteLimit
 
     static let invalid = CompilationDiagnostic("invalid_yaml", String(localized: "运行资源格式无效、字段重复或超出安全限制。", table: "Runtime"))
 
@@ -49,7 +49,6 @@ enum YAML {
 }
 
 struct CompilationRevision: Sendable {
-    static let format = 1
     let sources: [UUID: EffectiveConfiguration.SourceVersion]
     /// Selected provider declarations, independent of native updates. For in-memory recovery checks only.
     let providers: [String: Data]
@@ -57,7 +56,6 @@ struct CompilationRevision: Sendable {
     let rules: UUID
     let services: UUID?
     let mode: RoutingMode
-    let target: CompilationTarget
     // Includes effective listener, authentication and kernel settings. Never log this digest.
     let contentDigest: Data
 }
@@ -170,7 +168,7 @@ enum MihomoCompiler {
         try Task.checkCancellation()
         let yaml = Data(text.utf8)
         let revision = CompilationRevision(sources: plan.versions, providers: providerDigests, library: plan.libraryRevision, rules: plan.ruleRevision, services: plan.serviceRevision,
-                                           mode: plan.mode, target: input.target,
+                                           mode: plan.mode,
                                            contentDigest: Data(SHA256.hash(data: yaml + (country?.digest ?? Data()))))
         var warnings = [CompilationDiagnostic]()
         if plan.rules?.truncated == true {
@@ -275,28 +273,15 @@ enum MihomoCompiler {
         }
         for group in root["proxy-groups"]?.sequence ?? [] {
             var targets = group["proxies"]?.array(of: String.self) ?? []
-            var native = false
             for pool in group["use"]?.array(of: String.self) ?? [] {
-                if pool.hasPrefix("wl_pd_") { native = true; targets.append(pool); continue }
+                if pool.hasPrefix("wl_pd_") { targets.append(pool); continue }
                 guard let payload = root["proxy-providers"]?[pool]?["payload"]?.sequence else { throw invalid }
                 targets += payload.compactMap { $0["name"]?.string }
             }
             guard !targets.isEmpty else { throw invalid }
-            // Health-only members remain dependencies, but are not selectable.
-            var selectable = Set(targets)
-            func manifest(_ pattern: String) -> Set<String> {
-                Set(pattern.split { $0 == "|" || $0 == "\u{60}" }.map { String($0.dropFirst().dropLast()) })
-            }
-            if let pattern = group["filter"]?.string {
-                selectable.formIntersection(manifest(pattern))
-                selectable.formUnion(group["proxies"]?.array(of: String.self) ?? [])
-            }
-            if let excluded = group["exclude-filter"]?.string { selectable.subtract(manifest(excluded)) }
-            if let fallback = group["empty-fallback"]?.string {
-                if selectable.isEmpty { selectable.insert(fallback) }
-                targets.append(fallback)
-            }
-            if !native, let selected = group["default-selected"]?.string, !selectable.contains(selected) { throw invalid }
+            // groupPools already resolved the selectable members. Include
+            // hidden health and fallback edges here even when not selected.
+            if let fallback = group["empty-fallback"]?.string { targets.append(fallback) }
             try add(group, targets: targets)
         }
         var dependents = [String: [String]]()

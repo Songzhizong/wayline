@@ -609,3 +609,79 @@ rules: ['MATCH,Pick']
 		}
 	}
 }
+
+// A successful native parse (even a matching Now) cannot prove that a
+// compiled selector kept its identities, positions and requested exit.
+func TestProviderCompareCompiledSelector(t *testing.T) {
+	const a = "wl_n_11111111111111111111111111111111"
+	const b = "wl_n_22222222222222222222222222222222"
+	var calls [2]atomic.Int32
+	port := func(i int) int {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodConnect {
+				t.Error("expected CONNECT")
+			}
+			calls[i].Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(server.Close)
+		return server.Listener.Addr().(*net.TCPAddr).Port
+	}
+	first, second := port(0), port(1)
+	for _, tc := range []struct {
+		label, other, pin, filter, code string
+		count, exit                     int
+	}{
+		{"selected", b, b, "", "", 2, 1},
+		{"missing", b, "missing", "", "invalid_selection", 2, 0},
+		{"dropped", a, a, "", "provider_content", 1, 0},
+		{"order", b, b, ", filter: '^" + b + "$|^" + a + "$'", "group_content", 2, 1},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			data := []byte(fmt.Sprintf(`mode: rule
+proxy-providers:
+  Pool:
+    type: inline
+    payload:
+      - {name: %s, type: http, server: 127.0.0.1, port: %d}
+      - {name: %s, type: http, server: 127.0.0.1, port: %d}
+proxy-groups:
+  - {name: Pick, type: select, use: [Pool], empty-fallback: REJECT, default-selected: %s%s}
+rules: ['MATCH,REJECT']`, a, first, tc.other, second, tc.pin, tc.filter))
+			cfg, err := parseOffline(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeProviders(&runtimePlan{Config: cfg})
+			group := cfg.Proxies["Pick"].Adapter().(*outboundgroup.Selector)
+			items := group.Proxies()
+			if len(items) != tc.count || items[0].Name() != a || len(items) == 2 && items[1].Name() != b || group.Now() != items[tc.exit].Name() {
+				t.Fatal("unexpected native selection or order")
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			conn, err := group.DialContext(ctx, &C.Metadata{NetWork: C.TCP, DstIP: netip.MustParseAddr("127.0.0.1"), DstPort: 80})
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+			if calls[tc.exit].Swap(0) != 1 || calls[1-tc.exit].Swap(0) != 0 {
+				t.Fatal("wrong exit")
+			}
+			d := check(data)
+			if tc.code == "" {
+				if d != nil {
+					t.Fatal(d)
+				}
+			} else if d == nil || d.Code != tc.code {
+				t.Fatal("unexpected diagnostic", d)
+			} else if tc.code == "provider_content" {
+				if d.Section != "proxy-providers" || d.Index != nil {
+					t.Fatal(d)
+				}
+			} else if d.Section != "proxy-groups" || d.Index == nil || *d.Index != 0 {
+				t.Fatal(d)
+			}
+		})
+	}
+}

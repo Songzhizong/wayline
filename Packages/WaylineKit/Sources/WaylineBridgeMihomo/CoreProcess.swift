@@ -39,6 +39,7 @@ private protocol RunningCore: AnyObject {
 /// The caller must separately verify the controller and all requested listeners.
 actor CoreProcess {
     static let expectedVersion = "v1.19.36"
+    static let configurationByteLimit = 16 << 20
     private let executable: URL
     private let expectedSHA256: Data
     private let lockDirectory: URL?
@@ -119,7 +120,7 @@ actor CoreProcess {
         guard child == nil, !launching else { throw CoreProcessError.alreadyRunning }
         // Daily TUN attaches only after the supervised local instance is ready.
         guard tunGrant == nil || (!delayOnly && !measureDNS && lockDirectory == nil && tunGrant?.scope != .dailyTUN),
-              !yaml.isEmpty, yaml.count <= 16 << 20 else { throw CoreProcessError.failed }
+              !yaml.isEmpty, yaml.count <= Self.configurationByteLimit else { throw CoreProcessError.failed }
         let deadline = ContinuousClock.now.advanced(by: timeout)
         launching = true
         defer { launching = false }
