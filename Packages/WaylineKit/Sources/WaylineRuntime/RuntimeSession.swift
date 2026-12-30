@@ -133,8 +133,28 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                     throw CancellationError()
                 }
                 activate(restored)
+            } catch let recovery {
+                await bridge.stop()
+                let candidate = error as? CompilationDiagnostic
+                let previous = recovery as? CompilationDiagnostic
+                if let diagnostic = candidate ?? previous {
+                    // Navigation belongs to the first reported failure only.
+                    var reasons: [String] = []
+                    if let candidate {
+                        reasons.append(String(localized: "新配置 · \(candidate.message)", table: "Runtime"))
+                    }
+                    if let previous {
+                        reasons.append(String(localized: "恢复上一份配置 · \(previous.message)", table: "Runtime"))
+                    }
+                    reasons.append(String(localized: "未能恢复上一份配置，本地代理已停止。", table: "Runtime"))
+                    throw CompilationDiagnostic(diagnostic.code, reasons.joined(separator: " "),
+                                                resource: diagnostic.resource, index: diagnostic.index, location: diagnostic.location)
+                }
+                throw RuntimeFailure.failed
             }
-            catch { await bridge.stop(); throw RuntimeFailure.failed }
+            // LocalProxy reports the verified session separately. Preserve
+            // the candidate's source location and confirmed loading failure.
+            if let diagnostic = error as? CompilationDiagnostic { throw diagnostic }
             throw RuntimeFailure.restored
         }
     }

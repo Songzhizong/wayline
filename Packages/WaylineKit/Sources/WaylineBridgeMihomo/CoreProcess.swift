@@ -8,7 +8,7 @@ import Synchronization
 
 struct RuleLoadError: Error {
     let group: Int
-    let status: Int
+    let reason: String
 }
 
 enum CoreProcessError: Error, Sendable {
@@ -166,10 +166,10 @@ actor CoreProcess {
                         }
                         if event.event == "failed", let code = event.code, code.hasPrefix("rule_provider:") {
                             let parts = code.split(separator: ":", omittingEmptySubsequences: false)
-                            guard parts.count == 3, let group = Int(parts[1]), let status = Int(parts[2]) else {
+                            guard parts.count == 3, let group = Int(parts[1]) else {
                                 throw CoreProcessError.failed
                             }
-                            throw RuleLoadError(group: group, status: status)
+                            throw RuleLoadError(group: group, reason: String(parts[2]))
                         }
                         if event.code == "provider_selection" { throw CoreProcessError.providerSelection }
                         if event.code == "provider_failed" { throw CoreProcessError.provider }

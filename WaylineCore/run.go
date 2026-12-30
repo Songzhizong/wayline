@@ -520,14 +520,15 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if _, err := io.ReadFull(os.Stdin, buf); err != nil {
 		return "invalid_input"
 	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-	defer signal.Stop(sig)
-	done := make(chan struct{})
+	sig, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
+	owner, revoke := context.WithCancel(sig)
+	defer revoke()
+	done := owner.Done()
 	go func() {
 		var b [1]byte
 		_, _ = os.Stdin.Read(b[:])
-		close(done)
+		revoke()
 		// A suspended service cannot escalate a stalled listener close.
 		if managed {
 			time.Sleep(4 * time.Second)
@@ -540,12 +541,11 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if code != "" {
 		return code
 	}
-	select {
-	case <-done:
-		return "parent_missing"
-	case <-sig:
+	if sig.Err() != nil {
 		return ""
-	default:
+	}
+	if owner.Err() != nil {
+		return "parent_missing"
 	}
 	// runtimeConfig has already cleared all executor listeners. A probe
 	// owns no inbound sockets, even if the configured ports are occupied.
@@ -607,11 +607,21 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	}
 	if deferProviders {
 		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
+		// Initial can block before the main loop can call closeProviders.
+		for _, v := range cfg.external {
+			v.owner = owner
+		}
+		for _, v := range cfg.ruleSources {
+			v.owner = owner
+		}
 		if code := cfg.startProviders(); code != "" {
 			return code
 		}
 	} else if code := cfg.applyChoices(); code != "" {
 		return code
+	}
+	if owner.Err() != nil {
+		return "parent_missing"
 	}
 	defer func() {
 		for _, l := range rt.listeners {
@@ -642,12 +652,11 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		rt.unmountDaily()
 		rt.gate.Unlock()
 	}()
-	select {
-	case <-done:
-		return "parent_missing"
-	case <-sig:
+	if sig.Err() != nil {
 		return ""
-	default:
+	}
+	if owner.Err() != nil {
+		return "parent_missing"
 	}
 	ready := map[string]string{"event": "ready", "version": C.Version}
 	var lost, dnsLost <-chan struct{}
@@ -678,7 +687,6 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	}
 	select {
 	case <-gone:
-	case <-sig:
 	case <-lost:
 	case <-dnsLost:
 	case <-done:

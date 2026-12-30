@@ -69,6 +69,7 @@ func (c providerCache) directory() (int, error) {
 	return fd, nil
 }
 
+// Empty bodies can be valid rule sets. The native parser decides.
 func (c providerCache) open(limit int) (*os.File, os.FileInfo, error) {
 	dir, err := c.directory()
 	if err != nil {
@@ -83,7 +84,7 @@ func (c providerCache) open(limit int) (*os.File, os.FileInfo, error) {
 	info, err := f.Stat()
 	var st unix.Stat_t
 	if err != nil || unix.Fstat(fd, &st) != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 ||
-		st.Uid != cacheOwner() || st.Nlink != 1 || info.Size() <= 0 || info.Size() > int64(limit) {
+		st.Uid != cacheOwner() || st.Nlink != 1 || info.Size() > int64(limit) {
 		f.Close()
 		return nil, nil, errProvider
 	}

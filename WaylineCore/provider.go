@@ -30,7 +30,9 @@ const providerLimit = 10 << 20
 // Keep file and cache ownership scoped to the subscription.
 type scopedVehicle struct {
 	P.Vehicle
+	owner          context.Context
 	events         *eventLog
+	rule           *ruleObservation
 	source         string
 	firstRead      atomic.Bool
 	cache          providerCache
@@ -152,8 +154,18 @@ func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, u
 		if v.cache.etagURL == "" {
 			previous = utils.HashType{}
 		}
+		if v.rule != nil {
+			v.firstRead.Store(true)
+			v.rule.status.Store(0)
+		}
 		buf, hash, err := v.Vehicle.Read(ctx, previous)
 		if err != nil || len(buf) > v.limit {
+			if v.rule != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					return nil, old, v.rule.failure("timeout")
+				}
+				return nil, old, v.rule.failure(ruleIssue(strconv.Itoa(int(v.rule.status.Load()))))
+			}
 			return nil, old, errProvider
 		}
 		if old.Equal(hash) {
@@ -163,19 +175,28 @@ func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, u
 	}
 	body, err := v.readFile()
 	if err != nil {
-		return nil, old, errProvider
+		return nil, old, v.rule.failure("0")
 	}
 	defer body.Close()
 	buf, err := io.ReadAll(io.LimitReader(body, int64(v.limit)+1))
 	if err != nil || len(buf) > v.limit {
-		return nil, old, errProvider
+		return nil, old, v.rule.failure("0")
 	}
 	return buf, utils.MakeHash(buf), nil
 }
 
 func (v *scopedVehicle) Write(buf []byte) error {
-	if v.source == "" {
-		return v.cache.write(buf)
+	if v.source != "" {
+		return nil
+	}
+	if v.owner != nil && v.owner.Err() != nil {
+		return errProvider
+	}
+	if err := v.cache.write(buf); err != nil {
+		if v.rule != nil {
+			return v.rule.failure("0")
+		}
+		return err
 	}
 	return nil
 }
@@ -261,6 +282,11 @@ func (v *scopedVehicle) attach(p *provider.ProxySetProvider) {
 func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 	v.Vehicle = p.Vehicle()
 	if v.source == "" {
+		// For HTTP, Fetcher.Close only cancels its context. File watchers
+		// remain exclusively owned by closeProviders after Initial returns.
+		if v.owner != nil {
+			context.AfterFunc(v.owner, func() { _ = p.Close() })
+		}
 		v.cache.stage(v.Path(), v.limit)
 	}
 	p.WaylineBind(v, func(parse resource.Parser[T]) resource.Parser[T] {
@@ -269,7 +295,11 @@ func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 			defer func() {
 				if recover() != nil || err != nil {
 					var empty T
-					out, err = empty, errProvider
+					reason, ok := err.(ruleIssue)
+					if !ok {
+						reason = "content"
+					}
+					out, err = empty, v.rule.failure(reason)
 				}
 			}()
 			return parse(buf)

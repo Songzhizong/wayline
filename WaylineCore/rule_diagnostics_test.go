@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	C "github.com/metacubex/mihomo/constant"
 )
@@ -229,6 +230,10 @@ func TestExternalClassicalResources(t *testing.T) {
 		count int // Zero means a missing resource must prevent startup.
 	}{
 		{"NETWORK,icmp", 1},
+		{"AND,((NETWORK,icmp),(GEOIP,CN))", 1},
+		{"OR,((DOMAIN-REGEX,[bad),(GEOSITE,example))", 1},
+		{"AND,((OR,((NETWORK,icmp),(DOMAIN,example.org))),(IP-ASN,64500))", 1},
+		{"AND,((GEOIP,CN),(NETWORK,icmp))", 0},
 		{"IP-CIDR,192.0.2.0/33", 1},
 		{"IP-SUFFIX,192.0.2.0/33", 1},
 		{"DOMAIN-REGEX,[bad", 1},
@@ -263,7 +268,11 @@ func TestExternalClassicalResources(t *testing.T) {
 			}
 			code = plan.startProviders()
 			if tc.count == 0 {
-				if code != "rule_provider:0:0" {
+				reason := "geo"
+				if strings.Contains(tc.row, "PROCESS-") {
+					reason = "process"
+				}
+				if code != "rule_provider:0:"+reason {
 					t.Fatalf("missing dependency not reported: %q", code)
 				}
 				return
@@ -276,5 +285,44 @@ func TestExternalClassicalResources(t *testing.T) {
 				t.Fatal("external set did not use verified country data", code)
 			}
 		})
+	}
+}
+
+func TestProviderRuleFileUpdate(t *testing.T) {
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	t.Cleanup(func() { C.SetHomeDir(old) })
+	dir := poolDirectory(t, "Providers")
+	data := []byte(fmt.Sprintf("mode: rule\nmixed-port: 7890\nfind-process-mode: off\nrule-providers: {Sites: {type: file, behavior: classical, format: text, path: list, wayline-directory: %q}}\nrules: ['RULE-SET,Sites,REJECT','MATCH,DIRECT']", dir))
+	write := func(row string) {
+		t.Helper()
+		if err := os.WriteFile(dir+"/new", []byte(row+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(dir+"/new", dir+"/list"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("DOMAIN,a.example.org")
+	plan, _, code := runtimeConfig(data)
+	if code != "" {
+		t.Fatal(code)
+	}
+	defer closeProviders(plan)
+	if code := plan.startProviders(); code != "" {
+		t.Fatal(code)
+	}
+	p := plan.RuleProviders["Sites"]
+	hit := func(name string) bool { return p.Match(&C.Metadata{Host: name + ".example.org"}, C.RuleMatchHelper{}) }
+	if !hit("a") || hit("b") {
+		t.Fatal("initial rules")
+	}
+	write("DOMAIN,b.example.org")
+	deadline := time.Now().Add(4 * time.Second)
+	for !hit("b") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if hit("a") || !hit("b") {
+		t.Fatal("file update")
 	}
 }

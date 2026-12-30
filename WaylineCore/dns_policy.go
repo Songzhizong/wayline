@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -461,6 +462,17 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 		e.mu.Unlock()
 		return fail
 	}
+	// Node resolution always forces the configured direct server. During
+	// startup bind just this lookup to the new tag, without publishing routes
+	// or sharing the previous graph's cache, pending requests or DoH pool.
+	installed := c
+	if role == "node" && c.egress == nil {
+		if version, err := os.Readlink(linkPath("dns-version")); err == nil && version != c.Version {
+			bootstrap := *c
+			bootstrap.Version, bootstrap.Cache, bootstrap.pool = version, false, nil
+			c = &bootstrap
+		}
+	}
 	entry := dnsEntry{Name: name, Kind: dns.TypeToString[question.Qtype], Time: start.UnixMilli()}
 	key := role + "|" + name + "|" + entry.Kind
 	cacheable := c.Cache && (question.Qtype == dns.TypeA || question.Qtype == dns.TypeAAAA) && !q.CheckingDisabled && (q.IsEdns0() == nil || !q.IsEdns0().Do())
@@ -481,7 +493,7 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 		if cacheable {
 			join = key
 		}
-		r, entry = e.lookupLocked(caller, join, q, role, entry)
+		r, entry = e.lookupLocked(caller, c, join, q, role, entry)
 		entry.Time = start.UnixMilli()
 	} else {
 		e.mu.Unlock()
@@ -498,7 +510,8 @@ func (e *dnsEngine) answerContext(caller context.Context, q *dns.Msg, role strin
 	entry.TTL = ttlOf(r)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !c.egress.current() || e.cfg != c || e.pending != pending || caller.Err() != nil ||
+	if !c.egress.current() || e.cfg != installed || e.pending != pending || caller.Err() != nil ||
+		(installed != c && !c.currentVersion()) ||
 		(entry.standalone && !dnsStandalone()) ||
 		(c.egress == nil && entry.Route != "" && entry.Route != "系统网络" && !currentDNSVersion(c.Version)) {
 		return fail

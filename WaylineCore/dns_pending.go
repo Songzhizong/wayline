@@ -66,8 +66,8 @@ func (e *dnsEngine) install(c *dnsConfig) {
 }
 
 // Called with the engine lock held. Release it before any I/O.
-func (e *dnsEngine) lookupLocked(caller context.Context, key string, query *dns.Msg, role string, entry dnsEntry) (*dns.Msg, dnsEntry) {
-	b, c := e.pending, e.cfg
+func (e *dnsEngine) lookupLocked(caller context.Context, c *dnsConfig, key string, query *dns.Msg, role string, entry dnsEntry) (*dns.Msg, dnsEntry) {
+	b := e.pending
 	task := b.shared[key]
 	if task == nil {
 		ctx, cancel := context.WithTimeout(b, dnsQueryBudget)

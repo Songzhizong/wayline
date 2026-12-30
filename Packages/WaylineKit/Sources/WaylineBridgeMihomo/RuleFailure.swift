@@ -38,9 +38,41 @@ extension MihomoCompilation {
     func loadFailure(_ failure: RuleLoadError) -> CompilationDiagnostic {
         let issue = CoreChecker.Report.Issue(code: "rule_provider", section: "rule-providers", group: failure.group, index: nil)
         let location = groupLocation(issue, groups: providerPositions, kind: .ruleProvider)
-        let status = (100...599).contains(failure.status) ? " (HTTP \(failure.status))" : ""
-        let message = String(localized: "无法加载配置所需的集合或规则集，请检查来源、权限和格式。", table: "Runtime")
-        return CompilationDiagnostic(issue.code, location.label + status + " · " + message, location: location)
+        return CompilationDiagnostic(issue.code, location.label + " · " + Self.reason(failure.reason), location: location)
+    }
+
+    private static func reason(_ code: String) -> String {
+        switch code {
+        case "timeout": return String(localized: "规则集下载超时。", table: "Runtime")
+        case "geo": return String(localized: "规则集所需的地理数据库不可用。", table: "Runtime")
+        case "process": return String(localized: "规则集需要启用进程识别。", table: "Runtime")
+        case "content": return String(localized: "内核无法解析规则集内容。", table: "Runtime")
+        default:
+            if let status = Int(code), (100...599).contains(status) { return "HTTP \(status)" }
+            return String(localized: "无法加载配置所需的集合或规则集，请检查来源、权限和格式。", table: "Runtime")
+        }
+    }
+
+    func ruleEvent(_ item: MihomoController.Event) -> CoreEvent? {
+        guard item.code.hasPrefix("rule_"), let message = item.message else { return nil }
+        let parts = message.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let group = Int(parts[0]), providerPositions.indices.contains(group) else { return nil }
+        let issue = CoreChecker.Report.Issue(code: item.code, section: "rule-providers", group: group, index: nil)
+        let label = groupLocation(issue, groups: providerPositions, kind: .ruleProvider).label
+        let detail: String
+        switch item.code {
+        case "rule_fallback", "rule_failed":
+            let state = item.code == "rule_fallback"
+                ? String(localized: "已使用备用规则。", table: "Runtime")
+                : String(localized: "更新失败，保留原有规则。", table: "Runtime")
+            return CoreEvent(id: item.id, kind: .warning, message: label + " · " + state + " " + Self.reason(String(parts[1])))
+        case "rule_cache": detail = String(localized: "已加载缓存", table: "Runtime")
+        case "rule_http": detail = String(localized: "已加载下载内容", table: "Runtime")
+        case "rule_file": detail = String(localized: "已加载本地文件", table: "Runtime")
+        default: return nil
+        }
+        guard let count = Int(parts[1]), count >= 0 else { return nil }
+        return CoreEvent(id: item.id, kind: .info, message: label + " · " + detail + " · " + String(localized: "\(count) 条规则", table: "Runtime"))
     }
 }
 

@@ -114,9 +114,8 @@ func withdrawDNS() bool {
 	return err == nil || os.IsNotExist(err)
 }
 
-// During cold startup, Initial may start a health check before the parent
-// has received the new graph. Wait only for the node query, never block
-// provider initialization or the parent's controller verification.
+// Health checks can wait for the first node policy. Once installed, its
+// direct server can bootstrap a provider before the parent receives ready.
 func (e *dnsEngine) waitForGraph(ctx context.Context) bool {
 	version, err := os.Readlink(linkPath("dns-version"))
 	if err != nil {
@@ -124,7 +123,7 @@ func (e *dnsEngine) waitForGraph(ctx context.Context) bool {
 	}
 	for {
 		e.mu.Lock()
-		ready := e.cfg != nil && e.cfg.Version == version
+		ready := e.cfg != nil && (e.cfg.Version == version || e.cfg.egress == nil && e.cfg.Node != "")
 		changed := e.pending.Done()
 		e.mu.Unlock()
 		if ready {

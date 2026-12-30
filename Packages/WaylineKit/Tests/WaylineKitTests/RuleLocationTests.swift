@@ -281,9 +281,16 @@ func ruleLocationsFromIsolatedCore() async throws {
     #expect(rules["proxy"]?.string == proxy["name"]?.string)
     #expect(rules["format"]?.string == "mrs" && rules["path"]?.string == "cache")
     #expect(rules["size-limit"]?.int == 2048 && rules["interval"]?.int == 60)
-    let failure = output.loadFailure(.init(group: 0, status: 503))
+    let failure = output.loadFailure(.init(group: 0, reason: "503"))
     #expect(failure.message.contains("HTTP 503"))
+    let fallback = try #require(output.ruleEvent(.init(id: 3, code: "rule_fallback", message: "0:503")))
+    #expect(fallback.kind == .warning && fallback.message?.contains("#2") == true && fallback.message?.contains("HTTP 503") == true)
+    let empty = try #require(output.ruleEvent(.init(id: 4, code: "rule_http", message: "0:0")))
+    #expect(empty.kind == .info && empty.message?.contains("0") == true)
+    #expect(output.ruleEvent(.init(id: 5, code: "rule_cache", message: "9:1")) == nil)
+    #expect(output.ruleEvent(.init(id: 6, code: "rule_http", message: "0:private-marker")) == nil)
+    #expect(!output.loadFailure(.init(group: 0, reason: "private-marker")).message.contains("private-marker"))
     #expect(failure.location == RuleLocation(.ruleProvider, source: item.id, version: version,
                                              revision: source.revision, group: 1))
-    #expect(output.loadFailure(.init(group: 9, status: 0)).location == RuleLocation(.ruleProvider))
+    #expect(output.loadFailure(.init(group: 9, reason: "0")).location == RuleLocation(.ruleProvider))
 }

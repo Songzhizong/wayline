@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/rules"
 	"github.com/metacubex/mihomo/rules/common"
 	"github.com/metacubex/mihomo/rules/logic"
 	RP "github.com/metacubex/mihomo/rules/provider"
@@ -64,6 +66,7 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 		if err != nil {
 			return &diagnostic{Code: "provider_content", Section: "rule-providers", Group: ruleGroup(sets, name)}
 		}
+		v.events = events
 		opts["path"] = fmt.Sprintf("rule-%x", sha256.Sum256([]byte(name)))
 		if plan != nil && !preview {
 			if plan.ruleSources == nil {
@@ -160,24 +163,36 @@ type ruleResources struct {
 
 func (r *ruleResources) inspect(row string) {
 	tp, payload, _, _ := common.ParseRulePayload(row, false)
-	_, _ = r.visit(tp, payload, "", nil, nil)
+	_, _ = r.inspectRule(tp, payload, "", nil, nil)
 }
 
-func (r *ruleResources) visit(tp, payload, target string, _ []string, _ map[string][]C.Rule) (C.Rule, error) {
-	if payload == "" {
-		return nil, nil
+// Only a logical child can prevent a later condition from being constructed.
+// Return native parse errors to the logical parent, which stops at that child.
+func (r *ruleResources) visit(tp, payload, target string, params []string, _ map[string][]C.Rule) (C.Rule, error) {
+	return r.inspectRule(tp, payload, target, params, rules.ParseRule)
+}
+
+func (r *ruleResources) inspectRule(tp, payload, target string, params []string, leaf common.ParseRuleFunc) (C.Rule, error) {
+	if payload != "" {
+		switch tp {
+		case "AND":
+			return logic.NewAND(payload, target, r.visit)
+		case "OR":
+			return logic.NewOR(payload, target, r.visit)
+		case "NOT":
+			return logic.NewNOT(payload, target, r.visit)
+		case "GEOSITE", "IP-ASN", "SRC-IP-ASN":
+			r.otherDatabase = true
+			return nil, ruleIssue("geo")
+		case "GEOIP", "SRC-GEOIP":
+			if !strings.EqualFold(payload, "lan") {
+				r.country = true
+				return nil, nil
+			}
+		}
 	}
-	switch tp {
-	case "AND":
-		return logic.NewAND(payload, target, r.visit)
-	case "OR":
-		return logic.NewOR(payload, target, r.visit)
-	case "NOT":
-		return logic.NewNOT(payload, target, r.visit)
-	case "GEOSITE", "IP-ASN", "SRC-IP-ASN":
-		r.otherDatabase = true
-	case "GEOIP", "SRC-GEOIP":
-		r.country = r.country || !strings.EqualFold(payload, "lan")
+	if leaf != nil {
+		return leaf(tp, payload, target, params, nil)
 	}
 	return nil, nil
 }
@@ -190,9 +205,39 @@ func requireNoProcess(rule C.Rule) error {
 	}
 	switch rule.RuleType() {
 	case C.ProcessName, C.ProcessPath, C.ProcessNameRegex, C.ProcessPathRegex, C.ProcessNameWildcard, C.ProcessPathWildcard:
-		return errProvider
+		return ruleIssue("process")
 	}
 	return nil
+}
+
+// Only fixed reasons and sorted definition ordinals cross the controller.
+// Initial can start an expired cache refresh before it returns. Record each
+// publication at the swap, not by sampling the strategy after Initial.
+type ruleIssue string
+
+func (e ruleIssue) Error() string { return string(e) }
+
+type ruleObservation struct {
+	events *eventLog
+	index  int
+	status atomic.Int32
+	loaded atomic.Bool
+}
+
+func (o *ruleObservation) record(code string, detail any) {
+	if o.events != nil {
+		o.events.append(0, code, fmt.Sprintf("%d:%v", o.index, detail))
+	}
+}
+
+func (o *ruleObservation) failure(reason ruleIssue) error {
+	if o == nil {
+		return errProvider
+	}
+	if o.loaded.Load() {
+		o.record("rule_failed", reason)
+	}
+	return reason
 }
 
 // The executor only logs Initial errors. Observe them before opening listeners.
@@ -220,14 +265,30 @@ func (cfg *runtimePlan) startRuleProviders() string {
 				var needs ruleResources
 				needs.inspect(row)
 				if needs.otherDatabase || needs.country && !country {
-					return errProvider
+					return ruleIssue("geo")
 				}
 				return nil
 			}
 		}
-		var status atomic.Int32
+		obs := &ruleObservation{events: v.events, index: i}
+		v.rule = obs
 		if h, ok := p.Vehicle().(*resource.HTTPVehicle); ok {
-			h.SetInRead(func(r *http.Response) { status.Store(int32(r.StatusCode)) })
+			h.SetInRead(func(r *http.Response) {
+				if r.StatusCode >= 300 {
+					obs.status.Store(int32(r.StatusCode))
+				}
+			})
+		}
+		p.WaylinePublished = func(count int) {
+			code := "rule_file"
+			if v.source == "" {
+				code = "rule_cache"
+				if v.firstRead.Load() {
+					code = "rule_http"
+				}
+			}
+			obs.record(code, count)
+			obs.loaded.Store(true)
 		}
 		bindVehicle(v, p.Fetcher)
 		wg.Go(func() {
@@ -235,12 +296,21 @@ func (cfg *runtimePlan) startRuleProviders() string {
 			if v.source == "" {
 				_ = os.Remove(v.Path())
 			}
-			if err != nil && !fallback {
-				code := status.Load()
-				if code >= 200 && code < 300 {
-					code = 0
-				}
-				failures[i] = fmt.Sprintf("rule_provider:%d:%d", i, code)
+			if err == nil {
+				return
+			}
+			reason, ok := err.(ruleIssue)
+			if !ok {
+				reason = "0"
+			}
+			if obs.loaded.Load() {
+				// File watcher startup can fail after the file was installed.
+				obs.record("rule_failed", reason)
+			} else if fallback {
+				obs.record("rule_fallback", reason)
+				obs.loaded.Store(true)
+			} else {
+				failures[i] = fmt.Sprintf("rule_provider:%d:%s", i, reason)
 			}
 		})
 	}

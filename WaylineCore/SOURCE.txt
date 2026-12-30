@@ -14,6 +14,8 @@ Wayline synchronizes health check snapshots with provider updates.
 In rules/provider/provider.go Wayline checks database dependencies before
 native insertion. This file and rules/logic/logic.go allow checking process
 requirements on retained classical rules and their parsed children.
+Rule strategies are published atomically to concurrent matches and report
+the installed count synchronously to the host.
 In component/resource/fetcher.go Wayline binds source-owned storage and
 parser error handling before native initialization.
 In adapter/provider/override.go a per-provider callback prepares selected

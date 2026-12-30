@@ -696,11 +696,85 @@ import WaylineRuntime
                 let base = locks.appending(path: owner.uuidString + "/Providers")
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
                 try Data(content.utf8).write(to: base.appending(path: "routes.txt"))
-                _ = try await session.apply(fileCandidate)
-                await session.stop()
-                try FileManager.default.removeItem(at: base.appending(path: "routes.txt"))
+                let started = try await session.apply(fileCandidate)
+                let duplicate = try await session.apply(fileCandidate)
+                precondition(started.session == duplicate.session && started.revision == duplicate.revision)
+                let before = try await session.sample()
+                let loads = before.events.filter { $0.message?.contains("#2") == true && $0.kind == .info }
+                precondition(loads.count == 1)
+                let file = base.appending(path: "routes.txt")
+                try Data((content + (declaration == "domain" ? "other.example.org" : "DOMAIN,other.example.org")).utf8)
+                    .write(to: file, options: .atomic)
+                let tag = DNSChannel.snapshot().version
+                do {
+                    _ = try await session.apply(input(unavailable, .rule, source: prepared))
+                    fatalError("occupied replacement accepted")
+                } catch RuntimeFailure.restored {}
+                let recovered = try await session.sample()
+                precondition(recovered.status.session != started.session && DNSChannel.snapshot().version != tag)
+                let reloaded = recovered.events.filter { $0.message?.contains("#2") == true && $0.kind == .info }
+                precondition(reloaded.count == 1 && reloaded.first?.message != loads.first?.message)
+                try FileManager.default.removeItem(at: file)
+                do {
+                    _ = try await session.apply(input(unavailable, .rule, source: prepared))
+                    fatalError("missing file accepted during replacement")
+                } catch let failure as CompilationDiagnostic {
+                    precondition(failure.code == "rule_provider" && failure.location?.group == 1)
+                }
+                let stopped = await session.status
+                precondition(stopped == nil && DNSChannel.snapshot().version == nil)
             }
             print("PASS missing rule file location and retry after repair, including unusable fallback")
+            // Use the currentness check between stopping the candidate and
+            // restoring the old session to change only external file bytes.
+            let pair = try SourceOverrides().merge(SourceYAML.document("""
+            rule-providers:
+              First: {type: file, path: first.yaml, behavior: classical}
+              Second: {type: file, path: second.yaml, behavior: classical}
+            rules: ['RULE-SET,First,REJECT', 'RULE-SET,Second,REJECT', 'MATCH,DIRECT']
+            """, id: owner, version: version))
+            let pairFiles = SubscriptionFiles(data: locks, subscriptions: locks)
+            let pairDoc = try await pairFiles.runtimeDocument(pair, plan: input(port, .rule, source: pair).configuration)
+            let pairInput = try input(port, .rule, source: pairDoc)
+            let pairDirectory = locks.appending(path: owner.uuidString + "/Providers")
+            let candidateFile = pairDirectory.appending(path: "first.yaml")
+            let recoveryFile = pairDirectory.appending(path: "second.yaml")
+            let valid = Data("payload:\n  - DOMAIN,example.org\n".utf8)
+            for (candidateFails, restoreFails) in [(true, true), (false, true), (true, false)] {
+                try valid.write(to: candidateFile, options: .atomic)
+                try valid.write(to: recoveryFile, options: .atomic)
+                _ = try await session.apply(pairInput)
+                if candidateFails { try Data("broken".utf8).write(to: candidateFile, options: .atomic) }
+                do {
+                    _ = try await session.apply(input(unavailable, .rule, source: pairDoc), isCurrent: {
+                        if await session.status == nil {
+                            do {
+                                try valid.write(to: candidateFile, options: .atomic)
+                                if restoreFails {
+                                    try Data("payload:\n  - GEOSITE,example\n".utf8).write(to: recoveryFile, options: .atomic)
+                                }
+                            } catch { return false }
+                        }
+                        return true
+                    })
+                    fatalError("accepted failed rule set replacement")
+                } catch let failure as CompilationDiagnostic {
+                    let message = failure.message
+                    precondition(failure.location?.source == owner && failure.location?.version == version &&
+                                 failure.location?.group == (candidateFails ? 0 : 1))
+                    precondition(message.contains("#1") == candidateFails && message.contains("#2") == restoreFails)
+                    precondition(message.contains("内核无法解析规则集内容。") == candidateFails &&
+                                 message.contains("规则集所需的地理数据库不可用。") == restoreFails &&
+                                 message.contains("本地代理已停止") == restoreFails)
+                    if candidateFails && restoreFails {
+                        precondition(message.range(of: "#1")!.lowerBound < message.range(of: "#2")!.lowerBound)
+                    }
+                }
+                let current = await session.status
+                precondition((current == nil) == restoreFails && (DNSChannel.snapshot().version == nil) == restoreFails)
+                await session.stop()
+            }
+            print("PASS distinct candidate and restoration rule failures, single failures and DNS authorization")
             let network = UUID()
             for otherNetwork in [true, false] {
                 _ = try await session.apply(input(port, .direct, network: network))

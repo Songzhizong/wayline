@@ -100,7 +100,7 @@ class StartupFailure(AssertionError):
 
 
 @contextmanager
-def core(payload, failure=False, program=None, command="run", links=None):
+def core(payload, failure=False, program=None, command="run", links=None, timeout=12):
     global uds
     with tempfile.TemporaryDirectory(dir='/tmp') as work:
         uds = Path(work) / 'core.sock'
@@ -116,7 +116,7 @@ def core(payload, failure=False, program=None, command="run", links=None):
             try:
                 proc.stdin.write(struct.pack('!I', len(data)) + data)
                 proc.stdin.flush()
-                assert select.select([proc.stdout], [], [], 12)[0], 'startup timeout'
+                assert select.select([proc.stdout], [], [], timeout)[0], 'startup timeout'
                 event = json.loads(proc.stdout.readline(4096))
                 if failure:
                     assert event['event'] == 'failed' and proc.wait(timeout=4) != 0
@@ -475,6 +475,28 @@ def dns_routes():
                         probe('A', 'route.example.org')
                         assert len(lab.dns_paths) == start
                 smart_direct(worker, links)
+                # An HTTP rule set needs its named proxy before Swift can publish
+                # the new graph. The node server is direct even during replacement.
+                with tempfile.TemporaryDirectory(dir=links) as root:
+                    cache = Path(root) / '00000000-0000-4000-8000-000000000001' / 'ProviderCache'
+                    cache.mkdir(parents=True, mode=0o700)
+                    settings.update(Node='node', Servers=[dict(ID='node', Enabled=True, Transport='TCP',
+                                    Route='direct', Address=f'{HOST}:{lab.smart}')], Primary=['node'])
+                    version = ''
+                    configure('update')
+                    for index in range(2):
+                        cfg = routed(f'DST-PORT,{target},REJECT', 'RULE-SET,Sites,A')
+                        cfg['proxies'][1]['server'] = 'node.example.org'
+                        cfg['rule-providers'] = {'Sites': dict(type='http', behavior='domain', proxy='B',
+                            url=f'http://{HOST}:{target}/empty{index}', **{'wayline-directory': str(cache)})}
+                        calls, attempts = len(lab.dns_paths), len(lab.attempts)
+                        with core(cfg, links=links):
+                            assert lab.dns_paths[calls:] == [''], lab.dns_paths[calls:]
+                            assert lab.attempts[attempts:] == [('B', 1, HOST, target)]
+                            version = api('/configs')['wayline-dns-version']
+                            configure('update')
+                    print('PASS standalone DNS node bootstrap before rule download, cold and replacement', flush=True)
+
                 print('PASS DNS admission: standalone, restart, PUT, reload, in-flight, cold/warm, no-resolve', flush=True)
                 print('PASS concurrent DNS, reload, protected network, cache retirement and no-resolve 0/1', flush=True)
             finally:

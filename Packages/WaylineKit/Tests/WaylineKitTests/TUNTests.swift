@@ -125,7 +125,7 @@ private final class ManagedPipes: Sendable {
     let launches = Mutex(0)
     let stops = Mutex(0)
 
-    init(version: String = CoreProcess.expectedVersion, country: CountrySnapshot? = nil) throws {
+    init(version: String = CoreProcess.expectedVersion, country: CountrySnapshot? = nil, failure: String? = nil) throws {
         let input = Pipe(), reply = Pipe(), events = Pipe()
         reader = input.fileHandleForReading
         writer = input.fileHandleForWriting
@@ -134,6 +134,7 @@ private final class ManagedPipes: Sendable {
         exitSignal = events.fileHandleForWriting
         var ready = ["event": "ready", "version": version]
         ready["countrySHA256"] = country?.hex
+        if let failure { ready = ["event": "failed", "code": failure] }
         var frame = try JSONEncoder().encode(ready)
         frame.append(10)
         try reply.fileHandleForWriting.write(contentsOf: frame)
@@ -201,6 +202,16 @@ private final class ManagedPipes: Sendable {
     } catch CoreProcessError.failed {}
     #expect(pipes.stops.withLock { $0 } == 1)
     #expect(await !core.isManaged)
+    let failed = try ManagedPipes(failure: "rule_provider:1:timeout")
+    let loading = failed.process(in: root)
+    do {
+        _ = try await loading.start(yaml: yaml)
+        Issue.record("failed rule provider accepted")
+    } catch let failure as RuleLoadError {
+        #expect(failure.group == 1 && failure.reason == "timeout")
+    }
+    #expect(failed.stops.withLock { $0 } == 1)
+    #expect(await !loading.isManaged)
     let replacement = try ManagedPipes().process(in: root)
     _ = try await replacement.start(yaml: yaml)
     await replacement.stop()

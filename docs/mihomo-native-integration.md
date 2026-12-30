@@ -139,8 +139,11 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 ### 外部规则集
 
 - [编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift)保留规则集声明，按所属来源改写下载代理。文件路径相对于来源的 `Providers/`。HTTP 响应在 `ProviderCache/` 中单独按请求、行为、格式、下载出口和声明路径区分。声明路径不授予写入权。与代理集合共同统计 URL 后才暂存验证器。两类资源共享存储适配，各自只运行一个原生 Fetcher。
-- [离线检查](../WaylineCore/check.go)仅对内联规则集核对完整行数。HTTP 和文件的备用声明仍检查依赖，原生策略实际保留的条目可用于回退。外部响应和文件内容不计入配置摘要。[运行](../WaylineCore/run.go)先安装规则表、解析器和代理集合，再调用外部规则集的 `Initial`。原生执行器只记初始化错误，Core 另需在开放监听前确认结果。加载失败时已有原生备用内容可用则保留，否则将规则集序号和已知 HTTP 状态交给 [Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift) 还原来源位置。代理预览不启动规则集。正间隔更新和文件监听沿用原生，规则集不使用代理集合的手动刷新标记。
-- Mihomo v1.19.36 直接解析 YAML、text、domain 和 ipcidr 的 MRS。外部 classical 主资源与备用内容共用[依赖检查](../WaylineCore/provider_groups.go)。地理规则的构造函数会初始化数据库，因此用原生 `common.ParseRulePayload` 和 `logic` 构造函数提前识别地理依赖。[规则集回调](../WaylineCore/mihomo-rule-resource.patch)在原生解码后、插入前执行该检查。
+- [离线检查](../WaylineCore/check.go)仅对内联规则集核对完整行数。HTTP 和文件的备用声明仍检查依赖，原生策略实际保留的条目可用于回退。外部响应和文件内容不计入配置摘要。[运行](../WaylineCore/run.go)先安装规则表、解析器和代理集合，再调用外部规则集的 `Initial`。原生执行器只记初始化错误，Core 另需在开放监听前确认结果。加载失败时已有原生备用内容可用则保留，否则将规则集序号和已知 HTTP 状态交给 [Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift) 还原来源位置。代理预览不启动规则集。
+- 独立 DNS 已有节点服务器时，下载出口的节点域名可在主会话就绪前按节点策略直连解析。切换窗口按当前内核版本隔离这次查询，不复用旧缓存、在途查询或 DoH 池。普通分流与代理 DNS 出口仍需版本授权。冷启动期间撤销会话会关闭 HTTP Fetcher，退出时由 [closeProviders](../WaylineCore/run.go) 统一关闭规则集及代理集合。
+- [原生策略发布](../WaylineCore/mihomo-rule-resource.patch)与匹配并发。v1.19.36 直接读写同一接口值，[文件更新测试](../WaylineCore/rule_diagnostics_test.go)可复现竞态。用原子读写发布完整策略。原生 RuleUpdateCallback 异步执行，可能在下一次替换后才读到条数，因此在发布点同步记录实际条数和来源。下载、解析、计时与文件监听仍由原生负责。
+- [加载事件](../WaylineCore/provider_groups.go)经现有内核日志通道展示。区分文件、缓存、下载响应和备用，更新失败保留原策略。零条也是可能的发布结果。相同响应或有效的 304 不重新发布策略。日志受级别和容量限制，不代表服务端最新版本。规则集不使用代理集合的手动刷新标记。
+- Mihomo v1.19.36 直接解析 YAML、text、domain 和 ipcidr 的 MRS。外部 classical 主资源与备用内容共用[依赖检查](../WaylineCore/provider_groups.go)。地理规则的构造函数会初始化数据库。用原生 `common.ParseRulePayload` 拆分条目，`logic` 按原序解析子条件。普通子条件交给 `rules.ParseRule`，将错误原样返回给逻辑父项。只有解析实际到达的地理条件才检查资源，先到达的地理依赖也不会被后续无效条件抵消。[规则集回调](../WaylineCore/mihomo-rule-resource.patch)在原生解码后、插入前执行该检查。
 - 进程依赖只检查原生策略保留的整条规则。`Strategy()` 不公开 classical 条目，逻辑子项也没有公开访问接口。规则集回调提供只读遍历，[逻辑子项回调](../WaylineCore/mihomo-logic-children.patch)按实际子规则递归。启动时检查已解析的备用策略，进程识别不可用时在 Fetcher 发布新策略前检查其内容。原生跳过的无效正则或逻辑规则不触发进程依赖。外部内容失败定位到所属规则集，不用备用行号推测下载文件位置。
 
 ## 规则解析与校验
@@ -208,6 +211,7 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 | [服务选线](#服务选线) | 指定出口仅对本次请求生效，取消能终止重试和延迟握手并释放名额。手选组比较不触发惰性健康检查 |
 | [连接关闭补采](#连接关闭补采) | 原生通知可取得短连接的累计计数和归属，重复关闭不重复计数 |
 | [规则集条目](#外部规则集) | 上游支持构造前核验地理库、发布前读取保留的规则和逻辑子项后，分别复验文件、HTTP、缓存及备用内容中的有效依赖与整行跳过，移除对应回调 |
+| [规则集发布](#外部规则集) | 上游同步更新与匹配后复验文件、HTTP 并发读写，移除原子适配。原生能按次序确认每次发布的来源和条数时移除同步回调 |
 | [集合存储接入](#外部资源边界) | 原生可为已构造的 Provider 注入来源存储和脱敏处理后，复验写入失败、恢复、缓存重启及健康检查，再移除绑定补丁。原生支持来源目录内的原子写入、归属和跨进程条件请求后移除相应存储适配 |
 | [集合成员回调](#外部集合成员解析) | 上游可在覆写后、创建适配器前按集合处理入选成员，复验 T06～T10、T18、T19、备用内容、资源边界和脱敏 |
 | [分享链接默认指纹](#外部集合成员解析) | 原生保留未指定状态或接受用户默认值，省略、显式 chrome、其他指纹和自动模式均等价后移除对应标记 |

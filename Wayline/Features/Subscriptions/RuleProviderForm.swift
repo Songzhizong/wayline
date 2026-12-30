@@ -52,7 +52,7 @@ struct RuleProviderForm: View {
                             .id(type + behavior)
                     }
                 }
-                hint(String(localized: "仅保存配置。当前不会下载、更新或读取外部规则集。", table: "Subscriptions"))
+                hint(String(localized: "编辑时不加载外部规则集。应用配置后，内核会按设置加载和更新规则集。", table: "Subscriptions"))
             }
             if !locations.isEmpty {
                 WaylineDisclosure(title: String(localized: "引用位置（\(locations.count)）", table: "Subscriptions"), expanded: $showLocations)
@@ -125,14 +125,14 @@ struct RuleProviderForm: View {
             DialogSection(title: String(localized: "本地文件")) {
                 DialogField(title: String(localized: "文件路径", table: "Subscriptions"), text: field("path"), prompt: "./rules/example.yaml",
                             secret: privatePath)
-                hint(String(localized: "相对于 Mihomo 工作目录，仅保存引用，不导入文件。", table: "Subscriptions"))
+                hint(String(localized: "路径相对于当前来源的 Providers 目录。仅保存引用，不导入文件。", table: "Subscriptions"))
             }
         }
         WaylineDisclosure(title: String(localized: "高级设置"), expanded: $expanded)
         if expanded {
             DialogSection {
                 if type == "http" {
-                    DialogField(title: String(localized: "缓存路径（可选）", table: "Subscriptions"), text: field("path"), prompt: String(localized: "留空时根据下载地址自动生成", table: "Subscriptions"),
+                    DialogField(title: String(localized: "缓存路径（可选）", table: "Subscriptions"), text: field("path"), prompt: String(localized: "仅用于区分缓存，留空时自动生成", table: "Subscriptions"),
                                 secret: privatePath)
                     ProviderQuantity(title: String(localized: "限制下载大小", table: "Subscriptions"), raw: field("size-limit"), time: false)
                     WaylineDisclosure(title: String(localized: "自定义请求头", table: "Subscriptions"), expanded: $headers)

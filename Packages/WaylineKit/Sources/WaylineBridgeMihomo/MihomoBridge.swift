@@ -409,13 +409,15 @@ public struct MihomoBridge: CoreBridge {
             throw RuntimeFailure.failed
         }
         do {
-            // Recheck the exact previous bytes and country snapshot outside the
-            // validation cache. A recovered child gets a fresh DNS version.
+            // Recheck the declaration and country snapshot outside the cache.
+            // The new process loads external resources again and gets a fresh DNS tag.
             guard try await checker.check(old).valid, await isCurrent() else { throw RuntimeFailure.failed }
             try Task.checkCancellation()
             let api = try await process.start(yaml: previous.candidate.output.yaml, country: previous.candidate.output.country,
                                               preferManaged: previous.controller.managed, timeout: previous.candidate.output.startupTimeout)
             return try await verify(previous.candidate, api, UUID(), 1, previous: nil)
+        } catch let failure as RuleLoadError {
+            throw old.loadFailure(failure)
         } catch { throw RuntimeFailure.sanitized(error) }
     }
 
@@ -737,7 +739,7 @@ public struct MihomoBridge: CoreBridge {
                     Self.observe(item, live, date: date, processes: processes)
                 }
             }
-            return CoreSnapshot(rows: rows, events: events.compactMap(Self.event),
+            return CoreSnapshot(rows: rows, events: events.compactMap { Self.event($0) ?? live.candidate.output.ruleEvent($0) },
                                 upload: snapshot.uploadTotal, download: snapshot.downloadTotal)
         } catch { throw RuntimeFailure.sanitized(error) }
     }
