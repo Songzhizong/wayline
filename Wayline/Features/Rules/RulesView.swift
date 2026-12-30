@@ -535,14 +535,14 @@ struct RulesView: View {
                     }
                 }
             } else {
-                HSplitView {
+                HStack(spacing: 0) {
                     navigator(matches, active: active, compact: false)
-                        .frame(minWidth: listWidth, maxWidth: min(500, width - 415))
+                        .frame(width: listWidth)
+                    Divider()
                     Group {
                         if let active { detail(active) }
                         else { emptyState }
-                    }.frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                        .layoutPriority(1)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
