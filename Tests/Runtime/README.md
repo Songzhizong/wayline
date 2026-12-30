@@ -1,5 +1,7 @@
 # WaylineCore 回环验收
 
+运行 [`./Scripts/test-mihomo-baseline.sh`](../../Scripts/test-mihomo-baseline.sh) 可独立对照未应用 Wayline 补丁的 Mihomo 模块与当前工作区。默认允许已记录的差异，`--require T01 T02` 要求指定编号达到目标。两种模式均执行全部 20 项，详见[阶段 0 实测与复验入口](../../docs/research/mihomo-baseline.md)。
+
 使用仓库根目录的 `Scripts/test-runtime.sh`。Python 入口为 `python3 -B Tests/Runtime/run.py CORE FIXTURE [--groups TEST_CORE] [--stress]`，需要 macOS、普通用户和启用断言的 Python 3。FIXTURE 与供 CoreChecker 校验的 WaylineCore 放在同一目录。仅传入本工程构建的程序。
 
 - 宿主运行在单次使用的私有目录中。实验的 sandbox-exec 策略只允许回环和 Unix Socket，不能用于代替 check 的完整禁网策略。

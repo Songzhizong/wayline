@@ -1,0 +1,436 @@
+"""T01–T20. Only the exact documented gaps are tolerated. See the phase 0 record."""
+import argparse
+import base64
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Thread
+import time
+
+import run
+from loopback import DOMAIN, HOST, Lab, bind, connect, port, read
+
+OWNER = "00000000-0000-4000-8000-000000000001"
+ALTERNATE = "route.example.org"
+OFFLINE = "(version 1)(allow default)(deny network*)"
+MATRIX = {f"T{i:02}" for i in range(1, 21)}
+TESTS = MATRIX | {"HTTP"}
+observed = set()
+gaps = set()
+
+
+def record(case, actual, target, known=None):
+    key = case.split("/")[0]
+    if key != "control":
+        observed.add(key)
+    if actual == target:
+        print(f"PASS {case} {actual}")
+    elif known is not None and actual == known:
+        print(f"GAP  {case} {actual} -> {target}")
+        gaps.add(key)
+    else:
+        raise AssertionError((case, actual, target))
+
+
+def encoded(obj):
+    return json.dumps(obj).encode() + b"\n"
+
+
+def sandbox(binary, *args, policy=run.SANDBOX):
+    return ["/usr/bin/sandbox-exec", "-p", policy, work / binary, *args]
+
+
+def env(root):
+    return dict(HOME=str(root), TMPDIR=str(root), PATH="/usr/bin:/bin")
+
+
+def compile_source(root, source, origin="https://example.org/source", pin=None):
+    settings = dict(env(root), WAYLINE_POOL_ID=OWNER, WAYLINE_POOL_PORT=str(run.mixed),
+                    WAYLINE_POOL_ROOT=str(root))
+    if origin:
+        settings["WAYLINE_POOL_ORIGIN"] = origin
+    if pin:
+        settings["WAYLINE_POOL_PIN"] = pin
+    return subprocess.check_output(sandbox("fixture", "--baseline"), input=encoded(source),
+                                   cwd=root, env=settings, timeout=12)
+
+
+def report(root, data, command="check", binary="core"):
+    result = subprocess.run(sandbox(binary, command, policy=OFFLINE), input=data, cwd=root,
+                            env=env(root), stdout=subprocess.PIPE, timeout=10)
+    value = json.loads(result.stdout)
+    assert result.returncode == (0 if value["valid"] else 1)
+    assert value["mihomoVersion"] == "v1.19.36"
+    if value["valid"]:
+        return value
+    error, = value["diagnostics"]
+    return error["code"] + "/" + error.get("section", "")
+
+
+@contextmanager
+def reference(root, source):
+    cfg = dict(source, **{"mode": "rule", "log-level": "silent", "mixed-port": run.mixed})
+    with subprocess.Popen(sandbox("native", "run"), cwd=root, env=env(root),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        try:
+            proc.stdin.write(encoded(cfg))
+            proc.stdin.flush()
+            assert select.select([proc.stdout], [], [], 10)[0], "upstream startup timeout"
+            assert proc.stdout.readline().strip() == b"ready", "upstream startup failed"
+            yield
+        finally:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
+        assert proc.returncode == 0
+
+
+def node(name):
+    return dict(name=name, type="socks5", server=HOST, port=run.lab.a if name == "A" else run.lab.b)
+
+
+def check_options():
+    def check(case, source, section=None, invalid=False):
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            native = subprocess.check_output(sandbox("native", "check", policy=OFFLINE),
+                input=encoded(source), cwd=root, env=env(root), timeout=10).strip()
+            assert native == (b"invalid" if invalid else b"valid"), case
+            data = compile_source(root, source)
+            result = report(root, data)
+            if invalid:
+                assert isinstance(result, str) and result.startswith("invalid_"), result
+                print(f"PASS {case} native=invalid core={result}")
+                return
+            actual = "valid" if isinstance(result, dict) else result
+            record(case, actual, "valid", "offline_unsupported/" + section if section else None)
+            if section == "proxy-groups":
+                tagged = report(root, data, binary="loop")
+                print("     wayline_loopback:", "valid" if isinstance(tagged, dict) else tagged)
+
+    def proxy(fields):
+        return {"proxies": [fields], "rules": ["MATCH,A"]}
+
+    wg = dict(node("A"), type="wireguard", ip="192.0.2.2")
+    for key in ("private-key", "public-key"):
+        wg[key] = base64.b64encode(os.urandom(32)).decode()
+    check("control/WireGuard", proxy(wg))
+    check("control/bad-key", proxy({**wg, "private-key": "bad"}), invalid=True)
+    check("T01", proxy({**wg, "remote-dns-resolve": False}), "proxies")
+    check("T02", proxy({**wg, "remote-dns-resolve": True, "dns": ["192.0.2.3"]}), "proxies")
+    http = dict(node("A"), type="http")
+    check("control/HTTP", proxy(http))
+    check("T03", proxy({**http, "routing-mark": 25}), "proxies")
+    for host in ("example.org", HOST, "10.0.0.1", "test", "test.local"):
+        group = dict(name="Pick", type="url-test", proxies=["A"], interval=300,
+                     url=f"http://{host}:{run.lab.target}/204")
+        cfg = {"proxies": [node("A")], "proxy-groups": [group], "rules": ["MATCH,Pick"]}
+        if host == "example.org":
+            check("control/public", cfg)
+        else:
+            check("T04/" + host, cfg, "proxy-groups")
+
+
+def pool():
+    return {"proxy-providers": {"Pool": dict(type="file", path="pool.yaml", filter="^A$")},
+            "proxy-groups": [dict(name="Pick", type="select", use=["Pool"])],
+            "rules": ["MATCH,Pick"]}
+
+
+def download_checks():
+    # Additional phase 4 preflight examples. No download is attempted here.
+    local = "http://localhost"
+    feed = "http://127.0.0.1:8080"
+    for case, origin, address, options in [
+        ("control/cross-port", local, feed, {}),
+        ("HTTP/remote", "https://example.org", feed, {}),
+        ("HTTP/single", "http://test", "http://test", {}),
+        ("HTTP/local", "http://test.local", "http://test.local:8080", {}),
+        ("HTTP/header", local, feed, {"header": {"Host": ["example.org"]}}),
+        ("HTTP/proxy", local, feed, {"proxy": "A"}),
+    ]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source = pool()
+            source["proxies"] = [node("A")]
+            source["proxy-providers"]["Pool"] = dict(type="http", url=address + "/feed", **options)
+            data = compile_source(root, source, origin + "/source")
+            if data.startswith(b"compile:"):
+                actual = data.strip().decode()
+            else:
+                result = report(root, data)
+                actual = "valid" if isinstance(result, dict) else result
+            known = "compile:invalid_provider" if "proxy" in options else "provider_access/proxy-providers"
+            record(case, actual, "valid", None if case.startswith("control") else known)
+
+
+def write_pool(root, data):
+    directory = root / OWNER / "Providers"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "pool.yaml").write_bytes(data)
+    (root / "pool.yaml").write_bytes(data)
+
+
+def preview(root, data, expected="A"):
+    reply = report(root, data, "preview")
+    if isinstance(reply, str):
+        return reply
+    group, = reply["groups"].values()
+    if group["Failed"]:
+        assert not group["Members"]
+        return "empty/failed"
+    member, = group["Members"]
+    assert member["Name"] == expected
+    return member["ID"]
+
+
+def collections():
+    normal = encoded({"proxies": [node("A")]})
+    uri = f"socks5://{HOST}:{run.lab.a}#A\n".encode()
+    for case, content in [
+        ("control/YAML", normal), ("T05", normal), ("T06", uri),
+        ("T07", base64.b64encode(uri)),
+        ("T08/mark", encoded({"proxies": [node("A"), {**node("B"), "routing-mark": 25}]})),
+        ("T08/dialer", encoded({"proxies": [node("A"), {**node("B"), "dialer-proxy": "Missing"}]})),
+    ]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source = pool()
+            if case == "T05":
+                source["proxy-providers"]["Pool"]["health-check"] = {
+                    "enable": False, "url": f"http://{HOST}:{run.lab.target}/204"}
+            write_pool(root, content)
+            with reference(root, source):
+                run.probe("A", DOMAIN)
+            data = compile_source(root, source)
+            actual = preview(root, data)
+            if actual.startswith("wl_pick_"):
+                with run.core(data):
+                    run.probe("A", DOMAIN)
+                actual = "A"
+            elif actual == "empty/failed":
+                with run.core(data, failure="provider_failed"):
+                    pass
+            known = "offline_unsupported/proxy-providers" if case == "T05" else "empty/failed"
+            record(case, actual, "A", None if case.startswith("control") else known)
+
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, b"proxies: [")
+        data = compile_source(root, pool())
+        assert preview(root, data) == "empty/failed"
+        with run.core(data, failure="provider_failed"):
+            pass
+        print("PASS control/malformed provider_failed")
+
+
+def selections():
+    # Save a real provider-scoped ID. Only the member list changes on restart.
+    source = pool()
+    del source["proxy-providers"]["Pool"]["filter"]
+    source["proxies"] = [node("A")]
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, encoded({"proxies": [node("B")]}))
+        pin = preview(root, compile_source(root, source), expected="B")
+        assert pin.startswith("wl_pick_")
+    for case, used, saved in [("control/pinned", True, pin), ("control/unpinned", False, None),
+                              ("T09", False, pin), ("T10", True, pin)]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source["rules"] = ["MATCH,Pick" if used else "MATCH,A"]
+            members = [dict(node("A"), name="Replacement")]
+            if case == "control/pinned":
+                members.append(node("B"))
+            write_pool(root, encoded({"proxies": members}))
+            data = compile_source(root, source, pin=saved)
+            try:
+                with run.core(data):
+                    group, = run.api("/wayline/groups").values()
+                    if saved and used:
+                        assert group["Current"] == pin
+                    elif saved:
+                        assert not group["Current"], "stale pin silently replaced"
+                    actual = route()
+            except run.StartupFailure as failure:
+                actual = str(failure)
+            target = "provider_selection" if case == "T10" else ("B" if used else "A")
+            record(case, actual, target, "provider_selection" if case == "T09" else None)
+
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        source = {"proxies": [node("A"), node("B")],
+                  "proxy-groups": [dict(name="Spare", type="select", proxies=["B"])],
+                  "rules": ["MATCH,A"]}
+        data = compile_source(root, source, pin="removed")
+        if data.strip() == b"compose:group":
+            actual = "compose:group"
+        else:
+            with run.core(data):
+                run.probe("A", DOMAIN)
+            actual = "A"
+        record("T09/static", actual, "A", "compose:group")
+
+
+class Rules(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path == "/rules"
+        self.server.hits += 1
+        self.send_response(self.server.status)
+        self.end_headers()
+        self.wfile.write(f"{self.server.key}:\n  - {self.server.domain}\n".encode())
+
+    def log_message(self, *_):
+        pass
+
+
+def route(domain=DOMAIN):
+    # Both the downloaded list and the fallback yield a successful connection.
+    # Only the relay which actually delivered the token distinguishes them.
+    with connect(run.mixed) as sock:
+        assert run.handshake(sock, run.target, domain)
+        token = os.urandom(16)
+        sock.sendall(token)
+        assert read(sock, 16) == token
+        return run.lab.receipts[token]
+
+
+def rule_case(server, case, native):
+    server.hits = 0
+    server.key = "rules" if case == "T14" else "payload"
+    server.status = 503 if case.startswith("503") else 200
+    server.domain = DOMAIN
+    base = f"http://{HOST}:{server.server_port}"
+    origin = base + "/source"
+    if case == "T11":
+        origin = None
+    if case in ("T12", "T15"):
+        origin = "https://example.org/source"
+    provider = dict(type="http", behavior="domain", url=base + "/rules")
+    if case == "T13":
+        provider["proxy"] = "DIRECT"
+    if case in ("T15", "503-backup"):
+        provider["payload"] = [ALTERNATE]
+    if case == "T16":
+        provider["interval"] = 1
+    # For explicit DIRECT, ordinary routing must not accidentally satisfy the case.
+    default = "REJECT" if case == "T13" else "DIRECT"
+    source = {"proxies": [node("A"), node("B")], "rule-providers": {"Sites": provider},
+              "rules": [f"DST-PORT,{server.server_port},{default}", "RULE-SET,Sites,A", "MATCH,B"]}
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        if native:
+            process = reference(root, source)
+        else:
+            data = compile_source(root, source, origin)
+            if data.startswith(b"stage:"):
+                return data.strip().decode(), server.hits
+            process = run.core(data)
+        with process:
+            # AB = downloaded, BA = alternate, BB = neither.
+            path = route() + route(ALTERNATE)
+            if case == "T16":
+                assert path == "AB" and server.hits >= 1
+                count = server.hits
+                server.domain = ALTERNATE
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if server.hits > count and route() + route(ALTERNATE) == "BA":
+                        return "AB->BA", server.hits
+                    time.sleep(.1)
+                return "AB->" + route() + route(ALTERNATE), server.hits
+            return path, server.hits
+
+
+def rule_result(server, case, native):
+    path, hits = rule_case(server, case, native)
+    if case != "T16":
+        return path, hits
+    # A busy host can observe more than one periodic request.
+    print("     T16", "native" if native else "core", path, "requests", hits)
+    return path, "2+" if hits >= 2 else hits
+
+
+def rule_sets():
+    with ThreadingHTTPServer((HOST, 0), Rules) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for case, known in [
+                ("same", None), ("T11", ("stage:credentials", 0)), ("T12", ("stage:invalid", 0)),
+                ("T13", ("stage:invalid", 0)), ("T14", ("stage:invalid", 1)),
+                ("T15", ("BA", 0)), ("503-backup", None), ("503", None), ("T16", ("AB->AB", 1))
+            ]:
+                reference_result = rule_result(server, case, True)
+                expected = {"503": ("BB", 1), "503-backup": ("BA", 1)}.get(case, ("AB", 1))
+                if case == "T16":
+                    expected = ("AB->BA", "2+")
+                assert reference_result == expected, (case, "native", reference_result)
+                # No downloaded rules or fallback. Wayline currently surfaces the error.
+                if case == "503":
+                    expected = ("stage:http503", 1)
+                actual = rule_result(server, case, False)
+                record(case if case in TESTS else "control/" + case, actual, expected, known)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def contracts():
+    for case, tests in [
+        ("T17", ["TestDelayUsesIndependentHealth", "TestServiceProviderHealthIsolation"]),
+        ("T18", ["TestProviderFileRefresh", "TestProviderAmbiguousChoice", "TestServiceProviderSelectedExit"]),
+        ("T19", ["TestDNSSubscriptionNode"]),
+        ("T20", ["TestServiceSelectionCancel", "TestServiceSelectionBackoff", "TestServiceSelectionLazySelector",
+                 "TestTrafficTrackerDelivery", "TestTrafficForcedClose"]),
+    ]:
+        for name in tests:
+            with TemporaryDirectory(dir=work) as tmp:
+                output = subprocess.check_output(sandbox("tests", "-test.v", f"-test.run=^{name}$",
+                    "-test.timeout=45s"), cwd=tmp, env=dict(env(tmp), GORACE="atexit_sleep_ms=0"),
+                    timeout=50, text=True)
+                assert f"--- PASS: {name} " in output and "--- SKIP:" not in output, name
+        observed.add(case)
+        print("PASS", case, *tests)
+
+
+if __name__ == "__main__":
+    if not __debug__ or os.geteuid() == 0:
+        raise RuntimeError("run unprivileged, without -O")
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("build", type=Path)
+    parser.add_argument("--require", nargs="+", choices=sorted(TESTS), default=[],
+                        help="fail on remaining gaps for these cases")
+    args = parser.parse_args()
+    work = args.build.resolve(strict=True)
+    run.binary = work / "core"
+    with Lab() as run.lab:
+        run.target = run.lab.target
+        with bind() as listener:
+            run.mixed = port(listener)
+            with bind(socket.SOCK_DGRAM, run.mixed):
+                pass
+        check_options()
+        collections()
+        selections()
+        download_checks()
+        rule_sets()
+        # T18 also covers live updates with a namesake, removal and explicit repair.
+        run.external_provider(run.binary, work / "fixture")
+    contracts()
+    assert observed == TESTS, TESTS ^ observed
+    print(f"{len(MATRIX)} cases, {len(gaps & MATRIX)} known gaps:", *sorted(gaps & MATRIX))
+    print("Additional HTTP checks:", "GAP" if "HTTP" in gaps else "PASS")
+    if gaps.intersection(args.require):
+        raise SystemExit("Required cases still diverge: " + ", ".join(sorted(gaps.intersection(args.require))))

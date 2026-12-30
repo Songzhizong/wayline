@@ -95,6 +95,10 @@ def config(*rules, auth=False):
     return result
 
 
+class StartupFailure(AssertionError):
+    """A reported startup error, distinct from a broken test or an unexpected exit."""
+
+
 @contextmanager
 def core(payload, failure=False, program=None, command="run", links=None):
     global uds
@@ -117,6 +121,9 @@ def core(payload, failure=False, program=None, command="run", links=None):
                 if failure:
                     assert event['event'] == 'failed' and proc.wait(timeout=4) != 0
                     assert event['code'] == failure, event.get('code')
+                elif event['event'] == 'failed':
+                    assert proc.wait(timeout=4) != 0
+                    raise StartupFailure(event['code'])
                 else:
                     assert event['event'] == 'ready' and event['version'] == 'v1.19.36', event.get('code')
                     assert api('/version')['version'] == 'v1.19.36'

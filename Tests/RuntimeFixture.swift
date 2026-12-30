@@ -43,7 +43,7 @@ import WaylineDomain
 
     // Compare the exact compiler bytes to the original inline fixture in
     // the same pinned Go parser. No external resource loading.
-    static func provider() async throws {
+    static func provider(baseline: Bool = false) async throws {
         let bytes = FileHandle.standardInput.readDataToEndOfFile()
         let doc: SourceDocument, source: ConfigurationCatalog
         if let split = bytes.firstIndex(of: 0) {
@@ -51,7 +51,9 @@ import WaylineDomain
         } else {
             let yaml = String(decoding: bytes, as: UTF8.self)
             let id = ProcessInfo.processInfo.environment["WAYLINE_POOL_ID"].flatMap(UUID.init(uuidString:)) ?? UUID()
-            doc = try SourceOverrides().merge(SourceYAML.document(yaml, id: id, version: UUID()))
+            var merged = try SourceOverrides().merge(SourceYAML.document(yaml, id: id, version: UUID()))
+            if baseline { merged.local = ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"] == nil }
+            doc = merged
             source = ConfigurationCatalog(doc, label: "Example")
         }
         let preview = source.preview(in: [source], personal: nil)
@@ -69,10 +71,24 @@ import WaylineDomain
         var settings = AppSettings()
         if let root = ProcessInfo.processInfo.environment["WAYLINE_POOL_ROOT"],
            let port = Int(ProcessInfo.processInfo.environment["WAYLINE_POOL_PORT"] ?? "") {
-            staged = try await RuntimeProviders().stage(doc, plan: plan, root: URL(fileURLWithPath: root)) {
-                guard let value = ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"],
-                      let address = subscriptionURL(value) else { throw Subscription.Failure.credentials }
-                return address
+            let directory = URL(fileURLWithPath: root)
+            if baseline {
+                // Exercise the same address lookup as a local import or an online subscription.
+                let files = SubscriptionFiles(data: directory, subscriptions: directory)
+                if doc.local {
+                    try files.registerLocal(doc.id)
+                } else if let address = subscriptionURL(ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"] ?? "") {
+                    try files.register(doc.id, url: address)
+                } else {
+                    throw SourceIssue.stale
+                }
+                staged = try await files.runtimeDocument(doc, plan: plan)
+            } else {
+                staged = try await RuntimeProviders().stage(doc, plan: plan, root: directory) {
+                    guard let value = ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"],
+                          let address = subscriptionURL(value) else { throw Subscription.Failure.credentials }
+                    return address
+                }
             }
             settings.proxy.mixedPort.port = port
             if ProcessInfo.processInfo.environment["WAYLINE_POOL_IPV6"] == "0" {
@@ -81,6 +97,10 @@ import WaylineDomain
         }
         let input = RuntimeConfiguration(configuration: plan, documents: [doc.id: staged],
             library: library, settings: settings, target: .localOnly, dnsPrimary: plan.fallback)
+        if baseline {
+            try FileHandle.standardOutput.write(contentsOf: MihomoCompiler.compile(input).yaml)
+            return
+        }
         let candidate = try MihomoBridge.Candidate(input, profile: source.key,
             labels: [plan.fallback: "Pick"])
         // The native comparisons use one labeled group. Changing its member
@@ -93,6 +113,15 @@ import WaylineDomain
 
     static func main() async throws {
         let args = CommandLine.arguments
+        if args.dropFirst() == ["--baseline"] {
+            do { try await provider(baseline: true) }
+            catch Subscription.Failure.credentials { print("stage:credentials") }
+            catch Subscription.Failure.invalid { print("stage:invalid") }
+            catch Subscription.Failure.http(503) { print("stage:http503") }
+            catch ConfigurationComposer.Issue.group { print("compose:group") }
+            catch let issue as CompilationDiagnostic { print("compile:\(issue.code)") }
+            return
+        }
         if args.dropFirst() == ["--provider"] {
             do { try await provider() }
             catch let failure as CompilationDiagnostic { try FileHandle.standardOutput.write(contentsOf: Data(failure.code.utf8)) }
