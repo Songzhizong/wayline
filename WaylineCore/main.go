@@ -61,8 +61,6 @@ func tunProtocol(cmd string) (string, uint8) {
 		return "", 0
 	}
 	switch cmd {
-	case "run-daily-ipv4-v1":
-		return "WLTA", 6
 	case "run-single-target-v2":
 		return "WLT3", 2
 	case "run-dual-target-v1":

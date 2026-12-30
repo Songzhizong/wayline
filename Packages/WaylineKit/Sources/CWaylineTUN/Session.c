@@ -31,7 +31,6 @@
 #define SOCKET_PREFIX LAB_DIRECTORY "."
 #else
 #define DAILY_DIRECTORY LAB_DIRECTORY ".release"
-#define SOCKET_PREFIX DAILY_DIRECTORY "."
 #endif
 #define OWNER 0
 // A bound UDP connect can leave an IFSCOPE/WASCLONED host entry on the
@@ -75,6 +74,16 @@ static void stop_holder(int fd, const uuid_t session, const char *core) {
 #define TUN_HOLDER_RECOVERY
 #include "revocation.h"
 
+static int locked_directory(const char *path) {
+    int dir = open(path, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat info;
+    if (dir >= 0 && !fstat(dir, &info) && !info.st_uid && (info.st_mode & 07777) == 0700 &&
+        !flock(dir, LOCK_EX | LOCK_NB)) return dir;
+    if (dir >= 0) close(dir);
+    return -1;
+}
+
+#if DEBUG
 static bool authorized(int s, uid_t uid, pid_t parent, const char *app, const char *core, audit_token_t *receiver) {
     audit_token_t token;
     socklen_t len = sizeof(token);
@@ -105,15 +114,6 @@ static bool transfer(int s, int fd, char ack) {
     header->cmsg_len = CMSG_LEN(sizeof(int));
     memcpy(CMSG_DATA(header), &fd, sizeof(fd));
     return sendmsg(s, &msg, 0) == 1 && recv(s, &tag, 1, 0) == 1 && tag == ack;
-}
-
-static int locked_directory(const char *path) {
-    int dir = open(path, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    struct stat info;
-    if (dir >= 0 && !fstat(dir, &info) && !info.st_uid && (info.st_mode & 07777) == 0700 &&
-        !flock(dir, LOCK_EX | LOCK_NB)) return dir;
-    if (dir >= 0) close(dir);
-    return -1;
 }
 
 // The creator pins this exact utun until activation finishes. Only toggle
@@ -169,7 +169,7 @@ static bool exclusive_runtime(pid_t parent, pid_t receiver) {
     struct kinfo_proc *rows = malloc(size);
     if (!rows) return false;
     bool ok = !sysctl(mib, 3, rows, &size, NULL, 0) && !(size % sizeof(*rows));
-    bool app = false, core = receiver == 0;
+    bool app = false, core = false;
     for (size_t i = 0; ok && i < size / sizeof(*rows); ++i) {
         const struct extern_proc *p = &rows[i].kp_proc;
         if (!strcmp(p->p_comm, "Wayline")) {
@@ -182,11 +182,6 @@ static bool exclusive_runtime(pid_t parent, pid_t receiver) {
     }
     free(rows);
     return ok && app && core;
-}
-
-bool wayline_tun_available(pid_t parent) {
-    Eligibility network;
-    return parent > 1 && exclusive_runtime(parent, 0) && preflight() && !inspect_network(&network);
 }
 
 static bool scoped_permitted(pid_t parent, pid_t receiver) {
@@ -228,8 +223,7 @@ static bool activate(const char *path, int s, const uuid_t session, const char *
 }
 
 static int supervise(int s, const uuid_t session, audit_token_t receiver, const char *core, TUNScope scope, pid_t parent) {
-    bool daily = scope == TUN_DAILY_IPV4;
-    const char *path = daily ? DAILY_DIRECTORY : DIRECTORY;
+    const char *path = DIRECTORY;
     int dir = locked_directory(path), tunnel = -1, lease = -1;
     bool published = false, active = false;
     struct stat info;
@@ -238,7 +232,7 @@ static int supervise(int s, const uuid_t session, audit_token_t receiver, const 
     char name[IFNAMSIZ] = {0};
     socklen_t size = sizeof(name);
     bool dual = scope == TUN_DUAL, scoped = scope == TUN_SCOPED_IPV4;
-    bool wide = daily || scoped || scope == TUN_DEFAULT_IPV4 || scope == TUN_CHECK_DEFAULT;
+    bool wide = scoped || scope == TUN_DEFAULT_IPV4 || scope == TUN_CHECK_DEFAULT;
     pid_t child = audit_token_to_pid(receiver);
     Split split = {0};
     Topology topology = {0};
@@ -286,32 +280,23 @@ static int supervise(int s, const uuid_t session, audit_token_t receiver, const 
     SplitGuard guard = {parent, child, scoped ? scoped_permitted : default_permitted, &topology};
     SplitDiagnostic detail = {.marker = '?'};
     active = activate(path, s, session, name, index, egress, dual ? &intent : NULL, wide ? &split : NULL, guard, scoped, &detail);
-    if (daily && !active && detail.stage)
-        (void)send(s, &detail, sizeof(detail), MSG_DONTWAIT);
     if (tunnel >= 0) {
         close(tunnel);
         tunnel = -1;
     }
     if (active) {
-        // Only the installed supervisor can renew a daily session. XPC
-        // renewals and core data-path heartbeats cannot replace each other.
         uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
-        TUNLifetime lifetime = lifetime_begin(now, daily);
-        struct pollfd channel[] = {{.fd = s, .events = POLLIN}, {.fd = STDIN_FILENO, .events = POLLIN}};
+        TUNLifetime lifetime = lifetime_begin(now);
+        struct pollfd channel = {.fd = s, .events = POLLIN};
         for (;;) {
             now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
             uint64_t until = lifetime_until(lifetime);
-            if (now >= until || poll(channel, daily ? 2 : 1, (int)((until - now + 999999) / 1000000)) <= 0) break;
+            if (now >= until || poll(&channel, 1, (int)((until - now + 999999) / 1000000)) <= 0) break;
             now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
             if (now >= until) break;
             char beat;
-            if (daily && channel[1].revents) {
-                if (channel[1].revents != POLLIN || read(STDIN_FILENO, &beat, 1) != 1 || beat != 'H') break;
-                if (!lifetime_beat(&lifetime, now, true)) break;
-            }
-            if (!channel[0].revents) continue;
             if (recv(s, &beat, 1, MSG_DONTWAIT) != 1 || beat != 'H') break;
-            if (!lifetime_beat(&lifetime, now, false)) break;
+            if (!lifetime_beat(&lifetime, now)) break;
             if (dual && !active_paths(index)) break;
             if (wide && (!guard.permitted(parent, child) ||
                          !route_matches(&split, index, scoped ? 1 : SPLIT_COUNT, &topology, scoped))) break;
@@ -325,6 +310,8 @@ finish:
     if (published && recover_in(path, session, false, core) != CLEAN) return PENDING;
     return active ? CLEAN : INVALID;
 }
+
+#endif
 
 // This directory is private to the installed daemon for this build. At
 // launch, recover only its persisted UUID, never an experimental grant.
@@ -348,38 +335,33 @@ int wayline_tun_recover(const char *value, const char *core) {
     if (getuid() || geteuid() || uuid_parse(value, session) || uuid_is_null(session)) return INVALID;
     return recover_session(session, false, core);
 }
-#endif
 
 int wayline_tun_start(const char *value, uid_t uid, pid_t parent, const char *app, const char *core, TUNScope scope) {
     const char *protocol;
     switch (scope) {
-        case TUN_DAILY_IPV4: protocol = "WLTA"; break;
-#if DEBUG
         case TUN_SINGLE: protocol = "WLT3"; break;
         case TUN_DUAL: protocol = "WLT6"; break;
         case TUN_DEFAULT_IPV4: protocol = "WLT7"; break;
         case TUN_SCOPED_IPV4: protocol = "WLT9"; break;
         case TUN_CHECK_DEFAULT: protocol = "WLT8"; break;
-#endif
         default: return INVALID;
     }
     uuid_t session;
     if (getuid() || geteuid() || !uid || parent <= 1 || uuid_parse(value, session) || uuid_is_null(session))
         return INVALID;
-    if (mkdir(scope == TUN_DAILY_IPV4 ? DAILY_DIRECTORY : DIRECTORY, 0700) && errno != EEXIST) return INVALID;
+    if (mkdir(DIRECTORY, 0700) && errno != EEXIST) return INVALID;
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     snprintf(addr.sun_path, sizeof(addr.sun_path), SOCKET_PREFIX "%s", value);
     int server = socket(AF_UNIX, SOCK_STREAM, 0);
     if (server < 0 || bind(server, (struct sockaddr *)&addr, sizeof(addr))) return INVALID;
     int result = INVALID, s = -1;
-    struct pollfd listener[] = {{.fd = server, .events = POLLIN}, {.fd = STDIN_FILENO, .events = POLLIN}};
+    struct pollfd listener = {.fd = server, .events = POLLIN};
     struct timeval timeout = {.tv_sec = 5};
     int on = 1;
     audit_token_t receiver;
     char claim[40];
     if (!listen(server, 1) && !chmod(addr.sun_path, 0600) && !chown(addr.sun_path, uid, -1) &&
-        (scope != TUN_DAILY_IPV4 || (supervised_worker() && write(STDOUT_FILENO, "R", 1) == 1)) &&
-        poll(listener, scope == TUN_DAILY_IPV4 ? 2 : 1, 15000) == 1 && (listener[0].revents & POLLIN)) s = accept(server, NULL, NULL);
+        poll(&listener, 1, 15000) == 1 && (listener.revents & POLLIN)) s = accept(server, NULL, NULL);
     close(server);
     unlink(addr.sun_path);
     if (s >= 0 && fcntl(s, F_SETFD, FD_CLOEXEC) == 0 &&
@@ -394,3 +376,4 @@ int wayline_tun_start(const char *value, uid_t uid, pid_t parent, const char *ap
     if (s >= 0) close(s);
     return result;
 }
+#endif

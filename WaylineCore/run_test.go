@@ -7,12 +7,15 @@ import (
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/rules/common"
 	"github.com/metacubex/mihomo/rules/wrapper"
+	"golang.org/x/sys/unix"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRuntimePolicy(t *testing.T) {
@@ -346,28 +349,77 @@ func TestManagedGrantOwnership(t *testing.T) {
 	}
 }
 
+func testTUNChannel(t *testing.T) (*net.UnixConn, *net.UnixConn) {
+	t.Helper()
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ends [2]*net.UnixConn
+	for i, fd := range pair {
+		file := os.NewFile(uintptr(fd), "tun-test")
+		defer file.Close()
+		conn, err := net.FileConn(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		ends[i] = conn.(*net.UnixConn)
+	}
+	return ends[0], ends[1]
+}
+
 func TestSingleTargetRejectsMissingRights(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s")
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	client, err := net.DialUnix("unix", nil, listener.Addr().(*net.UnixAddr))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	peer, err := listener.AcceptUnix()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
-	if _, err = peer.Write([]byte("F")); err != nil {
+	client, peer := testTUNChannel(t)
+	if _, err := peer.Write([]byte("F")); err != nil {
 		t.Fatal(err)
 	}
 	if fd, err := receiveFD(client); err == nil || fd != -1 {
 		t.Fatal("data without SCM_RIGHTS accepted")
+	}
+}
+
+func TestSingleTargetRouteConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		want        bool
+	}{
+		{"confirmed", "R", true},
+		{"legacy", "!R", false},
+		{"legacySubnet", "?R", false},
+		{"unexpected", "h", false},
+		{"disconnected", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, peer := testTUNChannel(t)
+			target := singleTarget{channel: client, lease: -1}
+			if err := peer.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := peer.Write([]byte(tc.reply)); err != nil {
+				t.Fatal(err)
+			}
+			if err := peer.CloseWrite(); err != nil {
+				t.Fatal(err)
+			}
+			if target.confirmRoutes() != tc.want {
+				t.Fatal("unexpected route confirmation")
+			}
+			if len(tc.reply) > 1 {
+				var next [1]byte
+				if _, err := io.ReadFull(client, next[:]); err != nil || next[0] != 'R' {
+					t.Fatal("consumed bytes after rejected prefix", err)
+				}
+			}
+			target.close()
+			var request [1]byte
+			if n, err := peer.Read(request[:]); err != nil || n != 1 || request[0] != 'M' {
+				t.Fatal("missing route request", err)
+			}
+			if n, err := peer.Read(request[:]); n != 0 || err != io.EOF {
+				t.Fatal("channel still open after cleanup")
+			}
+		})
 	}
 }
 
@@ -460,7 +512,7 @@ func TestTUNCommandScope(t *testing.T) {
 	}{
 		{"run-single-target-v2", "WLT3", 2}, {"run-dual-target-v1", "WLT6", 3},
 		{"run-scoped-ipv4-v1", "WLT9", 5}, {"run-scoped-ipv4", "", 0},
-		{"run-daily-ipv4-v1", "WLTA", 6}, {"run-daily-ipv4", "", 0},
+		{"run-daily-ipv4-v1", "", 0}, {"run-daily-ipv4", "", 0},
 		{"run-default-ipv4-v1", "WLT7", 6}, {"check-default-ipv4-v1", "WLT8", 0},
 		{"run", "", 0}, {"run-default-ipv4", "", 0}, {"run-default-ipv4-v1 extra", "", 0},
 	} {

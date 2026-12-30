@@ -672,3 +672,98 @@ sandbox-exec -f "$d/policy" "$d/tests" -test.v -test.skip '^TestDNSLoopbackLaten
 - 本次修正后 `GOWORK=off GOPROXY=off ./Scripts/build.sh` 本机 x86_64 构建、`codesign --verify --deep --strict .build/Wayline.app` 通过，内嵌 WaylineCore 的 SHA-256 与修正前一致。复用前述签名 Core 回环、原生对照、竞态和压力结果，未重跑整套矩阵及性能基准。
 - 界面回归入口为 [`./Scripts/test-menu-session.sh --dns-handoff`](../../Scripts/test-menu-session.sh)。本轮用脚本临时副本，固定工程路径、保留测试产物，在 swiftc 加 `-whole-module-optimization -Onone`。用同一产物再次执行 `sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/UpdateTest.app/Contents/MacOS/Wayline" --dns-handoff -AppleLanguages "($language)"`，en 和 zh-Hans 均通过。[窗口验收](../../Tests/DNSHandoffTests.swift)使用隔离文件和模拟服务，预填服务器、策略草稿，依次在 NSHostingView 触发 ⌘S 并读回。首次保存后尝试启动没有服务事件，全部修正后仅一次启动和停止。还通过冷启动、断网恢复、冲突、取消、TUN 优先、交接、释放失败、回滚、重试和退出。未测手工逐字输入或真实系统接管。
 - **独立复查。** 过期草稿重新引入已修正字段、更换服务器身份或改成另一错误地址均被拒绝，原文件字节不变。即使备份只含目标文件中部分未修正的地址，合并与覆盖也均在写入前拒绝。复查核实了模拟窗口的编译和保存路径，复用中英文窗口实测结果。地址校验、分步编辑与备份恢复三项均已关闭。
+
+## 批次 18 网络执行与 TUN
+
+[阶段 7.2](../requirements/mihomo-integration-plan.md#72-网络执行与-tun)，起点 main@bca44de，已通过独立评审和定向复查。只使用合成配置、禁网或回环，未启动真实接管。未修改 vendor、补丁、接管配置或授权协议。
+
+### 外部 FD 与托管入口
+
+[CoreProcess](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/CoreProcess.swift) 明确拒绝用外部 FD 启动 dailyTUN。[Daemon](../../Packages/WaylineKit/Sources/WaylineHelper/Daemon.swift) 仅在 Debug 调用 C 启动实验。[Core 构建](../../WaylineCore/build.sh)只对开发版使用 wayline_debug。按仓库内命令、枚举、握手和测试调用核对如下。
+
+| 路径 | 证据及处理 |
+| --- | --- |
+| WLT3、WLT6 | 单目标、双目标仍由 Debug 的 singleTarget、dualTarget 发起。保留交付、出口核验和双目标心跳。 |
+| WLT7、WLT9、WLT8 | defaultIPv4、scopedIPv4、checkDefault 仍有 [实验驱动](../../Experiments/TUN/profile.py)。预检在开设备前返回。保留范围不匹配、C 内部路由诊断和事务恢复回归。 |
+| WLTA | 两端均无当前发起方。旧命令的正向断言和旧工作进程双心跳样例只验证已退出的协议。[Core](../../WaylineCore/main.go) 移除 run-daily-ipv4-v1 和专用 DNS 劫持及映射分支，改测拒绝。[C 入口](../../Packages/WaylineKit/Sources/CWaylineTUN/Session.c) 移除旧交付、独立控制管道续租及无调用的 wayline_tun_available，FD 启动只编入 Debug。实验仍有 3 秒心跳和不可续的 30 秒上限。 |
+| 当前日常路径 | [TUNSupervisor](../../Packages/WaylineKit/Sources/WaylineHelper/TUNSupervisor.swift) 授予托管 Core 会话，[Controller](../../WaylineCore/controller.go) 调用 mountDaily。保留签名、进程和 UUID、grant 与 mounted 核对、租约撤销、启动失败关闭、锁归属、设备名与索引释放核验。旧记录仍在各自目录按版本 4、6、持有者及租约恢复。不以删除启动入口推断旧机器已无记录。 |
+
+### 路由、选卡与会话 DNS
+
+- [日常参数](../../WaylineCore/tun_session_darwin.go)沿用自动设备、AutoRoute、AutoDetectInterface、默认栈与原生 DNS 登记。仅外部 FD 的 attach 调用 [guardTUNExit](../../WaylineCore/tun_network_darwin.go) 锁定地址和网关。日常保留同文件的跨版本互斥锁、异常会话确认和设备释放检查。独立 DNS、专用域及 macOS 恢复仍由原有策略和服务处理。
+- **MTU。** v1.19.36 的 listener/sing_tun/server.go 将零值换成 9000。sing-tun v0.4.30 的 tun_darwin.go 按该值设置设备 MTU 和缓冲区。移除 1500 会改变产品行为。本次核对参数与初始化，未测实际路径 MTU、分片或吞吐。
+- **隔离对照。** 使用 WaylineCore 的 go.mod、go.sum 和本机模块缓存原版 listener/sing_tun 包源码，在临时副本同包增加 TestExit18，以 go test -c -mod=readonly 编译。给 cDialerInterfaceFinder 注入固定 DefaultInterface 和 ByAddr，调用 FindInterfaceName(IPv4Unspecified)。截取 dailyAttachment.open 的接口查找和标志判断，仅用样例表替代 net.InterfaceByName。以下是接口选择与准入结果，未创建 utun。
+
+| 合成输入 | 原生结果 | 日常挂载的出口检查 |
+| --- | --- | --- |
+| 普通广播口、桥接口 | 各自接口 | 通过。未验证物理介质或可达性 |
+| 点对点 VPN、PPP | 各自接口 | defaultExit，挂载失败。也可能排除可用的特殊出口，不能据此识别所有 VPN |
+| 回环、仅自身、无接口 | 强制注入的回环名、后两者为无效名 | 均为 defaultExit |
+| 无默认接口，仅 ByAddr(::) 返回普通接口 | IPv6 候选名 | 通过接口检查，不能证明 IPv4 DNS 可用 |
+
+Darwin 非 Network Extension 的 monitor_darwin.go 查找 UP、GATEWAY、非回环的 IPv4 默认路由。没有该路由时，monitor_shared.go 清空默认接口。Mihomo 还会用本机地址与最长前缀查找。若两者均无匹配则没有可用出口。最后一行是强制注入的候选，不能推断只有 IPv6 默认路由就能选中。[直连 DNS](../../WaylineCore/dns_egress_darwin.go)要求 IPv4 对端，AAAA 查询可以经 IPv4 发送。现有授权限于物理出口，缺少放宽点对点出口及替换直连绑定的等价依据，未新增介质检查。
+
+**显式绑定。** 原版 component/dialer 先看显式参数和全局接口。回环 TCP DialContext 和 UDP ListenPacket 指定 lo0 时查找器合计调用 0 次，省略时共 2 次。回环 UDP 会清除绑定，Darwin 对非全局单播也可能跳过设置，调用计数只证明选择优先级。自动查找器避开自身的逻辑无法替代显式绑定核对。保留挂载和候选替换时对本次 Listener 返回设备名的比较，未按 utun 前缀一概拒绝。该检查覆盖当时已加载的代理，不能推断后续集合刷新也重新执行挂载检查。
+
+### UDP 与端口
+
+- **按目标执行规则。** 原版 constant.NewPacketAdapter 取 LocalAddr().String()，tunnel.handleUDPConn 用它取得 NAT 发送器，只有新建时才选路。[宿主](../../WaylineCore/run.go)仅改交给 NAT 的地址字符串，保留原始来源元数据，入口端口来自 SOCKS packet.InAddr。目标 IP、域名和端口对应不同的分流条件。同一目标同一入口仍复用原生会话，不为每个包重新执行路由。
+- **按代次撤销。** replace 和 [selectMember](../../WaylineCore/controller.go) 成功更新后分别递增 generation。旧 UDP 写回检查就绪状态和代次。[TUN 入站](../../WaylineCore/tun_health_darwin.go)还隔离授权 UUID，旧图退休后拒绝迟到写回。新会话不应继承前一授权，即使配置代次相同。无效手选不能撤销旧图。已发包无法收回，原生 NAT 仍负责到期释放。待原生同时支持按入口及目标选路、切换失效与旧应答隔离，再按相同发包顺序逐项撤掉对应字段。
+- **认证。** [本地契约](../local-runtime.md)启用认证时只转发 TCP。v1.19.36 的 listener/socks/tcp.go 对 ASSOCIATE 完成握手后维持控制连接，udp.go 按数据报独立解码。保留无认证时使用 socks.NewUDP、有认证时只占用 UDP 端口的现状。未修改认证或上游。
+- **端口。** [SettingsStore](../../Packages/WaylineKit/Sources/WaylineApplication/SettingsStore.swift) 真实冷启动已交给 Core，同监听热接管可复用。重启前检查能在停止当前会话前提示冲突，模拟启动、设置建议和诊断也独立使用 TCP 检查。[Helper](../../Packages/WaylineKit/Sources/WaylineProxyService/LocalProxyConflict.swift)另查已发布的其他端点与恢复归属。Core 的范围、重复值和空监听属于输入契约，重复端口还会令按端口选择协议的 switch 无法区分入口。绑定后的 probe 验证 HTTP 响应和 SOCKS 认证方法。以上均未找到可由同一次 bind 等价替代的判断。
+
+### 回环对照与复验入口
+
+**两目标。** 从 WaylineCore 用 `go build -mod=readonly -buildvcs=false -o "$d/native" ../Tests/Runtime/native.go` 编译未改版。临时 Python 驱动复用 [run.py](../../Tests/Runtime/run.py) 的 Lab、routed、handshake 和回环沙箱。给 lab.target 和 lab.other 分别配置 DST-PORT 到 A、B，两端使用同一份 log-level 为 silent 的配置。每轮新建进程和 Mixed ASSOCIATE，一个 UDP socket 依次向两目标发送独立随机载荷，核对回包和 lab.receipts。正序原版 A/A，签名 Core A/B。倒序原版 B/B，Core B/A。首轮临时驱动未设 silent，未读到预期的首行 ready，按矩阵驱动统一日志级别后取得以上结果。
+
+**入口与撤销。** 同一来源和目标，IN-PORT 分别指定 Mixed 走 A、SOCKS 走 B，交替三次实收 A/B/A。重载前暂存直连回复，改为拒绝后释放，旧包未回写，新包未送达。手选 A 改 B 后释放 A 的延迟回复，旧包未回写，新包走 B。认证下两个入口在握手前后均不转发，HTTP、SOCKS、Mixed 另验正确、错误及缺失凭据。
+
+**真实绑定。** 临时 Swift 驱动将 [MacPortAvailabilityChecker](../../Wayline/Platform/MacPortAvailabilityChecker.swift) 和本机构建模块链接，调用 checkTCP，allowLan 为 false。分别只占用同一 Mixed 端口的 TCP 或 UDP，结果为 occupied、available。两种占用下，认证开关各一次启动均由 Core 返回对应端口的 port_occupied，解除后复检可用并成功启动。常驻 lifecycle 另测 HTTP TCP、SOCKS 和 Mixed TCP/UDP 的部分启动与释放，新增认证时的两处 UDP 冲突。
+
+以下命令在项目根目录执行，重负载串行。原版选择器与端口对照为上述临时驱动，未加入生产开关。
+
+```sh
+export GOWORK=off GOPROXY=off
+d=$(mktemp -d /private/tmp/wayline18.XXXXXXXX)
+(cd Tests/Runtime && python3 -B -c 'import run; print(run.SANDBOX)') > "$d/policy"
+./Scripts/test-mihomo-baseline.sh --require HTTP T17 T18 T19 T20
+./Scripts/test.sh
+./Scripts/build.sh
+codesign --verify --deep --strict .build/Wayline.app
+core=.build/Wayline.app/Contents/Helpers/WaylineCore
+python3 -B Tests/Runtime/run.py "$core" --stress
+python3 -B Tests/Runtime/run.py "$core" --udp-expiry
+python3 -B Tests/Runtime/managed.py
+./Scripts/test-managed-helper.sh --runtime
+sandbox-exec -f "$d/policy" python3 -I Tests/Process/dns.py "$core"
+(cd WaylineCore && go test -c -mod=vendor -race -tags wayline_debug -o "$d/test" .)
+(cd "$d" && sandbox-exec -f policy "$d/test" -test.v -test.skip '^TestDNSLoopbackLatency$' \
+  -test.run '^Test(DNS|InstalledDNS|DailyTUN|NativeTUN|TUN|DynamicTUN|SingleTarget|ManagedGrant|UDP|RuntimePolicy|ServiceSelectionCancelRuleDNS|OrdinarySource)')
+(cd WaylineCore && go build -mod=vendor -race -o "$d/runtime" .)
+python3 -B Tests/Runtime/run.py "$d/runtime" --race
+```
+
+### 验证结果与交接
+
+- **构建与协议。** 本机 x86_64，Command Line Tools，Go 1.27.5。完整 Swift 13 套 767 项通过，含真实冷启动让 Core 绑定、冲突重试、同监听复用、重启预检保留旧会话和恢复事务。Debug 构建与严格签名通过。回环沙箱向签名 Core 传 run-daily-ipv4-v1，返回 invalid_command 并退出。对 CWaylineTUN/Session.c 用 `xcrun clang -Iinclude -DDEBUG=0 -c Session.c` 和 DEBUG=1 分别输出到临时目录，nm -g 检查 wayline_tun 符号。两版都有 recover_daily，仅 Debug 有 start、recover。
+- **C 隔离回归。** 在 Experiments/TUN 按 [build-recovery.sh](../../Experiments/TUN/build-recovery.sh) 的 test-split 编译行，用 `xcrun clang -mmacosx-version-min=15.0 -I../Network/Sources/CRoutes/include -Wall -Wextra -Werror -DLAB_ADDRESS -DBATCH_FIXTURE test_split.c recovery.c -o "$d/split"`，在空临时目录禁网执行。6 组通过，含心跳静默到期、持续心跳不延长总期限、接口作用域、路由写入前失败、事务中断与恢复。未运行需授权的恢复工具。
+- **矩阵与资源。** 首轮实际运行 T01～T20，报告零已知差异，附加 HTTP 通过。`--require` 仅指定 HTTP 和 T17～T20 为差异时必须失败的项目。签名 Core 完成并发切换、独立 DNS、临时与主实例出口及撤销。压力段 30 次启动、100 次重载、1000 次请求与快照，四次均为 22 FD、22 goroutine。单独 UDP 空闲回收的连接、FD、goroutine 依次为 (1,23,40)、(32,54,102)、(0,22,38)。未见持续增长，不能推断长期运行。
+- **竞态与切换。** 首轮使用 wayline_debug 的 -race 测试共命中 92 个顶层用例。首次相对路径启动通过 91 项，TestDNSColdHealth 的子进程切换临时目录后找不到 ./test。用同一测试二进制的绝对路径单独补跑该项通过。含显式接口的全局、单节点和已初始化内联集合各三种名称，只有本次设备名冲突。另含双栈内存包、DIRECT UDP 绑定、原生栈失败再开、TCP 保持、真实 NAT、并发手选、失效应答、DNS 通道断开和握手中撤销。TestDNSRelaySwitch 为 3 次拨号、3/1/1 次 POST。普通标签 -race 进程回归通过，未见竞态报告。该二进制另以空输入实测五种 Debug 命令和旧 WLTA 命令均为 invalid_command。
+- **签名与恢复。** [Helper 沙箱](../../Scripts/test-managed-helper.sh)通过无效快照、旧会话、切换、重启、子进程异常、独立租约和清理。使用普通用户替身、套接字对和内存代理后端。签名兄弟进程 DNS 通过授权出口、拒绝、缺失与停止。
+- **托管进程。** [managed.py](../../Tests/Runtime/managed.py) 首轮在 Lab 创建回环样例时，TCP 分到的临时端口绑定同号 UDP 遇到 EADDRINUSE，未进入该轮 Core 启动。其他验证结束后原命令单独重跑通过，覆盖控制对端、嵌套手选、TCP 连续、撤销、进程内 DNS 与父进程失联。样例端口分配仍可能偶发冲突。
+
+**复用与未验。** 复用本批构建的签名 Core、同一竞态二进制和完整 Swift 结果。批次 17 仅沿用对照口径与既有结论，未将当时的实测计入本批。未改配置编译和订阅导入，未另跑配置集成。未验证真实 TUN、VPN 和网卡变动、仅 IPv6 实机、系统代理或 DNS 变更及恢复、旧持有者跨版本恢复、跨权限、外网、arm64、完整发布包或 Xcode Scheme。未启动性能基准。阶段 6 性能验收留至阶段 8，低负载串行比较同环境同输入的改前和最终集成版本，必要时用阶段 5 结果定位。
+
+### 首轮评审后修正旧路由回复解析
+
+[Helper 的 activate](../../Packages/WaylineKit/Sources/CWaylineTUN/Session.c) 只在事务通过后回复单字节 R，失败关闭通道。WLT8 在开设备前返回，其余四种 Debug 实验共用这次确认。SplitDiagnostic 继续用于 C 内部事务与离线断言。[attach](../../WaylineCore/tun_darwin.go) 的具体错误文本没有传给调用方，[serveCore](../../WaylineCore/run.go) 仅报告 tun_failed。Swift 私有 Controller 的 HTTP 503 诊断走另一条通道。
+
+移除旧 WLTA 扩展帧读取和单字节错误映射。旧 Helper 发来的 !、? 或其他非 R 首字节均直接失败，断开同样失败。仍在建立存活通道之前退出，沿用 attach 的 defer 释放本次资源。未改变五种实验命令、租约、恢复记录或 C 事务。
+
+**定向复验。** [套接字测试](../../WaylineCore/run_test.go)首次用带子测试名的临时路径，超过 Darwin Unix 套接字路径上限，改用匿名 AF_UNIX 流式套接字对。按上方 wayline_debug 与 -race 命令重建后，使用 `-test.run '^Test(SingleTarget|TUNCommandScope|ManagedGrantOwnership|TUNExitGuardRetires|TUNHealth)'` 实跑 9 个顶层用例通过，无竞态报告。确认发送 M，R 成功，!R、?R 在首字节即失败且后续 R 未被读取，异常字节 h 和无回复断开均失败。调用 close 后对端读到 EOF。真实设备和租约释放只核对清理路径，未执行实机接管。
+
+**计数与复用。** 按上方完整筛选式用 -test.list 核对并排除 TestDNSLoopbackLatency，首轮 92 项移除 3 项旧诊断测试，新增 1 项确认测试，最终匹配 90 项。对照首轮日志和本次定向结果，9 项本次实跑，另 81 项复用。修正后重新执行 `./Scripts/build.sh` 和 `codesign --verify --deep --strict .build/Wayline.app`，本机 x86_64 Debug 构建及签名通过。首轮矩阵、Swift、C 事务、普通标签进程竞态、托管、压力和空闲释放结果沿用，未重跑这些未受影响的路径。
+
+**独立评审与复查。** 首轮在临时副本分别链接 x86_64 Debug 和 Release Helper，核实符号范围，复验 C 事务六组、签名 Core 拒绝旧命令、回环 UDP 出口、迟到应答、认证和端口释放。复查确认旧诊断解析已移除，只有 R 能完成路由确认，失败清理、C 内部诊断和版本 4、6 的旧记录恢复路径仍在。原 P3 已关闭。复查独立核验严格签名和筛选范围，复用上述定向执行结果。旧记录恢复与真实设备释放仅核对代码路径。
+
+**批次 19。** 按[阶段 7.3](../requirements/mihomo-integration-plan.md#73-九份-mihomo-补丁)核对补丁。沿用 T17～T20、来源 DNS 与指定拨号优先级、手选同名身份与代次、会话撤销和短连接回归。UDP 会话键与节点 UDP 入口解析分别验证，勿把前者的 A/B 结果当作后者的证据。本批未处置任何补丁。下批以 WaylineCore/source.py 的实际清单为准，另核对阶段 0 之后新增的适配。

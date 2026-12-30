@@ -578,6 +578,13 @@ def udp_cases():
             for _ in range(2):
                 send_packet(u, mixed, target, True, 'A')
                 send_packet(u, mixed, blocked, True, 'B')
+            # Reuse both endpoints. Only the inbound listener changes.
+            reload(routed(f'IN-PORT,{mixed},A', f'IN-PORT,{socks},B'))
+            with connect(socks) as other:
+                assert handshake(other, port(u), cmd=3)[1] == socks
+                send_packet(u, mixed, target, True, 'A')
+                send_packet(u, socks, target, True, 'B')
+                send_packet(u, mixed, target, True, 'A')
             reload(routed('NETWORK,UDP,Pick'))
             send_packet(u, mixed, target, True, 'A')
             switch_with_pending_reply(u, mixed, lambda: api('/proxies/Pick', 'PUT', {'name': 'B'}, 204), 'A')
@@ -586,7 +593,7 @@ def udp_cases():
             start = len(lab.attempts)
             send_packet(u, mixed, target, False)
             assert {r[0] for r in lab.attempts[start:]} == {'dead'}
-    print('PASS UDP direct, rejection, A/B SOCKS relay, same source across targets, reload and selection', flush=True)
+    print('PASS UDP direct, rejection, A/B SOCKS relay, same source across targets and listeners, reload and selection', flush=True)
     with core(config(auth=True)):
         assert api('/configs')['wayline-udp'] is False
         for number in (socks, mixed):
@@ -770,6 +777,10 @@ def lifecycle():
                 blocker.listen()
             with core(cfg, failure=f'port_occupied:{number}'):
                 pass
+            if kind == socket.SOCK_DGRAM:
+                # Authenticated listeners still reserve the datagram port.
+                with core(dict(config(auth=True), **{key: number}), failure=f'port_occupied:{number}'):
+                    pass
         with core(cfg) as child:
             probe('', listener=cfg['mixed-port'])
             child.terminate()

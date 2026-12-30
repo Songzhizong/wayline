@@ -2,25 +2,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Both the core and the app must remain live. Experimental sessions have
-// a hard ceiling even when the core continues to confirm the data path.
+// Experimental grants expire after 30 seconds even with regular heartbeats.
 typedef struct {
-    uint64_t controller, core;
-    bool daily;
+    uint64_t deadline, core;
 } TUNLifetime;
 
-static inline TUNLifetime lifetime_begin(uint64_t now, bool daily) {
-    return (TUNLifetime){now + 30000000000ULL, now + 3000000000ULL, daily};
+static inline TUNLifetime lifetime_begin(uint64_t now) {
+    return (TUNLifetime){now + 30000000000ULL, now + 3000000000ULL};
 }
 
 static inline uint64_t lifetime_until(TUNLifetime t) {
-    return t.controller < t.core ? t.controller : t.core;
+    return t.deadline < t.core ? t.deadline : t.core;
 }
 
-static inline bool lifetime_beat(TUNLifetime *t, uint64_t now, bool controller) {
+static inline bool lifetime_beat(TUNLifetime *t, uint64_t now) {
     if (now >= lifetime_until(*t)) return false;
-    if (!controller) t->core = now + 3000000000ULL;
-    else if (t->daily) t->controller = now + 12000000000ULL;
-    else return false;
+    t->core = now + 3000000000ULL;
     return true;
 }

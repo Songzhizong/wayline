@@ -396,13 +396,6 @@ func (l linkedResolver) ResolveECH(ctx context.Context, name string) ([]byte, er
 	return nil, resolver.ErrIPNotFound
 }
 
-// The historical FD experiment uses a separate resolver process.
-func installTUNDNS(r resolver.Resolver) {
-	mapper := mdns.NewEnhancer(mdns.EnhancerConfig{EnhancedMode: C.DNSMapping})
-	resolver.DefaultHostMapper = mapper
-	resolver.DefaultService = mdns.NewService(r, mapper)
-}
-
 func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	s, err := serveLink("dial", rt.dnsDial)
 	if err != nil {
@@ -411,9 +404,7 @@ func linkDNS(rt *localRuntime) (*net.UnixListener, error) {
 	resolver.DefaultResolver = linkedResolver{resolver.SystemResolver, "rule"}
 	resolver.ProxyServerHostResolver = linkedResolver{resolver.SystemResolver, "node"}
 	resolver.DirectHostResolver = linkedResolver{resolver.SystemResolver, "direct"}
-	if len(os.Args) == 2 && os.Args[1] == "run-daily-ipv4-v1" {
-		installTUNDNS(resolver.DefaultResolver)
-	} else if rt.managed || len(os.Args) == 2 && os.Args[1] == "run" {
+	if rt.managed || len(os.Args) == 2 && os.Args[1] == "run" {
 		resolver.DefaultHostMapper = &dailyResolver
 		resolver.DefaultService = &dailyResolver
 	}

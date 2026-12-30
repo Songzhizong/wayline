@@ -142,145 +142,6 @@ func exchange(conn *net.UnixConn, send byte) byte {
 	return ack[0]
 }
 
-// Legacy replies remain single bytes. An extended diagnostic can never authorize
-// activation, even if truncated or carrying a success byte in either field.
-func readRouteFailure(r io.Reader, reply byte) string {
-	if reply != '!' && reply != '?' {
-		return routeFailure(reply)
-	}
-	// Version 6 appends the write ordinal and uses 8 table points,
-	// 8 lookup points and one byte-wide installed-set comparison.
-	var frame [15]byte
-	size, maxPoint := 14, byte(5)
-	if reply == '?' {
-		size, maxPoint = 15, 17
-	}
-	if _, err := io.ReadFull(r, frame[:size]); err != nil || frame[0] < 'a' || frame[0] > 'n' {
-		return "routeReply"
-	}
-	stage := routeFailure(frame[0])
-	if frame[2] > maxPoint || frame[3] > 31 || frame[14] > 8 {
-		return stage
-	}
-	reason := routeFailure(frame[1])
-	if frame[1] == 0 && frame[14] != 0 {
-		reason = ""
-	} else if reason == "" || reason == "routeReply" || frame[1] >= 'a' {
-		return stage
-	}
-	message := fmt.Sprintf("%s|%s|%d|%d|%d|%d|%d|%d", stage, reason, frame[2], frame[3],
-		frame[4], frame[5], binary.BigEndian.Uint32(frame[6:10]), binary.BigEndian.Uint32(frame[10:14]))
-	if reply == '?' {
-		message += fmt.Sprintf("|%d", frame[14])
-	}
-	return message
-}
-
-// The Helper only acknowledges a fully verified transaction with 'R'.
-// Unknown or missing replies fail closed, including older Helpers.
-func routeFailure(reply byte) string {
-	switch reply {
-	case '0':
-		return "rowMismatch"
-	case '1':
-		return "rowDuplicate"
-	case '2':
-		return "upperLookup"
-	case '3':
-		return "linkProfile"
-	case '4':
-		return "linkRead"
-	case '5':
-		return "linkType"
-	case '6':
-		return "linkNotUp"
-	case '7':
-		return "linkWrite"
-	case 'R':
-		return ""
-	case 'a':
-		return "address"
-	case 'b':
-		return "journal"
-	case 'c':
-		return "owner"
-	case 'd':
-		return "baseline"
-	case 'e':
-		return "lower"
-	case 'f':
-		return "beforeFirst"
-	case 'A':
-		return "addressRead"
-	case 'B':
-		return "exitAddress"
-	case 'C':
-		return "tableRead"
-	case 'D':
-		return "tableRead6"
-	case 'E':
-		return "topology"
-	case 'F':
-		return "defaultExit"
-	case 'G':
-		return "overlap"
-	case 'H':
-		return "ipv6Path"
-	case 'I':
-		return "otherPath"
-	case 'J':
-		return "unknownPath"
-	case 'K':
-		return "extraRoute"
-	case 'L':
-		return "missingRoute"
-	case 'M':
-		return "duplicateRoute"
-	case 'N':
-		return "earlyRoute"
-	case 'O':
-		return "lookup"
-	case 'P':
-		return "lowerPath"
-	case 'Q':
-		return "upperPath"
-	case 'S':
-		return "loopPath"
-	case 'T':
-		return "gatewayPath"
-	case 'U':
-		return "ownership"
-	case 'V':
-		return "interfaceRecord"
-	case 'W':
-		return "intent"
-	case 'X':
-		return "leaseCheck"
-	case 'Y':
-		return "linkDown"
-	case 'Z':
-		return "connected"
-	case 'g':
-		return "addFirst"
-	case 'h':
-		return "checkFirst"
-	case 'i':
-		return "beforeSecond"
-	case 'j':
-		return "addSecond"
-	case 'k':
-		return "checkSecond"
-	case 'l':
-		return "beforeRaise"
-	case 'm':
-		return "raise"
-	case 'n':
-		return "checkRoutes"
-	default:
-		return "routeReply"
-	}
-}
-
 type singleTarget struct {
 	exit    *net.Interface
 	guard   *tunExitGuard
@@ -289,6 +150,11 @@ type singleTarget struct {
 	stack   *sing_tun.Listener
 	health  *tunHealth
 	lost    chan struct{}
+}
+
+// The Helper acknowledges a successful route transaction with one byte.
+func (t *singleTarget) confirmRoutes() bool {
+	return exchange(t.channel, 'M') == 'R'
 }
 
 func (t *singleTarget) close() {
@@ -372,11 +238,6 @@ func (rt *localRuntime) attach(id string) (*singleTarget, string) {
 	opts := lc.Tun{Enable: true, AutoDetectInterface: true, FileDescriptor: fd, Stack: defaults.Stack, DNSMode: tun.DNSModeDisabled,
 		RecvMsgX: defaults.RecvMsgX, SendMsgX: defaults.SendMsgX, ProcessorsPerChannel: defaults.ProcessorsPerChannel,
 		MTU: 1500, Inet4Address: []netip.Prefix{netip.MustParsePrefix("198.18.0.1/30")}}
-	if protocol == "WLTA" {
-		// sing-tun relays TCP and UDP queries that actually enter this
-		// interface. Never publish or replace a macOS system resolver.
-		opts.DNSHijack = []string{"any:53"}
-	}
 	inbound := rt.Tunnel
 	if version >= 3 {
 		var failure tunIssue
@@ -410,8 +271,8 @@ func (rt *localRuntime) attach(id string) (*singleTarget, string) {
 	if t.guard == nil || !t.guard.current() {
 		return nil, "guardExit"
 	}
-	if reason := readRouteFailure(conn, exchange(conn, 'M')); reason != "" {
-		return nil, reason
+	if !t.confirmRoutes() {
+		return nil, "routeReply"
 	}
 	if !active() {
 		return nil, "leaseLost"

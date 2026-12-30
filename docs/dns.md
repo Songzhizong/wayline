@@ -65,7 +65,7 @@ HTTPS 默认「不验证」，不发起网站连接。「跟随分流」将原�
 
 日常 TUN 直接使用[托管主内核](architecture.md#tun-接管方向)中的 Mihomo DNS 服务，不启动 DNS 子进程，不另开回环监听。[原生服务和映射](../WaylineCore/tun_session_darwin.go)处理 53 端口请求及真实地址映射。规则、节点和直连解析通过[各自的 Resolver](../WaylineCore/dns_link.go)调用同一份会话策略。独立 DNS 保护仍由普通用户进程运行，可在主代理停止后继续工作。
 
-直连和引导查询绑定 Mihomo 挂载时选出的物理 IPv4 接口，可经此查询 AAAA。代理上游直接用当前配置中获准的 Mihomo 代理对象拨号。选组和兼容更新保留 Listener，在[配置换代](../WaylineCore/dns_version.go)时取消旧查询、释放旧连接池并丢弃旧缓存与域名映射。应用核对新配置后重新发布策略。旧策略的迟到回包、已失效的出口和套接字绑定失败都不会触发系统解析回退。主接口或解析器变化由应用按 DNS 快照处理。
+直连和引导查询需要可用的 IPv4 出口，可经此查询 AAAA。[挂载时](../WaylineCore/tun_session_darwin.go)向 Mihomo 查询默认接口，查不到接口或选中回环、点对点接口时撤销本次挂载。其他接口按索引授权，未按名称或介质确认物理网卡，也未预探测可达性。[直连套接字](../WaylineCore/dns_egress_darwin.go)只接受 IPv4 目标，回环服务使用 lo0。仅 IPv6 环境下即使能取得接口名，也不能据此推断直连 DNS 可用。代理上游直接用当前配置中获准的 Mihomo 代理对象拨号。选组和兼容更新保留 Listener，在[配置换代](../WaylineCore/dns_version.go)时取消旧查询、释放旧连接池并丢弃旧缓存与域名映射。应用核对新配置后重新发布策略。旧策略的迟到回包、已失效的出口和套接字绑定失败都不会触发系统解析回退。主接口或解析器变化由应用按 DNS 快照处理。
 
 **系统解析覆盖范围。** [原生监听参数](../WaylineCore/tun_session_darwin.go#L100)启用 sing-tun 临时系统 DNS 登记，默认指向 TUN 内的 `198.18.0.2` 和 `fdfe:dcba:9876::2`，关闭内核 IPv6 时仅登记前者。登记地址族与是否回答 AAAA 查询分别处理。Mihomo 继续劫持进入 TUN 的 TCP/UDP 53 查询并交给会话 DNS。此前[系统解析绕过 TUN](research/tun-validation.md#系统解析绕过-tun)的实测发生在关闭登记时，[双栈实测](research/tun-validation.md#双栈托管内核实测)已核对登记、直接向登记地址查询及退出恢复，[系统默认解析复验](research/tun-validation.md#精简检查后与-proxifier-共存复验)已覆盖隔离 Hosts，公网解析和分域仍待复验。DNS 页显示本次接管状态，不能据此判断所有应用的查询路径。
 

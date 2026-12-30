@@ -454,19 +454,11 @@ int main(void) {
     assert(!matches_split_row(observed, 0, INDEX));
     puts("PASS global split route flags and strict destination, interface, prefix and gateway checks");
     const uint64_t second = 1000000000ULL;
-    TUNLifetime daily = lifetime_begin(0, true), experiment = lifetime_begin(0, false);
-    for (unsigned i = 1; i <= 120; ++i) {
-        assert(lifetime_beat(&daily, i * second, false));
-        if (!(i % 3)) assert(lifetime_beat(&daily, i * second, true));
-        assert(!lifetime_beat(&experiment, i * second, true));
-        assert(lifetime_beat(&experiment, i * second, false) == (i < 30));
-    }
-    TUNLifetime silent = daily;
-    assert(!lifetime_beat(&silent, 123 * second, true));
-    for (unsigned i = 121; i < 132; ++i) assert(lifetime_beat(&daily, i * second, false));
-    assert(!lifetime_beat(&daily, 132 * second, false));
-    assert(!lifetime_beat(&daily, 132 * second, true));
-    puts("PASS daily dual heartbeat, independent expiry and fixed experimental cap");
+    TUNLifetime silent = lifetime_begin(0), experiment = lifetime_begin(0);
+    assert(!lifetime_beat(&silent, 3 * second));
+    for (unsigned i = 1; i <= 31; ++i)
+        assert(lifetime_beat(&experiment, i * second) == (i < 30));
+    puts("PASS experimental heartbeat expiry and fixed cap");
     umask(077);
     assert(!mkdir("state", 0700));
     enum Fault scoped[] = {OK, BEFORE, LOST_ACK, UP_EARLY, BAD_GATEWAY, DUPLICATE, AUX_CHANGE, REDIRECT, OTHER_APP};

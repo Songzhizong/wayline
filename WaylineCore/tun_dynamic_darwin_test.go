@@ -55,14 +55,31 @@ func TestNativeTUNProfile(t *testing.T) {
 		o.DNSMode != tun.DNSModeNative || len(o.DNSHijack) != 1 || o.DNSHijack[0] != "any:53" {
 		t.Fatal("unexpected native device, routing or DNS policy")
 	}
-	for _, iface := range []string{"en0", "utun42"} {
-		cfg, _, code := runtimeConfig([]byte(fmt.Sprintf(`mode: rule
-mixed-port: 8000
-proxies: [{name: wl_n_test, type: socks5, server: 127.0.0.1, port: 1, interface-name: %s}]
-rules: ["MATCH,REJECT"]
-`, iface)))
-		if code != "" || cfg.usesTUNDevice("utun42") != (iface == "utun42") || cfg.usesTUNDevice("utun43") {
-			t.Fatal("explicit interface policy", code)
+}
+
+func TestNativeTUNExplicitInterface(t *testing.T) {
+	const node = "{name: wl_n_test, type: socks5, server: 127.0.0.1, port: 1, interface-name: %s}"
+	for _, binding := range []string{
+		"interface-name: %s",
+		"proxies: [" + node + "]",
+		"proxy-providers: {Pool: {type: inline, payload: [" + node + "]}}",
+	} {
+		for _, iface := range []string{"en0", "utun42", "utun43"} {
+			cfg, _, code := runtimeConfig([]byte("mode: rule\nmixed-port: 8000\n" +
+				fmt.Sprintf(binding, iface) + "\nrules: ['MATCH,REJECT']\n"))
+			if code != "" {
+				t.Fatal(code)
+			}
+			defer closeProviders(cfg)
+			if pool := cfg.Providers["Pool"]; pool != nil {
+				if err := pool.Initial(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rt := localRuntime{managed: true, tunSession: "fixture", daily: &dailyAttachment{device: net.Interface{Name: "utun42"}}}
+			if cfg.usesTUNDevice("utun42") != (iface == "utun42") || rt.permitsTUNReload(cfg) != (iface != "utun42") {
+				t.Fatal("explicit interface policy", binding, iface)
+			}
 		}
 	}
 }
@@ -389,105 +406,5 @@ func TestDynamicTUNUDPKeysAndRetirement(t *testing.T) {
 	}
 	if _, err := sink.packet.WriteBack([]byte("new"), p.LocalAddr()); err != nil || string(p.reply) != "new" {
 		t.Fatal("current reply dropped")
-	}
-}
-
-func TestRouteFailureReplies(t *testing.T) {
-	first := map[byte]string{
-		'0': "rowMismatch",
-		'1': "rowDuplicate",
-		'2': "upperLookup",
-		'3': "linkProfile",
-		'4': "linkRead",
-		'5': "linkType",
-		'6': "linkNotUp",
-		'7': "linkWrite",
-		'A': "addressRead",
-		'B': "exitAddress",
-		'C': "tableRead",
-		'D': "tableRead6",
-		'E': "topology",
-		'F': "defaultExit",
-		'G': "overlap",
-		'H': "ipv6Path",
-		'I': "otherPath",
-		'J': "unknownPath",
-		'K': "extraRoute",
-		'L': "missingRoute",
-		'M': "duplicateRoute",
-		'N': "earlyRoute",
-		'O': "lookup",
-		'P': "lowerPath",
-		'Q': "upperPath",
-		'S': "loopPath",
-		'T': "gatewayPath",
-		'U': "ownership",
-		'V': "interfaceRecord",
-		'W': "intent",
-		'X': "leaseCheck",
-		'Y': "linkDown",
-		'Z': "connected",
-	}
-	for i := 0; i < 256; i++ {
-		reason := routeFailure(byte(i))
-		if (reason == "") != (i == 'R') {
-			t.Fatalf("invalid activation for %d", i)
-		}
-		if expected, ok := first[byte(i)]; ok {
-			if reason != expected {
-				t.Fatalf("pre-write stage %c: %s", i, reason)
-			}
-		} else if (i < 'a' || i > 'n') && i != 'R' && reason != "routeReply" {
-			t.Fatal("unexpected diagnostic")
-		}
-	}
-	if routeFailure('g') != "addFirst" || routeFailure('h') != "checkFirst" ||
-		routeFailure('j') != "addSecond" || routeFailure('k') != "checkSecond" {
-		t.Fatal("route stages")
-	}
-}
-
-func TestRouteDiagnosticFrame(t *testing.T) {
-	frame := []byte{'h', '0', 1, 8, 1, 1, 0, 0, 8, 1, 0, 0, 8, 9}
-	decode := func(b []byte) string { return readRouteFailure(strings.NewReader(string(b)), '!') }
-	if got := decode(frame); got != "checkFirst|rowMismatch|1|8|1|1|2049|2057" {
-		t.Fatal(got)
-	}
-	for n := 0; n < len(frame); n++ {
-		if decode(frame[:n]) != "routeReply" {
-			t.Fatal("partial frame accepted")
-		}
-	}
-	for i := 0; i < 256; i++ {
-		frame[0] = byte(i)
-		if decode(frame) == "" {
-			t.Fatal("diagnostic granted activation")
-		}
-	}
-	frame[0], frame[1] = 'n', 'R'
-	if decode(frame) != "checkRoutes" {
-		t.Fatal("invalid reason")
-	}
-	if readRouteFailure(nil, 'R') != "" || readRouteFailure(nil, 'h') != "checkFirst" {
-		t.Fatal("legacy reply")
-	}
-}
-
-func TestSubnetDiagnosticFrame(t *testing.T) {
-	frame := []byte{'k', 'N', 17, 0, 255, 127, 0, 0, 0, 0, 0, 0, 0, 0, 8}
-	decode := func(b []byte) string { return readRouteFailure(strings.NewReader(string(b)), '?') }
-	if got := decode(frame); got != "checkSecond|earlyRoute|17|0|255|127|0|0|8" {
-		t.Fatal(got)
-	}
-	if decode(frame[:14]) != "routeReply" {
-		t.Fatal("missing ordinal")
-	}
-	frame[0], frame[1], frame[2], frame[4], frame[5] = 'j', 0, 0, 0, 0
-	if got := decode(frame); got != "addSecond||0|0|0|0|0|0|8" {
-		t.Fatal(got)
-	}
-	frame[14] = 9
-	if decode(frame) != "addSecond" {
-		t.Fatal("invalid ordinal")
 	}
 }
