@@ -1,7 +1,7 @@
 --- a/component/resource/fetcher.go
 +++ b/component/resource/fetcher.go
 @@ -23,0 +24 @@
-+	WaylineRefreshCache func() bool
++	WaylineRefreshCache func(os.FileInfo) bool
 @@ -47,0 +49,12 @@
 +// Wayline binds source-owned storage before Initial, retaining the native updater.
 +func (f *Fetcher[V]) WaylineBind(vehicle P.Vehicle, wrap func(Parser[V]) Parser[V]) {
@@ -17,10 +17,15 @@
 +
 @@ -65 +78,7 @@
 -			err = f.startPullLoop(time.Since(modTime) > f.interval)
-+			// Resolve a cached miss before starting any concurrent refresh.
-+			if f.WaylineRefreshCache != nil && f.WaylineRefreshCache() {
++			// Combine initial refresh reasons before starting any concurrent refresh.
++			if f.WaylineRefreshCache != nil && f.WaylineRefreshCache(stat) {
 +				_, _, _ = f.Update()
 +				err = f.startPullLoop(false)
 +			} else {
 +				err = f.startPullLoop(time.Since(modTime) > f.interval)
 +			}
+@@ -100,0 +120,4 @@
++	if f.WaylineRefreshCache != nil {
++		// No usable cache. Release local readers before the remote request.
++		f.WaylineRefreshCache(nil)
++	}

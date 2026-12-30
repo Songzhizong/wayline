@@ -141,49 +141,62 @@ func (cfg *runtimePlan) startProviders() string {
 			})
 		}
 	}
-	// A legacy digest has no owner suffix. Before refreshing a cached
-	// miss, let the other sources expose their initial members too.
-	var initial, wg sync.WaitGroup
-	var legacy bool
-	for _, choice := range cfg.choices {
-		legacy = legacy || providerChoice.MatchString(choice) && !strings.Contains(choice, ".")
+	// Only a legacy pin needs the other local members of its selector.
+	// Each source announces all its local results before waiting for any
+	// peer, so even overlapping selectors cannot wait on each other.
+	local := make(map[string][]*sync.WaitGroup)
+	for name, choice := range cfg.choices {
+		if cfg.preview || !providerChoice.MatchString(choice) || strings.Contains(choice, ".") {
+			continue
+		}
+		group := new(sync.WaitGroup)
+		for _, p := range cfg.Proxies[name].Adapter().(*outboundgroup.Selector).Providers() {
+			if cfg.external[p.Name()] != nil {
+				group.Add(1)
+				local[p.Name()] = append(local[p.Name()], group)
+			}
+		}
 	}
-	initial.Add(len(cfg.external))
+	var wg sync.WaitGroup
 	for name, p := range cfg.Providers {
 		v := cfg.external[name]
 		if cfg.preview && v == nil {
 			continue
 		}
 		wg.Go(func() {
-			if v != nil && !cfg.preview {
-				ready := sync.OnceFunc(initial.Done)
-				defer ready()
-				if v.source == "" {
-					pool := p.(*provider.ProxySetProvider)
-					pool.WaylineRefreshCache = func() bool {
-						ready()
-						if legacy {
-							initial.Wait()
-						}
-						return cfg.missingCachedChoice(pool)
-					}
+			ready := func() {
+				for _, group := range local[name] {
+					group.Done()
 				}
 			}
-			if cfg.preview && v.source != "" {
-				_ = p.Update() // No file watcher in a one-shot preview.
-				return
-			}
 			if v == nil || v.source != "" {
-				_ = p.Initial()
+				if cfg.preview {
+					_ = p.Update() // No file watcher in a one-shot preview.
+				} else {
+					_ = p.Initial()
+				}
+				ready()
 				return
 			}
 			pool := p.(*provider.ProxySetProvider)
-			err := pool.Initial()
-			_ = os.Remove(v.Path()) // Private staged copy only.
-			if err == nil && (cfg.preview || !v.refresh.IsZero()) &&
-				(pool.UpdatedAt().Before(v.refresh) || v.interval > 0 && time.Since(pool.UpdatedAt()) > v.interval) {
-				_ = pool.Update()
+			pool.WaylineRefreshCache = func(cache os.FileInfo) bool {
+				ready()
+				if cache == nil {
+					return false // Initial already fetches a missing or invalid cache.
+				}
+				if cache.ModTime().Before(v.refresh) {
+					return true
+				}
+				if cfg.preview {
+					return v.interval > 0 && time.Since(cache.ModTime()) > v.interval
+				}
+				for _, group := range local[name] {
+					group.Wait()
+				}
+				return cfg.missingCachedChoice(pool)
 			}
+			_ = pool.Initial()
+			_ = os.Remove(v.Path()) // Private staged copy only.
 		})
 	}
 	wg.Wait()

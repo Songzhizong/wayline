@@ -821,3 +821,100 @@ func TestProviderHTTPChoicePublication(t *testing.T) {
 		}
 	}
 }
+
+// A manual refresh and a missing cached pin share one native attempt.
+// A blocked download must not hold up the cache decision for another pool.
+func TestProviderHTTPInitialRefresh(t *testing.T) {
+	old := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	defer C.SetHomeDir(old)
+	dir := poolDirectory(t, "ProviderCache")
+	const other = "wl_pd_00000000000000000000000000000002"
+	var calls atomic.Int32
+	var fail atomic.Bool
+	seen := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case seen <- struct{}{}:
+		default:
+		}
+		calls.Add(1)
+		if fail.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		fmt.Fprint(w, poolContent("A", "C"))
+	}))
+	defer server.Close()
+	load := func(pin, refresh, extra, use, spare string) *runtimePlan {
+		t.Helper()
+		data := fmt.Sprintf(`mode: rule
+proxy-providers:
+  %s: {type: http, interval: 0, url: "%s/main", wayline-directory: %q%s}
+%s
+proxy-groups:
+  - {name: Main, type: select, use: [%s%s], empty-fallback: REJECT%s}
+%s
+rules: ['NETWORK,TCP,Main','MATCH,REJECT']`, testPool, server.URL, dir, refresh, extra, testPool, use, pin, spare)
+		cfg := &runtimePlan{}
+		if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+			t.Fatal(d)
+		}
+		t.Cleanup(func() { closeProviders(cfg) })
+		return cfg
+	}
+	if code := load("", "", "", "", "").startProviders(); code != "" || calls.Load() != 1 {
+		t.Fatal(code, calls.Load())
+	}
+	refresh := fmt.Sprintf(", wayline-refresh: %d", time.Now().Add(time.Minute).UnixMilli())
+	legacy := fmt.Sprintf(", wayline-selected: wl_pick_%x", sha256.Sum256([]byte(testPool+"\x00B")))
+	fail.Store(true)
+	for _, pin := range []string{legacy, legacy + "." + testPool, ""} {
+		calls.Store(0)
+		cfg := load(pin, refresh, "", "", "")
+		want := "provider_selection"
+		if pin == "" {
+			want = ""
+		}
+		if code := cfg.startProviders(); code != want || calls.Load() != 1 || len(cfg.resetSnapshot()) != 0 {
+			t.Errorf("refresh %q: %s, calls %d, resets %v", pin, code, calls.Load(), cfg.resetSnapshot())
+		}
+	}
+	spare := fmt.Sprintf("  - {name: Spare, type: select, use: [%s], empty-fallback: REJECT, wayline-selected: wl_pick_%x.%s}", other, sha256.Sum256([]byte(other+"\x00B")), other)
+	for _, use := range []string{"", ", " + other} {
+		select {
+		case <-seen:
+		default:
+		}
+		block, release := make(chan struct{}, 1), make(chan struct{})
+		slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			block <- struct{}{}
+			<-release
+			w.WriteHeader(503)
+		}))
+		t.Cleanup(slow.Close)
+		extra := fmt.Sprintf("  %s: {type: http, interval: 0, url: %q, wayline-directory: %q}", other, slow.URL, dir)
+		calls.Store(0)
+		cfg := load(legacy, "", extra, use, spare)
+		done := make(chan string, 1)
+		go func() { done <- cfg.startProviders() }()
+		select {
+		case <-block:
+		case <-time.After(3 * time.Second):
+			t.Error("other download did not start")
+		}
+		select {
+		case <-seen:
+		case <-time.After(2 * time.Second):
+			t.Error("cached miss waited for a remote response", use)
+		}
+		close(release)
+		want := "provider_selection"
+		if use != "" {
+			want = "provider_failed"
+		}
+		if code := <-done; code != want || calls.Load() != 1 || len(cfg.resetSnapshot()) != 0 {
+			t.Fatal(code, calls.Load(), cfg.resetSnapshot())
+		}
+	}
+}
