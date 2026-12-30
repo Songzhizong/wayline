@@ -15,7 +15,7 @@
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
 | 比较同一服务在不同订阅中的出口，选择分流范围 | [服务选线需求与验收](requirements/service-selection.md)（0.3.0 候选） | [临时出口回环原型](research/service-selection-prototype.md) · [分流验证](requirements/routing-verification.md) |
-| 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) |
+| 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) · [Mihomo 集成代码调整计划](requirements/mihomo-integration-plan.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
 | 解析策略、分域和查询记录 | [DNS 管理](dns.md) | [DNS 保护与 TUN 统一方案](dns.md#dns-保护与-tun-统一方案) · [诊断详情](dns.md#诊断详情) |

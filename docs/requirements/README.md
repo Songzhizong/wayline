@@ -50,6 +50,7 @@
 | 分流验证 | [操作与判断依据](routing-verification.md) · [版本集成验收](routing-verification.md#版本集成验收) |
 | 服务库 | [需求与设计](service-library.md) · [首版 32 个服务和 4 个预置组](service-library.md#首版服务目录) · [验收场景](service-library.md#验收) · [首包实测](../research/service-library-validation.md) |
 | 订阅管理 | [需求与设计](subscriptions.md) · [只读资源浏览](subscriptions.md#订阅内容) · [个人配置影响](subscriptions.md#个人配置影响) · [验收场景](subscriptions.md#验收场景) |
+| Mihomo 集成 | [代码调整计划](mihomo-integration-plan.md) · [阶段与依赖](mihomo-integration-plan.md#阶段与依赖) · [核心回归矩阵](mihomo-integration-plan.md#核心回归矩阵) · [实施批次](mihomo-integration-plan.md#建议的实施批次) |
 | 开发与私有网络 | [SSH 代理与分流](ssh-proxy.md) · [独立代理端口](independent-proxy-ports.md) · [通用端口转发](port-forwarding.md) |
 | 多套配置并行 | [多 Profile 并行运行](multi-profile.md) |
 
