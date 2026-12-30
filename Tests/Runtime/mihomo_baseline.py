@@ -22,15 +22,39 @@ ALTERNATE = "route.example.org"
 OFFLINE = "(version 1)(allow default)(deny network*)"
 MATRIX = {f"T{i:02}" for i in range(1, 21)}
 TESTS = MATRIX | {"HTTP"}
+# Auxiliary checks such as T09/503 must not stand in for the actual T09 exit.
+REQUIRED = {
+    "T04": {"inherited", HOST, "10.0.0.1", "test", "test.local"},
+    "T08": {"mark", "protocol", "clear", "clear-alias", "dialer"},
+    "T17": {"go"},
+    "T18": {"go", "external_provider"},
+    "T19": {"go", "relay"} | {f"{kind}/{key}" for kind in ("static", "inline", "file")
+                              for key in ("server", "SERVER", "SeRvEr", "exact")},
+    "T20": {"go"},
+    "HTTP": {"remote", "single", "local", "header", "proxy", "builtin",
+             "direct", "node", "group", "rules", "self", "unavailable", "removed"},
+}
 observed = set()
 
 
+def check_coverage(required):
+    missing = []
+    for case in sorted(TESTS):
+        if case in REQUIRED:
+            missing.extend(sorted({f"{case}/{part}" for part in REQUIRED[case]} - observed))
+        elif case not in observed:
+            missing.append(case)
+    requested = [name for name in missing if name.split("/")[0] in required]
+    if requested:
+        raise SystemExit("Missing required cases: " + ", ".join(requested))
+    if missing:
+        raise SystemExit("Missing cases: " + ", ".join(missing))
+
+
 def record(case, actual, target):
-    key = case.split("/")[0]
-    if key != "control":
-        observed.add(key)
     if actual != target:
         raise AssertionError((case, actual, target))
+    observed.add(case)
     print(f"PASS {case} {actual}")
 
 
@@ -259,6 +283,7 @@ def download_routes():
                         assert hits == want, (case, mode, hits)
                         if case == "unavailable":
                             assert any(a[0] == "dead" for a in run.lab.attempts[attempts:])
+                observed.add("HTTP/" + case)
                 print("PASS HTTP/" + case, expected or "no delivery")
         finally:
             server.shutdown()
@@ -398,6 +423,8 @@ def node_dns():
                 with run.core(data):
                     run.probe("A", DOMAIN)
                 assert set(run.lab.dns_ports[before:]) == {run.lab.smart}
+                key = "exact" if len(fields) > 1 else next(iter(fields))
+                observed.add(f"T19/{kind}/{key}")
         print(f"PASS T19/{kind} server aliases and exact key priority via source DNS to A")
 
     with TemporaryDirectory(dir=work) as tmp:
@@ -407,6 +434,7 @@ def node_dns():
         with run.core(data):
             run.probe("AB", DOMAIN)
         assert len(run.lab.dns_paths) == before
+        observed.add("T19/relay")
         print("PASS T19/relay A resolves the B endpoint without source DNS")
 
 
@@ -1216,7 +1244,8 @@ def rule_lifecycle():
                         time.sleep(.03)
                     child.stdin.close()
                     assert hits == [("/timeout", "DIRECT", None)]
-                    assert closed.wait(3) and child.wait(timeout=3) != 0
+                    assert closed.wait(3)
+                    run.check_failed_exit(child, 3)
                     assert json.loads(child.stdout.readline())["event"] == "failed"
                     assert not list((root / OWNER / "ProviderCache").iterdir())
             print("PASS revoked startup closes pending rule request before ready")
@@ -1331,7 +1360,7 @@ def contracts():
                     "-test.timeout=45s"), cwd=tmp, env=dict(env(tmp), GORACE="atexit_sleep_ms=0"),
                     timeout=50, text=True)
                 assert f"--- PASS: {name} " in output and "--- SKIP:" not in output, name
-        observed.add(case)
+        observed.add(case + "/go")
         print("PASS", case, *tests)
 
 
@@ -1369,11 +1398,8 @@ if __name__ == "__main__":
         shared_rule_url()
         rule_lifecycle()
         # T18 also covers live updates with a namesake, removal and explicit repair.
-        run.external_provider(run.binary, work / "fixture")
+        observed.add(run.external_provider(run.binary, work / "fixture"))
     contracts()
-    missing = set(args.require) - observed
-    if missing:
-        raise SystemExit("Missing required cases: " + ", ".join(sorted(missing)))
-    assert observed == TESTS, TESTS ^ observed
+    check_coverage(args.require)
     print(f"{len(MATRIX)} cases passed")
     print("Additional HTTP checks: PASS")

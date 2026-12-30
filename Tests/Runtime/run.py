@@ -99,6 +99,12 @@ class StartupFailure(AssertionError):
     """A reported startup error, distinct from a broken test or an unexpected exit."""
 
 
+def check_failed_exit(proc, timeout):
+    # main.go writes a failed event and exits 1. A later crash is not that failure.
+    status = proc.wait(timeout=timeout)
+    assert status == 1, ('unexpected failed startup exit', status)
+
+
 @contextmanager
 def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0, country=None):
     global uds
@@ -122,13 +128,13 @@ def core(payload, failure=False, program=None, command="run", links=None, timeou
                 proc.stdin.flush()
                 assert select.select([proc.stdout], [], [], timeout)[0], 'startup timeout'
                 event = json.loads(proc.stdout.readline(4096))
-                if failure:
-                    assert event['event'] == 'failed' and proc.wait(timeout=4) != 0
+                if event['event'] == 'failed':
+                    check_failed_exit(proc, 4)
+                    if not failure:
+                        raise StartupFailure(event['code'])
                     assert event['code'] == failure, event.get('code')
-                elif event['event'] == 'failed':
-                    assert proc.wait(timeout=4) != 0
-                    raise StartupFailure(event['code'])
                 else:
+                    assert not failure, ('expected startup failure', failure)
                     assert event['event'] == 'ready' and event['version'] == 'v1.19.36', event.get('code')
                     assert api('/version')['version'] == 'v1.19.36'
                 yield proc
@@ -1035,6 +1041,7 @@ rules: ['DST-PORT,{lab.other},{ordinary or 'Outer'}', 'MATCH,Outer']""")
             with core(config_bytes, program=program, failure="provider_selection"):
                 pass
     print("PASS provider preview, shared and independent rule entries, global TCP/UDP and offline restart", flush=True)
+    return "T18/external_provider"
 
 
 def provider_http_cache():

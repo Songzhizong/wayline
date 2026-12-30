@@ -1,6 +1,21 @@
 # WaylineCore 回环验收
 
-运行 [`./Scripts/test-mihomo-baseline.sh`](../../Scripts/test-mihomo-baseline.sh) 可独立对照未应用 Wayline 补丁的 Mihomo 模块与当前工作区。默认要求全部 20 项和 HTTP 附加检查通过。`--require T01 T02` 会单独报告指定编号的覆盖缺失，仍执行完整矩阵，详见[阶段 0 实测与复验入口](../../docs/research/mihomo-baseline.md)。
+运行 [`./Scripts/test-mihomo-baseline.sh`](../../Scripts/test-mihomo-baseline.sh) 可独立对照未应用 Wayline 补丁的 Mihomo 模块与当前工作区。默认要求全部 20 项和 HTTP 附加检查通过。`--require T01 T02` 会单独报告指定编号的覆盖缺失，仍执行完整矩阵，不按编号筛选。T04、T08 分项核对，HTTP 包含 6 个离线样例和 7 个下载路由样例。T09 的静态和 503 对照不能代替主用例。历史预期见[第一轮实测](../../docs/research/mihomo-baseline.md)，当前取舍见[第二轮](../../docs/requirements/mihomo-integration-simplification-plan.md#已确定的取舍)。
+
+T18 同时要求 Go 契约与 Swift 编译后的 `external_provider` 回环。T19 另按静态、内联、文件三种来源分别核对 `server`、`SERVER`、混合大小写、精确键优先。每项都要求经来源 DNS 解析并由 A 接收。指定前置代理时验证 A→B 且不查询来源 DNS。仅 Go 用例通过不能补齐这些路径。
+
+运行 `python3 -B Tests/Runtime/test_gates.py -v` 单验缺项和退出判断。[启动失败契约](../../WaylineCore/main.go)要求 `failed` 事件及退出码 1。预期失败还要匹配错误码，撤销在途启动也要核对失败事件和退出码。退出 0、其他非零码、被信号终止或出现竞态报告均不能充当预期失败。就绪后的主动停止、强杀另按生命周期用例判断。
+
+各入口使用的宿主不同，按验证目标组合执行。
+
+| 入口 | 实际覆盖 |
+| --- | --- |
+| `./Scripts/test-configuration.sh` | 普通 Go 测试分回环和禁网两组，随后向完整 Swift 包测试提供签名 Core 与合成国家库。外部回放和发布包依赖可选输入 |
+| `./Scripts/test-runtime.sh --stress` | 包含普通运行。签名 Debug Core 配 Swift Fixture 运行 `external_provider`，另有 `wayline_compare` 竞态对照、进程和 Swift 会话 |
+| `./Scripts/test-runtime.sh --race` | 无附加标签的竞态测试和竞态 Core，未传 Fixture，不运行 `external_provider` |
+| `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` | 同版未修改模块对照，无附加标签的 Core 配 Fixture 运行 `external_provider`，另用 `wayline_loopback` 对照预览，T17～T20 的 Go 契约逐项检查竞态版测试实际通过 |
+
+T09、T10 确认原集合删除 B 时，分别检查无关路径和实际使用该组的路径都实收 A。另验未知身份、空组拨号依赖、失败切换和修复。签名会话另验候选失败后旧图恢复，以及候选和旧图均失败。不能用单次启动成功代替这些结果。
 
 使用仓库根目录的 `Scripts/test-runtime.sh`。Python 入口为 `python3 -B Tests/Runtime/run.py CORE FIXTURE [--stress]`，需要 macOS、普通用户和启用断言的 Python 3。FIXTURE 与供 CoreChecker 校验的 WaylineCore 放在同一目录。仅传入本工程构建的程序。
 
