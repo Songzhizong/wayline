@@ -85,6 +85,8 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 [Swift 编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)负责名称、拨号引用、来源 DNS 和指纹。普通节点与集合成员由 Mihomo 的 `adapter.ParseProxy` 解析。内核报告普通节点序号时，Swift 用同一份候选的输出顺序还原资源身份。个人节点编辑仍执行表单契约。订阅中的同名请求头、路径或扩展字段不按名称递归拦截。
 
+[节点拨号](../WaylineCore/mihomo-node-dns.patch)优先使用 API 指定的拨号器，其次是 `dialer-proxy`。两者都未指定时，才按来源创建带原生拨号选项的[节点解析器](../WaylineCore/dns_link.go)。仅入口主机名匹配且用户节点 DNS 未生效时使用来源解析。[Shadowsocks](../WaylineCore/mihomo-ss-dns.patch) 的普通 UDP 路径在 ListenPacket 前就需要服务器地址，因此在[解析入口](../WaylineCore/mihomo-udp-resolver.patch)传入同一拨号器。启用 UDP over TCP 时，Shadowsocks 调用 `DialContext`。通常底层使用 TCP，启用 kcptun 时则由 `OpenStream` 通过 UDP 建立传输。
+
 [Core 的资源检查](../WaylineCore/check.go)按 v1.19.36 的实际文件入口区分以下情况。
 
 - WireGuard 和 MASQUE 自行解码密钥，OpenVPN 接收内联 CA、证书和密钥。SSH 私钥需为正文并配置主机公钥，详见[身份和凭据](requirements/ssh-proxy.md#身份和凭据)。
@@ -215,7 +217,8 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 
 | 适配场景 | 移除对应修改的条件 |
 | --- | --- |
-| [健康队列](research/runtime-validation.md#build-17-冷启动竞态与正式候选)与[手选组](local-runtime.md#应用与恢复) | 上游已修复相应并发读写，原场景通过竞态检测 |
+| [健康队列](../WaylineCore/mihomo-health-queue.patch)与[成员快照](../WaylineCore/mihomo-health-snapshot.patch) | 上游分别同步队列判空和成员读写后，复验冷启动、并发历史读写、文件刷新与健康检查 |
+| [手选组](#外部资源边界) | 分别核对并发切换与拨号、显式身份和比较请求。上游同步读写并通过竞态检测后可撤对应同步。替换显式选择还需验证同名、歧义、代次切换和恢复后的实际出口 |
 | [服务选线](#服务选线) | 指定出口仅对本次请求生效，取消能终止重试和延迟握手并释放名额。手选组比较不触发惰性健康检查 |
 | [连接关闭补采](#连接关闭补采) | 原生通知可取得短连接的累计计数和归属，重复关闭不重复计数 |
 | [规则集条目](#外部规则集) | 上游支持构造前核验地理库、发布前读取保留的规则和逻辑子项后，分别复验文件、HTTP、缓存及备用内容中的有效依赖与整行跳过，移除对应回调 |

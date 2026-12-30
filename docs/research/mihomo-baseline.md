@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[批次 17](#批次-17-dns-原生能力对照) · [批次 16](#批次-16-预检与候选比较) · [批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[批次 19](#批次-19-mihomo-补丁逐项处置) · [批次 18](#批次-18-网络执行与-tun) · [批次 17](#批次-17-dns-原生能力对照) · [批次 16](#批次-16-预检与候选比较) · [批次 15](#批次-15-纯内联集合与策略组) · [批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -767,3 +767,89 @@ python3 -B Tests/Runtime/run.py "$d/runtime" --race
 **独立评审与复查。** 首轮在临时副本分别链接 x86_64 Debug 和 Release Helper，核实符号范围，复验 C 事务六组、签名 Core 拒绝旧命令、回环 UDP 出口、迟到应答、认证和端口释放。复查确认旧诊断解析已移除，只有 R 能完成路由确认，失败清理、C 内部诊断和版本 4、6 的旧记录恢复路径仍在。原 P3 已关闭。复查独立核验严格签名和筛选范围，复用上述定向执行结果。旧记录恢复与真实设备释放仅核对代码路径。
 
 **批次 19。** 按[阶段 7.3](../requirements/mihomo-integration-plan.md#73-九份-mihomo-补丁)核对补丁。沿用 T17～T20、来源 DNS 与指定拨号优先级、手选同名身份与代次、会话撤销和短连接回归。UDP 会话键与节点 UDP 入口解析分别验证，勿把前者的 A/B 结果当作后者的证据。本批未处置任何补丁。下批以 WaylineCore/source.py 的实际清单为准，另核对阶段 0 之后新增的适配。
+
+## 批次 19 Mihomo 补丁逐项处置
+
+**阶段 7.3，已通过独立评审。** 起点为干净的 main@443852de8427b5948b9801c7e2c4dc7fd3ee7677。macOS x86_64、Go 1.27.5、Mihomo v1.19.36。对照本机只读模块、重新应用补丁的临时树和宿主调用。保留现有 15 份补丁。原生可承担的部分已经由内核执行，未找到同时满足产品契约并通过等价回归的可删差异。仅补齐[源码包说明](../../WaylineCore/SOURCE.txt)遗漏的四个文件和[集成说明](../mihomo-native-integration.md#升级对照与移除条件)。未调整计划或生产代码。
+
+### 构建输入与顺序
+
+[清单](../../WaylineCore/source.py)按下表顺序作用于 14 个文件。每步校验输入 SHA-256。前 13 步和 P1 使用原版文件，P1 的 tunnel/tunnel.go 输入以 `9248f1e12b2d` 开头，P8 使用 P1 输出 `5ea1fd532074` 开头的文件。变更 P1 后必须重核 P8。v-fingerprint 引用的 DefaultFingerprint 由下一步定义。P5、P6 先于 P4 应用，全部完成后才编译。
+
+[开发构建](../../WaylineCore/build.sh)以 Go 版本、go.mod、go.sum、补丁、source.py 和顶层 Go 文件为缓存输入。[单架构发布](../../Scripts/embed-core.sh)通过同一 vendor 函数准备源码包并用 [compile.sh](../../WaylineCore/compile.sh) 离线编译。main.go、controller.go、run.go 分别引用 WaylineHealthQueueRevision（1）、WaylineSelectorRevision（2）和 WaylineTCPDialTimeout（10 秒）。空白标识符只要求符号存在，不能验证值、P3 同步或 P8 的结构接口是否仍生效。实测 go mod verify 和所有输入校验通过，临时树与开发 vendor 的 Mihomo 目录递归比较一致。另执行 source.py 打包，逐项读取归档，14 个文件与开发树逐字节相同，SOURCE.txt 与工作区一致并列全路径。
+
+### 原版差异、调用和移除条件
+
+表内省略文件名前缀 mihomo- 和后缀 .patch。前六份为阶段 0 后新增。P1～P9 沿用历史编号。
+
+| 顺序与补丁 | v1.19.36 与宿主需要保留的差异 | 可移除条件与对应回归 |
+| --- | --- | --- |
+| 1 logic-children | Logic.rules 私有，Payload 只返回表达式。[requireNoProcess](../../WaylineCore/provider_groups.go) 通过 WaylineValidateChildren 递归检查实际保留的逻辑子项 | 上游可遍历已解析子项后复验嵌套进程条件、整行被跳过和备用内容 |
+| 2 rule-resource | 原版在解析时直接 Insert，classical 条目私有，更新直接赋值并异步通知。[check.go](../../WaylineCore/check.go) 和 startRuleProviders 分别检查备用、构造前地理依赖、发布前进程依赖。原子替换策略，同步记来源和条数 | 逐项等到可在对应时点检查、更新与匹配同步、能按次取得发布证据。复验 T11～T16、无效整行、空策略、文件并发和失败恢复 |
+| 3 fetcher-vehicle | 已构造的 Fetcher 只有 Vehicle 读取入口，parser 私有。[bindVehicle](../../WaylineCore/provider.go) 在 Initial 前绑定来源存储和错误脱敏，复用一个原生下载、监听和发布流程 | 原生允许等价绑定后复验代理与规则共用 URL、写失败不发布、恢复和跨进程缓存。双层 SideUpdate 的反例见[阶段 4](#阶段-4-复验与交接) |
+| 4 v-fingerprint | VLESS 和 Xray VMess 转换会把缺失 fp 填为 chrome。标记自动值供 prepareMember 判别，传统 VMess JSON 仍按原版 | 转换保留缺省状态或能传默认值后分别复验 URI、Base64、自动与显式值的 ClientHello |
+| 5 converter-fingerprint | Trojan 另一分支也补 chrome。本文件同时定义两处共用的标记类型 | 同样核对 Trojan 的 ClientHello，移除类型前确认另一分支不再引用 |
+| 6 provider-member | 原生 override.Apply 后直接 ParseProxy。[prepareMember](../../WaylineCore/provider.go) 在两者之间按来源处理入选成员的脱敏、资源、拨号引用、节点 DNS 与默认指纹 | 原生提供同一时点的按集合回调后复验 T06～T10、T18、T19、分段再命中、备用专用引用和更新失败 |
+| 7 P9 traffic | 原生 TCP/UDP Tracker.Close 调用 Manager.Leave 删除后再关闭底层连接。活跃快照不含已删除项。[traffic.go](../../WaylineCore/traffic.go) 按窗口观察首次成功移除，复制计数和归属，排除 INNER | 有等价关闭事件后复验 T20、重复关闭、窗口切换、游标重读、强关晚写及实际短连接 |
+| 8 P5 udp-resolver | resolveUDPAddr 默认只取全局节点解析器。传入实现 NodeResolver 的拨号器才改用其选择结果，其余仍走原生路径 | 入口解析能接受来源解析器后与 P6 合验有效、空回答和用户优先 |
+| 9 P6 ss-dns | Shadowsocks 普通 UDP 先解析服务器再 ListenPacket，仅在拨号器上设置解析器无法影响此前步骤。此处传 ss.dialer | 该入口原生遵循来源后，以 T19 和下述 UDP 实收对照移除。未推广到其他协议 |
+| 10 P4 node-dns | 原生 BasicOption.NewDialer 先取 API 拨号器，再取指定前置，否则使用默认选项。WithDialerForAPI 优先级过高，配置与集合也没有逐来源注入点。[subscriptionNodeDialer](../../WaylineCore/dns_link.go) 只接在前两项之后，沿用 ParseNameServer、NewResolver 和 WithResolver | 原生能在该顺序保留选项、按入口名和来源注入且服从用户节点 DNS，再验静态、文件、HTTP、更新和前置拨号 |
+| 11 P2 health-queue | 原生 Last、Pop 在锁外判空。URLTest 写历史与健康任务读历史并发。补丁将判空移入已有锁 | 属上游同步问题，等原版冷启动及并发队列竞态回归通过 |
+| 12 P3 health-snapshot | 原生 setProxies 与 check、execute 共享可变切片字段。每轮在锁内取一致快照，默认与额外 URL 共用，发请求不持锁 | 属上游同步问题，等原版并发刷新与健康任务回归通过 |
+| 13 P7 selector | 原生读写普通字符串，按名称取首个匹配，缺失回退首项，拨号 Touch。同步发布选择、[显式身份](../../WaylineCore/provider_groups.go)和[比较标记](../../WaylineCore/service_selection.go)分别解决三个问题，默认选择仍按原生处理 | 同步、来源与当代成员身份、比较时不唤醒惰性检查三项分别替换，分别验并发、T18、T20 |
+| 14 P1 tcp-timeout | dialer.DefaultTCPTimeout 为 5 秒。转发 TCP 选路后创建一次上下文，原生 retry 最多十次。只将该处预算改为[约定的 10 秒](../local-runtime.md#运行范围) | 原生支持相同总预算或产品另定后，复验多跳和重试共享截止时间。未改变 UDP 与健康检查 |
+| 15 P8 service | SpecialProxy 查全局表，规则解析与拨号各自从后台上下文开始，取消无法直接解除延迟首写。[serviceDial](../../WaylineCore/service.go) 仅为 INNER TCP 比较携带请求上下文和可选私有出口。[compare](../../WaylineCore/service_selection.go) 停止接纳并等待隧道退出 | 原生能隔离私有路径、传递取消至规则 DNS 和重试、打断握手首写而不关闭成功转发时，分别复验 T20 与压力用例 |
+
+### 原生对照与实际路径
+
+- **P2、P3 分开回退。** 各从完整补丁树另复制一份，只用模块缓存原件覆盖对应文件。P2 首次编译如期缺失版本符号，仅在其副本删除 main.go 的 queue 导入和空白引用。前 43 次独立冷启动未报错，固定 GOMAXPROCS=8 再跑 100 次，98 次通过，2 次报告 queue.go:39 Last 与 :20 Put 竞态。另跑 TestHealthHistoryConcurrentAccess，Pop 和 Last 的锁外判空均报竞态。P3 首次在 healthcheck.go:65 setProxies 与 :124 check 之间报竞态。保留补丁时三项通过，冷启动同条件另跑 100/100 通过，子进程要求 5 次 HEAD、节点查询 3 次、系统查询 0 次。刷新要求预览不发请求，文件 A→B→C→D，运行期健康请求至少 2 次。竞态复现次数受调度影响。
+- **P1、P4 前置拨号。** 临时 TestBudget19 通过 parsePath 创建 SSH 前置和 HTTP 出口，出口同时带空回答的来源 DNS。前置观察器要求收到入口域名，再将它映射到 SSH 样例允许的回环地址。比较请求设 30 秒，首个 CONNECT 回 502，重试回 204。SSH 两个通道、两次 CONNECT、来源查询 0 次。两个适配器各两次 DialContext 的 Deadline 完全相同，距发起约 10 秒。原生 retry 对同一上下文调用拨号和退避，未逐跳重置。另验双 SSH 重定向、普通服务重试和延迟写阻塞。未测所有协议内部计时。
+- **T17。** [手测](../../WaylineCore/delay_health_test.go) 在主实例和临时实例各跑三组。A 回 403，B 回 204。自动检测后手测 A 两次，HEAD 为 3/1，整体和 URL 历史各保留原来一条。要求 204、接受任意状态、要求 204 但手测换 URL 时，后续实际出口依次 B、A、B。[共享与独立集合](../../WaylineCore/provider_native_test.go)分别发 1、2 次 HEAD。另验同时自动检测、取消第二次采样和替换旧图。
+- **T18。** 原版 Selector.Set 交替写 B、A 各 1000 次，另一协程 Now 读 2000 次，原版 selector.go:86、106 报竞态，配套版通过。TestDynamicTUNLiveSelector 另验无效选择保留原图和有效切换撤销旧代次。[回环集合](../../Tests/Runtime/run.py)默认 A，手选 B，离线重启仍 B。嵌套组中另一集合更早出现同名 B 时仍实走原 B，原成员移除后无交付，显式重选后实走 A。临时 TestGen19 用 loadPool 的文件预览和显式 WaylineSelect，保留原成员切片，原池同名换端口后调用 Update。身份相同，适配器不同，旧切片解析为 REJECT，新切片取新适配器，切换前后两个回环入口各收一次 CONNECT。TestProviderFileRefresh 的普通 Set 仍可回退首项，不能单独证明显式手选。
+- **T19。** [来源 DNS](../../WaylineCore/dns_test.go)覆盖静态、文件、HTTP 备用、缓存、更新和用户 DNS 覆盖暖缓存。比较同域名节点按有效、空、有效顺序，目标实收两次。临时 TestPeer19 两端直接 ParseProxy，普通 Shadowsocks UDP、IPv4、同一入口名。系统解析器换成单独的回环 TCP DNS 空回答，来源依次返回回环、空、回环，第四次来源有效但用户节点 DNS 为空回答。原版四次均未创建 PacketConn，前三次走系统替身，第四次走用户。配套版来源查询 3 次、用户 1 次、系统 0 次。成功时 WriteTo 六字节，第一和第三次在指定入口各实收 45 字节，另两次解析失败。未解密或验证远端转发。该对照独立于批次 18 的 NAT 会话键。[ClientHello](../../WaylineCore/provider_test.go)另验三种链接的自动、显式与用户默认指纹，未完成 TLS 会话。
+- **T20 选线。** [选线测试](../../WaylineCore/service_selection_test.go)同名运行出口与两个私有出口各实收 15 次，直连 0 次。按当前规则重定向从 DIRECT 到指定出口。普通流量在比较前及期间走 A，显式切换后走 B，旧代次拒绝。按规则和按组比较各一次，Touch 共 0 次，普通请求后为 1 次。连接、TLS、等待响应、换代、超时、规则 DNS、第五次失败后的退避均验取消。延迟首写取消时入口一次、目标零次，未取消的阻塞首写受 10 秒预算约束。48 次取消前后 FD 45→45、goroutine 5→5，连接、Tracker、测量租约和服务占用归零。20 次 SSH 取消后原会话仍可复用。128 个名额占满时额外请求返回 503，取消后 100 毫秒检查为 0/128，后续请求成功。
+- **T20 补采。** [Tracker 测试](../../WaylineCore/traffic_test.go)TCP 并发关闭 20 次、UDP 关闭两次共两条，上传/下载分别为 80/100 和 31/42 字节。核对连接 ID、域名、网络类型、去除入站用户与来源端口、重读、溢出及旧窗口回调。强关时快照上传 0，迟到写入后原计数为 4，未多记或追补。
+
+**签名 Core 短连接。** 复用批次 18 最终 x86_64 Debug Core，与本地 debug 切片 cmp 一致，重新通过 codesign --verify --strict。用 [modules.sh](../../Scripts/modules.sh) 的 build_modules、flags 和 objects 链接 [RuntimeSessionTests.swift](../../Tests/RuntimeSessionTests.swift)，仅运行 `session "$core" --traffic`。首次给整个测试套回环沙箱，CoreChecker 再开禁网沙箱时报 check_failed，单独复现嵌套 sandbox_apply 被系统拒绝。将启动脚本当作 Core 又被签名检查拒绝。最终在临时副本单编 CoreProcess.swift，链接时在静态库前放该对象，仅在 Child.launch 设置 currentDirectoryURL 前把运行命令改为 `/usr/bin/sandbox-exec -f "$d/policy" "$core" run`，保留校验进程自身的禁网沙箱、原签名和摘要检查。实收 hello，活跃快照已无该连接，补采一条 5 字节 DIRECT，目标端口相同、无推测 PID。下次采样无重复，停用后无记录，SQLite 重放两次再打开仍一条。未用原样启动器完成此次端到端测试。
+
+### 复验与交接
+
+在仓库根目录执行。以下为常驻用例和隔离回退复验方法，回退版预期可报竞态。实际使用绝对路径启动，P2 首轮另跑的 43 次不计入固定并发的 100 次。临时 TestBudget19、TestPeer19、TestRace19、TestGen19 的输入及断言见上文，未加入仓库。UDP 和 Selector 的原版对照用 `go test -c -race -mod=readonly` 单编独立测试文件，配套版使用 `-overlay` 加载临时测试，未替换生产文件。
+
+```sh
+export GOWORK=off GOPROXY=off
+d=$(mktemp -d /private/tmp/wayline19.XXXXXXXX)
+(cd Tests/Runtime && python3 -B -c 'import run; print(run.SANDBOX)') > "$d/policy"
+./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}
+mkdir "$d/package"
+(cd WaylineCore && python3 -IB source.py "$d/package")
+v=vendor/github.com/metacubex/mihomo
+u=$(go env GOMODCACHE)/github.com/metacubex/mihomo@v1.19.36
+for i in 2 3; do
+  cp -R "$d/package/WaylineCore" "$d/p$i"
+  if [ "$i" = 2 ]; then
+    f=common/queue/queue.go
+    sed -i '' '/mihomo\/common\/queue/d; /const _ = queue.WaylineHealthQueueRevision/d' "$d/p2/main.go"
+  else
+    f=adapter/provider/healthcheck.go
+  fi
+  cp "$u/$f" "$d/p$i/$v/$f"
+  (cd "$d/p$i" && go test -c -race -mod=vendor -o "$d/test$i" .)
+done
+(cd WaylineCore && go test -c -race -mod=vendor -o "$d/current" .)
+cd "$d"
+export GORACE=atexit_sleep_ms=0
+GOMAXPROCS=8 sandbox-exec -f policy "$d/test2" -test.v -test.run '^TestDNSColdHealth$' -test.count=100
+sandbox-exec -f policy "$d/test2" -test.v -test.run '^TestHealthHistoryConcurrentAccess$'
+sandbox-exec -f policy "$d/test3" -test.v -test.run '^TestProviderHealthDuringRefresh$'
+GOMAXPROCS=8 sandbox-exec -f policy "$d/current" -test.v -test.run '^TestDNSColdHealth$' -test.count=100
+sandbox-exec -f policy "$d/current" -test.v -test.run '^Test(DNSColdHealth|ProviderHealthDuringRefresh|HealthHistoryConcurrentAccess)$'
+sandbox-exec -f policy "$d/current" -test.v -test.run '^Test(ServiceSelection(CancelStress|SSHCancel|WriteStall|Available|CancelRuleDNS|WriteBudget|Chain|Generation|Deferred|Isolation|NoPath|Native|DynamicGuard|References)|ServiceNativeRetry|DelayUses(CurrentRequestOnly|LoadedDialer|OnlyInstalledGeneration|PrivatePath)|Provider(MemberOptions|HTTPCommit|RuleFileUpdate|FallbackDialerScope|NativeHTTP|ZeroIntervalRefresh)|ParsedRuleDependencies|ExternalClassicalResources)$'
+sandbox-exec -f policy "$d/current" -test.v -test.run '^Test(DynamicTUNLiveSelector|ProviderNativeRefresh|ProviderPayloadBoundary)$'
+```
+
+**实际命中。** [矩阵](../../Tests/Runtime/mihomo_baseline.py)严格要求 HTTP 和全部 T01～T20，20 项零已知差异，HTTP 通过。T01～T03 静态解析有效，T03 动态和 T05～T08 实走 A。T09 无关失效仍走 A，T10 必需项拒绝并验证修复。HTTP 直连、节点、组、规则、自引用依次 DIRECT/A/B/B/B，失效及移除无交付。T11～T15 各一次请求、分流 AB，503 有备用 BA，无可用备用报错。T16 两端均两次请求，AB→BA。零差异仅指矩阵判定，额外反例仍区分原生继续运行和宿主报告资源错误。T17～T20 分别命中 2、3、2、5 个普通标签 -race 顶层用例，逐项要求 PASS 且无跳过。配套版另跑上述 3+27+3 个常驻顶层用例和 4 个临时用例，均通过，未见竞态。早前集合双层发布、规则发布竞态和 DNS、UDP 会话基线仅作历史依据，不计入本批实跑。
+
+**独立评审。** 从 v1.19.36 逐步重放全部 15 份补丁，14 个目标文件与开发树及源码归档一致。复用批次二进制，在独立临时目录复跑原版 UDP 对照、四项临时用例、六项常驻用例和上述调整沙箱位置的短连接测试，均通过。另核对严格矩阵判定与日志、分别回退的竞态堆栈、配套版冷启动及取消释放记录。确认现有保留依据成立。普通 Shadowsocks UDP 入口实收结果未覆盖 kcptun 组合。
+
+**未覆盖与交接。** 未逐份撤掉全部补丁。未单独撤 P5 或 P6，未单测比较标记经 UDP 前置传递，未重新构造无 P8 的完整宿主或无 P9 的历史采样器。保留这些差异的依据限于上述原版接口、历史反例与当前回归。未改运行逻辑，未重跑完整 Swift、配置集成、应用构建、完整 Xcode Scheme、双架构和发布包。未进行真实接管、系统变更与恢复、提权、外网或长期驻留验证。未启动性能基准。阶段 6 性能验收延至阶段 8，低负载串行、同环境同输入比较改前与最终集成版本，必要时用阶段 5 基线定位退化。阶段 8 使用各版本配套的内核，保留原样启动器与临时启动器的验证区别。

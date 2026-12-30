@@ -11,6 +11,11 @@ and adapter/outboundgroup/selector.go to synchronize selection with active dials
 and avoid touching lazy providers during comparisons. The selector also accepts
 an identity resolver for explicit choices. In adapter/provider/healthcheck.go
 Wayline synchronizes health check snapshots with provider updates.
+In adapter/outbound/base.go Wayline supplies a source-specific node dialer
+after explicit dialers. adapter/outbound/util.go and adapter/outbound/shadowsocks.go
+use its resolver for the Shadowsocks UDP server address.
+In tunnel/statistic/manager.go Wayline reports the first successful removal
+of a tracked connection to the active traffic recording window.
 In rules/provider/provider.go Wayline checks database dependencies before
 native insertion. This file and rules/logic/logic.go allow checking process
 requirements on retained classical rules and their parsed children.
