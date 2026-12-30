@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/adapter/provider"
-	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/component/resource"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -253,8 +252,7 @@ func (v *scopedVehicle) prepareMember(row map[string]any) error {
 		}
 	}
 	if v.fingerprint != "" {
-		fp := proxyOption(row, "client-fingerprint")
-		if _, generated := fp.(convert.DefaultFingerprint); fp != nil && !generated {
+		if proxyOption(row, "client-fingerprint") != nil {
 			return nil
 		}
 		switch row["type"] {

@@ -1,5 +1,0 @@
---- a/common/convert/v.go
-+++ b/common/convert/v.go
-@@ -32 +32 @@
--			proxy["client-fingerprint"] = "chrome"
-+			proxy["client-fingerprint"] = DefaultFingerprint("chrome")

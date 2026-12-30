@@ -212,10 +212,30 @@ struct MihomoProxies {
             }
         }
         let fingerprint = input.settings.kernel.fingerprint
-        if fingerprint != .automatic, settings.clientFingerprint, settings.secure(fields), node["client-fingerprint"] == nil {
+        if fingerprint != .automatic, settings.clientFingerprint, Self.needsFingerprint(mapping, settings: settings) {
             node["client-fingerprint"] = YAML.string(fingerprint.rawValue)
         }
         return node
+    }
+
+    // Match Core's proxyOption without changing the editor's string-based TLS settings.
+    private static func needsFingerprint(_ mapping: Node.Mapping, settings: NodeSettings) -> Bool {
+        func options(_ key: String) -> [Node] {
+            if let exact = mapping[key] { return [exact] }
+            return mapping.compactMap { field, value in
+                field.string?.lowercased().replacingOccurrences(of: "_", with: "-") == key ? value : nil
+            }
+        }
+        let fingerprints = options("client-fingerprint")
+        if let value = fingerprints.first, fingerprints.count > 1 || value.tag != Tag(.null) { return false }
+        if settings.builtInTLS { return true }
+        let tls = options("tls")
+        guard tls.count == 1, let value = tls.first else { return false }
+        // Yams also resolves yes/on as booleans. Go YAML leaves them as strings.
+        if value.tag == Tag(.bool) { return value.string?.lowercased() == "true" }
+        guard value.tag == Tag(.int), let scalar = value.scalar else { return false }
+        if let number = value.int { return number != 0 }
+        return (UInt.construct(from: scalar) ?? 0) != 0
     }
 
     private static let groupKeys: Set<String> = [

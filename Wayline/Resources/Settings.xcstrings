@@ -14512,19 +14512,19 @@
         }
       }
     },
-    "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。" : {
+    "仅为支持指纹的 TLS 节点补充缺省值。节点指定的指纹和内核转换分享链接时生成的指纹优先。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Applies to supported TLS nodes. A fingerprint set on the node takes precedence."
+            "value" : "Applies only to supported TLS nodes without a fingerprint. Fingerprints set on the node or generated when the core converts a share link take precedence."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。"
+            "value" : "仅为支持指纹的 TLS 节点补充缺省值。节点指定的指纹和内核转换分享链接时生成的指纹优先。"
           }
         }
       }

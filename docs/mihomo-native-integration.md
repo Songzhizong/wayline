@@ -125,7 +125,7 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 - `ParseProxyProvider` 已绑定解析器和健康任务，公开接口没有在覆写后、创建适配器前传入来源信息的位置。[成员回调](../WaylineCore/mihomo-provider-member.patch)只绑定到当前外部集合。Core 从实际入选的映射登记[日志脱敏值](../WaylineCore/events.go)，检查文件型凭据和资源归属，核对编译器映射的拨号引用。服务器字段按适配器的精确键优先及大小写别名取值。最终指定拨号代理（含 DIRECT）时不注入来源 DNS。多段筛选可能再次命中改名后的同一行，每次都按所属来源重新应用 DNS。
 - [编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift)按所属来源改写集合拨号引用。没有统一指定或覆写时，备用 `payload` 中单独指定的出口按同一来源映射，随依赖图核对。Mihomo 构造集合时同步解析备用声明，随后 Core 清除该声明专用的 `wayline-payload-dialers` 绑定，缓存、文件和 HTTP 响应均不能复用。显式覆写为空时，原生写入的精确键优先于旧的 `dialer_proxy` 别名。
-- 用户默认指纹只补到内核解析后未指定指纹的适用 TLS 节点。VMess、VLESS 的 TLS 开关兼容大小写别名和非零整数。[Trojan](../WaylineCore/mihomo-converter-fingerprint.patch) 和 [VLESS、Xray VMess](../WaylineCore/mihomo-v-fingerprint.patch) 分享链接转换时，原生会在缺少 `fp` 时填入 `chrome`。用 Go 字符串类型标记自动值，区分显式 `fp=chrome`。用户设置为自动时保留原生默认值，不重新解析链接。传统 VMess 的 Base64 JSON 走独立分支，v1.19.36 不把其中的 `fp` 转为 `client-fingerprint`，Wayline 沿用转换结果。
+- 用户默认指纹只补到原生转换和集合覆写后仍缺少指纹的适用 TLS 节点。VMess、VLESS 的 TLS 开关兼容大小写别名和非零整数。Trojan、VLESS 和 Xray VMess 分享链接缺省 `fp` 时，v1.19.36 会生成 `chrome`，显式值与生成值均优先于用户默认。传统 VMess 的 Base64 JSON 走独立分支，原生忽略的 `fp` 不再从链接还原。自动模式保留原生结果。
 
 ### 外部资源边界
 
@@ -227,7 +227,6 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 | [规则集发布](#外部规则集) | 上游同步更新与匹配后复验文件、HTTP 并发读写，移除原子适配。原生能按次序确认每次发布的来源和条数时移除同步回调 |
 | [集合存储接入](#外部资源边界) | 原生可为已构造的 Provider 注入来源存储和脱敏处理后，复验写入失败、恢复、缓存重启及健康检查，再移除绑定补丁。原生支持来源目录内的原子写入、归属和跨进程条件请求后移除相应存储适配 |
 | [集合成员回调](#外部集合成员解析) | 上游可在覆写后、创建适配器前按集合处理入选成员，复验 T06～T10、T18、T19、备用内容、资源边界和脱敏 |
-| [分享链接默认指纹](#外部集合成员解析) | 原生保留未指定状态或接受用户默认值，省略、显式 chrome、其他指纹和自动模式均等价后移除对应标记 |
 | [节点 DNS](../WaylineCore/dns_link.go) | TCP 和 Shadowsocks UDP 均能按节点使用订阅指定的解析器，保留拨号代理优先级，不影响其他域名 |
 | [TCP 拨号预算](local-runtime.md#运行范围) | 原生默认值或配置能让各跳与重试共享约定的总时限 |
 

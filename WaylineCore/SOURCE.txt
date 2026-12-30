@@ -25,8 +25,6 @@ In component/resource/fetcher.go Wayline binds source-owned storage and
 parser error handling before native initialization.
 In adapter/provider/override.go a per-provider callback prepares selected
 members after native overrides and before adapter creation.
-common/convert/converter.go and common/convert/v.go distinguish synthesized
-client fingerprints from explicit share-link values.
 Wayline also modified tunnel/tunnel.go to give forwarded TCP connections a
 10-second dial budget shared across retries and allow internal TCP service comparisons
 to provide a request-scoped outbound and cancellation context for rule lookup,

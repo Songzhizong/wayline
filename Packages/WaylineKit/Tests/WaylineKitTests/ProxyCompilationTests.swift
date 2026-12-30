@@ -113,6 +113,38 @@ private func root(_ input: RuntimeConfiguration) throws -> Node {
     #expect(end["dialer-proxy"]?.string == middle["name"]?.string)
 }
 
+@Test func compiledStaticFingerprintOptions() throws {
+    func proxy(_ type: String, _ options: String, automatic: Bool = false) throws -> Node {
+        let source = try compilationDocument("""
+        proxies:
+          - {name: A, type: \(type), server: example.org, port: 443, \(options)}
+        rules: ['MATCH,A']
+        """)
+        var settings = AppSettings()
+        settings.kernel.fingerprint = automatic ? .automatic : .safari
+        let node = try root(compilationInput(source, settings: settings))
+        return try #require(node["proxies"]?.sequence?.first)
+    }
+    for key in ["CLIENT-FINGERPRINT", "client_fingerprint"] {
+        let node = try proxy("trojan", "password: dummy, \(key): chrome")
+        #expect(node[key]?.string == "chrome")
+        #expect(node["client-fingerprint"] == nil)
+    }
+    let explicit = try proxy("trojan", "password: dummy, client_fingerprint: safari, client-fingerprint: chrome")
+    #expect(explicit["client-fingerprint"]?.string == "chrome")
+    let uuid = "uuid: 00000000-0000-4000-8000-000000000001"
+    for options in ["TLS: true", "tls: 1", "tls: -2", "tls: 18446744073709551615", "TLS: false, tls: true"] {
+        let node = try proxy("vless", "\(uuid), \(options)")
+        #expect(node["client-fingerprint"]?.string == "safari", "\(options)")
+    }
+    for options in ["TLS: false", "tls: 0", "TLS: true, tls: false", "tls: 'true'", "tls: '1'", "tls: yes", "tls: on"] {
+        let node = try proxy("vmess", "\(uuid), cipher: auto, alterId: 0, \(options)")
+        #expect(node["client-fingerprint"] == nil, "\(options)")
+    }
+    let automatic = try proxy("vless", "\(uuid), TLS: 1", automatic: true)
+    #expect(automatic["client-fingerprint"] == nil)
+}
+
 @Test func compiledProxyRejectsExternalDependencies() throws {
     let file = try compilationDocument("proxy-providers: {Remote: {type: file, path: providers/demo.yaml}}")
     let input = try compilationInput(file)

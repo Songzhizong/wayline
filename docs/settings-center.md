@@ -213,7 +213,7 @@ VPN 重连、切网或唤醒后复核解析域、路由和出口接口。跳过 
 
 [启动偏好](../Packages/WaylineKit/Sources/WaylineApplication/StartupPreferences.swift)通过 `SMAppService.mainApp` 同步实际登录项状态。首次未注册按关闭显示，待批准或原先启用却无法确认时提示检查。静默启动抑制主窗口，菜单栏可打开管理面板。显式使用 `-OpenSubscriptions` 仍显示来源页。预览使用内存登录项。
 
-[内核设置](../Wayline/Features/Settings/KernelSettingsView.swift)中的连接参数随运行配置生效。TUN 仅支持自动选择出口网卡，更改网卡前需停止 TUN。默认客户端指纹仅补充到支持该功能且未指定指纹的 TLS 节点。管理页会提示停止本地代理将同时解除哪些接管。
+[内核设置](../Wayline/Features/Settings/KernelSettingsView.swift)中的连接参数随运行配置生效。TUN 仅支持自动选择出口网卡，更改网卡前需停止 TUN。默认客户端指纹仅补充到支持该功能且未指定指纹的 TLS 节点。分享链接转换时内核生成的指纹也优先。管理页会提示停止本地代理将同时解除哪些接管。
 
 关闭进程查找时，页面和「检查当前草稿」会提示已知的分流规则及当前配置规则冲突。只检查参与分流的规则和可达子规则。规则集内容由内核配置编译时检查。保存偏好后，若生效规则依赖进程，新配置无法启动或应用，运行中的代理可能继续使用上次生效的配置。
 

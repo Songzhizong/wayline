@@ -209,7 +209,7 @@ struct KernelSettingsView: View {
                 picker(String(localized: "默认客户端指纹", table: "Settings"), $editor.draft.fingerprint, KernelSettings.Fingerprint.allCases.map {
                     ($0, $0 == .automatic ? String(localized: "内核默认") : $0.rawValue)
                 }).setting(.fingerprint)
-                note(String(localized: "仅用于支持客户端指纹的 TLS 节点。节点已指定的指纹优先。", table: "Settings"))
+                note(String(localized: "仅为支持指纹的 TLS 节点补充缺省值。节点指定的指纹和内核转换分享链接时生成的指纹优先。", table: "Settings"))
                     .padding(.top, theme.metrics.small)
             }
             WaylineSettingsSection(String(localized: "TCP 连接保活", table: "Settings"), icon: SettingsIcon.keepAlive) {

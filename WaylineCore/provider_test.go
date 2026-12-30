@@ -576,8 +576,8 @@ func TestServiceProviderClientHello(t *testing.T) {
 				want             []uint16
 			}{
 				{link + "#A", "", chrome},
-				{link + "#A", "safari", safari},
-				{base64.StdEncoding.EncodeToString([]byte(link + "#A")), "safari", safari},
+				{link + "#A", "safari", chrome},
+				{base64.StdEncoding.EncodeToString([]byte(link + "#A")), "safari", chrome},
 				{link + "&fp=chrome#A", "safari", chrome},
 				{link + "&fp=safari#A", "chrome", safari},
 			} {
@@ -600,18 +600,20 @@ func TestServiceProviderClientHello(t *testing.T) {
 				defer feed.Close()
 				fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q, wayline-fingerprint: safari, payload: [{name: A, type: trojan, server: 127.0.0.1, port: %d, password: sample}]", feed.URL, poolDirectory(t, "ProviderCache"), l.Addr().(*net.TCPAddr).Port)
 				cfg, _ := loadPool(t, fields, true)
-				if !slices.Equal(capture(t, cfg), safari) || cfg.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cfg), safari) {
-					t.Fatal("HTTP fallback or first response lost the default")
+				if !slices.Equal(capture(t, cfg), safari) || cfg.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cfg), chrome) {
+					t.Fatal("expected Safari on YAML fallback and Chrome on converted response")
 				}
 				cached, _ := loadPool(t, fields, false)
-				if calls.Load() != 2 || !slices.Equal(capture(t, cached), safari) || cached.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cached), chrome) {
+				if calls.Load() != 2 || !slices.Equal(capture(t, cached), chrome) || cached.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cached), chrome) {
 					t.Fatal("HTTP cache or explicit fingerprint changed")
 				}
 			}
 			if scheme == "vmess" {
 				raw := fmt.Sprintf(`{"v":"2","ps":"A","add":"127.0.0.1","port":"%d","id":"%s","aid":"0","net":"tcp","tls":"tls"}`, l.Addr().(*net.TCPAddr).Port, uuid)
-				if !slices.Equal(hello(t, "vmess://"+base64.StdEncoding.EncodeToString([]byte(raw)), "safari"), safari) {
-					t.Error("missing VMess JSON default")
+				for _, body := range []string{raw, strings.TrimSuffix(raw, "}") + `,"fp":"chrome"}`} {
+					if !slices.Equal(hello(t, "vmess://"+base64.StdEncoding.EncodeToString([]byte(body)), "safari"), safari) {
+						t.Error("missing VMess JSON default")
+					}
 				}
 			}
 			if scheme == "vless" {
