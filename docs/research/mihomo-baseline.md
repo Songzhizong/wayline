@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[批次 14](#批次-14-规则解析与校验) · [阶段 5C](#阶段-5c-复验与交接) · [阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -399,3 +399,59 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 ### 5C 独立复查结论
 
 以 `c004a03` 为开发基线。独立复查通过 26 组 classical 回环对照和 22 个依赖竞态测试子项。两类连续更新均为三次请求，实际出口依次为 AB、BA、BA，发布事件和缓存字节一致。另用签名 Core 和真实会话核对双重失败、仅恢复有规则诊断、恢复成功三条路径，诊断顺序、定位、会话和 DNS 授权均符合预期。地理依赖误拒和恢复诊断丢失均已关闭。完整矩阵、全量 Swift、压力测试和双语窗口复用上文开发复验结果。
+
+## 批次 14 规则解析与校验
+
+[阶段 6.1](../requirements/mihomo-integration-plan.md#61-精简规则解析和校验)已通过独立评审和定向复查。起点为干净的 `main@b191eec90a687eb4d1230cbdc06c60568194c999`。先在临时目录保留该版 fixture、Core 和未打补丁的 v1.19.36，再用相同合成输入对照。原生侧由 [native.go](../../Tests/Runtime/native.go) 在 `-mod=readonly` 下构建，Core 使用正常 vendor。未改上游和补丁。下文 AB 表示两个不同域名的随机令牌分别经回环中继 A、B 到达目标。
+
+### 原生与编译结果
+
+[回环对照](../../Tests/Runtime/mihomo_baseline.py)的 routing_rules 在进程识别关闭时通过 SUB-RULE 进入子表，用 AND 组合待测条件和域名。control 使用 NETWORK,TCP。rule_ranges 另覆盖主规则与内联 classical。首轮五个误拦样例及对照在原生侧和改后均为 AB，改后禁网检查通过。
+
+| 输入 | 改前 | 处理依据 |
+| --- | --- | --- |
+| DOMAIN-REGEX 中的 `geosite:foo` | offline_unsupported/sub-rules | 删除把地理关键字直接当成依赖的判断。保留候选筛选，按原生字段和逻辑构造顺序检查 |
+| DOMAIN-REGEX 中的 `process-name,foo` | check 有效，启动 process_lookup_failed | 删除整棵 YAML 的进程正则扫描。用 RuleWrapper.Unwrap、已解析子表和 5C 已有的策略及子项遍历 |
+| SRC-GEOIP,LaN | 编译 geodata_required | 原生 NewGEOIP 对 lan 直接返回。Swift 和 Core 都按实际条件判断，其他地理条件仍检查库 |
+| IN-TYPE,HTTP / SOCKS | 合并被阻止 | NewInType 按项去空白。保留原文与编辑提示，菜单按同一选项判断勾选 |
+| DST-PORT,[1-65535] | 内联声明被阻止 | NewUnsignedRanges 接受方括号。仅规则文本按原生端点处理，个人表单不变 |
+
+- [Swift 回归](../../Packages/WaylineKit/Tests/WaylineKitTests/RuleLocationTests.swift)核对原文、改写、无效选项、超界、个人表单和本地来源。目录摘要版本更新到 v14，随校验语义重建。不可变内联快照不再重复核验三种入站条件。编辑和导入仍提供具体反馈。[禁网回归](../../WaylineCore/rule_diagnostics_test.go)检查真实依赖及主表、调用条件、子表和内联的同形正则。保留空端口段、倒序、DSCP 通配、参数拼写和适用范围的编辑诊断。原生会忽略空段、交换端点、将通配视为不限或忽略拼错的 no-resolve，无法等价发现错误。
+- routing_errors 在第 2 条放无效正则。原生主表和子表拒绝，内联策略跳过该条。Core 改前后分别报 invalid_rule、invalid_rule、provider_content，index 均为 1，后两项 group 为 0。保留内联行数检查与丢行定位。来源定位继续用同候选的版本、修订、定义和行号，保护行指回原条件。外部实际内容保持 5C 原生跳行与发布策略。
+- [MihomoRules](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)不改变生成顺序。普通订阅的 UDP 指向不支持 UDP 的 A 时，原生和生成规则均继续走 B。本地同文档有相邻保护，目标零收包。子表 MATCH,A 返回后由主匹配器跳过 A，原生和订阅走 B，本地报 subrule_udp。非内置最终 MATCH,A 在原生隐式直连，两种来源的生成规则都零收包。支持 UDP 的最终 B 三侧均走 B。没有把本地导入与订阅统一的产品依据，保留差异。个人规则保留指定出口和仅 UDP 的拒绝保护。
+- routing_policy 中，关闭识别的 PROCESS-NAME 和无标记的 REMATCH-NAME 在原生继续走 B，Wayline 分别报 process_disabled、unsafe_rule。没有将内核未命中当成已执行用户条件。内部「跟随其他流量」的原生显式 rematch 和 Core 根据边界生成的 rematch 均跳过第二条个人规则，实际走 A。保留专用名称及表边界。两个入口共享末尾，删除第二次扫描，仍核对首个 MATCH、终止出口和从第二入口可达的 UDP 保护。
+
+### 实际命中和性能口径
+
+- 另在临时原生驱动中读取 `statistic.DefaultManager.Snapshot()`，与 Core 的 `/connections` 按发起端口对照。连接保持到目标回送令牌后再读。NETWORK、SRC-GEOIP、IN-TYPE、两种正则和方括号端口分别放在子表 AND 中。两端各 12 次均报告 SubRules，每对出口 AB。主表记录不能唯一证明子表内行号，未根据出口推断精确位置。
+- macOS 15.7.7 x86_64，Swift 6.2.4、Go 1.27.5，Debug，改前和改后使用同一台机器、同一批合成配置。计时包含系统负载、签名进程启动及缓存影响，有其他验证并行，不能据一次观测推断提速或回退。以下为后续批次可重复的入口。
+- [集合基准](../../Tests/RuntimeSessionTests.swift)用 N0 至 N499 的 HTTP 内联集合、两个 select、DOMAIN 和 MATCH。`./Scripts/test-runtime.sh --benchmark-providers` 各测一次解析合并、编译、启动和手选。[采样脚本](../../Tests/Runtime/provider_benchmark.py)记录子进程 CPU 与最大 RSS，每 20 ms 采样驱动及其子进程的 FD 和套接字。RSS 不是所有进程同时占用之和。
+- 另按相同来源 ID 用 [fixture](../../Tests/RuntimeFixture.swift) 编译并读取 `/wayline/groups`。用仅端口不同的对照副本（8080 + 序号）反查运行名。两版均为 DIRECT、REJECT、N0 至 N499 共 502 个，另一组为 N0 至 N499 共 500 个，两组有序运行名逐项一致。该配置未声明自动检查，基准脚本不统计健康任务。另以改前源码的 Go overlay 和对应 fixture、改后压力脚本分跑 [TestProviderCompareHealth](../../WaylineCore/provider_native_health_test.go)。原始和生成图均保留两个各含 24 个成员的集合的交错顺序，手动触发一轮各 24 次 HEAD，峰值并发 20，完成后 0。中途关闭在 20 次停止，替换图无旧历史。
+- `./Scripts/test-runtime.sh --benchmark` 用 DIRECT 和 REJECT 的 Pick 组及 MATCH，连续七轮启动、选择 REJECT、重载到直连、停止。只输出各段耗时，不独立统计编译、资源、检查任务、出口和诊断。另用 `./Scripts/test.sh --filter classicalRuleCompilationSample` 测 1,000 行内联 AND，预热后五次，逐次核对 YAML 相同。
+
+| 样本 | 改前 | 改后 |
+| --- | --- | --- |
+| 500 节点，解析合并 / 编译 / 启动 / 手选（ms） | 216.24 / 359.04 / 2881.99 / 410.03 | 200.83 / 318.18 / 2364.67 / 355.83 |
+| 编译字节 / CPU 秒 / 最大 RSS MiB / 采样峰值 FD / 套接字 | 111104 / 4.043 / 319.96 / 35 / 18 | 111104 / 3.406 / 320.35 / 23 / 12 |
+| Pick 启动，中位数（范围），ms | 1336.74（1227.28–2379.13） | 1265.35（1219.66–1908.93） |
+| Pick 手选，中位数（范围），ms | 5.07（4.33–6.61） | 4.94（4.04–5.31） |
+| Pick 重载，中位数（范围），ms | 3.33（2.78–802.18） | 3.35（2.47–969.87） |
+| Pick 停止，中位数（范围），ms | 15.32（13.36–20.36） | 13.16（12.64–18.41） |
+| 1,000 行编译，中位数（范围），ms | 107.58（94.75–127.47） | 82.51（78.86–84.61） |
+
+### 验证和交接
+
+- `./Scripts/test-configuration.sh` 的回环和禁网两组 Go 测试均通过。复用其中完整的 `./Scripts/test.sh`，13 套件报告 759 项通过，脚本跳过 trafficDiskReplay 和 serviceLibraryReleaseBundle。新增 Swift 用例和签名检查定位均实际命中。
+- `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` 最终脚本通过，20 项零已知差异，HTTP 附加检查通过。原生错误只比较位置前缀。另用竞态 Core 重跑规则分流及 rule_lifecycle，更新 AB → BA → BA，两侧各三次请求，拒绝更新后旧策略继续可用，过期缓存恢复、超时和撤销启动均通过。
+- `./Scripts/test-runtime.sh --stress` 包含常规运行、编译器到目标的分流、签名进程和会话测试。严格与始终模式的进程匹配、失效重载、候选及恢复双重错误、文件修复后重试、DNS 撤销均通过。压力段 30 次启动、100 次重载、1,000 次短请求与快照。复用该脚本中的常规路径。另跑 `./Scripts/test-runtime.sh --race` 通过，规则相关 Go 测试另以 `-race -count=3` 通过。压力与首轮矩阵使用目录版本递增前的 Swift 快照，版本变化只影响持久化目录摘要，后续完整配置、最终矩阵及应用构建已含 v14。
+- `./Scripts/build.sh` 与 `codesign --verify --deep --strict .build/Wayline.app` 通过。用本机 Debug 对象在隔离窗口装载实际 RuleForm，带空格的 HTTP 和 SOCKS 同时勾选，取消 HTTP 后得到 `IN-TYPE,SOCKS,DIRECT`。未改文案和布局，未复跑英文、完整应用导航和其他界面。只有 Command Line Tools，未跑 Xcode 共享 Scheme 或 arm64 应用。未做真实接管、外网请求或提权验证。
+- 批次 15 沿用上述集合顺序、健康请求和实际出口对照，另核对同 URL 期望 204 与 403 的共享差异。批次 16 保留错误序号到来源版本的映射、选择变化和恢复验证，不能用小组切换耗时替代集合编译数据。两批均未实施，未进入阶段 7。
+
+### 批次 14 首轮评审后的分段空白修复
+
+- 独立评审未发现新增阻断，另复现既有端口和 DSCP 误拦。用收尾前的 Swift 模块确认，`DST-PORT,[1-2]/\t[3-65535]`、`DST-PORT,1-2/\t3-65535` 和 `DSCP,[0]/\t[1-63]` 在普通与 classical 编辑均报错。此处 `\t` 表示一个实际制表符。
+- [范围检查](../../Packages/WaylineKit/Sources/WaylineDomain/MatchValidation.swift)仅对 Mihomo 文本按 v1.19.36 的 `common/utils/range.go` 先去除每段首尾空白。按连字符拆分后仍只清理端点两侧的方括号和普通空格。保持原文、个人表单、空段、倒序、段数和越界诊断。
+- 重新构建 Swift fixture，复用未变的原生与 Core 二进制。[rule_ranges](../../Tests/Runtime/mihomo_baseline.py) 将以上三组和原有方括号对照各放入主规则与内联 classical。八组生成配置均通过禁网检查，两侧真实回环均为 AB。`DST-PORT,1-\t2`、`DSCP,[0]/[1-\t63]`、`IN-PORT,[\t1-2]` 三组端点内部制表符在原生主表被拒，Core 报 invalid_rule。另直接把这三条分别放在内联声明第 2 项，原生接受配置，Core 均定位到 provider_content、group 0、index 1。
+- 本次重跑 `./Scripts/test.sh`，13 套件报告 760 项，9 项按条件跳过。另注入签名 Core 定向复跑 ruleLocationsFromIsolatedCore 和 nativeRangeWhitespaceIsLimitedToSegmentEdges 均通过，覆盖改写保真、端点内部空白、越界、空段、倒序和个人端口表单。重跑本机 x86_64 构建、深度签名及文档校验通过。
+- 此次仅变更 Swift 文本校验和对照样例。其余 6 个依赖配置集成环境的 Swift 测试、Go 套件、HTTP 与 T01～T20、运行竞态、压力及性能对照复用上文结果，未重跑整套。trafficDiskReplay、serviceLibraryReleaseBundle、完整 Xcode 和 arm64 应用仍未验。
+- 独立评审验证了 v13 摘要触发 v14 重建并重读四条已有规则。定向复查确认分段制表符在普通规则与 classical 编辑中均能保留，个人表单行为不变。八组回环对照均为 AB，五个无效端点或越界反例都定位到内联声明第 2 项。分段空白误拦和校验范围文档遗漏均已关闭。

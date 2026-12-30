@@ -124,6 +124,33 @@ func TestRuleValidationPaths(t *testing.T) {
 }
 
 // MMDB is a process singleton. Keep the synthetic database out of other tests.
+func TestParsedRuleDependencies(t *testing.T) {
+	C.SetHomeDir(t.TempDir())
+	const header = "mode: rule\nmixed-port: 7890\nfind-process-mode: off\n"
+	for _, tc := range []struct{ predicate, failure string }{
+		{"DOMAIN-REGEX,^(process-name,foo|geosite:foo|geoip,cn|app)$", ""},
+		{"SRC-GEOIP,LAN", ""},
+		{"PROCESS-PATH-WILDCARD,/example/*", "process_lookup_failed"},
+		{"PROCESS-NAME-WILDCARD,test*", "process_lookup_failed"},
+		{"PROCESS-PATH-REGEX,two", "process_lookup_failed"},
+		{"PROCESS-NAME,one", "process_lookup_failed"},
+		{"GEOIP,CN", "invalid_country"},
+		{"GEOSITE,example", "offline_unsupported"},
+	} {
+		nested := "AND,((NETWORK,TCP),(NOT,((" + tc.predicate + "))))"
+		for _, body := range []string{
+			"rules: ['" + nested + ",REJECT','MATCH,DIRECT']",
+			"rules: ['SUB-RULE,(" + nested + "),a','MATCH,DIRECT']\nsub-rules: {a: ['MATCH,REJECT']}",
+			"rules: ['SUB-RULE,(NETWORK,TCP),a','MATCH,DIRECT']\nsub-rules: {a: ['" + nested + ",REJECT']}",
+			"rules: ['RULE-SET,a,REJECT','MATCH,DIRECT']\nrule-providers: {a: {type: inline, behavior: classical, payload: ['" + nested + "']}}",
+		} {
+			if _, _, failure := runtimeConfig([]byte(header + body)); failure != tc.failure {
+				t.Fatalf("%s: got %q, want %q", body, failure, tc.failure)
+			}
+		}
+	}
+}
+
 func TestRuleCountries(t *testing.T) {
 	if os.Getenv("WAYLINE_RULE_COUNTRIES") != "1" {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestRuleCountries$")
@@ -176,6 +203,12 @@ func TestRuleNativeClassicalPayloads(t *testing.T) {
 		accepted bool
 	}{
 		{"NETWORK,UDP", true},
+		{"DST-PORT,[1-65535]", true},
+		{"DST-PORT,[1-65536]", false},
+		{"IN-TYPE,HTTP / SOCKS", true},
+		{"IN-TYPE,HTTP / unknown", false},
+		{"IN-USER,Example/", false},
+		{"IN-NAME,Example/", false},
 		{"NETWORK,icmp", false},
 		{"IP-CIDR,192.0.2.0/24,no-resolve", true},
 		{"IP-CIDR,192.0.2.0/33,no-resolve", false},

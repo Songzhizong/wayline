@@ -1,3 +1,4 @@
+import Foundation
 import Network
 
 enum MatchValidation {
@@ -12,12 +13,22 @@ enum MatchValidation {
         return nil
     }
 
-    static func ranges(_ value: String, limit: Int) -> String? {
+    static func ranges(_ value: String, limit: Int, mihomo: Bool = false) -> String? {
+        // Native range endpoints may be bracketed. Keep personal form input decimal.
+        func endpoint(_ text: Substring) -> Int? {
+            if !mihomo { return decimal(text) }
+            return decimal(text.trimmingCharacters(in: CharacterSet(charactersIn: "[ ]"))[...])
+        }
         let ranges = value.split(separator: "/", omittingEmptySubsequences: false)
         guard ranges.count <= 28 else { return String(localized: "最多支持 28 段范围。", table: "Rules") }
-        for range in ranges {
+        for var range in ranges {
+            // Mihomo trims whitespace on the segment before splitting its endpoints.
+            if mihomo {
+                while range.first?.isWhitespace == true { range.removeFirst() }
+                while range.last?.isWhitespace == true { range.removeLast() }
+            }
             let ends = range.split(separator: "-", omittingEmptySubsequences: false)
-            guard ends.count <= 2, let low = decimal(ends[0]), let high = decimal(ends[ends.count - 1]),
+            guard ends.count <= 2, let low = endpoint(ends[0]), let high = endpoint(ends[ends.count - 1]),
                   low <= high, high <= limit else { return String(localized: "请输入 0–\(limit) 内的数字或升序范围，多段用 / 分隔。", table: "Rules") }
         }
         return nil

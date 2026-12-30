@@ -294,3 +294,83 @@ func ruleLocationsFromIsolatedCore() async throws {
                                              revision: source.revision, group: 1))
     #expect(output.loadFailure(.init(group: 9, reason: "0")).location == RuleLocation(.ruleProvider))
 }
+
+@Test func nativeRuleSpellingPreservesReferencesAndEditing() throws {
+    for predicate in ["IN-TYPE,HTTP / SOCKS", "DST-PORT,[80-443]/[8080]"] {
+        let text = predicate + ",DIRECT"
+        var draft = RuleDraft(text)
+        #expect(draft.fieldIssue == nil)
+        draft.target = "REJECT"
+        #expect(draft.text == predicate + ",REJECT")
+        #expect(ParsedRule(predicate, context: .classical).issue == nil)
+    }
+    for predicate in ["IN-TYPE,HTTP / unknown", "IN-TYPE,HTTP / ", "DST-PORT,[1-65536]"] {
+        #expect(ParsedRule(predicate + ",DIRECT").issue != nil)
+        #expect(ParsedRule(predicate, context: .classical).issue != nil)
+    }
+    var personal = PersonalRule()
+    personal.name = "Example"
+    personal.ports = "[80-443]"
+    personal.exit = .reject
+    #expect(personal.issue != nil)
+
+    let doc = try compilationDocument("""
+    rule-providers:
+      Sites: {type: inline, behavior: classical, payload: ['SRC-GEOIP,LAN', 'IN-TYPE,HTTP / SOCKS']}
+    rules: ['SUB-RULE,(GEOIP,lan),Local', 'MATCH,DIRECT']
+    sub-rules:
+      Local: ['AND,((RULE-SET,Sites),(DST-PORT,[80-443])),REJECT']
+    """)
+    let output = try MihomoCompiler.compile(compilationInput(doc))
+    let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    let key = ConfigurationCatalog.identity(doc, doc[.ruleProviders][0], .ruleProviders)
+    let set = try output.names.resolve(key)
+    let sub = try output.names.resolve("sub:Local")
+    #expect(root["rules"]?.sequence?.first?.string == "SUB-RULE,(GEOIP,lan)," + sub)
+    #expect(root["sub-rules"]?[sub]?.sequence?.first?.string == "AND,((RULE-SET," + set + "),(DST-PORT,[80-443])),REJECT")
+}
+
+@Test func nativeRangeWhitespaceIsLimitedToSegmentEdges() {
+    for predicate in ["DST-PORT,[1-2]/\t[3-65535]", "DST-PORT,1-2/\t3-65535", "DSCP,[0]/\t[1-63]",
+                      "SRC-PORT,1-2\t/\u{2003}3-4", "IN-PORT,\t[1-2]\t/3"] {
+        var draft = RuleDraft(predicate + ",DIRECT")
+        #expect(draft.fieldIssue == nil)
+        draft.target = "REJECT"
+        #expect(draft.text == predicate + ",REJECT")
+        let classical = ParsedRule(predicate, context: .classical)
+        #expect(classical.issue == nil)
+        #expect(classical.raw == predicate)
+    }
+    for predicate in ["DST-PORT,1-\t2", "DSCP,[0]/[1-\t63]", "IN-PORT,[\t1-2]", "DST-PORT,1/\t65536",
+                      "DSCP,0/\t64", "SRC-PORT,1/\t/2", "DST-PORT,1/\t3-2"] {
+        #expect(ParsedRule(predicate + ",DIRECT").issue != nil)
+        #expect(ParsedRule(predicate, context: .classical).issue != nil)
+    }
+    var personal = PersonalRule()
+    personal.name = "Example"
+    personal.exit = .reject
+    personal.ports = "1-2/\t3-65535"
+    #expect(personal.issue != nil)
+    personal.ports = "1-2/3-65535"
+    #expect(personal.issue == nil)
+}
+
+@Test func localSubruleAndRematchKeepTheirDiagnostics() throws {
+    var doc = try compilationDocument("""
+    proxies: [{name: Example, type: http, server: 127.0.0.1, port: 8080}]
+    rules: ['SUB-RULE,(NETWORK,TCP),Local','MATCH,DIRECT']
+    sub-rules: {Local: ['NETWORK,TCP,Example', 'MATCH,Example']}
+    """)
+    _ = try MihomoCompiler.compile(compilationInput(doc))
+    doc.local = true
+    let rematch = try compilationDocument("rules: ['NETWORK,UDP,REJECT','NOT,((REMATCH-NAME,Example)),DIRECT','MATCH,DIRECT']")
+    for (source, code) in [(doc, "subrule_udp"), (rematch, "unsafe_rule")] {
+        do {
+            _ = try MihomoCompiler.compile(compilationInput(source))
+            Issue.record("Expected \(code)")
+        } catch let diagnostic as CompilationDiagnostic {
+            #expect(diagnostic.code == code)
+            #expect(diagnostic.index == 1)
+        }
+    }
+}

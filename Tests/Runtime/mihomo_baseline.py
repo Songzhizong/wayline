@@ -672,6 +672,145 @@ def classical_rows():
             thread.join()
 
 
+def routing_rules():
+    proxies = [node("A"), dict(node("B"), udp=True)]
+    for label, predicate in [
+        ("geo literal", "DOMAIN-REGEX,^(geosite:foo|app)[.]invalid$"),
+        ("process literal", "DOMAIN-REGEX,^(process-name,foo|app)[.]invalid$"),
+        ("LAN", "SRC-GEOIP,LaN"),
+        ("inbound", "IN-TYPE,HTTP / SOCKS"),
+        ("control", "NETWORK,TCP"),
+    ]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source = {"proxies": proxies, "find-process-mode": "off",
+                      "rules": ["SUB-RULE,(NETWORK,TCP),Nested", "MATCH,B"],
+                      "sub-rules": {"Nested": [f"AND,(({predicate}),(DOMAIN,{DOMAIN})),A", "MATCH,B"]}}
+            with reference(root, source):
+                assert route() + route(ALTERNATE) == "AB"
+            data = compile_source(root, source)
+            assert report(root, data)["valid"]
+            with run.core(data):
+                assert route() + route(ALTERNATE) == "AB"
+            print("PASS routing", label, "AB")
+
+
+def routing_policy():
+    for predicate, code in [("PROCESS-NAME,Example", "process_disabled"), ("REMATCH-NAME,Example", "unsafe_rule")]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source = {"proxies": [node("A"), node("B")], "find-process-mode": "off",
+                      "rules": [f"AND,((NETWORK,TCP),({predicate})),A", "MATCH,B"]}
+            with reference(root, source):
+                assert route() == "B"
+            assert compile_source(root, source).strip() == ("compile:" + code).encode()
+            print("PASS routing policy", predicate.split(",")[0], "native B", code)
+
+    # The generated other-traffic entry must skip the next personal rule.
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        proxies = [node("A"), node("B")]
+        tail = [f"DOMAIN,{DOMAIN},A", "MATCH,DIRECT"]
+        head = [f"DOMAIN,{DOMAIN},wl_follow_0", "NETWORK,TCP,B"]
+        rematch = {"name": "wl_follow_0", "type": "rematch", "target-sub-rule": "wl_other",
+                   "target-rematch-name": "wl_follow_0"}
+        with reference(root, {"proxies": proxies + [rematch], "rules": head + tail, "sub-rules": {"wl_other": tail}}):
+            assert route() == "A"
+        source = {"mode": "rule", "mixed-port": run.mixed, "proxies": proxies,
+                  "wayline-other-traffic": len(head), "rules": head + tail}
+        assert report(root, encoded(source))["valid"]
+        with run.core(encoded(source)):
+            assert route() == "A"
+        print("PASS other traffic rematch A")
+
+
+def udp_guards():
+    def packet(path):
+        with bind(socket.SOCK_DGRAM) as client, connect(run.mixed) as control:
+            relay = run.handshake(control, port(client), cmd=3)[1]
+            run.send_packet(client, relay, run.target, path is not None, path)
+
+    for label, rules, native, subscription, local in [
+        ("ordinary", ["NETWORK,UDP,A", "MATCH,B"], "B", "B", None),
+        ("sub-rule", ["SUB-RULE,(NETWORK,UDP),Nested", "MATCH,B"], "B", "B", "subrule_udp"),
+        ("final", ["MATCH,A"], "", None, None),
+        ("supported", ["MATCH,B"], "B", "B", "B"),
+    ]:
+        source = {"proxies": [node("A"), dict(node("B"), udp=True)], "rules": rules}
+        if label == "sub-rule":
+            source["sub-rules"] = {"Nested": ["MATCH,A"]}
+        for origin, expected in [("https://example.org/source", subscription), (None, local)]:
+            with TemporaryDirectory(dir=work) as tmp:
+                root = Path(tmp)
+                with reference(root, source):
+                    packet(native)
+                data = compile_source(root, source, origin)
+                if expected == "subrule_udp":
+                    assert data.strip() == b"compile:subrule_udp"
+                    continue
+                assert report(root, data)["valid"]
+                with run.core(data):
+                    packet(expected)
+        print("PASS UDP", label, "native/subscription/local", (native, subscription, local))
+
+
+def routing_errors():
+    for section in ("rules", "sub-rules", "rule-providers"):
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            rows = ["DOMAIN,other.example.org", "DOMAIN-REGEX,[bad"]
+            source = {"proxies": [node("A"), node("B")], "rules": ["MATCH,B"]}
+            expected = {"code": "invalid_rule", "section": section, "index": 1}
+            if section == "rules":
+                source["rules"][:0] = [row + ",A" for row in rows]
+            elif section == "sub-rules":
+                source["rules"].insert(0, "SUB-RULE,(NETWORK,TCP),Nested")
+                source[section] = {"Nested": [row + ",A" for row in rows]}
+                expected["group"] = 0
+            else:
+                source["rules"].insert(0, "RULE-SET,Sites,A")
+                source[section] = {"Sites": dict(type="inline", behavior="classical", payload=rows)}
+                expected.update(code="provider_content", group=0)
+            prefix = "rules[1] [" if section == "rules" else "sub-rules[Nested][1] ["
+            valid = subprocess.check_output(sandbox("native", "check", prefix, policy=OFFLINE),
+                                            input=encoded(source), cwd=root, env=env(root), timeout=10).strip()
+            assert valid == (b"valid" if section == "rule-providers" else b"invalid")
+            data = compile_source(root, source)
+            result = subprocess.run(sandbox("core", "check", policy=OFFLINE), input=data, cwd=root,
+                                    env=env(root), stdout=subprocess.PIPE, timeout=10)
+            assert result.returncode == 1 and json.loads(result.stdout)["diagnostics"] == [expected], result.stdout
+            print("PASS routing error", section, valid, expected)
+
+
+def rule_ranges():
+    for predicate in ["DST-PORT,[1-65535]", "DST-PORT,[1-2]/\t[3-65535]",
+                      "DST-PORT,1-2/\t3-65535", "DSCP,[0]/\t[1-63]"]:
+        condition = f"AND,(({predicate}),(DOMAIN,{DOMAIN}))"
+        for inline in (False, True):
+            with TemporaryDirectory(dir=work) as tmp:
+                root = Path(tmp)
+                source = {"proxies": [node("A"), node("B")], "rules": [condition + ",A", "MATCH,B"]}
+                if inline:
+                    source["rules"][0] = "RULE-SET,Sites,A"
+                    source["rule-providers"] = {"Sites": dict(type="inline", behavior="classical", payload=[condition])}
+                with reference(root, source):
+                    assert route() + route(ALTERNATE) == "AB"
+                data = compile_source(root, source)
+                assert report(root, data)["valid"]
+                with run.core(data):
+                    assert route() + route(ALTERNATE) == "AB"
+                print("PASS range", repr(predicate), "inline" if inline else "routing", "AB")
+
+    for predicate in ["DST-PORT,1-\t2", "DSCP,[0]/[1-\t63]", "IN-PORT,[\t1-2]"]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            data = encoded({"mode": "rule", "rules": [predicate + ",REJECT", "MATCH,DIRECT"]})
+            assert subprocess.check_output(sandbox("native", "check", policy=OFFLINE),
+                                           input=data, cwd=root, env=env(root), timeout=10).strip() == b"invalid"
+            assert report(root, data) == "invalid_rule/rules"
+            print("PASS invalid endpoint", repr(predicate))
+
+
 def rule_files():
     for behavior, fmt, row in [
         ("domain", "text", DOMAIN), ("domain", "mrs", DOMAIN),
@@ -1068,6 +1207,11 @@ if __name__ == "__main__":
         download_routes()
         rule_sets()
         classical_rows()
+        routing_errors()
+        routing_rules()
+        rule_ranges()
+        routing_policy()
+        udp_guards()
         rule_files()
         shared_rule_url()
         rule_lifecycle()

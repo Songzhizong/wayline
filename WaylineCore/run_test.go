@@ -87,11 +87,6 @@ func TestProcessGuard(t *testing.T) {
 	if _, _, code := runtimeConfig([]byte(cfg)); code != "process_lookup_failed" {
 		t.Fatalf("guard returned %q", code)
 	}
-	for _, s := range []string{"PROCESS-NAME,one", "AND,((PROCESS-PATH-REGEX,two),(NETWORK,TCP)),REJECT", "OR,((PROCESS-NAME-WILDCARD,test*),(DOMAIN,abc))"} {
-		if !processPredicate.MatchString(s) {
-			t.Fatal("missed process predicate")
-		}
-	}
 }
 
 func localPeerConnection(t *testing.T) *net.TCPConn {

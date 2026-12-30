@@ -150,6 +150,10 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 [Swift 结构解析](../Packages/WaylineKit/Sources/WaylineDomain/RuleParser.swift)保留字段范围、嵌套结构、参数拼写和适用范围、引用定位及安全改写。原生表达式语法与匹配由 Mihomo 判断。单独调用 `common.ParseRulePayload` 或 `rules.ParseRule` 不能完成整份配置的目标、集合与子规则依赖检查。
 
+- 编辑和导入按原文保存条件。入站类型按斜杠分隔后忽略选项两侧空白，端口与 DSCP 按斜杠分段，每段先去除两侧空白，再按连字符拆分。数字端点仅去除两侧的方括号和普通空格。个人规则仍使用表单的十进制范围。不可变内联 classical 行中的 NETWORK、IP-CIDR、IP-SUFFIX、IN-TYPE、IN-USER 和 IN-NAME 由内核校验。外部主资源和备用仍允许原生跳行。
+- [禁网检查](../WaylineCore/check.go)在可能包含地理条件时按原生字段拆分，进入 SUB-RULE 的谓词和 AND、OR、NOT 的实际子项。GEOIP 和 SRC-GEOIP 的 LAN 条件直接判断地址。其他地区需要国家库，GEOSITE 和 IP-ASN 缺少所需库时拒绝。正则字面量不构成依赖。
+- 关闭进程识别时，Swift 按生效范围报告个人、配置和内联规则的进程依赖。Core 启动和兼容重载时解开主规则包装，检查已解析的主表、子表和 classical 策略，沿用[外部规则集](#外部规则集)的子条件遍历。禁网检查不探测系统进程。
+
 ### 参数与保护规则
 
 禁网实测中，以下两行分别配合有效兜底提交给当前 WaylineCore check，均通过校验。
@@ -161,11 +165,13 @@ IP-CIDR,192.0.2.0/24,REJECT,no-resolv
 
 上游 [ParseParams](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/rules/common/base.go#L27-L34) 只识别已知参数，第二行的拼写错误可能导致额外解析。Swift 在编译前拦截。另一个方向上，直接提交 `FINAL,DIRECT` 被拒绝，需保留 [ConfigurationComposer](../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationComposer.swift) 对来源兜底别名的兼容。
 
-[分流规则编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)保留表单与条件组合，[MihomoRules](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)保留来源改写、分流规则优先级、指定代理被跳过时的相邻拒绝保护及终止兜底。不能保证 UDP 保护的子规则继续拒绝。保留嵌套深度、进程识别开关、重新匹配、数据库和文件权限约束。对未知语法，只有确认引用完整且可安全改写和执行时才允许透传，否则拒绝应用并说明原因。
+[分流规则编译器](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)保留表单与条件组合，[MihomoRules](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)保留来源改写、分流规则优先级、指定代理被跳过时的相邻拒绝保护及终止兜底。普通订阅行沿用原生跳过不支持 UDP 的代理的行为。本地导入、手写覆写及跨来源指定的非内置出口保留相邻保护，子规则返回代理后才判断 UDP 支持，无法保护时拒绝编译。本地行仍按原文件位置定位。非内置兜底依次生成 UDP 指向该出口、UDP 拒绝和 MATCH，前两条避免回落到隐式直连。
+
+个人规则选择「跟随其他流量」时，Core 通过 rematch 转入编译好的剩余规则表，跳过后面的个人规则。主入口和该入口共用一次终止检查，两个入口都必须能走到所需的保护行。来源 REMATCH-NAME 和自带 rematch 代理无法复用这一内部映射。保留嵌套深度和文件权限约束。对未知语法，只有确认引用完整且可安全改写和执行时才允许透传，否则拒绝应用并说明原因。
 
 ### 诊断与执行路径
 
-[check.go](../WaylineCore/check.go) 和[规则诊断](../WaylineCore/rule_diagnostics.go)核对区段与序号，[候选映射](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift)还原来源版本、原始条目、前后覆写、保护规则、子规则及经典规则集。无法确定位置时只说明范围。运行时内联经典集合仅将已对照的网络类型、IP 前缀与后缀值校验下放，保留参数、依赖和丢行拦截。
+[check.go](../WaylineCore/check.go) 和[规则诊断](../WaylineCore/rule_diagnostics.go)核对区段与序号，[候选映射](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift)还原来源版本、原始条目、前后覆写、保护规则、子规则及经典规则集。无法确定位置时只说明范围。内联经典规则集保留参数与依赖检查，原生解析丢行时按声明定位首个丢失项。
 
 | 路径 | 验收条件 |
 | --- | --- |

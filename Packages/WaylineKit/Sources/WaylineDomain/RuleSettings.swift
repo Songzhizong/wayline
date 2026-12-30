@@ -49,13 +49,14 @@ public enum RuleSettings {
             guard let n = MatchValidation.decimal(value[...]), n <= UInt32.max else { return String(localized: "请输入数字形式的 ASN。", table: "Subscriptions") }
         case "DST-PORT", "SRC-PORT", "IN-PORT", "DSCP":
             let limit = type == "DSCP" ? 63 : 65535
-            return MatchValidation.ranges(value, limit: limit)
+            return MatchValidation.ranges(value, limit: limit, mihomo: true)
         case "NETWORK":
             if !["TCP", "UDP"].contains(value.uppercased()) { return String(localized: "网络协议仅支持 TCP 或 UDP。", table: "Subscriptions") }
         case "IN-NAME", "IN-USER", "IN-TYPE", "REMATCH-NAME":
             for item in value.split(separator: "/", omittingEmptySubsequences: false) {
-                if item.trimmingCharacters(in: .whitespaces).isEmpty { return String(localized: "请用 / 分隔非空选项。", table: "Subscriptions") }
-                if type == "IN-TYPE", !inbound.contains(item.uppercased()) { return String(localized: "无法识别入站类型。", table: "Subscriptions") }
+                let option = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                if option.isEmpty { return String(localized: "请用 / 分隔非空选项。", table: "Subscriptions") }
+                if type == "IN-TYPE", !inbound.contains(option.uppercased()) { return String(localized: "无法识别入站类型。", table: "Subscriptions") }
             }
         case "PROCESS-PATH":
             if !value.hasPrefix("/") { return String(localized: "请填写可执行文件的完整路径。", table: "Subscriptions") }

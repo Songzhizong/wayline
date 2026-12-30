@@ -61,9 +61,9 @@ struct RuleForm: View {
             WaylineFilterMenu(title: String(localized: "选择入站类型", table: "Subscriptions")) {
                 ForEach(RuleSettings.inbound, id: \.self) { name in
                     Toggle(name, isOn: Binding(get: {
-                        draft.payload.uppercased().split(separator: "/").contains(Substring(name))
+                        draft.payload.split(separator: "/").contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == name }
                     }, set: { on in
-                        var items = draft.payload.split(separator: "/").map(String.init)
+                        var items = draft.payload.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                         items.removeAll { $0.uppercased() == name }
                         if on { items.append(name) }
                         draft.payload = items.joined(separator: "/")

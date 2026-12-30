@@ -9,41 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/metacubex/mihomo/component/process"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/rules/wrapper"
-	"go.yaml.in/yaml/v3"
 )
-
-// v1.19.36 has no public method to inspect nested conditional rules.
-// Check the already decoded scalar values, including subrules and inline sets.
-var processPredicate = regexp.MustCompile(`(?i)(^|[(,])[[:space:]]*PROCESS-(NAME|PATH)(-REGEX|-WILDCARD)?[[:space:]]*,`)
-
-func needsProcess(root *yaml.Node) bool {
-	var visit func(*yaml.Node) bool
-	visit = func(node *yaml.Node) bool {
-		if node.Kind == yaml.ScalarNode {
-			return processPredicate.MatchString(node.Value)
-		}
-		for _, child := range node.Content {
-			if visit(child) {
-				return true
-			}
-		}
-		return false
-	}
-	sets := field(root, "rule-providers").Content
-	for i := 1; i < len(sets); i += 2 {
-		if field(sets[i], "type").Value == "inline" && field(sets[i], "behavior").Value == "classical" && visit(field(sets[i], "payload")) {
-			return true
-		}
-	}
-	return visit(field(root, "rules")) || visit(field(root, "sub-rules"))
-}
 
 // Mihomo runs its process lookup before matching in always mode, or via
 // FindProcess inside a predicate in strict mode. Preserve both behaviours,

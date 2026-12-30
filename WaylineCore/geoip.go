@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"syscall"
 
@@ -15,30 +14,9 @@ import (
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	maxmind "github.com/oschwald/maxminddb-golang"
-	"go.yaml.in/yaml/v3"
 )
 
-var otherDatabase = regexp.MustCompile(`(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOSITE|IP-ASN)[[:space:]]*[:,]`)
 var invalidDatabase = errors.New("invalid country database")
-
-// Only the host can supply a snapshot. Neither the path nor the digest comes from YAML.
-func countryRules(n *yaml.Node) (required, valid bool) {
-	if n.Kind != yaml.SequenceNode {
-		return false, false
-	}
-	for _, row := range n.Content {
-		if row.Kind != yaml.ScalarNode {
-			return false, false
-		}
-		if geo.MatchString(row.Value) {
-			if otherDatabase.MatchString(row.Value) {
-				return false, false
-			}
-			required = true
-		}
-	}
-	return required, true
-}
 
 func validateCountry(data []byte) error {
 	db, err := maxmind.FromBytes(data)

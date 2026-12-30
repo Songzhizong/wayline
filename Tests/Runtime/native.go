@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
@@ -34,6 +35,10 @@ func main() {
 	}
 	cfg, err := config.Parse(data)
 	if err != nil {
+		// Compare the native location without emitting rule text.
+		if os.Args[1] == "check" && len(os.Args) == 3 && !strings.HasPrefix(err.Error(), os.Args[2]) {
+			os.Exit(2)
+		}
 		fmt.Println("invalid")
 		return
 	}

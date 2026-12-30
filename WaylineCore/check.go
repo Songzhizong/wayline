@@ -21,8 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Parsing can initialize geography data even within nested predicates.
-// Reject these inputs before invoking it, including classical provider rows.
+// A candidate in rule text still needs a type check before loading a database.
 var geo = regexp.MustCompile("(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOIP|GEOSITE|IP-ASN)[[:space:]]*[:,]")
 
 func check(data []byte) *diagnostic { return checkedConfig(data, nil, nil) }
@@ -171,7 +170,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			}
 		}
 	}
-	if !safeTail(parsed.Rules) || (start > 0 && (start >= len(parsed.Rules) || !safeTail(parsed.Rules[start:]))) {
+	if !safeTail(parsed.Rules, start) {
 		return &diagnostic{Code: "invalid_fallback", Section: "rules"}
 	}
 	// Some inline provider parsers warn and skip invalid rows.
@@ -197,12 +196,15 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		}
 	}
 	if output != nil {
-		required := needsProcess(root)
+		required := slices.ContainsFunc(parsed.Rules, needsProcess)
+		for _, rows := range parsed.SubRules {
+			required = required || slices.ContainsFunc(rows, needsProcess)
+		}
 		externalClassical := false
-		for name := range output.ruleSources {
-			p := parsed.RuleProviders[name]
+		for name, p := range parsed.RuleProviders {
 			if p.Behavior() == P.Classical {
-				externalClassical = true
+				_, external := output.ruleSources[name]
+				externalClassical = externalClassical || external
 				if RP.WaylineValidateRules(p.Strategy(), requireNoProcess) != nil {
 					required = true
 					break
@@ -419,9 +421,10 @@ func matchesPool(rows []*yaml.Node, members []C.Proxy) bool {
 
 // Verify the parsed Wayline tail without invoking Match or selecting a live
 // proxy. A bare proxy MATCH can fall through to implicit DIRECT for UDP.
-func safeTail(rules []C.Rule) bool {
+// Both entry points share the same terminal rules. Check earlier MATCHes only once.
+func safeTail(rules []C.Rule, start int) bool {
 	last := len(rules) - 1
-	if last < 0 || rules[last].RuleType() != C.MATCH {
+	if start < 0 || last < start || rules[last].RuleType() != C.MATCH {
 		return false
 	}
 	for _, rule := range rules[:last] {
@@ -439,7 +442,7 @@ func safeTail(rules []C.Rule) bool {
 	udp := func(rule C.Rule, target string) bool {
 		return rule.RuleType() == C.Network && strings.EqualFold(rule.Payload(), "udp") && rule.Adapter() == target
 	}
-	return last >= 2 && udp(rules[last-2], exit) && udp(rules[last-1], "REJECT")
+	return last-start >= 2 && udp(rules[last-2], exit) && udp(rules[last-1], "REJECT")
 }
 
 // Never echo an unrecognized key, it could contain arbitrary source text.
@@ -516,9 +519,18 @@ func noGeodata(n *yaml.Node) bool {
 
 func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResources) bool {
 	checkRules := func(rows *yaml.Node) bool {
-		need, valid := countryRules(rows)
-		needs.country = needs.country || need
-		return valid
+		if rows.Kind != yaml.SequenceNode {
+			return false
+		}
+		for _, row := range rows.Content {
+			if row.Kind != yaml.ScalarNode {
+				return false
+			}
+			if geo.MatchString(row.Value) {
+				needs.inspect(row.Value, key != "rule-providers")
+			}
+		}
+		return !needs.otherDatabase
 	}
 	switch key {
 	case "wayline-other-traffic":
@@ -596,7 +608,7 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResourc
 						if row.Kind != yaml.ScalarNode {
 							return false
 						}
-						needs.inspect(row.Value)
+						needs.inspect(row.Value, false)
 					}
 					if needs.otherDatabase {
 						return false

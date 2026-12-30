@@ -49,7 +49,6 @@ public struct ParsedRule: Sendable {
         let kind = input[..<first].trimmedField.uppercased()
         let base = RuleSettings.base(kind)
         switch base {
-        case "GEOIP": requiresGeodata = true
         case "GEOSITE", "IP-ASN": requiresGeodata = true; requiresOtherDatabase = true
         case "REMATCH-NAME": requiresRematch = true
         default: if kind.hasPrefix("PROCESS-") { requiresProcess = true }
@@ -87,6 +86,8 @@ public struct ParsedRule: Sendable {
             options = parts.dropFirst(outer ? 2 : 1).map { String($0.trimmedField) }
         }
         let value = String(body)
+        // Mihomo resolves LAN from the address alone, including SRC-GEOIP.
+        if base == "GEOIP", value.lowercased() != "lan" { requiresGeodata = true }
         if depth == 0 {
             payload = value
             parameters = options
@@ -105,10 +106,12 @@ public struct ParsedRule: Sendable {
         }
         if logic { return predicates(body, kind: kind, depth: depth) }
         if scope == .source && outer && kind == "FINAL" { return nil }
-        // Keep editor feedback. In an immutable inline snapshot the core
-        // rejects bad networks and prefixes and reports each skipped entry.
-        if scope == .compiledClassical && (base == "NETWORK" || base == "IP-CIDR" || base == "IP-SUFFIX") {
-            return nil
+        // The editor checks these fields. The core locates skipped inline rows.
+        if scope == .compiledClassical {
+            switch base {
+            case "NETWORK", "IP-CIDR", "IP-SUFFIX", "IN-TYPE", "IN-USER", "IN-NAME": return nil
+            default: break
+            }
         }
         return RuleSettings.issue(kind, value)
     }

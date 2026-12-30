@@ -161,8 +161,12 @@ type ruleResources struct {
 	country, otherDatabase bool
 }
 
-func (r *ruleResources) inspect(row string) {
-	tp, payload, _, _ := common.ParseRulePayload(row, false)
+func (r *ruleResources) inspect(row string, routing bool) {
+	tp, payload, target, _ := common.ParseRulePayload(row, routing)
+	if routing && tp == "SUB-RULE" {
+		_, _ = logic.NewSubRule(payload, target, nil, r.visit)
+		return
+	}
 	_, _ = r.inspectRule(tp, payload, "", nil, nil)
 }
 
@@ -195,6 +199,13 @@ func (r *ruleResources) inspectRule(tp, payload, target string, params []string,
 		return leaf(tp, payload, target, params, nil)
 	}
 	return nil, nil
+}
+
+func needsProcess(rule C.Rule) bool {
+	if wrapped, ok := rule.(C.RuleWrapper); ok {
+		rule = wrapped.Unwrap()
+	}
+	return requireNoProcess(rule) != nil
 }
 
 // Only retained rules need process lookup. This runs on the native fallback
@@ -263,7 +274,7 @@ func (cfg *runtimePlan) startRuleProviders() string {
 			country := cfg.country
 			p.WaylineCheck = func(row string) error {
 				var needs ruleResources
-				needs.inspect(row)
+				needs.inspect(row, false)
 				if needs.otherDatabase || needs.country && !country {
 					return ruleIssue("geo")
 				}
