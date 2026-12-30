@@ -101,7 +101,7 @@ Wayline follows the system language by default. Choose English or Simplified Chi
 
 Once the installed helper supports independent core updates, in-app updates and local installs with `--install` retain authorization when only the core changes.
 
-**If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app. In earlier versions, choose **Prepare to update…** under **Application management**.
+**If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app.
 
 </details>
 

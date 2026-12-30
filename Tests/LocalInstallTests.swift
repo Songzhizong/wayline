@@ -92,6 +92,8 @@ enum LocalInstallTests {
             precondition(values["WaylineLocalBuild"] as? String == args[6])
             let version = values["CFBundleShortVersionString"] as! String
             precondition(version == args[4] && values["CFBundleVersion"] as? String == args[5])
+            let current = Data(#"{"tag_name":"v0.3.0","draft":false,"prerelease":false}"#.utf8)
+            precondition(ReleaseCheck.evaluate(local: version, status: 200, data: current) == .current)
             let receipt = Data(#"{"tag_name":"v99.0.0","draft":false,"prerelease":false,"assets":[{"name":"Wayline-99.0.0-100-Intel.dmg"}]}"#.utf8)
             guard case .installable = ReleaseCheck.evaluate(local: version, status: 200, data: receipt, chip: "Intel") else {
                 fatalError("official update not detected")
