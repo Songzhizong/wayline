@@ -27,6 +27,7 @@ public enum ReleaseCheck: Equatable, Sendable {
             let prefix = "Wayline-" + number + "-"
             let suffix = "-" + chip + ".dmg"
             let images = (release.assets ?? []).map(\.name).filter { name in
+                if name == "Wayline-" + number + suffix { return true }
                 guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return false }
                 let build = name.dropFirst(prefix.count).dropLast(suffix.count)
                 return !build.isEmpty && build.allSatisfy { $0.isASCII && $0.isNumber }
