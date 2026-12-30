@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[阶段 5A 与 5B](#阶段-5a-与-5b-复验及交接) · [阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -90,7 +90,7 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 | 2 | [selectedGroupWithMissingChoiceCannotFallThrough](../../Packages/WaylineKit/Tests/WaylineKitTests/ConfigurationComposerTests.swift) 验证实际依赖的选择，保留。新增 T09 用来区分无关选择，T10 防止统一清空手选。 |
 | 3 | [TestProviderPayloadBoundary、TestProviderMemberOptions](../../WaylineCore/provider_test.go) 直接检查预扫描和默认值处理。迁移到原生解析后看最终成员、覆写、身份和出口，保留敏感信息保护及真实失败。 |
 | 4 | 已删除来源分类断言。[原生 HTTP 对照](../../WaylineCore/provider_test.go)核对跨端口、请求头和 206，[编译测试](../../Packages/WaylineKit/Tests/WaylineKitTests/ProviderIntegrationTests.swift)保留来源目录与出口映射。 |
-| 5 | [stagedProviderDependenciesAreIsolated](../../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCompilationTests.swift) 和 [ruleClassicalSnapshotDefersOnlyNativePayloads](../../Packages/WaylineKit/Tests/WaylineKitTests/RuleLocationTests.swift) 中依赖内联快照的部分随迁移调整。保留文件隔离、符号链接边界与规则定位，用 T11～T16 核对真实加载。 |
+| 5 | [stagedProviderDependenciesAreIsolated](../../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCompilationTests.swift) 和 [externalClassicalDeclarationKeepsLocationAndFallback](../../Packages/WaylineKit/Tests/WaylineKitTests/RuleLocationTests.swift) 已改验来源目录、声明和备用内容。保留文件隔离、符号链接边界与规则定位，用 T11～T16 核对真实加载。 |
 
 ## 分阶段复验入口
 
@@ -275,3 +275,82 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 ### 阶段 5 交接
 
 按[阶段 5 要求](../requirements/mihomo-integration-plan.md#阶段-5-规则集原生生命周期)核对工作区。阶段 4 的新增补丁与代码须一起使用。规则集仍由 [RuntimeProviders](../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 经原有地址回调、下载及内联快照路径处理，未迁移。T11～T16 仍精确命中[阶段 0 记录](#规则集下载备用和更新)。复验时保留 `HTTP T06 T07 T08 T09 T10 T18 T19`，按阶段 5 完成范围添加严格编号。若规则集也使用原生 URL 元数据，需一并核对与代理集合共用 URL 时的验证器归属。可参考原生载体绑定、私有目录暂存和原子发布，规则命中、备用内容和加载失败按规则集自身的契约独立验证。
+
+## 阶段 5A 与 5B 复验及交接
+
+从干净的本地 `main` 提交 `7aac7c3` 开始。对照本机模块缓存中未修改的 Mihomo v1.19.36，重点核对 `rules/provider/{parse,provider,classical_strategy}.go`、`component/resource/{fetcher,vehicle}.go` 和 `hub/executor/executor.go`。单删来源判断仍要在 Swift 模仿原生 YAML 逐行解析、指定出口和备用调度，因此合并 5B。依赖和移除条件见[外部规则集](../mihomo-native-integration.md#外部规则集)。
+
+- [资源准备](../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift)仅提供所选来源目录。删除 Swift 的规则集请求、地址回调、解析、强制内联和内存有效期。保留顶层订阅下载与备份读取。下载引用按来源单独收集，目录索引 v13。HTTP 路径仅区分缓存，不与本地文件争用写入位置，删除相应冲突判断和过时中英文提示。
+- [启动](../../WaylineCore/run.go)先接入运行规则、解析器与代理集合，再由[原生规则集](../../WaylineCore/provider_groups.go)初始化，避免执行器先下载一次或只记日志就开放监听。两批原生 HTTP 各有 20 秒超时，Swift 按需要预留启动时间，托管 Core 启动期限调整至 55 秒。关闭时一并关闭原生规则集。
+- 复用阶段 4 的 Fetcher 绑定。新增[经典规则资源回调](../../WaylineCore/mihomo-rule-resource.patch)，同步 [source.py](../../WaylineCore/source.py) 和 [SOURCE.txt](../../WaylineCore/SOURCE.txt)。只给外部 classical 绑定，插入前核对地理库，原生解析后核对进程识别。完整行数检查仅用于内联规则集。编译摘要不跟随外部内容变化。
+
+### 隔离结果
+
+| 场景 | 观察 |
+| --- | --- |
+| T11～T15 | [临时 SubscriptionFiles 与回环矩阵](../../Tests/Runtime/mihomo_baseline.py)按本地与在线来源注册。每次离线检查零请求。两端运行均为一次请求、AB。覆盖本地、跨域、普通规则拒绝下载端口时显式 DIRECT、YAML `rules` 和 `payload`。跨域带备用时没有提前使用 BA。 |
+| 503 对照 | 两端有备用时一次请求、BA。无备用时原生一次请求、BB，Core 一次请求并在开放监听前返回 `rule_provider:0:503`。[错误映射](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/RuleFailure.swift)按排序后的定义序号还原来源、版本和合并行，外部内容不套用备用条目的位置。 |
+| T16 | 原生、Core 各两次请求，两个目标的实际出口均从 AB 换为 BA。保留允许两次以上的严格断言。只覆盖正常内容替换。 |
+| 文件和格式 | [未打补丁的模块](../../Tests/Runtime/native.go)由文本生成 domain、ipcidr MRS。两种 MRS、两种行为的文本及 classical 文本和 YAML 在原生和 Core 均为 AB。覆盖 src、子规则内逻辑 RULE-SET。文件不存在时仍通过离线检查，换成指向相同内容的符号链接后启动失败。嵌套案例使用在线来源，保持本地子规则既有 UDP 出口保护。 |
+| 依赖与归属 | [Swift 用例](../../Packages/WaylineKit/Tests/WaylineKitTests/RuleLocationTests.swift)实际导入本地文件、保存并重读，另一来源通过别名引用规则集，两份同名下载出口绑定到规则集所属来源。[禁网 Go 用例](../../WaylineCore/rule_diagnostics_test.go)验证外部 classical 跳过无效行后仍可命中、进程识别关闭、缺库及有效合成国家库命中。 |
+| 同址下载 | 代理集合直连，规则集经刚加载的组成员 B 发出。不同头分别命中正确服务，刷新不携带共享 ETag。两份缓存为 0600，无共享验证器属性。将下载出口改为拒绝连接的节点，实际观察到失败尝试，只有代理集合直连请求到达，业务走备用 BA。 |
+| 同址同内容补验 | 另以签名和竞态 Core 运行临时回环对照，两类资源请求头、URL、目录相同，响应同时包含代理成员和规则。仅规则集时首次无条件，随后带自身验证器收到 304。合并时两份缓存独立，连续三次请求均无条件。再次单独启动时先完整刷新，后续重建条件请求。 |
+
+### 专项自查与复验
+
+- 严格执行 `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}`，HTTP 和 20 项全部达标。去掉 T11～T16 的旧差异容许分支。T06～T10、T18、T19 均保留。T16 达标不代表完整生命周期已验收。
+- `./Scripts/test-runtime.sh --race` 通过。另以竞态 Core 跑规则集回环、文件格式与共享 URL，用禁网竞态程序运行 `TestExternalClassicalResources`。复用本轮验证后的生产代码，仅将新增补丁改为无上下文差异，重新生成 vendor 并按 SHA-256 核对补丁输出一致。
+- 本机 macOS 15.7.7、x86_64、Swift 6.2.4、Go 1.27.5。执行 `./Scripts/build.sh` 和 `codesign --verify --deep --strict .build/Wayline.app` 通过。仅有 Command Line Tools，未运行完整 Xcode Scheme、另一架构实机、托管提权、界面或真实外部服务。未接管系统代理、DNS 或 TUN。
+- 完整 `./Scripts/test.sh` 和 `./Scripts/test-configuration.sh` 复跑通过，均报告 13 个套件、757 项。配置集成两组 Go 测试通过，补跑独立 Swift 缺少 Core 的七项，仅 `trafficDiskReplay` 和 `serviceLibraryReleaseBundle` 按原条件跳过。首次配置集成把已在导入时拒绝的无效 NETWORK 条目用于测试内核定位，未到达内核。已改用编辑器接受而内核丢弃的正则，原 NETWORK、前缀和后缀样例在真实外部文件中核验。旧快照模拟下载断言已移除。
+- 另用应用包内签名 Core 和临时 classical 文本，逻辑规则组合 TCP 与进程名。strict、always 的正反例分别走 A、B。off 时返回规则集加载失败。另用两种 MRS 互换行为声明并分别截断至 10 字节，四次均收到规则集加载失败。检查本地化目录中删除的四条文本均无 Swift 引用。
+- `./Scripts/test-runtime.sh --stress` 通过。覆盖 30 次启动、100 次重载、1000 次请求与快照、签名进程和 Swift 会话。[缺失文件用例](../../Tests/RuntimeSessionTests.swift)确认冷启动报错还原到原来源的第二个规则集，消息不含路径，补回文件后同一候选可启动。保留 409 重启、回滚、失效手选和重新选择的断言。差异格式、链接和本地化目录检查均通过。
+
+### 独立评审后的修复
+
+[回环对照](../../Tests/Runtime/mihomo_baseline.py)新增 `classical_rows`。关闭进程识别，分别运行未修改的 v1.19.36 和经临时 SubscriptionFiles 编译的 Wayline 配置。每个案例 Wayline 离线零请求，运行两端各一次请求。AB、BA、BB 依次记录 `example.org` 和 `other.example.org` 两个目标实际收到令牌的出口。
+
+| 评审反例 | 修复与观察 |
+| --- | --- |
+| 主资源混入无效行 | 删除补丁中逐行比较 Count 的分支。`DOMAIN,example.org` 与 `NETWORK,icmp` 混合时，无论有无备用均为 AB。无 YAML 头的单行响应触发原生格式错误，有备用为 BA，无备用原版 BB、Core 返回 `rule_provider:0:0`。 |
+| 备用声明含无效正则 | [离线检查](../../WaylineCore/check.go)仅对内联规则集要求完整行数。备用域名与无效正则共存时，正常主响应 AB，503 时 BA。仅有无效正则且 503 时，原版 BB、Core 返回 `rule_provider:0:503`。保留内联丢行定位。 |
+| 正则参数误判为依赖 | 主资源和备用均按 Mihomo 解析的类型核验。含 `geosite:foo` 或 `process-name,foo` 的两个正则分别在主响应与 503 备用中命中 AB。[禁网用例](../../WaylineCore/rule_diagnostics_test.go)同时检查 AND、OR、NOT 中的真实地理库和进程依赖。原生 GEOIP,LAN 不初始化数据库，合成国家库仍实际命中。 |
+
+- 复跑 `./Scripts/test-configuration.sh`，两组 Go 和 13 个 Swift 套件通过。Swift 报告 757 项，仍仅上述两项缺独立输入跳过。该脚本调用完整 `test.sh`，本次没有单独重复无 Core 版本。最后补入的备用依赖与 LAN 用例随 `TestExternalClassicalResources` 在普通和竞态禁网测试中各复跑 13 个子项，全通过。
+- `./Scripts/test-runtime.sh --race` 通过。竞态 Core 补跑规则集、格式、同址和 11 组新增对照，应用包签名 Core 另跑全部新增对照，结果一致。复跑 `./Scripts/build.sh` 和深度严格签名校验通过。复用本阶段同址同内容的跨进程验证、MRS 损坏和 strict、always 进程匹配专项记录，未覆盖环境同上。
+- 严格矩阵 `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` 复跑通过，HTTP 和 20 项均无差异。T11～T15 各一次请求、AB，T16 两端各两次请求，AB 转为 BA。
+- `./Scripts/test-runtime.sh --stress` 复跑通过，含 30 次启动、100 次重载、1000 次请求与快照、签名进程和 Swift 会话。冷启动文件缺失时，无备用和备用被全部忽略均定位到原来源、版本及第二个规则集，不显示条目序号、路径或正则内容。补回文件后原候选可运行。
+
+### 首次复查后的进程依赖修复
+
+首次复查通过原 11 组，但发现预查规则类型仍会把后来整行被忽略的进程条件记为依赖。v1.19.36 的 `classicalStrategy.Insert` 仅在 `payloadToRule` 成功时保留规则，逻辑构造函数会因任一子项解析失败而放弃整条规则。现在只在构造前检查可能初始化地理库的条件。进程依赖共用 [requireNoProcess](../../WaylineCore/provider_groups.go)，读取备用策略和发布前的新策略中实际保留的规则与逻辑子项，不重编正则、不按行数判定。见[补丁依据与移除条件](../mihomo-native-integration.md#外部规则集)。
+
+[classical_rows](../../Tests/Runtime/mihomo_baseline.py)保留原 11 组，增加 5 个复查反例、1 个备用逻辑反例和 4 个真实依赖对照。每个案例独立注册临时来源，关闭进程识别。离线检查均无请求。
+
+| 对照 | 未修改 v1.19.36 | Wayline |
+| --- | --- | --- |
+| 主资源同时有有效域名和 `PROCESS-NAME-REGEX,[bad`，分别无备用、有备用 | 各一次 AB | 各一次 AB |
+| 备用域名与同一无效正则共存，主资源正常或 503 | 各一次，依次 AB、BA | 各一次，依次 AB、BA |
+| 主资源混入 `AND,((NETWORK,icmp),(PROCESS-NAME,Example))` 并提供备用 | 一次 AB | 一次 AB |
+| 503，备用含有效域名和逻辑规则，先是有效进程条件，后是无效域名正则 | 一次 BA | 一次 BA |
+| 主资源保留有效进程正则或有效嵌套进程条件 | 各一次 AB | 各一次，均报 `rule_provider:0:0` |
+| 备用声明保留同样两种真实进程依赖 | 各一次 AB | 均在请求前报 `process_lookup_failed` |
+
+首次运行时，额外的备用逻辑样例含编辑器已拒绝的 `NETWORK,icmp`，未到达 Core。改用可导入的无效正则作为后一个子项，保持主资源的原始反例。新增[逻辑子项回调](../../WaylineCore/mihomo-logic-children.patch)只读已解析子项，未改上游插入、匹配或更新策略。
+
+- 本机复跑 `./Scripts/test-configuration.sh`，两组 Go 及完整 Swift 包测试通过，13 个套件共 757 项。仍仅 `trafficDiskReplay`、`serviceLibraryReleaseBundle` 按条件跳过。复跑 `./Scripts/test-runtime.sh --race` 通过，另用禁网竞态构建运行 `TestExternalClassicalResources`，18 个子项通过，含进程条件先后两种顺序。
+- 复跑本机构建和深度严格签名校验通过。签名 Core 与竞态 Core 分别通过最终 21 组对照。竞态 Core 补验六组文件格式，签名 Core 另用临时文件实测嵌套进程名，strict、always 的正反例分别走 A、B，off 返回 `rule_provider:0:0`。
+- 修订备用样例后完整复跑 `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}`，HTTP 和 20 项全部通过，新增与原有 classical 对照共 21 组。T11～T15 各一次 AB，T16 两端均两次请求，AB 转为 BA。`./Scripts/test-runtime.sh --stress` 通过，覆盖 30 次启动、100 次重载、1000 次请求与快照、签名进程、冷启动失败定位、同一候选修复重试及回滚。
+- 本轮复用同址同内容跨进程缓存及损坏 MRS 专项记录。未另跑不注入 Core 的独立 Swift 包测试，未覆盖完整 Xcode Scheme、另一架构、提权托管、系统接管、界面或真实外部服务。
+
+### 5A 与 5B 独立复查结论
+
+独立构建未修改的 Mihomo v1.19.36 和当前 Core，隔离回环复跑 21 组，另补 6 组，全部通过。无效进程正则和整条被忽略的逻辑规则不再误拦主资源或备用。有效的嵌套进程依赖仍能识别，主资源因真实依赖失败时可用的备用内容实际生效。离线检查均为零请求。禁网复跑规则定位、原生 classical 内容及外部资源测试通过。原三项误拦和首次复查发现的进程依赖问题均已关闭。
+
+### 交给 5C
+
+[阶段 5C](../requirements/mihomo-integration-plan.md#5c-初始化错误更新与恢复)仍需独立验收。保留 HTTP 和 T01～T20 严格矩阵，继续区分新响应、缓存与备用的可观察状态。当前冷启动失败可定位到规则集，未给运行时下载内容编造行号。切换失败沿用旧会话恢复结果，尚未验证各类恢复后的内容状态。
+
+- 补验实际超时、重定向、首次无缓存与缓存断网、运行中损坏和后续恢复。特别核对原生接受但未插入有效内容的响应与明确返回解析错误的差异。更新与恢复时继续核对新策略的实际进程依赖及失败后保留的旧内容。
+- 核对正间隔更新、零间隔重用与刷新语义，以及重复应用、切换、关闭和重启时的更新任务、文件监听及在途请求。配置摘要只绑定声明和依赖，不能由其相等推断外部字节未变化。阶段 4 的跨进程迟到且内容不同的 200 覆盖较新缓存的边界仍在，本轮未增加写入排序。
+- 复核下载依赖与独立 DNS、托管启动和恢复的组合。未扩展 Bundle、加密包、classical MRS 或阶段 6 的规则编译行为。
+- [规则集表单](../../Wayline/Features/Subscriptions/RuleProviderForm.swift)既有提示“当前不会下载、更新或读取外部规则集”应后续核对编辑与运行语境，本轮未改界面。

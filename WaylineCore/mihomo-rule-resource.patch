@@ -1,0 +1,35 @@
+--- a/rules/provider/provider.go
++++ b/rules/provider/provider.go
+@@ -86,0 +87,11 @@
++func WaylineValidateRules(strategy any, validate func(C.Rule) error) error {
++	if c, ok := strategy.(*classicalStrategy); ok {
++		for _, rule := range c.rules {
++			if err := validate(rule); err != nil {
++				return err
++			}
++		}
++	}
++	return nil
++}
++
+@@ -87,0 +99,2 @@
++	WaylineCheck    func(string) error
++	WaylineValidate func(C.Rule) error
+@@ -143 +156,5 @@
+-		return rulesParse(bytes, newStrategy(behavior, parse), format)
++		strategy, err := parseRows(bytes, newStrategy(behavior, parse), format, rp.WaylineCheck)
++		if err == nil && rp.WaylineValidate != nil {
++			err = WaylineValidateRules(strategy, rp.WaylineValidate)
++		}
++		return strategy, err
+@@ -175,0 +193,4 @@
++	return parseRows(buf, strategy, format, nil)
++}
++
++func parseRows(buf []byte, strategy ruleStrategy, format P.RuleFormat, check func(string) error) (ruleStrategy, error) {
+@@ -260,0 +282,5 @@
++		if check != nil {
++			if err := check(str); err != nil {
++				return nil, err
++			}
++		}

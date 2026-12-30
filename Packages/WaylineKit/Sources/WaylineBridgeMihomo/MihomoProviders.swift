@@ -22,14 +22,15 @@ extension MihomoProxies {
         })
         for id in ids {
             guard let row = resources[id], let key = row.values["provider"] else { continue }
-            if row.type != "inline" && row.values["behavior"] == nil {
+            if row.type != "inline" {
+                if row.values["behavior"] != nil {
+                    sets[try names.resolve(id)] = try providerDefinition(row, key: key, id: id)
+                    continue
+                }
                 let name = try names.register(id, prefix: "pd")
                 providers[name] = try providerDefinition(row, key: key, id: id)
                 names.providerTitles[name] = key
                 continue
-            }
-            guard row.type == "inline" else {
-                throw CompilationDiagnostic("external_provider", String(localized: "外部集合或规则集尚未准备，不能离线编译。", table: "Runtime"), resource: id)
             }
             guard let source = try YAML.parse(row.yaml)[key],
                   let payload = source["payload"]?.sequence, !payload.isEmpty else {
@@ -50,13 +51,16 @@ extension MihomoProxies {
     }
 
     private func providerDefinition(_ row: SourceRow, key: String, id: String) throws -> Node {
-        let invalid = CompilationDiagnostic("invalid_provider", String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"), resource: id)
+        let rule = row.values["behavior"] != nil
+        let invalid = rule
+            ? CompilationDiagnostic("invalid_rule_provider", String(localized: "规则集内容、格式或依赖不支持离线校验。", table: "Runtime"), resource: id)
+            : CompilationDiagnostic("invalid_provider", String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"), resource: id)
         guard let source = try YAML.parse(row.yaml)[key], let mapping = source.mapping,
               let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid],
               ["file", "http"].contains(row.type),
               source["age-secret-key"] == nil, source["path-in-bundle"] == nil,
               source["override"]?["override-expr"] == nil else { throw invalid }
-        let kept: Set<String> = ["type", "filter", "exclude-filter", "exclude-type", "health-check",
+        let kept: Set<String> = rule ? ["type", "behavior", "format", "payload"] : ["type", "filter", "exclude-filter", "exclude-type", "health-check",
                                  "override", "dialer-proxy", "payload"]
         var fields = Node(mapping.filter { kept.contains($0.key.string ?? "") }.map { ($0.key, $0.value) })
         guard let root = doc.providerDirectory else { throw invalid }
@@ -66,20 +70,15 @@ extension MihomoProxies {
             fields["wayline-directory"] = YAML.string(root + "/Providers")
         } else {
             fields["wayline-directory"] = YAML.string(root + "/ProviderCache")
-            if (source["interval"]?.int ?? 0) == 0, let refresh = doc.providerRefresh {
+            // A declared HTTP path scopes cache identity, never a writable host path.
+            if rule, let path = source["path"] { fields["path"] = path }
+            if !rule, (source["interval"]?.int ?? 0) == 0, let refresh = doc.providerRefresh {
                 fields["wayline-refresh"] = YAML.string(String(Int64(refresh.timeIntervalSince1970 * 1000)))
             }
             for key in ["url", "header", "size-limit", "interval"] {
                 if let value = source[key] { fields[key] = value }
             }
         }
-        if row.origin == .original, !doc.local, !doc.nodeDNSPolicies.isEmpty {
-            fields["wayline-node-policy"] = YAML.map(doc.nodeDNSPolicies.mapValues { YAML.list($0.map(YAML.string)) })
-        }
-        let fingerprint = input.settings.kernel.fingerprint
-        if fingerprint != .automatic { fields["wayline-fingerprint"] = YAML.string(fingerprint.rawValue) }
-        let dialer = source["override"]?["dialer-proxy"] ?? source["dialer-proxy"]
-        if let dialer { fields["dialer-proxy"] = dialer }
         let dependencies = Set(input.configuration.dependencies[id] ?? [])
         func transport(_ target: String) -> String? {
             guard let token = local[owner(id)]?[Data(target.utf8)], dependencies.contains(token) else { return nil }
@@ -93,6 +92,14 @@ extension MihomoProxies {
                 fields["proxy"] = YAML.string(mapped)
             }
         }
+        if rule { return fields }
+        if row.origin == .original, !doc.local, !doc.nodeDNSPolicies.isEmpty {
+            fields["wayline-node-policy"] = YAML.map(doc.nodeDNSPolicies.mapValues { YAML.list($0.map(YAML.string)) })
+        }
+        let fingerprint = input.settings.kernel.fingerprint
+        if fingerprint != .automatic { fields["wayline-fingerprint"] = YAML.string(fingerprint.rawValue) }
+        let dialer = source["override"]?["dialer-proxy"] ?? source["dialer-proxy"]
+        if let dialer { fields["dialer-proxy"] = dialer }
         if let target = dialer?.string, !target.isEmpty, target != "DIRECT" {
             guard let mapped = transport(target) else { throw invalid }
             let name = YAML.string(mapped)

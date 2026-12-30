@@ -119,6 +119,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             active = nil
             connections = LiveConnections()
             await bridge.stop()
+            if old == nil, let diagnostic = error as? CompilationDiagnostic { throw diagnostic }
             if old == nil, let conflict = error as? ListenerConflict { throw conflict }
             if old == nil, let failure = error as? RuntimeFailure, failure.isStartupFailure { throw failure }
             // A superseding apply or revocation can arrive while the write or

@@ -13,6 +13,10 @@ import tempfile
 
 # Each digest pins the input to that step, including prior patches to the same file.
 PATCHES = [
+    ("rules/logic/logic.go", "75f7c471671df71a71dea411d3868a975e3f427b50dffd9e3cdf28d79de583cb",
+     Path(__file__).resolve().with_name("mihomo-logic-children.patch")),
+    ("rules/provider/provider.go", "ec6e3ec5314b09bb33206ae0f01d1865533a406f718697cfeb0979445c004295",
+     Path(__file__).resolve().with_name("mihomo-rule-resource.patch")),
     ("component/resource/fetcher.go", "647fdd5906c41202974577ff96a00ebc6bda441ae3e9d7717037cedff4eee903",
      Path(__file__).resolve().with_name("mihomo-fetcher-vehicle.patch")),
     ("common/convert/v.go", "58c84ddb24a53aeef5a39e365cd85dcc89714a54d96b2b2759369b472ee58507",

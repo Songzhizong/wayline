@@ -34,6 +34,16 @@ extension CoreChecker.Report {
     }
 }
 
+extension MihomoCompilation {
+    func loadFailure(_ failure: RuleLoadError) -> CompilationDiagnostic {
+        let issue = CoreChecker.Report.Issue(code: "rule_provider", section: "rule-providers", group: failure.group, index: nil)
+        let location = groupLocation(issue, groups: providerPositions, kind: .ruleProvider)
+        let status = (100...599).contains(failure.status) ? " (HTTP \(failure.status))" : ""
+        let message = String(localized: "无法加载配置所需的集合或规则集，请检查来源、权限和格式。", table: "Runtime")
+        return CompilationDiagnostic(issue.code, location.label + status + " · " + message, location: location)
+    }
+}
+
 private extension MihomoCompilation {
     func groupLocation(_ issue: CoreChecker.Report.Issue, groups: [RuleGroup], kind: RuleLocation.Kind) -> RuleLocation {
         guard let group = issue.group, groups.indices.contains(group) else { return .init(kind) }

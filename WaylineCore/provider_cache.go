@@ -36,6 +36,9 @@ func cacheFor(dir, address string, options map[string]any) providerCache {
 	// Cache the response, not a group's filtered view. Never expose URL credentials
 	// in a pathname or reuse another request's authorization headers.
 	identity := []any{address, options["header"], options["size-limit"]}
+	if options["behavior"] != nil {
+		identity = append(identity, "rule", options["behavior"], options["format"], options["proxy"], options["path"])
+	}
 	key, err := yaml.Marshal(identity)
 	if err != nil {
 		return providerCache{}

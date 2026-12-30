@@ -356,7 +356,7 @@ struct SourceReferences {
                 }
             case .ruleProviders:
                 guard d.value["type"]?.string == "http" else { continue }
-                add(d.value["proxy"], .target, String(localized: "规则集 #\(i + 1) 的下载代理", table: "Subscriptions"), .ruleProviders, i)
+                add(d.value["proxy"], .target, String(localized: "规则集 #\(i + 1) 的下载代理", table: "Subscriptions"), .ruleProviders, i, download: true)
             case .rules: break
             }
         }

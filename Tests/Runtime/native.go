@@ -11,8 +11,10 @@ import (
 
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/log"
+	RP "github.com/metacubex/mihomo/rules/provider"
 )
 
 func main() {
@@ -22,6 +24,13 @@ func main() {
 	data, err := in.ReadBytes('\n')
 	if err != nil {
 		os.Exit(2)
+	}
+	if os.Args[1] == "mrs" {
+		behavior, err := P.ParseBehavior(os.Args[2])
+		if err != nil || RP.ConvertToMrs(data, behavior, P.TextRule, os.Stdout) != nil {
+			os.Exit(2)
+		}
+		return
 	}
 	cfg, err := config.Parse(data)
 	if err != nil {

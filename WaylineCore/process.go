@@ -36,7 +36,13 @@ func needsProcess(root *yaml.Node) bool {
 		}
 		return false
 	}
-	return visit(field(root, "rules")) || visit(field(root, "sub-rules")) || visit(field(root, "rule-providers"))
+	sets := field(root, "rule-providers").Content
+	for i := 1; i < len(sets); i += 2 {
+		if field(sets[i], "type").Value == "inline" && field(sets[i], "behavior").Value == "classical" && visit(field(sets[i], "payload")) {
+			return true
+		}
+	}
+	return visit(field(root, "rules")) || visit(field(root, "sub-rules"))
 }
 
 // Mihomo runs its process lookup before matching in always mode, or via

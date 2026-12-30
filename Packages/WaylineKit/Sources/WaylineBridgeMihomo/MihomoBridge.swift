@@ -313,6 +313,7 @@ public struct MihomoBridge: CoreBridge {
                 }
                 throw CoreRejection(RuntimeFailure.invalid)
             }
+            if let failure = error as? RuleLoadError { throw next.output.loadFailure(failure) }
             if let failure = error as? CoreProcessError { throw failure.failure }
             throw RuntimeFailure.sanitized(error)
         }

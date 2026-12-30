@@ -248,6 +248,8 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 此阶段优先级为 P0，分三个可分别验收的部分。5A 可以提前消除现有阻断，5B 和 5C 共同完成外部规则集迁移。
 
+**进度**　5A 与 5B 合并实施并通过独立复查。5C 的初始化、更新与恢复仍需单独验收。见[验证记录与 5C 交接](../research/mihomo-baseline.md#阶段-5a-与-5b-复验及交接)。
+
 ### 5A 消除已确认的加载误拦
 
 核对 [RuntimeProviders.swift](../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift#L44)、[SubscriptionFiles.swift](../../Packages/WaylineKit/Sources/WaylinePersistence/SubscriptionFiles.swift#L37) 和 [SubscriptionHTTP.swift](../../Packages/WaylineKit/Sources/WaylinePersistence/SubscriptionHTTP.swift#L111)。

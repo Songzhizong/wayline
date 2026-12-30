@@ -408,7 +408,7 @@ func providerPreviewAndSelectionInIsolatedCore() async throws {
     """)
     let folder = root.appending(path: source.id.uuidString + "/Providers")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let doc = try await RuntimeProviders().stage(source, plan: combine(source), root: root) { throw Subscription.Failure.credentials }
+    let doc = try RuntimeProviders.stage(source, plan: combine(source), root: root)
     let catalog = ConfigurationCatalog(doc, label: "A")
     let group = try #require(catalog.preview(in: [catalog], personal: nil).groups.first)
     let input = try compilationInput(doc)
@@ -472,7 +472,7 @@ func providerMixedIdentityAndRecovery() async throws {
     let pin = try #require(original.members.first { $0.name == "N-B" }?.id)
     let saved = [group.id: pin]
     let mixed = try source(mixed: true)
-    let staged = try await RuntimeProviders().stage(mixed, plan: combine(mixed), root: root) { throw Subscription.Failure.credentials }
+    let staged = try RuntimeProviders.stage(mixed, plan: combine(mixed), root: root)
     let actual = try await bridge.previewGroup(group, input: compilationInput(staged, selections: saved))
     #expect(actual.members.map(\.name) == ["Beta", "N-A", "N-B"])
     #expect(actual.currentID == pin)
@@ -521,7 +521,7 @@ func providerMixedIdentityAndRecovery() async throws {
     links.groups["Main"] = options
     let edited = try compilationDocument(yaml, links: links)
     let input = try compilationInput(edited, others: [other], library: library)
-    let staged = try await RuntimeProviders().stage(edited, plan: input.configuration, root: root) { throw Subscription.Failure.credentials }
+    let staged = try RuntimeProviders.stage(edited, plan: input.configuration, root: root)
     var settings = AppSettings()
     settings.kernel.fingerprint = .safari
     let output = try MihomoCompiler.compile(compilationInput(staged, others: [other], library: library, settings: settings))

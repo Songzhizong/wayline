@@ -202,3 +202,79 @@ func TestRuleNativeClassicalPayloads(t *testing.T) {
 		})
 	}
 }
+
+func TestExternalClassicalResources(t *testing.T) {
+	t.Chdir(t.TempDir())
+	old := C.Path.HomeDir()
+	t.Cleanup(func() { C.SetHomeDir(old) })
+	dir := poolDirectory(t, "Providers")
+	data := []byte(fmt.Sprintf("mode: rule\nmixed-port: 7890\nfind-process-mode: off\nrule-providers: {Sites: {type: file, behavior: classical, format: text, path: list, wayline-directory: %q}}\nrules: ['RULE-SET,Sites,REJECT','MATCH,DIRECT']", dir))
+	t.Setenv("WAYLINE_COUNTRY_SHA256", "")
+	for row, expected := range map[string]string{
+		"PROCESS-NAME-REGEX,^Example$":      "process_lookup_failed",
+		"NOT,((PROCESS-PATH,Example))":      "process_lookup_failed",
+		"AND,((NETWORK,TCP),(GEOIP,CN))":    "invalid_country",
+		"OR,((NETWORK,TCP),(IP-ASN,64500))": "offline_unsupported",
+	} {
+		t.Run("fallback/"+row, func(t *testing.T) {
+			C.SetHomeDir(t.TempDir())
+			cfg := bytes.Replace(data, []byte("path: list"), []byte("path: list, payload: ['"+row+"']"), 1)
+			if _, _, code := runtimeConfig(cfg); code != expected {
+				t.Fatalf("fallback dependency: got %q, want %q", code, expected)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		row   string
+		count int // Zero means a missing resource must prevent startup.
+	}{
+		{"NETWORK,icmp", 1},
+		{"IP-CIDR,192.0.2.0/33", 1},
+		{"IP-SUFFIX,192.0.2.0/33", 1},
+		{"DOMAIN-REGEX,[bad", 1},
+		{"PROCESS-NAME-REGEX,[bad", 1},
+		{"AND,((NETWORK,icmp),(PROCESS-NAME,Example))", 1},
+		{"AND,((PROCESS-NAME,Example),(NETWORK,icmp))", 1},
+		{"PROCESS-NAME-REGEX,^Example$", 0},
+		{"AND,((NETWORK,TCP),(OR,((GEOIP,CN),(DOMAIN,example.org))))", 0},
+		{"GEOSITE,example", 0},
+		{"GEOIP,CN", 0},
+		{"AND,((NETWORK,TCP),(PROCESS-NAME,Example))", 0},
+		{"GEOIP,LAN", 2},
+		{"GEOIP,CN,no-resolve", 2},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			C.SetHomeDir(t.TempDir())
+			withCountry := tc.row == "GEOIP,CN,no-resolve"
+			if withCountry {
+				db := countryFixture()
+				if err := os.WriteFile("country.snapshot", db, 0600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("WAYLINE_COUNTRY_SHA256", fmt.Sprintf("%x", sha256.Sum256(db)))
+			}
+			plan, _, code := runtimeConfig(data)
+			if code != "" {
+				t.Fatal(code)
+			}
+			defer closeProviders(plan)
+			if err := os.WriteFile(dir+"/list", []byte("DOMAIN,example.org\n"+tc.row+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			code = plan.startProviders()
+			if tc.count == 0 {
+				if code != "rule_provider:0:0" {
+					t.Fatalf("missing dependency not reported: %q", code)
+				}
+				return
+			}
+			p := plan.RuleProviders["Sites"]
+			if code != "" || p.Count() != tc.count || !p.Match(&C.Metadata{Host: "example.org"}, C.RuleMatchHelper{}) {
+				t.Fatalf("valid classical entry lost: %q, count %d", code, p.Count())
+			}
+			if withCountry && (!plan.country || !p.Match(&C.Metadata{DstIP: netip.MustParseAddr("2001:db8::1")}, C.RuleMatchHelper{})) {
+				t.Fatal("external set did not use verified country data", code)
+			}
+		})
+	}
+}

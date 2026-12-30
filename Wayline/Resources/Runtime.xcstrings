@@ -3162,23 +3162,6 @@
         }
       }
     },
-    "外部集合或规则集尚未准备，不能离线编译。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "External collections or rule sets are not ready and cannot be compiled offline."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "外部集合或规则集尚未准备，不能离线编译。"
-          }
-        }
-      }
-    },
     "子规则已变更。" : {
       "extractionState" : "manual",
       "localizations" : {

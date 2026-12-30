@@ -17,7 +17,6 @@ import (
 	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/component/resource"
-	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
@@ -44,7 +43,7 @@ type scopedVehicle struct {
 	payloadDialers map[string]bool
 }
 
-func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, error) {
+func externalVehicle(n *yaml.Node, options map[string]any, rule bool) (*scopedVehicle, error) {
 	dir := field(n, "wayline-directory").Value
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !singleTargetID.MatchString(filepath.Base(filepath.Dir(dir))) {
 		return nil, errProvider
@@ -84,6 +83,9 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 		options["size-limit"] = int64(v.limit + 1)
 	default:
 		return nil, errProvider
+	}
+	if rule {
+		return v, nil
 	}
 	if v.source == "" && v.interval == 0 && field(n, "wayline-refresh").Kind != 0 {
 		ms, err := strconv.ParseInt(field(n, "wayline-refresh").Value, 10, 64)
@@ -253,16 +255,21 @@ func (v *scopedVehicle) prepareMember(row map[string]any) error {
 // with its private dialer references. All external bytes use the same parser.
 func (v *scopedVehicle) attach(p *provider.ProxySetProvider) {
 	v.payloadDialers = nil
+	bindVehicle(v, p.Fetcher)
+}
+
+func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 	v.Vehicle = p.Vehicle()
 	if v.source == "" {
 		v.cache.stage(v.Path(), v.limit)
 	}
-	p.WaylineBind(v, func(parse resource.Parser[[]C.Proxy]) resource.Parser[[]C.Proxy] {
-		return func(buf []byte) (out []C.Proxy, err error) {
+	p.WaylineBind(v, func(parse resource.Parser[T]) resource.Parser[T] {
+		return func(buf []byte) (out T, err error) {
 			// Keep parser diagnostics containing subscription data out of logs.
 			defer func() {
 				if recover() != nil || err != nil {
-					out, err = nil, errProvider
+					var empty T
+					out, err = empty, errProvider
 				}
 			}()
 			return parse(buf)

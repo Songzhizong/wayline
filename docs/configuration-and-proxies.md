@@ -261,7 +261,7 @@
 
 旧版管理中的 [RuleForm](../Wayline/Features/Subscriptions/RuleForm.swift) 支持表单和单条规则文本编辑，按用途搜索类型、出口和规则集，可从 macOS 应用或可执行文件提取进程名与路径。AND、OR、NOT、SUB-RULE 使用文本编辑。切换类型保留会话草稿，未修改时保留原始规则字符串。[RuleParser](../Packages/WaylineKit/Sources/WaylineDomain/RuleParser.swift) 按 Mihomo v1.19.36 区分普通、正则、逻辑和兜底字段，引用按准确位置联动。列表复用索引阶段生成的摘要。规则错误、失效目标和子规则循环会暂停合并输出，仍可查看原文和修复覆写。来源主规则的首个兜底允许 FINAL，编译为 MATCH。编辑和子规则使用 MATCH。UID 在 macOS 不可用。索引阶段不启动内核。应用前用签名内核检查正则、地理依赖和已授权的内联规则集。
 
-旧版管理中的 [RuleProviderForm](../Wayline/Features/Subscriptions/RuleProviderForm.swift) 支持 HTTP、文件、内联规则集的表单及单项 YAML 编辑。支持下载代理、多值请求头、更新间隔、大小限制、文件与 Bundle 路径。HTTP 和文件可配置备用内容。域名、IP 范围和经典规则按行校验，经典规则复用无出口解析模式。切换类型保留会话草稿，链接、请求头值及已有规则内容默认隐藏。[RuleProviderDiagnostics](../Packages/WaylineKit/Sources/WaylinePersistence/RuleProviderDiagnostics.swift) 检查格式、路径冲突、代理及引用用途。补齐 Sniffer、DNS 与暂停规则集的引用保护。失效定义可修复，明确错误会暂停合并输出。仅管理配置，不下载、托管或监听外部文件，不解析 MRS 二进制。
+旧版管理中的 [RuleProviderForm](../Wayline/Features/Subscriptions/RuleProviderForm.swift) 支持 HTTP、文件、内联规则集的表单及单项 YAML 编辑。支持下载代理、多值请求头、更新间隔、大小限制、文件与 Bundle 路径。HTTP 和文件可配置备用内容。域名、IP 范围和经典规则按行校验，经典规则复用无出口解析模式。切换类型保留会话草稿，链接、请求头值及已有规则内容默认隐藏。[RuleProviderDiagnostics](../Packages/WaylineKit/Sources/WaylinePersistence/RuleProviderDiagnostics.swift) 检查格式、路径冲突、代理及引用用途。补齐 Sniffer、DNS 与暂停规则集的引用保护。失效定义可修复，明确错误会暂停合并输出。编辑器只管理配置。[运行时](local-runtime.md#配置兼容性)由 Mihomo 读取外部内容并更新，支持域名和 IP 范围的 MRS。
 
 ### 引用检查与写入保护
 

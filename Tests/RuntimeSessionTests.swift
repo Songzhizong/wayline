@@ -646,8 +646,7 @@ import WaylineRuntime
             } catch RuntimeFailure.restored {}
             let restored = try await session.sample()
             precondition(restored.status.session != initial.session && restored.status.listeners.mixedPort.port == port)
-            // Refreshing an external payload can change the authorization
-            // snapshot even when the subscription ID and version stay fixed.
+            // An inline declaration can change even if the source ID and version stay fixed.
             let owner = UUID(), version = UUID()
             func provider(_ value: String) throws -> SourceDocument {
                 try SourceOverrides().merge(SourceYAML.document("""
@@ -672,6 +671,36 @@ import WaylineRuntime
             let withdrawn = await session.status
             precondition(withdrawn == nil && DNSChannel.snapshot().version == nil)
             print("PASS provider restart, verified rollback, changed payload denied and DNS withdrawn")
+            for (declaration, content) in [
+                ("domain", "example.org\n"),
+                ("classical, payload: ['DOMAIN-REGEX,[private-marker']", "DOMAIN,example.org\nNETWORK,icmp\n")
+            ] {
+                let external = try SourceOverrides().merge(SourceYAML.document("""
+                rule-providers:
+                  Unused: {type: inline, behavior: domain, payload: [example.org]}
+                  Sites: {type: file, path: routes.txt, format: text, behavior: \(declaration)}
+                rules: ['RULE-SET,Sites,REJECT', 'MATCH,DIRECT']
+                """, id: owner, version: version))
+                let files = SubscriptionFiles(data: locks, subscriptions: locks)
+                let prepared = try await files.runtimeDocument(external, plan: input(port, .rule, source: external).configuration)
+                let fileCandidate = try input(port, .rule, source: prepared)
+                do {
+                    _ = try await session.apply(fileCandidate)
+                    fatalError("accepted missing rule file")
+                } catch let failure as CompilationDiagnostic {
+                    precondition(failure.code == "rule_provider" && failure.location?.source == owner &&
+                                 failure.location?.version == version && failure.location?.group == 1 &&
+                                 failure.location?.index == nil && !failure.message.contains("routes.txt") &&
+                                 !failure.message.contains("private-marker"))
+                }
+                let base = locks.appending(path: owner.uuidString + "/Providers")
+                try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+                try Data(content.utf8).write(to: base.appending(path: "routes.txt"))
+                _ = try await session.apply(fileCandidate)
+                await session.stop()
+                try FileManager.default.removeItem(at: base.appending(path: "routes.txt"))
+            }
+            print("PASS missing rule file location and retry after repair, including unusable fallback")
             let network = UUID()
             for otherNetwork in [true, false] {
                 _ = try await session.apply(input(port, .direct, network: network))

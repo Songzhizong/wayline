@@ -10698,40 +10698,6 @@
         }
       }
     },
-    "相同下载地址会共用自动缓存路径，请核对请求头或设置独立路径。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The same download address will share the automatic cache path. Please check the request header or set an independent path."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "相同下载地址会共用自动缓存路径，请核对请求头或设置独立路径。"
-          }
-        }
-      }
-    },
-    "相同地址使用不同请求头或密钥，请指定独立缓存路径。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The same address uses different request headers or keys. Please specify an independent cache path."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "相同地址使用不同请求头或密钥，请指定独立缓存路径。"
-          }
-        }
-      }
-    },
     "相对于 Mihomo 工作目录。当前不会打开或监听文件。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11875,23 +11841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缓存路径"
-          }
-        }
-      }
-    },
-    "缓存路径与其他代理集合或规则集冲突。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The cache path conflicts with other proxy sets or rule sets."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "缓存路径与其他代理集合或规则集冲突。"
           }
         }
       }

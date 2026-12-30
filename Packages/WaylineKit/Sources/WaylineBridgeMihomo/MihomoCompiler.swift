@@ -51,7 +51,7 @@ enum YAML {
 struct CompilationRevision: Sendable {
     static let format = 1
     let sources: [UUID: EffectiveConfiguration.SourceVersion]
-    /// Selected, already staged provider snapshots. For in-memory recovery checks only.
+    /// Selected provider declarations, independent of native updates. For in-memory recovery checks only.
     let providers: [String: Data]
     let library: UUID
     let rules: UUID
@@ -69,7 +69,10 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
     let names: RuntimeNames
     let pins: [String: String]
     // The pinned HTTP vehicle allows 20 s, plus process launch and validation.
-    var startupTimeout: Duration { names.nativeGroups.isEmpty ? .seconds(15) : .seconds(35) }
+    var startupTimeout: Duration {
+        let rules = providerPositions.contains { $0.remote }
+        return .seconds(15 + (names.nativeGroups.isEmpty ? 0 : 20) + (rules ? 20 : 0))
+    }
     struct Selection: Sendable {
         let base: Data
         let group, member: String
@@ -93,6 +96,7 @@ struct MihomoCompilation: Sendable, CustomStringConvertible, CustomDebugStringCo
         let source: UUID
         let index: Int
         let count: Int
+        var remote = false
     }
     let providerPositions: [RuleGroup]
     let subrulePositions: [RuleGroup]
@@ -149,6 +153,12 @@ enum MihomoCompiler {
         let proxies = try MihomoProxies.compile(input, resources: resources, names: &names, measurement: measurement, preview: preview)
         var country: CountrySnapshot?
         let routes = try MihomoRules.compile(input, names: names, country: &country, providerCountry: proxies.needsCountry, loadCountry: loadCountry)
+        // External classical rows are unknown until Initial and can change on refresh.
+        if country == nil, providerOwners.keys.contains(where: {
+            resources[$0]?.type != "inline" && resources[$0]?.values["behavior"] == "classical"
+        }), let data = try loadCountry() {
+            country = CountrySnapshot(data)
+        }
         for section in [proxies.fields, routes.fields] {
             try fields.merge(section) { _, _ in throw CompilationDiagnostic("duplicate_section", String(localized: "运行配置区块冲突。", table: "Runtime")) }
         }
@@ -178,9 +188,9 @@ enum MihomoCompiler {
         var providerPositions = [MihomoCompilation.RuleGroup]()
         let providers = root["rule-providers"]?.mapping ?? [:]
         for name in providers.keys.compactMap(\.string).sorted() {
-            guard let id = names.reverse[name]?.first, let owner = providerOwners[id], let row = resources[id],
-                  let count = providers[name]?["payload"]?.sequence?.count else { throw stale }
-            providerPositions.append(.init(source: owner, index: row.id, count: count))
+            guard let id = names.reverse[name]?.first, let owner = providerOwners[id], let row = resources[id] else { throw stale }
+            let count = providers[name]?["payload"]?.sequence?.count ?? 0
+            providerPositions.append(.init(source: owner, index: row.id, count: count, remote: row.type == "http"))
         }
         var subrulePositions = [MihomoCompilation.RuleGroup]()
         if let bound = plan.rules, !routes.subrules.isEmpty, let doc = input.documents[bound.source] {

@@ -14,7 +14,9 @@ import (
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/rules/common"
+	RP "github.com/metacubex/mihomo/rules/provider"
 	"github.com/metacubex/tls"
 	"go.yaml.in/yaml/v3"
 )
@@ -50,7 +52,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	if err != nil {
 		return parserFailure(root, err)
 	}
-	var needsCountry bool
+	var needs ruleResources
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
 		if key == "proxies" && value.Kind == yaml.SequenceNode {
@@ -59,7 +61,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			}
 			continue
 		}
-		if !allowed(key, value, raw, &needsCountry) {
+		if !allowed(key, value, raw, &needs) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
 	}
@@ -70,7 +72,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		return &diagnostic{Code: "invalid_configuration"}
 	}
 	if output != nil {
-		output.country = needsCountry
+		output.country = needs.country
 		if bind := field(root, "bind-address"); bind.Kind != 0 && bind.Value != "127.0.0.1" {
 			return &diagnostic{Code: "unsafe_listener"}
 		}
@@ -132,7 +134,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			return failure
 		}
 	} else {
-		if needsCountry {
+		if needs.country {
 			if prepareCountry(os.Getenv("WAYLINE_COUNTRY_SHA256")) != nil {
 				return &diagnostic{Code: "invalid_country"}
 			}
@@ -182,7 +184,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 			name, provider := providers.Content[j].Value, providers.Content[j+1]
 			count := len(field(provider, "payload").Content)
 			if key == "rule-providers" {
-				if p := parsed.RuleProviders[name]; p == nil || p.Count() != count {
+				if p := parsed.RuleProviders[name]; p == nil || field(provider, "type").Value == "inline" && p.Count() != count {
 					return droppedRule(providers, name, provider, p != nil)
 				}
 			} else if nativePool.MatchString(name) {
@@ -195,8 +197,21 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		}
 	}
 	if output != nil {
-		output.processRules = needsProcess(root)
-		if output.processRules && (parsed.General.FindProcessMode == process.FindProcessOff || !canIdentifyPeer()) {
+		required := needsProcess(root)
+		externalClassical := false
+		for name := range output.ruleSources {
+			p := parsed.RuleProviders[name]
+			if p.Behavior() == P.Classical {
+				externalClassical = true
+				if RP.WaylineValidateRules(p.Strategy(), requireNoProcess) != nil {
+					required = true
+					break
+				}
+			}
+		}
+		// External rows can introduce a dependency at Initial or on update.
+		output.processRules = (required || externalClassical) && parsed.General.FindProcessMode != process.FindProcessOff && canIdentifyPeer()
+		if required && !output.processRules {
 			return &diagnostic{Code: "process_lookup_failed"}
 		}
 		output.Config = parsed
@@ -499,10 +514,10 @@ func noGeodata(n *yaml.Node) bool {
 	return true
 }
 
-func allowed(key string, n *yaml.Node, raw *config.RawConfig, needsCountry *bool) bool {
+func allowed(key string, n *yaml.Node, raw *config.RawConfig, needs *ruleResources) bool {
 	checkRules := func(rows *yaml.Node) bool {
 		need, valid := countryRules(rows)
-		*needsCountry = *needsCountry || need
+		needs.country = needs.country || need
 		return valid
 	}
 	switch key {
@@ -568,6 +583,25 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needsCountry *bool
 				}
 				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name routing-mark additional-prefix additional-suffix proxy-name") {
 					return false
+				}
+				continue
+			}
+			if key == "rule-providers" && field(provider, "type").Value != "inline" {
+				if !keys(provider, "type behavior format url path wayline-directory proxy header size-limit interval payload") ||
+					field(provider, "wayline-directory").Kind == 0 || payload.Kind != 0 && payload.Kind != yaml.SequenceNode {
+					return false
+				}
+				if field(provider, "behavior").Value == "classical" {
+					for _, row := range payload.Content {
+						if row.Kind != yaml.ScalarNode {
+							return false
+						}
+						needs.inspect(row.Value)
+					}
+					if needs.otherDatabase {
+						return false
+					}
+					needs.country = needs.country || os.Getenv("WAYLINE_COUNTRY_SHA256") != ""
 				}
 				continue
 			}

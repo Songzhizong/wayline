@@ -73,7 +73,7 @@ import WaylineDomain
            let port = Int(ProcessInfo.processInfo.environment["WAYLINE_POOL_PORT"] ?? "") {
             let directory = URL(fileURLWithPath: root)
             if baseline {
-                // Exercise the same address lookup as a local import or an online subscription.
+                // Exercise the same registration as a local import or an online subscription.
                 let files = SubscriptionFiles(data: directory, subscriptions: directory)
                 if doc.local {
                     try files.registerLocal(doc.id)
@@ -84,13 +84,12 @@ import WaylineDomain
                 }
                 staged = try await files.runtimeDocument(doc, plan: plan)
             } else {
-                staged = try await RuntimeProviders().stage(doc, plan: plan, root: directory) {
-                    guard let value = ProcessInfo.processInfo.environment["WAYLINE_POOL_ORIGIN"],
-                          let address = subscriptionURL(value) else { throw Subscription.Failure.credentials }
-                    return address
-                }
+                staged = try RuntimeProviders.stage(doc, plan: plan, root: directory)
             }
             settings.proxy.mixedPort.port = port
+            if baseline && ProcessInfo.processInfo.environment["WAYLINE_POOL_PROCESS"] == "off" {
+                settings.kernel.processMode = .off
+            }
             if ProcessInfo.processInfo.environment["WAYLINE_POOL_IPV6"] == "0" {
                 settings.kernel.ipv6 = false
             }

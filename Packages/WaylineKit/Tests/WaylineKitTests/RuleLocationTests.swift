@@ -133,11 +133,17 @@ func ruleLocationsFromIsolatedCore() async throws {
     let core = dir.appendingPathComponent("WaylineCore")
     let digest = Data(SHA256.hash(data: try Data(contentsOf: core, options: .mappedIfSafe)))
     let checker = CoreChecker(executable: core, expectedSHA256: digest)
-    var candidates = try nestedRuleCandidates()
-    for row in ["NETWORK,icmp", "IP-CIDR,192.0.2.0/33", "IP-SUFFIX,192.0.2.0/33"] {
-        candidates.append(try await stagedRuleCandidate(row))
-    }
-    for (candidate, expected) in candidates {
+    // Only inline declarations require every row to survive native insertion.
+    var doc = try compilationDocument("""
+    rule-providers:
+      A: {type: http, behavior: classical, url: https://example.org/rules.yaml, payload: ['DOMAIN,example.org','DOMAIN-REGEX,[private-marker']}
+    rules: ['RULE-SET,A,REJECT','MATCH,DIRECT']
+    """)
+    doc.providerDirectory = "/tmp/\(doc.id)"
+    let external = try MihomoCompiler.compile(compilationInput(doc))
+    let externalReport = try await checker.check(external)
+    #expect(externalReport.valid)
+    for (candidate, expected) in try nestedRuleCandidates() {
         let report = try await checker.check(candidate)
         #expect(!report.valid)
         let diagnostic = report.failure(for: candidate)
@@ -222,32 +228,62 @@ func ruleLocationsFromIsolatedCore() async throws {
     }
 }
 
-private func stagedRuleCandidate(_ row: String) async throws -> (MihomoCompilation, RuleLocation) {
-    let source = try compilationDocument("""
+@Test func externalClassicalDeclarationKeepsLocationAndFallback() throws {
+    for row in ["NETWORK,icmp", "IP-CIDR,192.0.2.0/33", "IP-SUFFIX,192.0.2.0/33",
+                "DST-PORT,80//443", "DSCP,*", "DOMAIN,https://example.org", "IP-CIDR,192.0.2.0/24,no-resolv"] {
+        #expect(ParsedRule(row, context: .classical).issue != nil)
+    }
+    var source = try compilationDocument("""
     rule-providers:
-      A: {type: http, behavior: classical, url: https://example.org/rules.yaml}
+      A: {type: http, behavior: classical, url: https://example.org/rules.yaml, payload: ['DOMAIN,example.org']}
     rules: ['RULE-SET,A,REJECT','MATCH,DIRECT']
     """)
-    let input = try compilationInput(source)
-    let providers = RuntimeProviders { _, _ in
-        Data("payload: ['DOMAIN,example.org','\(row)']".utf8)
-    }
-    let staged = try await providers.stage(source, plan: input.configuration, root: FileManager.default.temporaryDirectory) {
-        URL(string: "https://example.org/source.yaml")!
-    }
-    let ready = RuntimeConfiguration(configuration: input.configuration, documents: [source.id: staged],
-        library: input.library, settings: input.settings, target: input.target)
-    return (try MihomoCompiler.compile(ready), .init(.ruleProvider, source: source.id, version: source.version,
-                                                    revision: source.revision, group: 0, index: 1))
+    source.providerDirectory = "/tmp/\(source.id)"
+    let output = try MihomoCompiler.compile(compilationInput(source))
+    #expect(output.providerPositions.first?.count == 1)
+    #expect(output.providerPositions.first?.source == source.id)
+    #expect(output.providerPositions.first?.remote == true)
 }
 
-@Test func ruleClassicalSnapshotDefersOnlyNativePayloads() async throws {
-    for row in ["NETWORK,icmp", "IP-CIDR,192.0.2.0/33", "IP-SUFFIX,192.0.2.0/33"] {
-        #expect(ParsedRule(row, context: .classical).issue != nil)
-        let (output, _) = try await stagedRuleCandidate(row)
-        #expect(output.providerPositions.first?.count == 2)
-    }
-    for row in ["DST-PORT,80//443", "DSCP,*", "DOMAIN,https://example.org", "IP-CIDR,192.0.2.0/24,no-resolv"] {
-        await #expect(throws: CompilationDiagnostic.self) { try await stagedRuleCandidate(row) }
-    }
+@Test func externalRuleDownloadBindsOwnerAndFailure() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "example.yaml")
+    try Data("""
+    proxies: [{name: Relay, type: socks5, server: 192.0.2.12, port: 1080}]
+    rule-providers:
+      Unused: {type: inline, behavior: domain, payload: [example.org]}
+      Sites: {type: http, url: 'https://example.org/rules', proxy: Relay, behavior: domain, format: mrs, path: cache, interval: 60, size-limit: 2048}
+    rules: ['RULE-SET,Sites,Relay','MATCH,DIRECT']
+    """.utf8).write(to: file)
+    let files = SubscriptionFiles(data: folder, subscriptions: folder)
+    var item = Subscription(localFile: file)
+    let imported = try await files.prepareImport(file, for: item)
+    let version = UUID()
+    try files.registerLocal(item.id)
+    try files.writeCache(try #require(imported.content), for: item.id, version: version)
+    item.cacheID = version
+    try files.save([item])
+    let source = try await files.document(item)
+    var links = ConfigurationLinks()
+    links.ruleSets["Remote"] = ConfigurationCatalog.identity(source, source[.ruleProviders][1], .ruleProviders)
+    let linked = try compilationDocument("""
+    proxies: [{name: Relay, type: socks5, server: 192.0.2.13, port: 1080}]
+    rules: ['RULE-SET,Remote,Relay','MATCH,DIRECT']
+    """, links: links)
+    let plan = try compilationInput(linked, others: [source]).configuration
+    let staged = try await files.runtimeDocument(source, plan: plan)
+    let output = try MihomoCompiler.compile(compilationInput(linked, others: [staged]))
+    let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    let rules = try #require(root["rule-providers"]?.mapping?.first?.value)
+    let proxy = try #require(root["proxies"]?.sequence?.first { $0["server"]?.string == "192.0.2.12" })
+    #expect(rules["proxy"]?.string == proxy["name"]?.string)
+    #expect(rules["format"]?.string == "mrs" && rules["path"]?.string == "cache")
+    #expect(rules["size-limit"]?.int == 2048 && rules["interval"]?.int == 60)
+    let failure = output.loadFailure(.init(group: 0, status: 503))
+    #expect(failure.message.contains("HTTP 503"))
+    #expect(failure.location == RuleLocation(.ruleProvider, source: item.id, version: version,
+                                             revision: source.revision, group: 1))
+    #expect(output.loadFailure(.init(group: 9, status: 0)).location == RuleLocation(.ruleProvider))
 }

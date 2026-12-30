@@ -6,6 +6,11 @@ import Foundation
 import Security
 import Synchronization
 
+struct RuleLoadError: Error {
+    let group: Int
+    let status: Int
+}
+
 enum CoreProcessError: Error, Sendable {
     case alreadyRunning, untrustedCore, unavailable, timeout, failed, processLookup, provider, providerSelection
 }
@@ -158,6 +163,13 @@ actor CoreProcess {
                         if event.event == "failed", let code = event.code, code.hasPrefix("port_occupied:"),
                            let port = UInt16(code.dropFirst("port_occupied:".count)), port > 0 {
                             throw ListenerConflict(port: Int(port))
+                        }
+                        if event.event == "failed", let code = event.code, code.hasPrefix("rule_provider:") {
+                            let parts = code.split(separator: ":", omittingEmptySubsequences: false)
+                            guard parts.count == 3, let group = Int(parts[1]), let status = Int(parts[2]) else {
+                                throw CoreProcessError.failed
+                            }
+                            throw RuleLoadError(group: group, status: status)
                         }
                         if event.code == "provider_selection" { throw CoreProcessError.providerSelection }
                         if event.code == "provider_failed" { throw CoreProcessError.provider }

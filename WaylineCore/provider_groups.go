@@ -3,16 +3,24 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/adapter/provider"
+	"github.com/metacubex/mihomo/component/resource"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/rules/common"
+	"github.com/metacubex/mihomo/rules/logic"
+	RP "github.com/metacubex/mihomo/rules/provider"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -30,7 +38,7 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 		if !nativePool.MatchString(name) || opts["type"] == "inline" {
 			continue
 		}
-		vehicle, e := externalVehicle(field(pools, name), opts)
+		vehicle, e := externalVehicle(field(pools, name), opts, false)
 		if e != nil {
 			return &diagnostic{Code: "invalid_provider", Section: "proxy-providers"}
 		}
@@ -45,6 +53,23 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 				plan.external = make(map[string]*scopedVehicle)
 			}
 			plan.external[name] = vehicle
+		}
+	}
+	sets := field(root, "rule-providers")
+	for name, opts := range raw.RuleProvider {
+		if opts["type"] == "inline" {
+			continue
+		}
+		v, err := externalVehicle(field(sets, name), opts, true)
+		if err != nil {
+			return &diagnostic{Code: "provider_content", Section: "rule-providers", Group: ruleGroup(sets, name)}
+		}
+		opts["path"] = fmt.Sprintf("rule-%x", sha256.Sum256([]byte(name)))
+		if plan != nil && !preview {
+			if plan.ruleSources == nil {
+				plan.ruleSources = make(map[string]*scopedVehicle)
+			}
+			plan.ruleSources[name] = v
 		}
 	}
 	for i, group := range raw.ProxyGroup {
@@ -82,6 +107,14 @@ func (cfg *runtimePlan) startProviders() string {
 	for _, v := range cfg.external {
 		readers[v.cache.etagURL]++
 	}
+	for _, v := range cfg.ruleSources {
+		readers[v.cache.etagURL]++
+	}
+	for _, v := range cfg.ruleSources {
+		if readers[v.cache.etagURL] > 1 {
+			v.cache.etagURL = ""
+		}
+	}
 	for name, v := range cfg.external {
 		if readers[v.cache.etagURL] > 1 {
 			v.cache.etagURL = ""
@@ -113,7 +146,111 @@ func (cfg *runtimePlan) startProviders() string {
 		})
 	}
 	wg.Wait()
-	return cfg.verifyChoices()
+	if code := cfg.verifyChoices(); code != "" {
+		return code
+	}
+	return cfg.startRuleProviders()
+}
+
+// Geography constructors can initialize databases, so inspect types before
+// insertion. Let Mihomo split logical children and decide which rows to skip.
+type ruleResources struct {
+	country, otherDatabase bool
+}
+
+func (r *ruleResources) inspect(row string) {
+	tp, payload, _, _ := common.ParseRulePayload(row, false)
+	_, _ = r.visit(tp, payload, "", nil, nil)
+}
+
+func (r *ruleResources) visit(tp, payload, target string, _ []string, _ map[string][]C.Rule) (C.Rule, error) {
+	if payload == "" {
+		return nil, nil
+	}
+	switch tp {
+	case "AND":
+		return logic.NewAND(payload, target, r.visit)
+	case "OR":
+		return logic.NewOR(payload, target, r.visit)
+	case "NOT":
+		return logic.NewNOT(payload, target, r.visit)
+	case "GEOSITE", "IP-ASN", "SRC-IP-ASN":
+		r.otherDatabase = true
+	case "GEOIP", "SRC-GEOIP":
+		r.country = r.country || !strings.EqualFold(payload, "lan")
+	}
+	return nil, nil
+}
+
+// Only retained rules need process lookup. This runs on the native fallback
+// strategy and on each new strategy before the fetcher publishes it.
+func requireNoProcess(rule C.Rule) error {
+	if group, ok := rule.(*logic.Logic); ok {
+		return group.WaylineValidateChildren(requireNoProcess)
+	}
+	switch rule.RuleType() {
+	case C.ProcessName, C.ProcessPath, C.ProcessNameRegex, C.ProcessPathRegex, C.ProcessNameWildcard, C.ProcessPathWildcard:
+		return errProvider
+	}
+	return nil
+}
+
+// The executor only logs Initial errors. Observe them before opening listeners.
+// A valid native fallback is already installed before Initial is called.
+func (cfg *runtimePlan) startRuleProviders() string {
+	if len(cfg.ruleSources) == 0 {
+		return ""
+	}
+	names := slices.Sorted(maps.Keys(cfg.RuleProviders))
+	failures := make([]string, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		v := cfg.ruleSources[name]
+		if v == nil {
+			continue
+		}
+		p := cfg.RuleProviders[name].(*RP.RuleSetProvider)
+		fallback := p.Count() > 0
+		if p.Behavior() == P.Classical {
+			if !cfg.processRules {
+				p.WaylineValidate = requireNoProcess
+			}
+			country := cfg.country
+			p.WaylineCheck = func(row string) error {
+				var needs ruleResources
+				needs.inspect(row)
+				if needs.otherDatabase || needs.country && !country {
+					return errProvider
+				}
+				return nil
+			}
+		}
+		var status atomic.Int32
+		if h, ok := p.Vehicle().(*resource.HTTPVehicle); ok {
+			h.SetInRead(func(r *http.Response) { status.Store(int32(r.StatusCode)) })
+		}
+		bindVehicle(v, p.Fetcher)
+		wg.Go(func() {
+			err := p.Initial()
+			if v.source == "" {
+				_ = os.Remove(v.Path())
+			}
+			if err != nil && !fallback {
+				code := status.Load()
+				if code >= 200 && code < 300 {
+					code = 0
+				}
+				failures[i] = fmt.Sprintf("rule_provider:%d:%d", i, code)
+			}
+		})
+	}
+	wg.Wait()
+	for _, code := range failures {
+		if code != "" {
+			return code
+		}
+	}
+	return ""
 }
 
 func (cfg *runtimePlan) applyChoices() string {

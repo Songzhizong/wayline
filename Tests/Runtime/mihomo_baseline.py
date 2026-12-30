@@ -54,6 +54,8 @@ def env(root):
 def compile_source(root, source, origin="https://example.org/source", pin=None):
     settings = dict(env(root), WAYLINE_POOL_ID=OWNER, WAYLINE_POOL_PORT=str(run.mixed),
                     WAYLINE_POOL_ROOT=str(root))
+    if source.get("find-process-mode") == "off":
+        settings["WAYLINE_POOL_PROCESS"] = "off"
     if origin:
         settings["WAYLINE_POOL_ORIGIN"] = origin
     if pin:
@@ -525,6 +527,10 @@ def rule_case(server, case, native):
             data = compile_source(root, source, origin)
             if data.startswith(b"stage:"):
                 return data.strip().decode(), server.hits
+            assert report(root, data)["valid"] and server.hits == 0
+            if case == "503":
+                with run.core(data, failure="rule_provider:0:503"):
+                    return "rule_provider:0:503", server.hits
             process = run.core(data)
         with process:
             # AB = downloaded, BA = alternate, BB = neither.
@@ -551,6 +557,199 @@ def rule_result(server, case, native):
     return path, "2+" if hits >= 2 else hits
 
 
+def classical_rows():
+    primary = "DOMAIN,example.org"
+    other = "DOMAIN,other.example.org"
+    invalid = "DOMAIN-REGEX,[bad"
+    mixed = [primary, "NETWORK,icmp"]
+    bad_process = "PROCESS-NAME-REGEX,[bad"
+    bad_group = "AND,((NETWORK,icmp),(PROCESS-NAME,Example))"
+    # The editor rejects NETWORK,icmp in declarations. Exercise native rejection
+    # after the valid process child using an invalid regex in the backup.
+    bad_backup_group = "AND,((PROCESS-NAME,Example),(DOMAIN-REGEX,[bad))"
+    process = "PROCESS-NAME-REGEX,^Example$"
+    group = "AND,((NETWORK,TCP),(PROCESS-NAME,Example))"
+    cases = [
+        ("mixed", mixed, [], "AB"),
+        ("mixed with backup", mixed, [other], "AB"),
+        ("invalid YAML", None, [], "BB"),
+        ("invalid YAML with backup", None, [other], "BA"),
+        ("partial backup", [primary], [other, invalid], "AB"),
+        ("503 partial backup", [], [other, invalid], "BA"),
+        ("503 unusable backup", [], [invalid], "BB"),
+        ("ignored process", [primary, bad_process], [], "AB"),
+        ("ignored process with backup", [primary, bad_process], [other], "AB"),
+        ("ignored backup process", [primary], [other, bad_process], "AB"),
+        ("503 ignored backup process", [], [other, bad_process], "BA"),
+        ("ignored group", [primary, bad_group], [other], "AB"),
+        ("503 ignored backup group", [], [other, bad_backup_group], "BA"),
+    ]
+    for keyword in ("geosite:foo", "process-name,foo"):
+        regex = f"DOMAIN-REGEX,^({keyword}|example)[.]org$"
+        cases.extend([(keyword, [regex], [other], "AB"),
+                      ("503 " + keyword, [], [regex], "AB")])
+
+    # Only retained process rules require lookup. Compare native routing with
+    # the exact Core error and whether the failed dependency precedes the GET.
+    controls = [
+        ("retained process", [primary, process], [], "AB", "rule_provider:0:0"),
+        ("retained group", [primary, group], [], "AB", "rule_provider:0:0"),
+        ("retained backup process", [primary], [other, process], "AB", "process_lookup_failed"),
+        ("retained backup group", [primary], [other, group], "AB", "process_lookup_failed"),
+    ]
+
+    class Resource(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/rules"
+            self.server.hits += 1
+            self.send_response(self.server.status)
+            self.end_headers()
+            self.wfile.write(self.server.body)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer((HOST, 0), Resource) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            comparisons = [(*case, False) for case in cases] + controls
+            for label, rows, backup, expected, dependency in comparisons:
+                server.status = 503 if rows == [] else 200
+                server.body = b"broken" if rows is None else (
+                    "payload:\n" + "".join(f"  - '{row}'\n" for row in rows)).encode()
+                provider = dict(type="http", behavior="classical", proxy="DIRECT",
+                                url=f"http://{HOST}:{server.server_port}/rules")
+                if backup:
+                    provider["payload"] = backup
+                source = {"proxies": [node("A"), node("B")], "find-process-mode": "off",
+                          "rule-providers": {"Sites": provider},
+                          "rules": ["RULE-SET,Sites,A", "MATCH,B"]}
+                for native in (True, False):
+                    server.hits = 0
+                    with TemporaryDirectory(dir=work) as tmp:
+                        root = Path(tmp)
+                        failure = False
+                        if native:
+                            process = reference(root, source)
+                        else:
+                            data = compile_source(root, source)
+                            assert report(root, data)["valid"] and server.hits == 0, label
+                            failure = dependency
+                            if expected == "BB":
+                                failure = "rule_provider:0:503" if server.status == 503 else "rule_provider:0:0"
+                            process = run.core(data, failure=failure)
+                        with process:
+                            if not failure:
+                                path = route("example.org") + route("other.example.org")
+                                assert path == expected, (label, native, path)
+                        hits = 0 if failure == "process_lookup_failed" else 1
+                        assert server.hits == hits, (label, native, server.hits)
+                print("PASS classical", label, "native", expected, 1, "core", failure or expected, hits)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def rule_files():
+    for behavior, fmt, row in [
+        ("domain", "text", DOMAIN), ("domain", "mrs", DOMAIN),
+        ("ipcidr", "mrs", "127.0.0.1/32"), ("ipcidr", "text", "127.0.0.1/32"),
+        ("classical", "text", "DOMAIN," + DOMAIN),
+        ("classical", "yaml", "DOMAIN," + DOMAIN),
+    ]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            body = (row + "\n").encode()
+            if fmt == "mrs":
+                body = subprocess.check_output(sandbox("native", "mrs", behavior, policy=OFFLINE),
+                                               input=body, cwd=root, env=env(root))
+            elif fmt == "yaml":
+                body = b"rules:\n  - " + body
+            write_pool(root, body)
+            rule = "RULE-SET,Sites,A"
+            if behavior == "ipcidr":
+                rules = [f"DOMAIN,{ALTERNATE},B", rule + ",src", "MATCH,B"]
+            else:
+                rules = ["SUB-RULE,(NETWORK,TCP),Nested", "MATCH,B"]
+            source = {"proxies": [node("A"), node("B")], "rules": rules,
+                      "rule-providers": {"Sites": dict(type="file", format=fmt, behavior=behavior, path="pool.yaml")}}
+            if behavior != "ipcidr":
+                source["sub-rules"] = {"Nested": ["AND,((NETWORK,TCP),(RULE-SET,Sites)),A", "MATCH,B"]}
+            with reference(root, source):
+                assert route() + route(ALTERNATE) == "AB"
+            data = compile_source(root, source, None if behavior == "ipcidr" else "https://example.org/source")
+            path = root / OWNER / "Providers" / "pool.yaml"
+            path.unlink()
+            assert report(root, data)["valid"]
+            path.write_bytes(body)
+            with run.core(data):
+                assert route() + route(ALTERNATE) == "AB"
+            path.unlink()
+            path.symlink_to(root / "pool.yaml")
+            with run.core(data, failure="rule_provider:0:0"):
+                pass
+            print("PASS rule file", behavior, fmt, "AB, symlink rejected")
+
+
+def shared_rule_url():
+    hits = []
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            via = run.lab.paths.get(("tcp", self.client_address[1]), "DIRECT")
+            role = self.headers["X-Role"]
+            hits.append((role, via, self.headers["If-None-Match"]))
+            self.send_response(200)
+            self.send_header("ETag", '"' + role + '"')
+            self.end_headers()
+            if role == "pool":
+                self.wfile.write(encoded({"proxies": [dict(node("B"), name="Relay")]}))
+            else:
+                self.wfile.write(f"payload:\n  - {DOMAIN}\n".encode())
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer((HOST, 0), Feed) as server, TemporaryDirectory(dir=work) as tmp:
+        run.lab.feed = server.server_port
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://{HOST}:{server.server_port}/both"
+            source = pool()
+            source["proxies"] = [node("A"), node("B")]
+            source["proxy-providers"]["Pool"] = dict(type="http", proxy="DIRECT", url=url,
+                                                      header={"X-Role": ["pool"]})
+            source["rule-providers"] = {"Sites": dict(type="http", proxy="Pick", behavior="domain",
+                url=url, header={"X-Role": ["rules"]}, interval=1, payload=[ALTERNATE])}
+            source["rules"] = [f"DST-PORT,{server.server_port},REJECT", "RULE-SET,Sites,A", "MATCH,B"]
+            root = Path(tmp)
+            data = compile_source(root, source)
+            assert report(root, data)["valid"] and not hits
+            with run.core(data):
+                assert route() + route(ALTERNATE) == "AB"
+                deadline = time.monotonic() + 4
+                while len(hits) < 3 and time.monotonic() < deadline:
+                    time.sleep(.05)
+                assert hits[0] == ("pool", "DIRECT", None) and len(hits) >= 3
+                assert all(hit == ("rules", "B", None) for hit in hits[1:]), hits
+            files = list((root / OWNER / "ProviderCache").iterdir())
+            assert len(files) == 2 and all((f.stat().st_mode & 0o777) == 0o600 for f in files)
+            assert all(b"etag" not in subprocess.check_output(["/usr/bin/xattr", f]) for f in files)
+            assert sum(b"payload:" in f.read_bytes() for f in files) == 1
+            source["rule-providers"]["Sites"]["proxy"] = "Dead"
+            source["proxies"].append(dict(node("Dead"), port=run.lab.dead))
+            source["rule-providers"]["Sites"]["header"] = {"X-Role": ["unavailable"]}
+            hits.clear()
+            attempts = len(run.lab.attempts)
+            with TemporaryDirectory(dir=work) as other, run.core(compile_source(Path(other), source)):
+                assert route() + route(ALTERNATE) == "BA" and hits == [("pool", "DIRECT", None)], hits
+                assert any(a[0] == "dead" for a in run.lab.attempts[attempts:])
+            print("PASS shared URL, rule download via loaded pool B, failed exit uses fallback")
+        finally:
+            run.lab.feed = None
+            server.shutdown()
+
+
 def rule_sets():
     with ThreadingHTTPServer((HOST, 0), Rules) as server:
         run.lab.feed = server.server_port
@@ -569,11 +768,7 @@ def rule_sets():
                     assert server.hits > 0 and group["Failed"] and not group["Members"]
                     record("T09/503", route(), "A")
             run.lab.feed = None
-            for case, known in [
-                ("same", None), ("T11", ("stage:credentials", 0)), ("T12", ("stage:invalid", 0)),
-                ("T13", ("stage:invalid", 0)), ("T14", ("stage:invalid", 1)),
-                ("T15", ("BA", 0)), ("503-backup", None), ("503", None), ("T16", ("AB->AB", 1))
-            ]:
+            for case in ["same", "T11", "T12", "T13", "T14", "T15", "503-backup", "503", "T16"]:
                 reference_result = rule_result(server, case, True)
                 expected = {"503": ("BB", 1), "503-backup": ("BA", 1)}.get(case, ("AB", 1))
                 if case == "T16":
@@ -581,9 +776,9 @@ def rule_sets():
                 assert reference_result == expected, (case, "native", reference_result)
                 # No downloaded rules or fallback. Wayline currently surfaces the error.
                 if case == "503":
-                    expected = ("stage:http503", 1)
+                    expected = ("rule_provider:0:503", 1)
                 actual = rule_result(server, case, False)
-                record(case if case in TESTS else "control/" + case, actual, expected, known)
+                record(case if case in TESTS else "control/" + case, actual, expected)
         finally:
             server.shutdown()
             thread.join()
@@ -630,6 +825,9 @@ if __name__ == "__main__":
         download_checks()
         download_routes()
         rule_sets()
+        classical_rows()
+        rule_files()
+        shared_rule_url()
         # T18 also covers live updates with a namesake, removal and explicit repair.
         run.external_provider(run.binary, work / "fixture")
     contracts()

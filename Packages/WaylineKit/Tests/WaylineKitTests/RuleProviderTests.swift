@@ -188,10 +188,10 @@ private func added(_ yaml: String, to source: String = "rules: ['MATCH,DIRECT']"
 @Test func providerCacheAndBehaviorDiagnostics() throws {
     let http = "A: {type: http, behavior: domain, path: ./rules/sample, url: 'https://example.org'}"
     let file = "B: {type: file, behavior: domain, path: rules/sample}"
-    #expect(throws: SourceIssue.self) { try added(http, to:"rule-providers:\n  " + file) }
-    let bad = try snapshot("rule-providers:\n  " + http + "\n  " + file)
-    let result = try SourceOverrides().merge(bad)
-    #expect(result.mergeBlocked && result[.ruleProviders][0].providerIssue != nil)
+    #expect(try !added(http, to:"rule-providers:\n  " + file).mergeBlocked)
+    let separate = try snapshot("rule-providers:\n  " + http + "\n  " + file)
+    let result = try SourceOverrides().merge(separate)
+    #expect(!result.mergeBlocked && result[.ruleProviders][0].providerIssue == nil)
     let shared = try added("C: {type: file, behavior: domain, path: ./rules/sample}",to:"rule-providers:\n  "+file)
     #expect(!shared.mergeBlocked && !shared.notices.isEmpty)
     let missing = try snapshot("dns: {fake-ip-filter: ['rule-set:Missing']}")
@@ -236,13 +236,13 @@ private func added(_ yaml: String, to source: String = "rules: ['MATCH,DIRECT']"
     #expect(fields["payload"] == "A" && fields["url"] == "https://example.org/A")
 }
 
-@Test func providerCopyAndAutomaticCacheWarning() throws {
+@Test func providerCopyUsesScopedCache() throws {
     let original = "A: {type: http, behavior: domain, path: ./cache, url: 'https://example.org/list'}"
     let copied = try SourceYAML.draft(.ruleProviders,yaml:original,fields:["provider":"B","path":""])
     #expect(copied.values["path"] == nil)
     let automatic = try SourceYAML.draft(.ruleProviders,yaml:original,fields:["path":""])
     let result = try added(copied.yaml,to:"rule-providers:\n" + automatic.yaml.split(separator:"\n").map { "  " + $0 }.joined(separator:"\n"))
-    #expect(!result.mergeBlocked && result.notices.contains { $0.contains("自动缓存") })
+    #expect(!result.mergeBlocked && !result.notices.contains { $0.contains("自动缓存") })
 }
 
 @Test func providerBackupRoundTripWithSpecialCharacters() throws {

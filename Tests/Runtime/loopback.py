@@ -171,7 +171,8 @@ class Lab(ExitStack):
                     self.relay_udp(client, name)
                     return
                 # Only A may reach B. Never resolve or dial a client-supplied host.
-                if command != 1 or host not in (HOST, DOMAIN, 'route.example.org', 'cold.example.org', 'pending.example.org'):
+                if command != 1 or host not in (HOST, DOMAIN, 'example.org', 'other.example.org',
+                                                 'route.example.org', 'cold.example.org', 'pending.example.org'):
                     return
                 if number not in (self.target, self.other, self.dns, self.smart, self.feed) and not (name == 'A' and number in (self.b, self.dead)):
                     return

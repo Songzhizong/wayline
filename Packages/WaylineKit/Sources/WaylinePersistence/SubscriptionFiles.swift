@@ -32,10 +32,9 @@ public struct SubscriptionFiles: SubscriptionRepository {
     }
 
     private let snapshot = RawSnapshot()
-    private let providers = RuntimeProviders()
 
     public func runtimeDocument(_ doc: SourceDocument, plan: EffectiveConfiguration) async throws -> SourceDocument {
-        try await providers.stage(doc, plan: plan, root: directory, origin: { try address(doc.id) })
+        try RuntimeProviders.stage(doc, plan: plan, root: directory)
     }
     private final class RawSnapshot: Sendable {
         let raw = Mutex<SourceDocument?>(nil)
@@ -322,7 +321,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
         // Bump the format when catalog semantics or validation rules change. Bind the
         // index to the exact source bytes, including missing vs empty overrides.
-        var context = Data("Wayline.catalog.v12/\(item.id)/\(version)/\(item.isLocal)/".utf8)
+        var context = Data("Wayline.catalog.v13/\(item.id)/\(version)/\(item.isLocal)/".utf8)
         context.append(contentsOf: SHA256.hash(data: source))
         context.append(contentsOf: SHA256.hash(data: Data(label.utf8)))
         if let changes { context.append(contentsOf: SHA256.hash(data: changes)) }

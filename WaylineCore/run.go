@@ -47,6 +47,7 @@ type runtimePlan struct {
 	*config.Config
 	fixed         [32]byte
 	preview       bool
+	ruleSources   map[string]*scopedVehicle
 	external      map[string]*scopedVehicle
 	choices       map[string]string
 	requiredExits []string
@@ -124,6 +125,11 @@ func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, 
 }
 
 func closeProviders(cfg *runtimePlan) {
+	for _, p := range cfg.RuleProviders {
+		if c, ok := p.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}
 	for _, provider := range cfg.Providers {
 		if c, ok := provider.(io.Closer); ok {
 			_ = c.Close()
@@ -489,7 +495,8 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		}
 		defer os.Remove(supervised.root + "/peer")
 		gone = supervised.supervise()
-		startup = time.AfterFunc(30*time.Second, func() { os.Exit(1) })
+		// Proxy and rule downloads can each use the native 20 second deadline.
+		startup = time.AfterFunc(55*time.Second, func() { os.Exit(1) })
 		defer startup.Stop()
 	} else {
 		defer orphanCleanup(dir, info, parent)()
@@ -555,8 +562,8 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 		rt.peers.install(cfg)
 	}
 	// ApplyConfig resets all global resolvers before calling Initial, which
-	// can start native health checks immediately. Defer only proxy provider
-	// initialization until the final resolver set has been installed.
+	// can start native health checks immediately. Install resolvers and
+	// proxy providers before loading rules that use those exits.
 	linked := !delayOnly && os.Getenv("WAYLINE_DNS_DIR") != ""
 	nodeOnly := delayOnly && os.Getenv("WAYLINE_NODE_DNS_SOCKET") != ""
 	if err := rt.dnsLinks.rotate(cfg.Proxies); err != nil {
@@ -566,12 +573,20 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if linked {
 		cfg.guardDNS(rt.dnsLinks.version)
 	}
+	deferProviders := linked || nodeOnly || len(cfg.external) > 0 || len(cfg.ruleSources) > 0
 	bootstrap := *cfg.Config
-	if linked || nodeOnly || len(cfg.external) > 0 {
+	if len(cfg.ruleSources) > 0 {
+		bootstrap.RuleProviders = nil
+	}
+	if deferProviders {
 		bootstrap.Providers = nil
 	}
 	executor.ApplyConfig(&bootstrap, true)
 	defer executor.Shutdown()
+	defer func() { closeProviders(rt.active) }()
+	if len(cfg.ruleSources) > 0 {
+		tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
+	}
 	rt.active, rt.generation = cfg, 1
 	if os.Getenv("WAYLINE_DNS_DIR") != "" {
 		var link *net.UnixListener
@@ -590,10 +605,9 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 	if nodeOnly {
 		resolver.ProxyServerHostResolver = linkedResolver{resolver.SystemResolver, "node"}
 	}
-	if linked || nodeOnly || len(cfg.external) > 0 {
+	if deferProviders {
 		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
 		if code := cfg.startProviders(); code != "" {
-			closeProviders(cfg)
 			return code
 		}
 	} else if code := cfg.applyChoices(); code != "" {

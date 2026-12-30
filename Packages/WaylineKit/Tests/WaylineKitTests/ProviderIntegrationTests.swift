@@ -239,10 +239,7 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
         var source = try compilationDocument(yaml)
         source.local = local
         let plan = try combine(source)
-        let staged = try await RuntimeProviders().stage(source, plan: plan, root: root) {
-            if local { throw Subscription.Failure.credentials }
-            return URL(string: "http://127.0.0.1:8181/source?test=private")!
-        }
+        let staged = try RuntimeProviders.stage(source, plan: plan, root: root)
         let output = try poolOutput(staged)
         let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
         #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
@@ -265,9 +262,7 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
     let doc = try changes.merge(raw)
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let staged = try await RuntimeProviders().stage(doc, plan: combine(doc), root: root) {
-        URL(string: "https://example.org/source")!
-    }
+    let staged = try RuntimeProviders.stage(doc, plan: combine(doc), root: root)
     let output = try poolOutput(staged)
     let pools = try #require(output["proxy-providers"]?.mapping)
     #expect(pools.count == 2)
