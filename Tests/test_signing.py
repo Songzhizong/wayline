@@ -1,6 +1,8 @@
 """Run with python3 -IB Tests/test_signing.py. No access to the real keychain."""
 from pathlib import Path
 import io
+import json
+import plistlib
 import runpy
 import sys
 import tempfile
@@ -14,6 +16,49 @@ import signing
 class ReleasePlanTests(unittest.TestCase):
     def setUp(self):
         self.plan = runpy.run_path(str(Path(signing.__file__).with_name("release-plan.py")))["plan"]
+
+    def test_prepare_uses_public_build_and_is_idempotent(self):
+        script = Path(signing.__file__).with_name("release-baseline.py")
+        release = runpy.run_path(str(script))
+        latest = {"tag_name": "v0.3.0", "draft": False, "prerelease": False, "assets": []}
+        info = {"CFBundleShortVersionString": "0.3.0", "CFBundleVersion": "21"}
+
+        def fetch(url):
+            if url.endswith("/releases/latest"):
+                return json.dumps(latest)
+            self.assertTrue(url.endswith("/refs/tags/v0.3.0/Configuration/CommandLineInfo.plist"))
+            return plistlib.dumps(info)
+
+        with patch.dict(release["latest_release"].__globals__, {"curl": fetch}):
+            tag = release["latest_release"]()["tag_name"]
+            build = release["tagged_build"](tag)
+            info["CFBundleShortVersionString"] = "0.2.1"
+            with self.assertRaises(SystemExit):
+                release["tagged_build"](tag)
+        version = tag[1:]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            plist = directory / "CommandLineInfo.plist"
+            config = directory / "Base.xcconfig"
+            for path in (plist, config):
+                path.write_bytes((script.parents[1] / "Configuration" / path.name).read_bytes())
+            for _ in range(2):
+                release["prepare"]("0.4.0", version, build, directory)
+                info = plistlib.loads(plist.read_bytes())
+                self.assertEqual(info["CFBundleShortVersionString"], "0.4.0")
+                self.assertEqual(info["CFBundleVersion"], "22")
+                self.assertIn("MARKETING_VERSION = 0.4.0", config.read_text().splitlines())
+                self.assertIn("CURRENT_PROJECT_VERSION = 22", config.read_text().splitlines())
+
+    def test_baseline_images_accept_both_names_and_reject_ambiguity(self):
+        images = runpy.run_path(str(Path(signing.__file__).with_name("release-baseline.py")))["baseline_images"]
+        for suffix in ("-21", ""):
+            assets = [{"name": f"Wayline-0.3.0{suffix}-{chip}.dmg"} for chip in ["Intel", "Apple-Silicon"]]
+            release = {"tag_name": "v0.3.0", "assets": assets + [{"name": assets[0]["name"] + ".sha256"}]}
+            self.assertEqual(images(release), assets)
+            release["assets"].append({"name": "Wayline-0.3.0-22-Intel.dmg"})
+            with self.assertRaises(SystemExit):
+                images(release)
 
     def test_first_rotation_is_shared_by_push_and_manual_retry(self):
         for event, ref in [("push", "tags/v0.1.6"), ("workflow_dispatch", "tags/v0.1.6"),
@@ -113,7 +158,7 @@ class SigningTests(unittest.TestCase):
             check({"CFBundleShortVersionString": version, "CFBundleVersion": build}, "0.1.9", "19")
 
         validate("0.1.10", "20")
-        for version, build in [("0.1.9", "20"), ("0.1.8", "20"), ("0.2.0", "19"), ("0.2.0", "18")]:
+        for version, build in [("0.1.9", "20"), ("0.1.8", "20"), ("0.2.0", "19"), ("0.2.0", "18"), ("0.2.0", "21")]:
             with self.assertRaises(SystemExit):
                 validate(version, build)
 

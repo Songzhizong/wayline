@@ -100,9 +100,9 @@ jobs:
         run: |
           set -euo pipefail
           build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
-          base="dist/Wayline-${TAG#v}-$build"
+          base="dist/Wayline-${TAG#v}"
           assets="$(mktemp -d "$RUNNER_TEMP/wayline-release.XXXXXXXX")"
-          cp "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
+          cp "$base-$build"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
             "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS} "$assets/"
           notes="docs/releases/${TAG#v}.md"
           if [[ -s "$notes" ]]; then

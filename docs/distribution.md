@@ -52,11 +52,13 @@ WAYLINE_LOCAL_P12="/Volumes/Backup/Wayline-Release.p12" ./Scripts/local-dmg.sh
 
 在仓库根目录执行 `./Scripts/dmg.sh`。仅重打包同一批已签名的正式应用时用 `./Scripts/dmg.sh --package-only`，此时沿用应用内的服务库。两份应用的版本、内核源码、许可、服务库、公钥和预置组必须一致。镜像只读回挂，验证应用、内核和 Helper 的签名、标识、架构，校验内核摘要、许可证、安装说明、数据库与服务库。两份镜像均通过后再写入 `dist/`。
 
+为兼容旧版应用内更新，正式版 DMG 及其校验文件保留构建号，例如 `Wayline-0.4.0-22-Intel.dmg` 和同名的 `.dmg.sha256`。内核源码包及其校验文件、许可证、安装说明和总校验清单统一以 `Wayline-<版本号>-` 开头，省略构建号，例如 `Wayline-0.4.0-Install.txt`。应用的「关于」及复制的版本信息省略构建号。
+
 分享对应架构的 DMG、各自的 .sha256 及安装说明。GitHub Actions 在每份发布草稿中自动列出两种芯片对应的校验命令、首次打开受阻时的处理步骤和本标签的安装指南。手动编辑草稿时请保留这些内容。不要分享工程开发版、签名密钥、Local 或用户数据。整个发布目录的内容校验示例为
 
 ```sh
 cd dist
-shasum -a 256 -c Wayline-0.1.0-12-SHA256SUMS
+shasum -a 256 -c Wayline-0.4.0-SHA256SUMS
 ```
 
 Wayline 原创内容按 [GPL-3.0-only](../LICENSE) 分发。发布 DMG 时，在同一下载页免费提供与该二进制对应的完整源码，或给出可直接获取该源码的链接。提供对应构建的工程快照（含 Swift 主程序、WaylineKit、Helper、工程配置和构建脚本）、WaylineCore 源码包及所需的依赖源码，保留各组件许可与署名。应用内的 `WaylineCore-source.tar.gz` 只覆盖内核及其依赖。分享 DMG 时请一并提供该版本的完整源码入口。见 [GPLv3 第 5、6 节](https://www.gnu.org/licenses/gpl-3.0.html#section6)。
@@ -71,7 +73,7 @@ Wayline 原创内容按 [GPL-3.0-only](../LICENSE) 分发。发布 DMG 时，在
 
 ## Helper 升级核对
 
-`Scripts/dmg.sh` 从 GitHub 最新公开正式版下载两份基准 DMG，在候选镜像只读回挂期间，按架构核对发布证书、Helper 与 WaylineCore 各自的标识和签名代码摘要（CDHash）和 launchd 配置。仅重签名可保留相同 CDHash。签名或架构校验失败会中止。仅 Core 的签名代码变化时报告差异，允许独立更新。Helper 签名代码或 launchd 配置变化时继续打包，并在构建日志及 Actions 任务摘要中按架构记录重新授权要求。配置缺失或不可读时中止打包。
+`Scripts/dmg.sh` 从 GitHub 最新公开正式版下载两份基准 DMG，兼容带和不带构建号的命名。在候选镜像只读回挂期间，按架构核对发布证书、Helper 与 WaylineCore 各自的标识和签名代码摘要（CDHash）和 launchd 配置。仅重签名可保留相同 CDHash。签名或架构校验失败会中止。仅 Core 的签名代码变化时报告差异，允许独立更新。Helper 签名代码或 launchd 配置变化时继续打包，并在构建日志及 Actions 任务摘要中按架构记录重新授权要求。配置缺失或不可读时中止打包。
 
 要复用本地基准，将上一正式版同一版本、同一构建号的两个 DMG 放入独立目录，用 `WAYLINE_BASELINE_DIR=/path/to/previous ./Scripts/dmg.sh`。此设置只省去基准镜像下载，正式构建仍需获取服务库。
 
@@ -167,7 +169,7 @@ pbcopy < /dev/null
 
 使用 [Wayline 发布 Skill](../.agents/skills/wayline-release/SKILL.md) 或手动发布时，均按[需求核对与归档](../.agents/skills/wayline-release/SKILL.md#需求核对与归档)检查目标版本，正式公开后再归档。打标签前把面向用户的变更写入 `docs/releases/<版本号>.md`（如 `docs/releases/0.1.7.md`），随发布提交交付。流水线读取标签对应的正文，保留升级提示和安装说明。缺少正文时回退到 GitHub 自动生成的说明。已创建的草稿需单独编辑，修改文稿无需移动旧标签。
 
-1. 同步递增 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist` 中的三段版本号和构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
+1. 仅在准备正式发布时运行 `python3 -I Scripts/release-baseline.py --prepare 0.4.0`（将示例替换为目标版本）。脚本查询 GitHub 最新公开稳定版，直接读取该标签下 `Configuration/CommandLineInfo.plist` 的 `CFBundleVersion`，加一后与目标版本同步写入 `Configuration/Base.xcconfig` 和 `Configuration/CommandLineInfo.plist`。同一发布基准下重复执行结果相同。将两份配置随发布准备一起提交。开发、本地 DMG、双架构打包和流水线重试均不递增。签名流水线从同一来源复查目标版本高于上一正式版且构建号恰好加一。准备和复查均不从 DMG 文件名推算构建号。先把发布代码合入默认分支，然后在对应提交上创建并单独推送标签，例如 `git tag v0.1.6` 和 `git push origin refs/tags/v0.1.6`。新建三段数字版本标签自动触发。分支推送、预发布标签、删除或强制移动标签不会启动签名。预检核对版本、标签指向和默认分支历史，审批前在摘要显示提交及换证状态。
 2. **仅 v0.1.6 自动换证**。要求上一正式版为 0.1.5 Build 17。旧 DMG 和旧 Helper 必须符合旧指纹，新包必须符合不同的新指纹。后续版本忽略旧指纹。标签触发和手动运行使用相同的服务检查，无需预判 Helper 是否变化。失败时可直接重跑原工作流，无需重推标签。
 3. 核对提交、标签和工作流后批准环境部署。工作流从 go.mod 选择 Go，获取并验签[正式版内置服务库](#正式版内置服务库)，运行测试，把证书导入临时钥匙串，构建并回挂两个镜像、校验更新包，退出时删除临时钥匙串。只有选定的安装包、校验文件、说明、内核源码包及许可进入发布任务。任务再次检查标签和摘要后创建草稿，不覆盖已有版本。常规发布根据两种架构的实际检查结果自动添加系统服务重新授权提示，只有一种架构受影响时会注明机型。两种架构均可沿用授权时不添加提示。
 4. 检查 Release 草稿及源码入口后手动发布为最新正式版。换证版需明确提示使用旧证书的用户先在旧版恢复网络、移除服务，再手动安装并重新授权。旧客户端不能跨证书自动更新，后续直接跳过迁移版本的用户也需手动安装。确认新版本已成为最新正式版后，删除环境变量 `WAYLINE_PREVIOUS_FINGERPRINT`，保留原始备份。此后换电脑只需有相应 GitHub 权限。

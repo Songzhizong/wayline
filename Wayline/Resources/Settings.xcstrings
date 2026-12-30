@@ -11187,19 +11187,19 @@
         }
       }
     },
-    "版本 %@（构建 %@） · %@" : {
+    "版本 %@ · %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@ (Build %@) · %@"
+            "value" : "Version %@ · %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@（构建 %@） · %@"
+            "value" : "版本 %@ · %@"
           }
         }
       }

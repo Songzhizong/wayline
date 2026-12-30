@@ -25,13 +25,15 @@ fi
 version="$(plutil -extract CFBundleShortVersionString raw "$primary/Info.plist")"
 build="$(plutil -extract CFBundleVersion raw "$primary/Info.plist")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
-base="Wayline-$version-$build"
+base="Wayline-$version"
+image_base="$base-$build"
 output=dist
 if [[ -n "$local_slice" ]]; then
     [[ "$WAYLINE_LOCAL_STAMP" =~ ^[0-9]{8}-[0-9]{6}$ ]]
     [[ "$(plutil -extract WaylineLocalBuild raw "$primary/Info.plist")" == "$WAYLINE_LOCAL_STAMP" ]]
     [[ "$version" == "$WAYLINE_LOCAL_VERSION" && "$build" == "$WAYLINE_LOCAL_BUILD" ]]
-    base="$base-Local-$WAYLINE_LOCAL_STAMP"
+    base="$image_base-Local-$WAYLINE_LOCAL_STAMP"
+    image_base="$base"
     output=dist/local
 else
     for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt} \
@@ -95,7 +97,7 @@ cleanup() {
     rm -r "$work"
 }
 trap cleanup EXIT
-name="$base-$chip"
+name="$image_base-$chip"
 volume="Wayline $version $chip"
 mkdir "$work/mount"
 hdiutil create -quiet -size 220m -fs HFS+ -volname "$volume" "$work/write.dmg"

@@ -21,7 +21,7 @@ description: 用户直接下达「发布 x.x.x」时执行 Wayline 完整发布�
 ## 准备发布提交
 
 1. 确认仓库、默认分支、目标版本和上一公开稳定版。对照正式版标签与待发布快照，结合验收记录编写简体中文说明，按需补英文。正式准备时写入 `docs/releases/<三段版本号>.md`，保留人工内容。突出升级动作、迁移、用户可见变化和已知限制，不重复工作流自动生成的提示。
-2. 核对 [Base.xcconfig](../../../Configuration/Base.xcconfig) 和 [CommandLineInfo.plist](../../../Configuration/CommandLineInfo.plist) 的版本、构建号一致且高于上一正式版。按[发布预检](../../../Scripts/release-plan.py)检查条件。改动工作流时运行 actionlint 和 `python3 -IB Tests/test_signing.py`。
+2. 仅准备正式发布提交时执行 `python3 -I Scripts/release-baseline.py --prepare <目标版本>`，读取最新公开正式版标签下 `Configuration/CommandLineInfo.plist` 的 `CFBundleVersion` 并加一，重复执行不累加。拟稿、打标签、打包和重试不执行。核对 [Base.xcconfig](../../../Configuration/Base.xcconfig) 和 [CommandLineInfo.plist](../../../Configuration/CommandLineInfo.plist) 中的目标版本和构建号一致，版本高于上一正式版，构建号恰好加一。按[发布预检](../../../Scripts/release-plan.py)检查条件。改动工作流时运行 actionlint 和 `python3 -IB Tests/test_signing.py`。
 3. 需要交付时按 [git-delivery](../git-delivery/SKILL.md) 验证和核对身份、范围及脱敏。以远端默认分支实际包含的提交为准，合并或压缩后复核快照。
 
 ## 创建并推送版本标签
@@ -34,4 +34,4 @@ description: 用户直接下达「发布 x.x.x」时执行 Wayline 完整发布�
 
 按仓库、工作流、标签和提交号确认运行。未触发时查事件过滤、权限和标签规则，按授权重跑。失败时定位首个失败步骤并脱敏报告。
 
-确认 plan 和换证状态，提供运行链接及签名审批事项。用户批准后继续同一次运行，核对双架构 DMG、校验文件、源码、许可、版本说明及重新授权提示与签名后检查结果。区分等待审批、草稿生成和正式公开，说明不可见的内容。获准公开后核对版本及 latest 状态。
+确认 plan 和换证状态，提供运行链接及签名审批事项。用户批准后继续同一次运行，核对双架构 DMG、校验文件、源码、许可、版本说明及重新授权提示与签名后检查结果。只有 DMG 和对应的 `.dmg.sha256` 文件名包含构建号，以兼容旧版应用内更新。区分等待审批、草稿生成和正式公开，说明不可见的内容。获准公开后核对版本及 latest 状态。

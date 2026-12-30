@@ -27,7 +27,6 @@ struct AboutCommands: Commands {
 private struct BuildInfo {
     let core: CoreDescriptor
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? String(localized: "未知")
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? String(localized: "未知")
     let system = ProcessInfo.processInfo.operatingSystemVersion
     var macOS: String { "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)" }
     #if arch(arm64)
@@ -52,7 +51,7 @@ private struct BuildInfo {
     #endif
 
     var summary: String {
-        "Wayline \(version) (\(build)) · \(channel)\nmacOS \(macOS) · \(architecture)\n\(core.name) \(core.version) / \(HelperIdentity.name)"
+        "Wayline \(version) · \(channel)\nmacOS \(macOS) · \(architecture)\n\(core.name) \(core.version) / \(HelperIdentity.name)"
     }
 }
 
@@ -105,7 +104,7 @@ struct AboutSettingsView: View {
                     VStack(alignment: .leading, spacing: theme.metrics.small) {
                         Text("Wayline").font(theme.fonts.itemTitle)
                         Text("macOS 代理与应用分流客户端", tableName: "Settings").foregroundStyle(theme.colors.muted)
-                        Text("版本 \(info.version)（构建 \(info.build)） · \(info.channel)", tableName: "Settings")
+                        Text("版本 \(info.version) · \(info.channel)", tableName: "Settings")
                             .font(theme.fonts.compactBody).textSelection(.enabled)
                     }.setting(.version)
                     Spacer(minLength: 0)
