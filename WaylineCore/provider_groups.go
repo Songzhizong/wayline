@@ -35,11 +35,11 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 		}
 		// The parser may only resolve a compiler-owned workspace file.
 		opts["path"] = name
+		vehicle.events = events
 		if plan != nil {
 			if plan.external == nil {
 				plan.external = make(map[string]*scopedVehicle)
 			}
-			vehicle.events = events
 			plan.external[name] = vehicle
 		}
 	}
@@ -145,16 +145,16 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 			manual := cfg.Proxies[name].Type() == C.Selector
 			if name == changed {
 				g.Current = choice
+				g.dialer = ""
+				for _, m := range g.Members {
+					if m.ID == choice {
+						g.dialer = m.dialer
+						break
+					}
+				}
 				affected = true
 			}
-			if !affected {
-				if !manual {
-					return ""
-				}
-				name = g.Current
-				continue
-			}
-			if manual && g.Current == "" {
+			if affected && manual && g.Current == "" {
 				if _, pinned := cfg.choices[name]; pinned {
 					if g.Failed {
 						return "provider_failed"
@@ -162,10 +162,10 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 					return "provider_selection"
 				}
 			}
-			if len(g.Members) == 0 && g.Failed {
+			if affected && len(g.Members) == 0 && g.Failed {
 				return "provider_failed"
 			}
-			if required && !slices.ContainsFunc(g.Members, func(m groupMember) bool {
+			if affected && required && !slices.ContainsFunc(g.Members, func(m groupMember) bool {
 				return (!manual || m.ID == g.Current) && m.Kind != C.Direct.String() &&
 					m.Kind != C.Reject.String() && m.Kind != C.RejectDrop.String()
 			}) {
@@ -175,6 +175,11 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 				return ""
 			}
 			name = g.Current
+			// External member IDs aren't keys in cfg.Proxies. Follow the
+			// actual selected adapter's transport from this same snapshot.
+			if g.dialer != "" {
+				name, required = g.dialer, false
+			}
 		}
 	}
 	if changed == "" {
@@ -207,11 +212,13 @@ type groupMember struct {
 	Provider  string
 	Kind      string
 	Ambiguous bool `json:",omitempty"`
+	dialer    string
 }
 type groupState struct {
 	Members []groupMember
 	Current string
 	Failed  bool
+	dialer  string
 }
 
 // Static and inline adapters keep their stable identities. GroupBase
@@ -361,10 +368,12 @@ func (cfg *runtimePlan) readGroups(only string, displayFallback bool) map[string
 		}
 		for _, proxy := range members {
 			id := memberID(proxy)
+			info := proxy.ProxyInfo()
 			if proxy == selected {
 				state.Current = id
+				state.dialer = info.DialerProxy
 			}
-			state.Members = append(state.Members, groupMember{id, proxy.Name(), proxy.ProxyInfo().ProviderName, proxy.Type().String(), ambiguous[proxy]})
+			state.Members = append(state.Members, groupMember{id, proxy.Name(), info.ProviderName, proxy.Type().String(), ambiguous[proxy], info.DialerProxy})
 		}
 		states[name] = state
 	}

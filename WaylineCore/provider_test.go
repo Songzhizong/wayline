@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
+	"encoding/base64"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +19,7 @@ import (
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/log"
 )
 
 const testPool = "wl_pd_00000000000000000000000000000001"
@@ -38,7 +43,7 @@ func loadPool(t *testing.T, fields string, preview bool) (*runtimePlan, bool) {
 	t.Cleanup(func() { C.SetHomeDir(old) })
 	data := fmt.Sprintf("mode: rule\nproxy-providers:\n  %s: {%s, override: {additional-prefix: 'N-'}}\nproxy-groups: [{name: Main, type: select, use: [%s], filter: '^N-', exclude-filter: 'Skip', empty-fallback: REJECT}]\nrules: ['DOMAIN,login.example.org,Main','MATCH,REJECT']", testPool, fields, testPool)
 	cfg := &runtimePlan{preview: preview}
-	if d := checkedConfig([]byte(data), cfg, nil); d != nil {
+	if d := checkedConfigWithLogs([]byte(data), cfg, nil, &eventLog{}); d != nil {
 		t.Fatal(d)
 	}
 	t.Cleanup(func() { closeProviders(cfg) })
@@ -117,15 +122,92 @@ func TestProviderFileRefresh(t *testing.T) {
 }
 
 func TestProviderPayloadBoundary(t *testing.T) {
-	events := &eventLog{}
-	v := &scopedVehicle{events: events}
-	if _, err := v.checkedPayload([]byte("proxies: [{name: A, type: http, password: sample-value}]")); err != nil || !events.secrets["sample-value"] {
-		t.Fatal("downloaded credentials not protected")
-	}
-	for _, input := range []string{"123, type: http, server: 127.0.0.1, port: 80", "A, type: ssh, private-key: local.pem", "A, type: rematch", "A, type: http, dialer-proxy: Unknown"} {
-		if _, err := v.checkedPayload([]byte("proxies: [{name: " + input + "}]")); err == nil {
-			t.Fatal("invalid member passed admission")
+	dir := poolDirectory(t, "Providers")
+	file := filepath.Join(dir, "pool.yaml")
+	for _, tc := range []struct {
+		content, options string
+		valid            bool
+	}{
+		{"proxies: [{name: A, type: http, server: 127.0.0.1, port: 80, password: sample-value}]", "", true},
+		{"socks5://user:sample-value@127.0.0.1:80#A", "", true},
+		{"proxies: [{name: A, type: ssh, private-key: local.pem}]", "", false},
+		{"proxies: [{name: A, type: rematch}]", "", false},
+		{"proxies: [{name: A, type: hysteria2, server: 127.0.0.1, port: 443, password: sample-value, realm-opts: {1: ignored, private-key: local.pem}}]", "", false},
+		{"proxies: [{name: A, type: http, server: 127.0.0.1, port: 80, dialer-proxy: Missing}]", "", false},
+		{"proxies: [{name: A, type: http, server: 127.0.0.1, port: 80, password: sample-value}, {name: B, type: ssh, private-key: local.pem}]", ", filter: ^A$", true},
+	} {
+		if err := os.WriteFile(file, []byte(tc.content), 0600); err != nil {
+			t.Fatal(err)
 		}
+		cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q%s", dir, tc.options), true)
+		if ok != tc.valid {
+			t.Fatalf("unexpected load result %v", ok)
+		}
+		if ok {
+			expectMembers(t, cfg, "N-A")
+			events := cfg.external[testPool].events
+			events.observe(log.Event{LogLevel: log.INFO, Payload: "received sample-value"})
+			if events.snapshot(0)[0].Message != "[redacted]" {
+				t.Fatal("downloaded credentials not protected")
+			}
+		}
+	}
+}
+
+func TestProviderNativeRefresh(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	file := filepath.Join(dir, "pool.yaml")
+	write := func(content string) {
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("socks5://127.0.0.1:81#A")
+	cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q, filter: '^A$`^N-A$'", dir), true)
+	if !ok {
+		t.Fatal("URI preview failed")
+	}
+	pool := cfg.Providers[testPool]
+	before := expectMembers(t, cfg, "N-A", "N-N-A")
+	for _, invalid := range []string{"proxies: [", poolContent("B"), "proxies: [{name: A, type: invalid}]"} {
+		write(invalid)
+		if pool.Update() == nil || expectMembers(t, cfg, "N-A", "N-N-A").Current != before.Current {
+			t.Fatal("bad refresh replaced active identity")
+		}
+	}
+	write("proxies: [{name: A, type: http, server: 127.0.0.1, port: 82}]")
+	if pool.Update() != nil || pool.Proxies()[0].Addr() != "127.0.0.1:82" || expectMembers(t, cfg, "N-A", "N-N-A").Current != before.Current {
+		t.Fatal("valid refresh did not replace adapter with the same identity")
+	}
+}
+
+func TestProviderFallbackAfterFilter(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	fields := fmt.Sprintf("type: file, path: missing.yaml, wayline-directory: %q, filter: ^A$, payload: [{name: B, type: ssh, private-key: local.pem}, {name: A, type: http, server: 127.0.0.1, port: 81}]", dir)
+	cfg, ok := loadPool(t, fields, true)
+	if !ok {
+		t.Fatal("filtered fallback rejected")
+	}
+	expectMembers(t, cfg, "N-A")
+}
+
+func TestProviderFallbackDialerScope(t *testing.T) {
+	dir := poolDirectory(t, "Providers")
+	const relay = "wl_n_00000000000000000000000000000001"
+	row := "{name: A, type: http, server: 127.0.0.1, port: 81, dialer-proxy: " + relay + "}"
+	fields := fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q, wayline-payload-dialers: [%s], payload: [%s]", dir, relay, row)
+	cfg, ok := loadPool(t, fields, true)
+	pool := cfg.Providers[testPool]
+	if !ok || pool.Proxies()[0].ProxyInfo().DialerProxy != relay {
+		t.Fatal("fallback lost its relay")
+	}
+	before := pool.Proxies()[0]
+	// Even an exact copy of a compiled name cannot borrow the fallback binding.
+	if err := os.WriteFile(filepath.Join(dir, "pool.yaml"), []byte("proxies: ["+row+"]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if pool.Update() == nil || pool.Proxies()[0] != before {
+		t.Fatal("file inherited fallback relay")
 	}
 }
 
@@ -186,7 +268,7 @@ func TestProviderHTTPRefresh(t *testing.T) {
 	}
 	expectMembers(t, renewed, "N-Renewed")
 	closeProviders(renewed)
-	cfg, ok := loadPool(t, strings.Replace(fields, "3600", "1", 1), false)
+	cfg, ok := loadPool(t, strings.Replace(fields, "interval: 3600", "interval: 1", 1), false)
 	if !ok {
 		t.Fatal("startup")
 	}
@@ -196,7 +278,7 @@ func TestProviderHTTPRefresh(t *testing.T) {
 	// The app only enables the timer. Exercise a forced invalid response
 	// on a fresh instance with no timer, using the last committed cache.
 	closeProviders(cfg)
-	cfg, ok = loadPool(t, strings.Replace(fields, "3600", "0", 1), false)
+	cfg, ok = loadPool(t, strings.Replace(fields, "interval: 3600", "interval: 0", 1), false)
 	if !ok {
 		t.Fatal("reload")
 	}
@@ -213,10 +295,13 @@ func TestProviderHTTPRefresh(t *testing.T) {
 		t.Fatal("offline startup")
 	}
 	expectMembers(t, offline, "N-Second")
-	if _, ok := loadPool(t, strings.Replace(fields, "sample", "changed", 1), false); ok {
+	// A cold miss starts a retry loop even on failure. Keep these negative
+	// cache checks synchronous before the next test resets global DNS.
+	once := strings.Replace(fields, "interval: 3600", "interval: 0", 1)
+	if _, ok := loadPool(t, strings.Replace(once, "sample", "changed", 1), false); ok {
 		t.Fatal("cross-auth cache reuse")
 	}
-	if _, ok := loadPool(t, strings.Replace(fields, dir, poolDirectory(t, "ProviderCache"), 1), false); ok {
+	if _, ok := loadPool(t, strings.Replace(once, dir, poolDirectory(t, "ProviderCache"), 1), false); ok {
 		t.Fatal("cross-source cache reuse")
 	}
 }
@@ -350,7 +435,12 @@ func TestProviderMemberOptions(t *testing.T) {
 		{"type": "vless", "tls": true, "client-fingerprint": "chrome"},
 		{"type": "vmess", "tls": false, "dialer-proxy": "DIRECT", "server": "entry.example.org"},
 	}
-	if v.applyDefaults(rows) != nil || rows[0]["client-fingerprint"] != "safari" || rows[0]["wayline-node-dns"] == nil || rows[1]["client-fingerprint"] != "chrome" || rows[2]["client-fingerprint"] != nil || rows[2]["wayline-node-dns"] != nil {
+	for _, row := range rows {
+		if err := v.prepareMember(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows[0]["client-fingerprint"] != "safari" || rows[0]["wayline-node-dns"] == nil || rows[1]["client-fingerprint"] != "chrome" || rows[2]["client-fingerprint"] != nil || rows[2]["wayline-node-dns"] != nil {
 		t.Fatal("member defaults or dialer precedence")
 	}
 	dir := poolDirectory(t, "Providers")
@@ -453,5 +543,96 @@ func TestProviderLocalGrant(t *testing.T) {
 		if err != nil || localProviderOrigin(u, tc.origin) != tc.allow {
 			t.Errorf("unexpected grant for %s", tc.provider)
 		}
+	}
+}
+
+// Compare actual ClientHello suites to explicit user choices, ignoring GREASE.
+// Stop at the handshake, without sending a request through the proxy.
+func TestServiceProviderClientHello(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	dir := poolDirectory(t, "Providers")
+	hello := func(t *testing.T, content, fingerprint string) []uint16 {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "pool.yaml"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q, wayline-fingerprint: %q", dir, fingerprint), true)
+		if !ok {
+			t.Fatal("provider failed")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			conn, err := cfg.Proxies["Main"].DialContext(ctx, &C.Metadata{Host: "target.example.org", DstPort: 443, NetWork: C.TCP})
+			if conn != nil {
+				conn.Close()
+			}
+			done <- err
+		}()
+		deadline, _ := ctx.Deadline()
+		l.(*net.TCPListener).SetDeadline(deadline)
+		conn, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var suites []uint16
+		server := tls.Server(conn, &tls.Config{GetConfigForClient: func(info *tls.ClientHelloInfo) (*tls.Config, error) {
+			for _, id := range info.CipherSuites {
+				if id>>8 != id&255 || id&15 != 10 {
+					suites = append(suites, id)
+				}
+			}
+			return nil, fmt.Errorf("end of sample")
+		}})
+		_ = server.HandshakeContext(ctx)
+		conn.Close()
+		if err := <-done; len(suites) == 0 {
+			t.Fatal("missing ClientHello", err)
+		}
+		return suites
+	}
+	const uuid = "00000000-0000-4000-8000-000000000001"
+	for _, scheme := range []string{"trojan", "vless", "vmess"} {
+		t.Run(scheme, func(t *testing.T) {
+			link := fmt.Sprintf("%s://%s@%s?security=tls", scheme, uuid, l.Addr())
+			chrome := hello(t, link+"&fp=chrome#A", "")
+			safari := hello(t, link+"&fp=safari#A", "")
+			if slices.Equal(chrome, safari) {
+				t.Fatal("indistinguishable references")
+			}
+			for _, tc := range []struct {
+				content, setting string
+				want             []uint16
+			}{
+				{link + "#A", "", chrome},
+				{link + "#A", "safari", safari},
+				{base64.StdEncoding.EncodeToString([]byte(link + "#A")), "safari", safari},
+				{link + "&fp=chrome#A", "safari", chrome},
+				{link + "&fp=safari#A", "chrome", safari},
+			} {
+				if !slices.Equal(hello(t, tc.content, tc.setting), tc.want) {
+					t.Error("wrong fingerprint", tc.setting)
+				}
+			}
+			if scheme == "vmess" {
+				raw := fmt.Sprintf(`{"v":"2","ps":"A","add":"127.0.0.1","port":"%d","id":"%s","aid":"0","net":"tcp","tls":"tls"}`, l.Addr().(*net.TCPAddr).Port, uuid)
+				if !slices.Equal(hello(t, "vmess://"+base64.StdEncoding.EncodeToString([]byte(raw)), "safari"), safari) {
+					t.Error("missing VMess JSON default")
+				}
+			}
+			if scheme == "vless" {
+				for _, flag := range []string{"TLS: true", "tls: 1", "tls: true"} {
+					row := fmt.Sprintf("proxies: [{name: A, type: vless, uuid: %s, server: 127.0.0.1, port: %d, %s}]", uuid, l.Addr().(*net.TCPAddr).Port, flag)
+					if !slices.Equal(hello(t, row, "safari"), safari) {
+						t.Error("missing default", flag)
+					}
+				}
+			}
+		})
 	}
 }

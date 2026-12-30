@@ -17,6 +17,7 @@ import (
 
 	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/provider"
+	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/component/dialer"
 	mihomoHttp "github.com/metacubex/mihomo/component/http"
@@ -36,17 +37,18 @@ const providerLimit = 10 << 20
 // authorization and cache ownership to the subscription.
 type scopedVehicle struct {
 	P.Vehicle
-	events      *eventLog
-	source      string
-	firstRead   atomic.Bool
-	cache       providerCache
-	limit       int
-	header      http.Header
-	interval    time.Duration
-	refresh     time.Time
-	policy      map[string][]string
-	fingerprint string
-	dialer      *string
+	events         *eventLog
+	source         string
+	firstRead      atomic.Bool
+	cache          providerCache
+	limit          int
+	header         http.Header
+	interval       time.Duration
+	refresh        time.Time
+	policy         map[string][]string
+	fingerprint    string
+	dialer         string
+	payloadDialers map[string]bool
 }
 
 func providerAddress(ip netip.Addr) bool {
@@ -174,21 +176,23 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 		return nil, errProvider
 	}
 	v.fingerprint = field(n, "wayline-fingerprint").Value
+	// Only the compiler can resolve a named transport into this source's namespace.
+	v.dialer = field(n, "dialer-proxy").Value
 	if override := field(field(n, "override"), "dialer-proxy"); override.Kind != 0 {
-		if override.ShortTag() != "!!str" {
-			return nil, errProvider
-		}
-		v.dialer = &override.Value
-	} else if base := field(n, "dialer-proxy"); base.Value != "" {
-		v.dialer = &base.Value
+		v.dialer = override.Value
 	}
-	if payload := field(n, "payload"); payload.Kind != 0 {
-		var rows []map[string]any
-		if payload.Decode(&rows) != nil || v.applyDefaults(rows) != nil {
-			return nil, errProvider
+	if refs := field(n, "wayline-payload-dialers"); len(refs.Content) != 0 {
+		v.payloadDialers = make(map[string]bool, len(refs.Content))
+		for _, ref := range refs.Content {
+			v.payloadDialers[ref.Value] = true
 		}
-		options["payload"] = rows
 	}
+	over, _ := options["override"].(map[string]any)
+	if over == nil {
+		over = make(map[string]any)
+		options["override"] = over
+	}
+	over["wayline-member"] = provider.WaylineMember(v.prepareMember)
 	return v, nil
 }
 
@@ -292,69 +296,52 @@ func (v *scopedVehicle) nodeServers(host string) []string {
 	return nil
 }
 
-func (v *scopedVehicle) applyDefaults(rows []map[string]any) error {
-	for _, row := range rows {
-		if _, injected := row["wayline-node-dns"]; injected {
-			return errProvider
+// Mihomo calls this for each selected mapping after override.Apply, including
+// fallback payloads. Later filter segments can revisit the same renamed row.
+func (v *scopedVehicle) prepareMember(row map[string]any) error {
+	if v.events != nil {
+		v.events.protect(row)
+	}
+	if !proxyResources(row) {
+		return errProvider
+	}
+	dialer, ok := row["dialer-proxy"].(string)
+	if !ok && row["dialer-proxy"] != nil || dialer != "" && dialer != "DIRECT" && dialer != v.dialer && !v.payloadDialers[dialer] {
+		return errProvider
+	}
+	delete(row, "wayline-node-dns")
+	if host, ok := proxyOption(row, "server").(string); ok && dialer == "" {
+		if servers := v.nodeServers(host); len(servers) != 0 {
+			row["wayline-node-dns"] = map[string]any{"host": host, "servers": servers}
 		}
-		dialer, ok := row["dialer-proxy"].(string)
-		if v.dialer != nil {
-			dialer = *v.dialer
-		} else if !ok && row["dialer-proxy"] != nil || dialer != "" && dialer != "DIRECT" {
-			return errProvider
+	}
+	if v.fingerprint != "" {
+		fp := proxyOption(row, "client-fingerprint")
+		if _, generated := fp.(convert.DefaultFingerprint); fp != nil && !generated {
+			return nil
 		}
-		if host, ok := row["server"].(string); ok && dialer == "" {
-			if servers := v.nodeServers(host); len(servers) != 0 {
-				row["wayline-node-dns"] = map[string]any{"host": host, "servers": servers}
+		switch row["type"] {
+		case "vmess", "vless":
+			// The proxy decoder accepts booleans and nonzero YAML integers.
+			switch proxyOption(row, "tls") {
+			case nil, false, 0, int64(0), uint64(0):
+				return nil
 			}
-		}
-		if _, set := row["client-fingerprint"]; !set && v.fingerprint != "" {
-			switch row["type"] {
-			case "vmess", "vless":
-				if row["tls"] != true && row["tls"] != "true" {
-					continue
-				}
-				fallthrough
-			case "trojan", "anytls":
-				row["client-fingerprint"] = v.fingerprint
-			}
+			fallthrough
+		case "trojan", "anytls":
+			row["client-fingerprint"] = v.fingerprint
 		}
 	}
 	return nil
-}
-
-// Decode YAML merges with the same schema and decoder as NewProxiesParser.
-// The outer Fetcher still hashes and caches the unmodified response.
-func (v *scopedVehicle) checkedPayload(buf []byte) ([]byte, error) {
-	var content provider.ProxySchema
-	if yaml.Unmarshal(buf, &content) != nil || len(content.Proxies) == 0 {
-		return nil, errProvider
-	}
-	var rows yaml.Node
-	if rows.Encode(content.Proxies) != nil || !safeProxies(&rows) {
-		return nil, errProvider
-	}
-	for _, row := range rows.Content {
-		if field(row, "name").ShortTag() != "!!str" || field(row, "type").ShortTag() != "!!str" {
-			return nil, errProvider
-		}
-	}
-	if v.events != nil {
-		v.events.protect(&rows)
-	}
-	if err := v.applyDefaults(content.Proxies); err != nil {
-		return nil, err
-	}
-	if len(v.policy) != 0 || v.fingerprint != "" {
-		return yaml.Marshal(content)
-	}
-	return buf, nil
 }
 
 // SideUpdate is the public entry to the parser and update callback already
 // wired by ParseProxyProvider, including group health tasks. Its file is
 // private scratch. Only the outer Fetcher is initialized and owns a timer.
 func (v *scopedVehicle) attach(p *provider.ProxySetProvider, preview bool) {
+	// NewProxySetProvider has already parsed the fallback synchronously.
+	// The cache, first response and all refreshes have no payload bindings.
+	v.payloadDialers = nil
 	inner := p.Fetcher
 	v.Vehicle = inner.Vehicle()
 	if v.source == "" {
@@ -366,9 +353,6 @@ func (v *scopedVehicle) attach(p *provider.ProxySetProvider, preview bool) {
 				err = errProvider
 			}
 		}()
-		if buf, err = v.checkedPayload(buf); err != nil {
-			return nil, errProvider
-		}
 		defer os.Remove(v.Vehicle.Path())
 		out, _, err = inner.SideUpdate(buf)
 		if err != nil {

@@ -199,6 +199,11 @@ def preview(root, data, expected="A", binary="core"):
     return member["ID"]
 
 
+def native_members(root, source):
+    return json.loads(subprocess.check_output(sandbox("native", "members", policy=OFFLINE),
+        input=encoded(source), cwd=root, env=env(root), timeout=10))
+
+
 def collections():
     normal = encoded({"proxies": [node("A")]})
     uri = f"socks5://{HOST}:{run.lab.a}#A\n".encode()
@@ -207,6 +212,9 @@ def collections():
         ("T07", base64.b64encode(uri)),
         ("T03/dynamic", encoded({"proxies": [{**node("A"), "routing-mark": 25}]})),
         ("T08/mark", encoded({"proxies": [node("A"), {**node("B"), "routing-mark": 25}]})),
+        ("T08/protocol", encoded({"proxies": [node("A"), dict(node("B"), type="invalid")]})),
+        ("T08/clear", encoded({"proxies": [{**node("A"), "dialer-proxy": "Missing"}]})),
+        ("T08/clear-alias", encoded({"proxies": [dict(node("A"), dialer_proxy="Missing")]})),
         ("T08/dialer", encoded({"proxies": [node("A"), {**node("B"), "dialer-proxy": "Missing"}]})),
     ]:
         with TemporaryDirectory(dir=work) as tmp:
@@ -215,24 +223,59 @@ def collections():
             if case == "T05":
                 source["proxy-providers"]["Pool"]["health-check"] = {
                     "enable": False, "url": f"http://{HOST}:{run.lab.target}/204"}
+            if case in ("T08/clear", "T08/clear-alias"):
+                source["proxy-providers"]["Pool"]["override"] = {"dialer-proxy": ""}
             write_pool(root, content)
+            assert native_members(root, source) == [["A", "Socks5"]]
             with reference(root, source):
                 run.probe("A", DOMAIN)
             data = compile_source(root, source)
             actual = preview(root, data)
             if case == "T05":
                 assert preview(root, data, binary="loop") == actual
-            if actual.startswith("wl_pick_"):
-                with run.core(data):
-                    run.probe("A", DOMAIN)
-                actual = "A"
-            elif actual == "empty/failed":
+            with run.core(data):
+                run.probe("A", DOMAIN)
+            record(case, "A" if actual.startswith("wl_pick_") else actual, "A")
+
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        source = pool()
+        source["proxy-providers"]["Pool"].update(filter="^A$`^B$", override={"additional-prefix": "N-"})
+        write_pool(root, encoded({"proxies": [dict(node("B"), type="http"), node("A"),
+                                                dict(node("B"), name="A"), dict(node("B"), name=123)]}))
+        expected = native_members(root, source)
+        assert expected == [["N-A", "Socks5"], ["N-B", "Http"]], expected
+        with reference(root, source):
+            run.probe("A", DOMAIN)
+        data = compile_source(root, source)
+        group, = report(root, data, "preview")["groups"].values()
+        assert [[m["Name"], m["Kind"]] for m in group["Members"]] == expected
+        with run.core(data):
+            run.probe("A", DOMAIN)
+        print("PASS T08/segments mixed protocols, renamed members and first duplicate")
+
+    # Native Hysteria rejects a zero upload rate. Exercise both directions of override.
+    for original, replacement in [("0", "10"), ("10", "0")]:
+        with TemporaryDirectory(dir=work) as tmp:
+            root = Path(tmp)
+            source = pool()
+            write_pool(root, encoded({"proxies": [dict(node("A"), type="hysteria", up=original, down="10")]}))
+            assert bool(native_members(root, source)) == (original == "10")
+            source["proxy-providers"]["Pool"]["override"] = {"up": replacement}
+            data = compile_source(root, source)
+            if replacement == "10":
+                assert native_members(root, source) == [["A", "Hysteria"]]
+                assert preview(root, data).startswith("wl_pick_")
+            else:
+                assert native_members(root, source) is None
+                assert preview(root, data) == "empty/failed"
                 with run.core(data, failure="provider_failed"):
                     pass
-            known = "empty/failed" if case in {"T06", "T07", "T08/dialer"} else None
-            record(case, actual, "A", known)
+            print(f"PASS T08/override up {original} -> {replacement}")
 
     for label, invalid in [
+        ("empty-filter", encoded({"proxies": [node("B")]})),
+        ("bad-protocol", encoded({"proxies": [dict(node("A"), type="invalid")]})),
         ("malformed", b"proxies: ["),
         ("bad-member", encoded({"proxies": [dict(node("A"), type="wireguard", ip="192.0.2.2",
             **{"private-key": "bad", "public-key": base64.b64encode(os.urandom(32)).decode()})]})),
@@ -240,6 +283,7 @@ def collections():
         with TemporaryDirectory(dir=work) as tmp:
             root = Path(tmp)
             write_pool(root, invalid)
+            assert native_members(root, pool()) is None, label
             data = compile_source(root, pool())
             assert preview(root, data) == "empty/failed"
             with run.core(data, failure="provider_failed"):
@@ -248,6 +292,54 @@ def collections():
 
 
 def selections():
+    # The declared fallback may use a source-local relay. Downloaded rows
+    # with the same name have no such binding.
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        source = pool()
+        source["proxies"] = [node("A")]
+        member = {**node("B"), "dialer-proxy": "A"}
+        source["proxy-providers"]["Pool"].update(filter="^B$", payload=[member])
+        write_pool(root, b"proxies: [")
+        with reference(root, source):
+            run.probe("AB", DOMAIN)
+        data = compile_source(root, source)
+        assert preview(root, data, "B").startswith("wl_pick_")
+        with run.core(data):
+            run.probe("AB", DOMAIN)
+        write_pool(root, encoded({"proxies": [dict(member, port=run.lab.dead)]}))
+        with run.core(data):
+            run.probe("AB", DOMAIN)
+        print("PASS T08/fallback source-local relay and rejected unbound update")
+
+    # Pin the relay (the fixture's first group), leaving the pool selector
+    # on its native default. Only the selected branch needs the relay.
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        source = pool()
+        source["proxies"] = [node("A")]
+        source["proxy-groups"].insert(0, dict(name="Relay", type="select", proxies=["A"]))
+        source["proxy-providers"]["Pool"].update({"filter": "^B$", "dialer-proxy": "Relay"})
+        write_pool(root, f"socks5://{HOST}:{run.lab.b}#B\n".encode())
+        with run.core(compile_source(root, source, pin="removed"), failure="provider_selection"):
+            pass
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, f"socks5://{HOST}:{run.lab.b}#B\n".encode())
+        source["proxy-groups"][1]["proxies"] = ["A"]
+        with run.core(compile_source(root, source, pin="removed")):
+            groups = run.api("/wayline/groups")
+            pick, relay = sorted(groups, key=lambda key: -len(groups[key]["Members"]))
+            first, second = groups[pick]["Members"]
+            assert second["Name"] == "B" and not groups[relay]["Current"]
+            run.api("/proxies/" + pick, "PUT", {"name": second["ID"]}, 400)
+            assert run.api("/wayline/selections")[pick] == first["ID"]
+            run.probe("A", DOMAIN)
+            run.api("/proxies/" + relay, "PUT", {"name": groups[relay]["Members"][0]["ID"]}, 204)
+            run.api("/proxies/" + pick, "PUT", {"name": second["ID"]}, 204)
+            run.probe("AB", DOMAIN)
+        print("PASS T10/relay stale dependency, rejected switch and live repair")
+
     # Save a real provider-scoped ID. Only the member list changes on restart.
     source = pool()
     del source["proxy-providers"]["Pool"]["filter"]
@@ -411,7 +503,7 @@ def contracts():
     for case, tests in [
         ("T17", ["TestDelayUsesIndependentHealth", "TestServiceProviderHealthIsolation"]),
         ("T18", ["TestProviderFileRefresh", "TestProviderAmbiguousChoice", "TestServiceProviderSelectedExit"]),
-        ("T19", ["TestDNSSubscriptionNode"]),
+        ("T19", ["TestDNSSubscriptionNode", "TestServiceProviderClientHello"]),
         ("T20", ["TestServiceSelectionCancel", "TestServiceSelectionBackoff", "TestServiceSelectionLazySelector",
                  "TestTrafficTrackerDelivery", "TestTrafficForcedClose"]),
     ]:

@@ -554,8 +554,8 @@ func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
 		var doc yaml.Node
 		var items []map[string]any
 		if yaml.Unmarshal([]byte(input.Proxy), &doc) != nil || len(doc.Content) != 1 ||
-			!safeTree(doc.Content[0], 0) || !safeProxies(doc.Content[0]) || len(doc.Content[0].Content) != 1 ||
-			doc.Decode(&items) != nil || len(items) != 1 || items[0]["dialer-proxy"] != nil || items[0]["name"] == "direct" {
+			!safeTree(doc.Content[0], 0) ||
+			doc.Decode(&items) != nil || len(items) != 1 || !proxyResources(items[0]) || items[0]["dialer-proxy"] != nil || items[0]["name"] == "direct" {
 			w.WriteHeader(400)
 			return
 		}

@@ -256,7 +256,9 @@ enum MihomoCompiler {
         for node in root["proxies"]?.sequence ?? [] { try addProxy(node) }
         for (name, pool) in root["proxy-providers"]?.mapping ?? [:] {
             if let key = name.string, key.hasPrefix("wl_pd_") {
-                edges[key] = Set([pool["dialer-proxy"]?.string].compactMap { $0 }.filter { !$0.isEmpty }).subtracting(builtins)
+                var targets = Set(pool["wayline-payload-dialers"]?.array(of: String.self) ?? [])
+                if let relay = pool["dialer-proxy"]?.string, !relay.isEmpty { targets.insert(relay) }
+                edges[key] = targets.subtracting(builtins)
                 continue
             }
             for node in pool["payload"]?.sequence ?? [] { try addProxy(node) }

@@ -13,6 +13,12 @@ import tempfile
 
 # Each digest pins the input to that step, including prior patches to the same file.
 PATCHES = [
+    ("common/convert/v.go", "58c84ddb24a53aeef5a39e365cd85dcc89714a54d96b2b2759369b472ee58507",
+     Path(__file__).resolve().with_name("mihomo-v-fingerprint.patch")),
+    ("common/convert/converter.go", "daea007f98cbc3c7f90f4c58c75c09594e53a6b84cf99948e08e5445eeaec776",
+     Path(__file__).resolve().with_name("mihomo-converter-fingerprint.patch")),
+    ("adapter/provider/override.go", "6f8a3373ba433085908e87801f953aa79704ac0a364d562bc305f430ebb1e087",
+     Path(__file__).resolve().with_name("mihomo-provider-member.patch")),
     ("tunnel/statistic/manager.go", "508daa254d05b6414e899e4eb154cb3b83572d6223e5662da9463728cb588886",
      Path(__file__).resolve().with_name("mihomo-traffic.patch")),
     ("adapter/outbound/util.go", "c42807c260a16bacc2cce5d9a1195cb38f76d8b6791a7c5c5c4fd9bfbf0a7d4b",

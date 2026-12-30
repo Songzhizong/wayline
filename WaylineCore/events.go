@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,51 +67,81 @@ var sensitiveLog = regexp.MustCompile(`(?i)pass(word|wd|phrase)|token|secret|aut
 // and fail closed if repeated replacements exhaust the credential budget.
 const maxSecretBytes = 4 << 20
 
-func (l *eventLog) protect(root *yaml.Node) {
+func (l *eventLog) protect(root any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.secrets == nil {
 		l.secrets = make(map[string]bool)
 	}
-	before := l.secretBytes
+
 	remember := func(value string) {
 		if value != "" && !l.secrets[value] {
 			l.secrets[value] = true
+			l.mask = nil
 			l.secretBytes += len(value) + 32
 		}
 	}
-	var visit func(*yaml.Node, bool)
-	visit = func(n *yaml.Node, sensitive bool) {
+	var visit func(any, bool)
+	visit = func(value any, sensitive bool) {
 		if l.secretBytes > maxSecretBytes {
 			return
 		}
-		switch n.Kind {
-		case yaml.MappingNode:
-			for i := 0; i < len(n.Content); i += 2 {
-				visit(n.Content[i+1], sensitive || credentialKey.MatchString(n.Content[i].Value))
-			}
-		case yaml.ScalarNode:
-			if sensitive {
-				remember(n.Value)
-				if _, password, ok := strings.Cut(n.Value, ":"); ok {
-					remember(password)
+		switch n := value.(type) {
+		case *yaml.Node:
+			switch n.Kind {
+			case yaml.MappingNode:
+				for i := 0; i < len(n.Content); i += 2 {
+					visit(n.Content[i+1], sensitive || credentialKey.MatchString(n.Content[i].Value))
+				}
+			case yaml.ScalarNode:
+				visit(n.Value, sensitive)
+			default:
+				for _, child := range n.Content {
+					visit(child, sensitive)
 				}
 			}
-		default:
-			for _, child := range n.Content {
+		case map[string]any:
+			for key, child := range n {
+				visit(child, sensitive || credentialKey.MatchString(key))
+			}
+		case map[any]any:
+			for key, child := range n {
+				visit(child, sensitive || credentialKey.MatchString(fmt.Sprint(key)))
+			}
+		case []string:
+			for _, child := range n {
 				visit(child, sensitive)
+			}
+		case []any:
+			for _, child := range n {
+				visit(child, sensitive)
+			}
+		default:
+			if sensitive && value != nil {
+				text := fmt.Sprint(value)
+				remember(text)
+				if _, password, ok := strings.Cut(text, ":"); ok {
+					remember(password)
+				}
 			}
 		}
 	}
 	visit(root, false)
-	if before == l.secretBytes || l.secretBytes > maxSecretBytes {
-		return
+}
+
+// Build once on demand instead of rebuilding for every selected member.
+func (l *eventLog) credentials() (*strings.Replacer, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.mask != nil || len(l.secrets) == 0 || l.secretBytes > maxSecretBytes {
+		return l.mask, l.secretBytes > maxSecretBytes
 	}
 	pairs := make([]string, 0, 2*len(l.secrets))
 	for value := range l.secrets {
 		pairs = append(pairs, value, "\x00")
 	}
 	l.mask = strings.NewReplacer(pairs...)
+	return l.mask, false
 }
 
 func (l *eventLog) observe(event log.Event) {
@@ -143,9 +174,7 @@ func (l *eventLog) observe(event log.Event) {
 			message = "[TCP] SSH channel rejected"
 		}
 	}
-	l.mu.Lock()
-	mask, overflow := l.mask, l.secretBytes > maxSecretBytes
-	l.mu.Unlock()
+	mask, overflow := l.credentials()
 	if overflow || len(message) > 4096 || sensitiveLog.MatchString(runtimeName.ReplaceAllString(message, " ")) || (mask != nil && mask.Replace(message) != message) {
 		message = "[redacted]"
 	}

@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -102,7 +102,7 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 | --- | --- | --- |
 | [1](../requirements/mihomo-integration-plan.md#阶段-1-节点字段与健康检查) | `T01 T02 T03 T04 T05 T17` | 普通构建与标签差异、无效参数、预览无周期调度 |
 | [2](../requirements/mihomo-integration-plan.md#阶段-2-失效资源与手选) | `T09 T10 T18` | 父子组、切换和启动后核验 |
-| [3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析) | `T06 T07 T08 T18 T19` | 覆写顺序、重名和来源 DNS |
+| [3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析) | `T06 T07 T08 T09 T10 T18 T19` | 覆写顺序、重名和来源 DNS |
 | [4](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载) | `HTTP T18` | 上述离线检查之外的真实请求和缓存 |
 | [5](../requirements/mihomo-integration-plan.md#阶段-5-规则集原生生命周期) | `T11 T12 T13 T14 T15 T16` | 分批执行时只要求已处理项，最终核对更新和失败恢复 |
 | [6](../requirements/mihomo-integration-plan.md#阶段-6-配置编译与策略组) | `T17 T18` | 编译语义及集合性能对照 |
@@ -175,3 +175,58 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 ### 后续阶段交接
 
 20 项中剩余 9 项差异，另有 HTTP 补充检查。[阶段 3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析)从 T06、T07、T08 的失效拨号引用继续，复验 T18、T19 时保留 T09、T10，尤其检查过滤后成员、重名与失效重选。阶段 4 的下载行为和阶段 5 的 T11～T16 保持原状。后续迁移需继续区分未保存手选、原身份暂时不可用、集合加载失败三种状态。保留筛空后仍有健康任务的内联组及 409 重启时成员变化的回归用例。
+
+## 阶段 3 复验与交接
+
+从干净的 `main` 提交 `89ce888` 开始，核对阶段 0～2 的记录和 Mihomo v1.19.36 模块源码。阶段 0 对照仍用未修改的模块。Wayline 保留原九份补丁，新增一个集合成员回调和两处分享链接默认指纹标记，输入摘要在 [source.py](../../WaylineCore/source.py)，依据和移除条件见[外部集合成员解析](../mihomo-native-integration.md#外部集合成员解析)。使用当前工作区复验，不能只检出起始提交。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| T06、T07 | 同一 SOCKS5 节点分别使用 URI 和整体 Base64。原生 `Update` 返回 A，Wayline 预览有可选身份，两侧回环收包均走 A。YAML 对照一致。 |
+| T08 | 被排除的 B 分别带标记、未知协议或不存在的拨号引用，A 均可用。A 的失效拨号引用经覆写显式清空后实际走 A。另测分段排序、混合协议、原名重复、数字名称与前缀改名，两侧依次得到 N-A（SOCKS5）、N-B（HTTP），实际使用首个 A。 |
+| 真实错误 | Hysteria 的上传速率从 0 覆写为 10 后两侧可解析，反向覆写时均失败。只测适配器创建，未连接 Hysteria 远端。集合筛空、损坏、保留未知协议或错误 WireGuard 密钥时原生更新失败，Wayline 预览报告失败且没有成员，必要出口启动返回 `provider_failed`。 |
+| 刷新和备用 | [集合测试](../../WaylineCore/provider_test.go)覆盖 URI 改名后再次命中下一段、坏更新保留原成员与身份、修复后换成同身份的 HTTP 适配器，以及文件缺失时筛掉备用内容里的 SSH 文件引用。有效成员的文件资源检查仍生效。 |
+| T09、T10、T18 | 失效备用手选不阻止 A，实际依赖的失效手选返回 `provider_selection`，同一身份恢复后走 B。保留混合来源、重名冲突、移除重选和真实回环验证。 |
+| T19 与成员选项 | [来源 DNS](../../WaylineCore/dns_test.go)覆盖静态和文件节点真实回环解析。另测拨号优先级、内联和文件集合中同名 Relay 按所属来源映射、默认指纹与显式值、YAML 和 URI 凭据脱敏。下载内容中的任意名称不会被当成已编译的跨来源拨号授权。 |
+
+### 阶段 3 专项复查
+
+- [原生样例](../../Tests/Runtime/native.go)新增 `members`，用文件集合的原生 `Update` 返回最终名称与类型，错误返回空值。实际出口另由原生启动和回环探针确认。[矩阵](../../Tests/Runtime/mihomo_baseline.py)删除 T06～T08 的旧失败容许分支。保留 `SideUpdate` 和内外两层 Fetcher 的定时与文件监听分工，缓存仍保存原字节。外部响应不再经过 `checkedPayload`、YAML 重编码或全员预审。静态节点和独立测速共用已解码映射做资源检查。
+- **偶发 unsupported_filter**　对 `compiledInlinePoolScopedFilteringAndRules` 重复执行 500 次，第 468 次出现同码失败。该样例使用简单的锚定名称。抽取原 [NameExpression](../../Packages/WaylineKit/Sources/WaylineDomain/GroupSettings.swift)，用同一表达式对命中和不命中名称各判断 20 万次，间歇暂停隔离测试进程约 30 毫秒。修改前有 109 次结果丢失。只在 ICU 报告搜索进度时检查超时后，同一对照为 0 次。两侧高回溯表达式均被中止。这个复现证明了调度延迟导致误判的路径，无法追溯阶段 2 单次失败时的调度。未改纯内联展开或组排序。
+- **跨测试竞态**　一次 `--race` 在 `TestProviderMixedAndPartialFailure` 解析新配置时报告全局解析器写入与上一个 HTTP 定时器拨号并发。原生 Fetcher 在首次下载失败后也会启动刷新，关闭并不等待已开始的拨号。把 `TestProviderHTTPRefresh` 最后两次离线缓存隔离检查设为零间隔，正常周期刷新和失败更新的断言保留。两项连续配对运行 `-race -count=10` 通过。没有改生产下载和缓存逻辑。
+
+### 阶段 3 验证
+
+- `./Scripts/test-mihomo-baseline.sh --require T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T17 T18 T19 T20` 通过。20 项中仅 T11～T16 留有基线差异，另有 HTTP 离线补充项。
+- `./Scripts/test-configuration.sh` 两组 Go 检查通过。Swift 报告 13 个套件共 755 项，跳过需要单独输入的 `serviceLibraryReleaseBundle` 和 `trafficDiskReplay`。覆盖文件凭据、合法内联证书、错误参数、纯内联筛空后仍保留健康任务、两种来源映射和搜索中断。用 SwiftPM 的 `swiftpm-testing-helper` 对已构建的测试包指定 `--filter compiledInlinePoolScopedFilteringAndRules --repetitions 500`，修复后 500 次均通过，逐项核对并确认退出码为零。
+- `./Scripts/test-runtime.sh` 覆盖 `TestProviderCompareSelection`、`TestProviderCompareRoutes` 和健康检查对照。签名 Swift 会话核对 409 后重启时成员变化、拒绝错误切换和恢复旧选择，筛空但仍有健康任务的内联组分别保留 REJECT、DIRECT。另跑 `./Scripts/test-runtime.sh --race`，包含三轮 Provider 测试和回环运行。独立 `-race` 复验原生排序、健康隔离、文件刷新、混合组、资源归属与来源 DNS。复查补齐嵌套 YAML 含数字键时的文件凭据检查，沿用此前矩阵和签名会话结果，补跑配置集成、完整竞态和签名构建。
+- 临时回环测试用签名应用内的 Core 预览 HTTP 集合，响应依次使用两条 SOCKS5 URI 和整体 Base64。各请求一次、缓存逐字节相同，停服后从缓存启动走 A，手选 B 后走 B，带该 ID 重启仍走 B。另用临时 Go 测试在回环端收取 Trojan 的 ClientHello，按剔除 GREASE 的密码套件序列与显式指纹对照。URI、Base64 省略指纹时分别验证自动设置沿用 Chrome、用户指定 Safari 生效，显式 Chrome 在 Safari 设置下仍为 Chrome。只验证握手开头，未连接远端。
+- `./Scripts/build.sh` 完成本机 x86_64 开发版构建，`codesign --verify --deep --strict .build/Wayline.app` 通过。使用 Command Line Tools，未跑完整 Xcode Scheme、另一架构实机、界面或真实远端，未接管系统代理、DNS 或 TUN。阶段 2 通用菜单滚动断言未复验。
+
+### 阶段 3 评审后复验
+
+仍以 `89ce888` 为基线。复查 [Core 核验](../../WaylineCore/provider_groups.go)、[编译器](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift)和未修改的 v1.19.36。以下使用隔离来源、文件集合与回环服务，A、B 为两台合成 SOCKS5 服务，AB 表示先经 A 再到 B，由目标收到的随机数据确认路径。
+
+| 场景 | 修复前证据 | 回归结果 |
+| --- | --- | --- |
+| T10 动态成员经手选组拨号 | 成员的拨号代理 Relay 已失去原手选，实际解析为 REJECT。Core 启动和再次核验均返回成功，检查在动态 ID 处结束 | 规则使用该成员时启动报 `provider_selection`。显式 A 优先时启动成功，切入失效成员返回 400，原 ID 和实际 A 均不变。重新选择 Relay 的可用成员再切换，实际走 AB |
+| T08 备用成员引用来源内的出口 | 原生构造备用成员时保留拨号引用。编译器只改写统一拨号名称，备用成员单独引用时 Core 返回 `invalid_configuration` | 文件损坏时原生和 Wayline 均走 AB。文件改为同名但未绑定的拨号引用后仍走备用 AB。[回归测试](../../WaylineCore/provider_test.go#L194)另用相同运行名称检查外部更新不能复用备用绑定 |
+| T08 清空拨号别名 | 原生覆写 `dialer-proxy: ""` 后实际拨号引用为空，Wayline 因原行仍含 `dialer_proxy` 报 `provider_failed` | 两侧均保留 A 并实际走 A。有效的未绑定引用仍由原有来源边界处理 |
+| T19 来源 DNS | 仅把 `server` 改为 `SERVER`，适配器地址不变，但来源拨号器未创建。[回环测试](../../WaylineCore/dns_test.go#L272)修复前在大写字段失败 | 两种字段都收到来源 DNS 查询，HTTP CONNECT 成功 |
+| T19 默认指纹 | VLESS 的 `TLS: true` 和 `tls: 1` 均能启用 TLS，但修复前两次握手都没有使用用户设置的 Safari | [ClientHello 对照](../../WaylineCore/provider_test.go#L551)比较去除 GREASE 的密码套件序列。覆盖 Trojan、VLESS、Xray VMess 的自动值、用户默认、显式 Chrome 和 Safari、整体 Base64，以及传统 VMess JSON 省略指纹。只取握手开头，未验证远端协议 |
+
+传统 VMess JSON 内设置 `fp` 时，独立转换实验确认原生映射不含 `client-fingerprint`。保留上游转换语义，未新增链接解析或补丁。以上动态成员、备用和覆写场景已加入[基线矩阵](../../Tests/Runtime/mihomo_baseline.py)。冷启动与切换样例分别使用独立的来源目录，避免重复登记同一份订阅。
+
+**评审后验证**
+
+- 重新执行 `./Scripts/test-mihomo-baseline.sh --require T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T17 T18 T19 T20` 通过，新增 T08、T10、T19 场景均命中。剩余差异仍为 T11～T16 和单列 HTTP 检查，本轮未调整下载或规则集行为。
+- `./Scripts/test-configuration.sh` 两组 Go 检查通过，Swift Testing 报告 13 个套件共 755 项通过，`trafficDiskReplay`、`serviceLibraryReleaseBundle` 缺少独立输入按原条件跳过。跨来源同名 Relay 分别核对内联、文件集合统一覆写及备用成员单独引用。
+- `./Scripts/test-runtime.sh` 通过。核对五项 Provider 原生对照、实际出口、签名进程及 Swift 会话，覆盖同名替换、失效手选、嵌套组重新选择、409 重启后目标消失与旧选择恢复、筛空内联组的 REJECT 和 DIRECT 回退。
+- `./Scripts/test-runtime.sh --race` 通过。另在回环沙箱使用 `-race` 连续三轮核对 12 项 Go 测试，覆盖来源 DNS、ClientHello、备用筛选及绑定隔离、刷新、成员选项、资源归属、原生排序、健康隔离、日志脱敏、手动测速和 TUN DNS 探针。
+- `./Scripts/build.sh` 与 `codesign --verify --deep --strict .build/Wayline.app` 通过。使用 x86_64 和 Command Line Tools，未运行完整 Xcode Scheme、另一架构实机、界面或真实远端测试，未接管系统代理、DNS 或 TUN。
+
+### 阶段 4 交接
+
+先读 [AGENTS.md](../../AGENTS.md)、[阶段 4 要求](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载)、[HTTP 原始对照](#代理集合下载补充检查)和[外部资源边界](../mihomo-native-integration.md#外部资源边界)，核对工作区及三份新增补丁。阶段 3 未改来源授权、HTTP 请求、缓存键、状态码或刷新策略。当前 `externalVehicle` 同时绑定成员回调，后续替换下载载体时须保留该回调在配置解析前的绑定，覆盖外部备用内容、首次响应、缓存和更新。
+
+阶段 4 用 `./Scripts/test-mihomo-baseline.sh --require HTTP T06 T07 T08 T09 T10 T18 T19`，另核对实际下载出口、请求头、重定向、缓存重启和损坏更新。保留 409 重启、同名替换、筛空健康任务和上述竞态用例。规则集 T11～T16 仍归阶段 5。

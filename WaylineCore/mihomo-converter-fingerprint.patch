@@ -1,0 +1,9 @@
+--- a/common/convert/converter.go
++++ b/common/convert/converter.go
+@@ -13,0 +14,3 @@
++
++// DefaultFingerprint distinguishes a share-link default from an explicit fp.
++type DefaultFingerprint string
+@@ -223 +226 @@
+-				trojan["client-fingerprint"] = "chrome"
++				trojan["client-fingerprint"] = DefaultFingerprint("chrome")

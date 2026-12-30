@@ -323,14 +323,16 @@ func TestDNSSubscriptionNode(t *testing.T) {
 		t.Fatal("expected lazy node resolution")
 	}
 	dir := poolDirectory(t, "Providers")
-	data := fmt.Sprintf("proxies: [{name: A, type: http, server: entry.example.org, port: %d}]", peer.Listener.Addr().(*net.TCPAddr).Port)
-	if err := os.WriteFile(filepath.Join(dir, "entry.yaml"), []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	pool, ok := loadPool(t, fmt.Sprintf("type: file, wayline-directory: %q, path: entry.yaml, wayline-node-policy: {'*.example.org': ['tcp://%s']}", dir, good), true)
-	defer closeProviders(pool)
-	if !ok || !dial(pool.Proxies["Main"]) {
-		t.Fatal("provider node did not use the subscription resolver")
+	for _, key := range []string{"server", "SERVER"} {
+		data := fmt.Sprintf("proxies: [{name: A, type: http, %s: entry.example.org, port: %d}]", key, peer.Listener.Addr().(*net.TCPAddr).Port)
+		if err := os.WriteFile(filepath.Join(dir, "entry.yaml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		pool, ok := loadPool(t, fmt.Sprintf("type: file, wayline-directory: %q, path: entry.yaml, wayline-node-policy: {'*.example.org': ['tcp://%s']}", dir, good), true)
+		before := calls.Load()
+		if !ok || !dial(pool.Proxies["Main"]) || calls.Load() == before {
+			t.Fatal(key, "provider node did not use the subscription resolver")
+		}
 	}
 	rt := new(localRuntime)
 	for _, addr := range []string{empty, good} {

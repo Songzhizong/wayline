@@ -81,7 +81,7 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ### 1.1 精简节点字段审核
 
-入口为 [check.go](../../WaylineCore/check.go) 的 `safeProxies`、`proxyResources` 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L172)。
+入口为 [check.go](../../WaylineCore/check.go) 的 `invalidProxyResource`、`proxyResources` 和 [MihomoProxies.swift](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift#L172)。
 
 **删除**　取消对 `remote-dns-resolve`、协议自身的 `dns` 和 `routing-mark` 的统一拒绝。移除仅凭字段名递归拒绝嵌套选项的判断，清理与适配器重复的协议参数检查和缺少独立产品依据的协议黑名单。
 
@@ -160,7 +160,9 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ## 阶段 3 代理集合原生解析
 
-先处理响应内容，再改网络下载，便于分别定位格式兼容和下载行为问题。入口为 [provider.go](../../WaylineCore/provider.go#L295)、[provider_groups.go](../../WaylineCore/provider_groups.go) 和 [Mihomo 原生集合解析器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L375-L455)。
+**已完成**　[阶段 3 复验与交接](../research/mihomo-baseline.md#阶段-3-复验与交接)记录原生解析对照、适配入口和阶段 4 的验证边界。
+
+先处理响应内容，再改网络下载，便于分别定位格式兼容和下载行为问题。入口为 [provider.go](../../WaylineCore/provider.go#L301)、[provider_groups.go](../../WaylineCore/provider_groups.go) 和 [Mihomo 原生集合解析器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L375-L455)。
 
 ### 3.1 删除自研全量解析
 
@@ -382,7 +384,7 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 
 ### 7.3 九份 Mihomo 补丁
 
-以下 P1～P9 为补丁编号，与阶段优先级分开。核对[补丁清单及输入摘要](../../WaylineCore/source.py#L15)和[升级对照与移除条件](../mihomo-native-integration.md#升级对照与移除条件)。
+以下 P1～P9 为阶段 0 的补丁编号，与阶段优先级分开。阶段 3 另有三处[集合成员与分享链接指纹适配](../mihomo-native-integration.md#外部集合成员解析)，移除条件单列。核对[补丁清单及输入摘要](../../WaylineCore/source.py#L15)和[升级对照与移除条件](../mihomo-native-integration.md#升级对照与移除条件)。
 
 | 编号与补丁 | 本轮处置 | 移除条件与回归 |
 | --- | --- | --- |
@@ -396,7 +398,7 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 | P8 [服务选线](../../WaylineCore/mihomo-service.patch) | 保留最小请求上下文与私有出口传递 | 原生具备等价的临时路径、取消重试与解除延迟握手阻塞能力 |
 | P9 [短连接统计](../../WaylineCore/mihomo-traffic.patch) | 保留连接关闭观察 | 原生能提供完整关闭记录和归属，重复关闭不重复计数 |
 
-在 v1.19.36 上分别恢复 P2、P3 对应原始文件的对照已出现竞态。复验 [TestDNSColdHealth](../../WaylineCore/dns_startup_test.go) 和 [TestProviderHealthDuringRefresh](../../WaylineCore/provider_test.go#L271) 时分别替换对应文件，不能把直接撤销记为等价清理。上游自身问题不在 Wayline 增设补丁、限制或其他补偿逻辑。
+在 v1.19.36 上分别恢复 P2、P3 对应原始文件的对照已出现竞态。复验 [TestDNSColdHealth](../../WaylineCore/dns_startup_test.go) 和 [TestProviderHealthDuringRefresh](../../WaylineCore/provider_test.go#L356) 时分别替换对应文件，不能把直接撤销记为等价清理。上游自身问题不在 Wayline 增设补丁、限制或其他补偿逻辑。
 
 调整任一补丁时同步核对应用顺序、输入摘要、编译期版本标记、WaylineCore 调用点、原生对照测试、构建脚本和工程文档。P1 与 P8 均修改 `tunnel/tunnel.go`，变更前一份后要核对后一份的输入。
 
@@ -457,8 +459,8 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 | 03 | 1 | 精简节点字段与协议预检 | [已完成](../research/mihomo-baseline.md#阶段-1-复验与交接) |
 | 04 | 2 | 缩小静态配置的失效手选阻断范围 | [已完成](../research/mihomo-baseline.md#阶段-2-复验与交接) |
 | 05 | 2 | 统一动态集合启动、切换和核验范围 | [已完成](../research/mihomo-baseline.md#阶段-2-复验与交接) |
-| 06 | 3 | 恢复原生集合格式及筛选顺序 | 依赖 03 |
-| 07 | 3 | 收敛 DNS、指纹及成员附加处理 | 依赖 06 |
+| 06 | 3 | 恢复原生集合格式及筛选顺序 | [已完成](../research/mihomo-baseline.md#阶段-3-复验与交接) |
+| 07 | 3 | 收敛 DNS、指纹及成员附加处理 | [已完成](../research/mihomo-baseline.md#阶段-3-复验与交接) |
 | 08 | 4 | 删除来源地址分类和附加字段 | 可独立验收 |
 | 09 | 4 | 恢复原生 HTTP Vehicle 和下载出口 | 依赖 08 |
 | 10 | 4 | 收敛缓存、刷新和更新适配 | 依赖 09 |

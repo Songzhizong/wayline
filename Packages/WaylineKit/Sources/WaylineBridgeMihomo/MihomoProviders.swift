@@ -87,12 +87,30 @@ extension MihomoProxies {
         if fingerprint != .automatic { fields["wayline-fingerprint"] = YAML.string(fingerprint.rawValue) }
         let dialer = source["override"]?["dialer-proxy"] ?? source["dialer-proxy"]
         if let dialer { fields["dialer-proxy"] = dialer }
+        let dependencies = Set(input.configuration.dependencies[id] ?? [])
+        func transport(_ target: String) -> String? {
+            guard let token = local[owner(id)]?[Data(target.utf8)], dependencies.contains(token) else { return nil }
+            return names.forward[token]
+        }
         if let target = dialer?.string, !target.isEmpty, target != "DIRECT" {
-            guard let token = local[owner(id)]?[Data(target.utf8)],
-                  input.configuration.dependencies[id]?.contains(token) == true else { throw invalid }
-            let name = YAML.string(try names.resolve(token))
+            guard let mapped = transport(target) else { throw invalid }
+            let name = YAML.string(mapped)
             fields["dialer-proxy"] = name
             if fields["override"]?["dialer-proxy"] != nil { fields["override"]?["dialer-proxy"] = name }
+        } else if source["override"]?["dialer-proxy"] == nil, (dialer?.string ?? "").isEmpty,
+                  let payload = source["payload"]?.sequence {
+            // Only declared fallback rows can borrow this source's bindings.
+            // Leave unmatched names to the native selection and member callback.
+            var bound = Set<String>()
+            fields["payload"] = YAML.list(payload.map { item in
+                guard let target = item["dialer-proxy"]?.string, !target.isEmpty, target != "DIRECT",
+                      let mapped = transport(target) else { return item }
+                var row = item
+                row["dialer-proxy"] = YAML.string(mapped)
+                bound.insert(mapped)
+                return row
+            })
+            if !bound.isEmpty { fields["wayline-payload-dialers"] = YAML.list(bound.sorted().map(YAML.string)) }
         }
         return fields
     }

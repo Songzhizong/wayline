@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -29,6 +30,19 @@ func main() {
 	}
 	if os.Args[1] == "check" {
 		fmt.Println("valid")
+		return
+	}
+	if os.Args[1] == "members" {
+		pool := cfg.Providers["Pool"]
+		if pool.Update() != nil {
+			fmt.Println("null")
+			return
+		}
+		var members [][2]string
+		for _, proxy := range pool.Proxies() {
+			members = append(members, [2]string{proxy.Name(), proxy.Type().String()})
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(members)
 		return
 	}
 	executor.ApplyConfig(cfg, true)

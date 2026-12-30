@@ -33,8 +33,8 @@ func (rt *localRuntime) parsePath(ctx context.Context, name string, payload []by
 	var items []map[string]any
 	if rt.delayOnly || len(payload) == 0 || len(payload) > maxConfig ||
 		yaml.Unmarshal(payload, &doc) != nil || len(doc.Content) != 1 ||
-		!safeTree(doc.Content[0], 0) || !safeProxies(doc.Content[0]) ||
-		doc.Decode(&items) != nil || len(items) == 0 {
+		!safeTree(doc.Content[0], 0) ||
+		doc.Decode(&items) != nil || len(items) == 0 || invalidProxyResource(items) != nil {
 		return nil, unavailable
 	}
 	rt.events.protect(&doc)

@@ -46,16 +46,20 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	if !safeTree(root, 0) {
 		return &diagnostic{Code: "unsafe_yaml"}
 	}
+	raw, err := config.UnmarshalRawConfig(data)
+	if err != nil {
+		return parserFailure(root, err)
+	}
 	var needsCountry bool
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
 		if key == "proxies" && value.Kind == yaml.SequenceNode {
-			if index := invalidProxyResource(value); index != nil {
+			if index := invalidProxyResource(raw.Proxy); index != nil {
 				return &diagnostic{Code: "offline_unsupported", Section: key, Index: index}
 			}
 			continue
 		}
-		if !allowed(key, value, &needsCountry) {
+		if !allowed(key, value, raw, &needsCountry) {
 			return &diagnostic{Code: "offline_unsupported", Section: safeSection(key)}
 		}
 	}
@@ -106,10 +110,6 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 		events.protect(root)
 	}
 	var parsed *config.Config
-	raw, err := config.UnmarshalRawConfig(data)
-	if err != nil {
-		return parserFailure(root, err)
-	}
 	if failure := prepareProviders(root, raw, output, events); failure != nil {
 		return failure
 	}
@@ -499,7 +499,7 @@ func noGeodata(n *yaml.Node) bool {
 	return true
 }
 
-func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
+func allowed(key string, n *yaml.Node, raw *config.RawConfig, needsCountry *bool) bool {
 	checkRules := func(rows *yaml.Node) bool {
 		need, valid := countryRules(rows)
 		*needsCountry = *needsCountry || need
@@ -549,9 +549,21 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 		for i := 1; i < len(n.Content); i += 2 {
 			provider := n.Content[i]
 			payload := field(provider, "payload")
-			if key == "proxy-providers" && nativePool.MatchString(n.Content[i-1].Value) {
-				if !keys(provider, "type url path wayline-directory wayline-user-provider wayline-origin wayline-refresh wayline-node-policy wayline-fingerprint header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
-					!safeHealth(field(provider, "health-check")) || (payload.Kind != 0 && !safeProxies(payload)) {
+			name := n.Content[i-1].Value
+			if key == "proxy-providers" && field(provider, "type").Value == "inline" {
+				// Swift already selected these rows. External fallback payloads
+				// go through the native member callback instead.
+				rows, _ := raw.ProxyProvider[name]["payload"].([]any)
+				for _, value := range rows {
+					row, _ := value.(map[string]any)
+					if !proxyResources(row) {
+						return false
+					}
+				}
+			}
+			if key == "proxy-providers" && nativePool.MatchString(name) {
+				if !keys(provider, "type url path wayline-directory wayline-user-provider wayline-origin wayline-refresh wayline-node-policy wayline-fingerprint wayline-payload-dialers header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
+					!safeHealth(field(provider, "health-check")) {
 					return false
 				}
 				if over := field(provider, "override"); over.Kind != 0 && !keys(over, "tfo mptcp udp udp-over-tcp up down dialer-proxy skip-cert-verify name-cert-verify ip-version interface-name routing-mark additional-prefix additional-suffix proxy-name") {
@@ -566,7 +578,7 @@ func allowed(key string, n *yaml.Node, needsCountry *bool) bool {
 				if !keys(provider, "type behavior payload") || !checkRules(payload) {
 					return false
 				}
-			} else if !keys(provider, "type payload health-check") || !safeHealth(field(provider, "health-check")) || !safeProxies(payload) {
+			} else if !keys(provider, "type payload health-check") || !safeHealth(field(provider, "health-check")) {
 				return false
 			}
 		}
@@ -579,13 +591,9 @@ func safeHealth(h *yaml.Node) bool {
 	return h.Kind == 0 || keys(h, "enable url interval timeout lazy expected-status")
 }
 
-func safeProxies(n *yaml.Node) bool {
-	return n.Kind == yaml.SequenceNode && invalidProxyResource(n) == nil
-}
-
-func invalidProxyResource(n *yaml.Node) *int {
-	for i, proxy := range n.Content {
-		if proxy.Kind != yaml.MappingNode || !proxyResources(proxy) {
+func invalidProxyResource(rows []map[string]any) *int {
+	for i, row := range rows {
+		if !proxyResources(row) {
 			return &i
 		}
 	}
@@ -593,10 +601,17 @@ func invalidProxyResource(n *yaml.Node) *int {
 }
 
 // Only inspect adapter options that can open files or refer to compiler-owned resources.
-func proxyResources(proxy *yaml.Node) bool {
-	for i := 0; i < len(proxy.Content); i += 2 {
-		name := proxy.Content[i].Value
+func proxyResources(proxy map[string]any) bool {
+	if proxy == nil {
+		return false
+	}
+	for name := range proxy {
 		normalized := strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+		// The adapter always prefers an exact key, including an empty
+		// dialer written by the provider override.
+		if _, exact := proxy["dialer-proxy"]; normalized == "dialer-proxy" && exact {
+			continue
+		}
 		switch normalized {
 		case "name", "type", "dialer-proxy", "wayline-node-dns":
 			if name != normalized {
@@ -604,22 +619,19 @@ func proxyResources(proxy *yaml.Node) bool {
 			}
 		}
 	}
-	switch field(proxy, "type").Value {
+	switch proxy["type"] {
 	case "zerotier", "easytier": // Both create a state directory even without state-dir.
 		return false
 	case "rematch": // Only installOtherTraffic can target the compiled rule tail.
 		return false
 	case "ssh":
 		key := proxyOption(proxy, "private-key")
-		if key == nil {
-			return false
-		}
-		if key.Kind == 0 || key.ShortTag() == "!!str" && key.Value == "" {
+		if key == nil || key == "" {
 			return true
 		}
-		hosts := field(proxy, "host-key")
-		return key.ShortTag() == "!!str" && strings.Contains(key.Value, "PRIVATE KEY") &&
-			hosts.Kind == yaml.SequenceNode && len(hosts.Content) != 0
+		text, _ := key.(string)
+		hosts, _ := proxy["host-key"].([]any)
+		return strings.Contains(text, "PRIVATE KEY") && len(hosts) != 0
 	case "ss":
 		return inlineTLS(proxyOption(proxy, "plugin-opts"))
 	case "snell":
@@ -635,35 +647,46 @@ func proxyResources(proxy *yaml.Node) bool {
 }
 
 // Match the adapter decoder's exact lookup followed by case and underscore folding.
-func proxyOption(n *yaml.Node, key string) *yaml.Node {
-	if n == nil {
-		return nil
+func proxyOption(n any, key string) any {
+	if n == errProvider {
+		return errProvider
 	}
-	value := field(n, key)
-	if value.Kind == 0 && n.Kind == yaml.MappingNode {
-		for i := 0; i < len(n.Content); i += 2 {
-			if strings.EqualFold(strings.ReplaceAll(n.Content[i].Value, "_", "-"), key) {
-				// Without an exact key the decoder can choose either alias.
-				if value.Kind != 0 {
-					return nil
-				}
-				value = n.Content[i+1]
+	options, _ := n.(map[string]any)
+	// YAML uses an interface-keyed map if even one nested key is numeric.
+	// The adapter decoder still reads the string options in that map.
+	if mixed, ok := n.(map[any]any); ok {
+		options = make(map[string]any, len(mixed))
+		for k, value := range mixed {
+			if name, ok := k.(string); ok {
+				options[name] = value
 			}
+		}
+	}
+	if value, ok := options[key]; ok {
+		return value
+	}
+	var value any
+	found := false
+	for name, candidate := range options {
+		if strings.EqualFold(strings.ReplaceAll(name, "_", "-"), key) {
+			if found {
+				return errProvider // Ambiguous aliases.
+			}
+			value, found = candidate, true
 		}
 	}
 	return value
 }
 
 // v1.19.36 ca.NewTLSKeyPairLoader tries file paths if inline parsing fails.
-func inlineTLS(n *yaml.Node) bool {
+func inlineTLS(n any) bool {
 	cert, key := proxyOption(n, "certificate"), proxyOption(n, "private-key")
-	if cert == nil || key == nil {
-		return false
-	}
-	if cert.Value == "" && key.Value == "" {
+	if (cert == nil || cert == "") && (key == nil || key == "") {
 		return true
 	}
-	_, err := tls.X509KeyPair([]byte(cert.Value), []byte(key.Value))
+	public, _ := cert.(string)
+	private, _ := key.(string)
+	_, err := tls.X509KeyPair([]byte(public), []byte(private))
 	return err == nil
 }
 
@@ -680,7 +703,7 @@ func hasDialer(n *yaml.Node) bool {
 }
 
 // Only the compiler's indexed personal targets may jump into the existing
-// tail. Source-provided rematch adapters remain forbidden by safeProxies.
+// tail. Source-provided rematch adapters remain forbidden by proxyResources.
 func installOtherTraffic(raw *config.RawConfig, start int) bool {
 	if start <= 0 || start >= len(raw.Rule) {
 		return false

@@ -141,16 +141,23 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     #expect(throws: CompilationDiagnostic.self) { _ = try poolOutput(conflict) }
 }
 
-@Test func providerIntegrationCrossSourceNamesAndDependencies() throws {
+@Test(arguments: ["inline", "file", "fallback"])
+func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
+    let external = kind != "inline"
     func makeSource(_ port: Int) throws -> SourceDocument {
-        try compilationDocument("""
+        let member = "name: Same, type: http, server: 127.0.0.1, port: 80"
+        let definition = switch kind {
+        case "file": "type: file, path: pool.yaml, override: {dialer-proxy: Relay}"
+        case "fallback": "type: file, path: pool.yaml, payload: [{\(member), dialer-proxy: Relay}]"
+        default: "type: inline, payload: [{\(member)}], override: {dialer-proxy: Relay}"
+        }
+        var source = try compilationDocument("""
         proxies: [{name: Relay, type: http, server: 127.0.0.1, port: \(port)}]
         proxy-providers:
-          Pool:
-            type: inline
-            override: {dialer-proxy: Relay}
-            payload: [{name: Same, type: http, server: 127.0.0.1, port: 80}]
+          Pool: {\(definition)}
         """)
+        if external { source.providerDirectory = "/tmp/\(source.id)" }
+        return source
     }
     let sources = try [makeSource(81), makeSource(82)]
     var links = ConfigurationLinks()
@@ -165,7 +172,23 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     let yaml = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
     let pools = try #require(yaml["proxy-providers"]?.mapping)
     #expect(pools.count == 2)
-    for (_, pool) in pools {
+    if external {
+        for owner in sources {
+            let id = ConfigurationCatalog.identity(owner, owner[.proxyProviders][0], .proxyProviders)
+            let relay = ConfigurationCatalog.identity(owner, owner[.nodes][0], .nodes)
+            let name = try output.names.resolve(id)
+            let pool = try #require(yaml["proxy-providers"]?[YAML.string(name)])
+            let target = try output.names.resolve(relay)
+            if kind == "fallback" {
+                #expect(pool["payload"]?[0]?["dialer-proxy"]?.string == target)
+                #expect(pool["dialer-proxy"] == nil)
+            } else {
+                #expect(pool["dialer-proxy"]?.string == target)
+                #expect(pool["override"]?["dialer-proxy"]?.string == target)
+            }
+        }
+    }
+    for (_, pool) in pools where !external {
         let node = try #require(pool["payload"]?[0])
         let name = try #require(node["name"]?.string)
         let origin = try #require(output.names.poolMembers[name])
@@ -178,8 +201,6 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     }
 }
 
-// The file and HTTP parsers reject invalid external members in
-// WaylineCore/TestProviderPayloadBoundary, including numeric names.
 @Test func providerIntegrationFullConfiguration() async throws {
     let yaml = """
     common: &http
@@ -263,6 +284,8 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     #expect(byAdapter.accepts("B", type: "http") == false)
     #expect(GroupSettings.Filter(["exclude-filter": "("]).accepts("A", type: "http") == nil)
     #expect(GroupSettings.matches("^X", String(repeating: "x", count: 4097)) == nil)
+    // Exhausting the progress budget is indeterminate, not a negative match.
+    #expect(GroupSettings.matches("^(a+)+$", String(repeating: "a", count: 40) + "!") == nil)
     let canceled = await Task.detached {
         withUnsafeCurrentTask { $0?.cancel() }
         return GroupSettings.Filter(["filter": "^X"]).accepts("A", type: "http", group: true)

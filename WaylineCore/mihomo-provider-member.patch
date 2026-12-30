@@ -1,0 +1,12 @@
+--- a/adapter/provider/override.go
++++ b/adapter/provider/override.go
+@@ -9,0 +10,2 @@
++type WaylineMember func(map[string]any) error
++
+@@ -10,0 +13,2 @@
++	WaylineMember any `provider:"wayline-member,omitempty"`
++
+@@ -96,0 +101,3 @@
++	if prepare, ok := o.WaylineMember.(WaylineMember); ok {
++		return prepare(mapping)
++	}

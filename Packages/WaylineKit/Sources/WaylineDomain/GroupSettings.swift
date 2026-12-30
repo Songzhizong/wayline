@@ -377,14 +377,17 @@ package struct NameExpression {
         let deadline = ContinuousClock.now + .milliseconds(20)
         var valid = true
         regex.enumerateMatches(in: name, options: .reportProgress, range: NSRange(name.startIndex..., in: name)) { match, flags, stop in
-            if flags.contains(.internalError) || ContinuousClock.now >= deadline || Task.isCancelled {
+            // Bound work while ICU is searching. A scheduling delay after a
+            // completed match must not turn a known result into a filter error.
+            if flags.contains(.internalError) || Task.isCancelled ||
+                (flags.contains(.progress) && ContinuousClock.now >= deadline) {
                 valid = false
                 stop.pointee = true
             } else if let match, !visit(match) {
                 stop.pointee = true
             }
         }
-        return valid && !Task.isCancelled && ContinuousClock.now < deadline
+        return valid && !Task.isCancelled
     }
 
     package func matches(_ name: String) -> Bool? {
