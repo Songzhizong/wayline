@@ -30,6 +30,31 @@
 
 **完成条件**　阶段 0～4 的完成标志均有依据，合并后的补丁能构建，确认问题已复查。交接注明变更的出口预期、保留的发布和权限检查，以及可复用的测试结果。
 
+**第一批交接（已验收）**
+
+- 阶段 0 从干净的 `main@607f168` 开始，与 `33ec7ec` 仅差本计划。下列结果对应本批未暂存差异，未调整手选语义。Darwin 24.6、x86_64、Swift 6.2.4、Go 1.27.5、Mihomo v1.19.36，普通用户，隔离合成数据，禁网或仅回环。
+- 阶段 1 按本阶段过滤命令复现 `RuntimeProviders.read` 拒绝空文件，修正后 3 项通过。普通 ZIP 和加密备份均保留零字节路径，合并与覆盖保留引用和非空内容。缺失、目录、链接、超限仍失败，非空读取仍校验长度，无格式迁移。
+- 阶段 2 删除业务规则能力阻断和两端进程补查，保留控制端 PID、签名、监听归属和 Helper 核验。关闭识别时正向错误名称走 B，NOT、嵌套 OR 和匹配空值的路径正则走 A。含进程备用的主资源请求一次。strict、always 覆盖名称、路径、负例和重载。未知应用可无 PID。
+- 阶段 3 禁网 `TestParsedRuleDependencies` 观察到零拨号。保留有效国家库和摘要校验，关闭原生地理下载。规则集补丁仅负责原子发布和来源、条数观察。发布表示策略已生效，未变化响应不新增发布，失败尝试不替换可用策略。保留内联完整性和实际错误诊断。
+- 阶段 4 删除两处转换器标记补丁。`TestServiceProviderClientHello` 实收握手确认用户默认 Safari 时，缺省 Trojan、VLESS、Xray VMess 分享链接按转换结果使用 Chrome。明确值优先，适用的 YAML 和传统 VMess JSON 转换后仍缺值时使用 Safari。未改已有偏好和来源 DNS。
+
+合并验证在同一候选上串行执行。
+
+- `./Scripts/test-configuration.sh` 通过回环及禁网 Go 分组和完整 Swift 入口（766 项，按入口跳过可选的 `trafficDiskReplay`、`serviceLibraryReleaseBundle`）。`./Scripts/test-runtime.sh` 首轮通过 Go 对照、回环和进程测试，Swift 恢复用例重复删除同一文件导致中断。仅将该测试的删除改为可重复执行，复用前段，重新编译运行完整 `Tests/RuntimeSessionTests.swift` 通过，覆盖双重失败位置、DNS 撤销与重试。
+- `GOFLAGS=-v ./Scripts/test-runtime.sh --race` 通过，`TestProviderRuleFileUpdate`、`TestProviderHTTPRuleCommit` 各命中三次，含写入失败、零条、未变化与恢复。`./Scripts/test-analysis.sh`、`./Scripts/test-rule-applications.sh`、`./Scripts/build.sh` 和 `codesign --verify --deep --strict --all-architectures .build/Wayline.app` 通过。
+- 另用临时夹具对加密备份连续合并两次再覆盖，恢复后空文件权限 0600，应用内签名 Core 实收 B、文件来源零条，移除文件后备用实收 A。禁网对照未改版转换器的原链接、整体 Base64 与传统 JSON。未暂存删除使源码打包的 Git 清单仍含两份已删 Go 文件，临时核验仅从清单投影排除这两项，核对归档源码、12 处补丁产物并离线运行 `./compile.sh x86_64` 通过。交付时按实际 Git 清单核对。
+- `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` 初跑发现夹具重复注册。隔离本地与订阅来源，同一配置编译一次，切换刷新间隔时只重建合成注册文件。以保留工作目录的脚本副本重跑完整矩阵，HTTP 和 20 项均通过。原生与 Core 在备用 A 被缺库零条覆盖后均实收 DIRECT。HTTP 204 空缓存重启零请求。中断和格式错误保留 AB，缺库更新和重启均 BB，补库重读同一缓存走 A。过期缓存两次 503 保留 BA，第三次恢复 AB。T19 覆盖来源 DNS 与握手，T20 覆盖流量交付和强制关闭。
+- 禁网运行 `Scripts/test-menu-session.sh` 临时副本，复用测试应用，加入已知与未知进程混排。简中、英文 `--capture-controls` 和 `--analysis` 通过，目视核对 620 深色、780 浅色设置及应用分析。两种语言的 `--server-checks` 均通过关闭识别后的应用规则验证、回车和取消，随后在未改动的 `Tests/ServerSessionTests.swift` 第 1301 行报「策略组测试内容未滚动」，英文复跑相同。该扩展套件未全过，后续断言未验。独立评审已在基线双语复现，未改动策略组。
+
+**阶段 4 独立评审修复**　备份、进程、地理与发布已通过独立评审。静态节点既有 P2 在旧实现的 `compiledStaticFingerprintOptions` 复现。仅调整 `MihomoProxies` 的默认指纹判断，精确键优先，缺失时识别大小写和下划线别名，按 YAML 类型区分布尔、整数和字符串。保留编辑器行为，未改集合或链接转换。
+
+- `./Scripts/test.sh --filter 'compiledStaticFingerprintOptions|compiledDialerAndFingerprint'` 先失败后通过。补充无符号整数上界与字符串反例后 `./Scripts/test.sh`（767 项）、`./Scripts/build.sh` 和上述深度验签通过，构建复用未改动的 Core 和资源。对默认跳过的 7 项 Core 集成测试，以 `WAYLINE_CHECK_BUILD` 指向隔离目录并复制应用内签名 Core。首轮缺少合成库，禁网运行 `TestCountry` 生成后 7 项全部通过。仍跳过上述两项可选测试。
+- 临时用 `Tests/RuntimeFixture.swift` 加载合成静态节点并切换自动和 Safari，应用内签名 Core 经 Mixed 回环连接采集端，对比剔除 GREASE 的 ClientHello 密码套件序列。Trojan 两种别名显式 Chrome 均保持 Chrome，缺省走 Safari。VLESS、VMess 的 `TLS: true`、`tls: 1`、`tls: -2` 实收 Safari，显式 Chrome 保持，精确键胜过冲突别名，false 和 0 实收明文，自动模式未强制 Safari。复用前述未变的集合握手、矩阵、竞态与界面证据。
+
+初次开发约 39 分钟，定向修复约 7 分钟。仅有 Command Line Tools，未验 Xcode Scheme、其他架构、Darwin 27、正式 Helper 提权链路、真实接管及公网互通。未单跑性能计时。
+
+**验收结论**　独立评审补验了空文件回滚、拒读与重试、HTTP 并发匹配和补丁重放。原评审复查签名 Core 实收握手，确认静态指纹问题已修复。按实际暂存清单离线打包，12 处补丁应用成功，归档的 65 份 Go 文件与工作区逐字节一致。第一批通过。基线 `607f168` 简中和英文均复现配置组成员列表滚动目标 80 点、实际 0 点，侧栏正常。第二批单独验证手选交互，不依赖该扩展套件后续断言。
+
 ### 第二批 手选失效与恢复
 
 **开发**　从第一批已验收版本接续，只处理[阶段 5](#阶段-5-手选失效与默认出口)。先核对原来源和有效更新是否足以证明删除，再贯通 Core 实际选择、Swift 会话、持久化与提示。保留用户主动切换与自动回退的区别。本批不顺带整理通用测试框架。
