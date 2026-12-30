@@ -27,9 +27,10 @@ Wayline @VERSION@（Build @BUILD@）安装说明
 卸载请在「设置 → 高级 → 应用管理」中选择「卸载 Wayline…」，默认保留个人数据。仅把应用拖进废纸篓无法移除独立的系统服务。
 
 源码与许可
-Wayline 采用 GNU GPL 第 3 版（GPL-3.0-only），不提供担保。请从本版发布页获取完整对应源码：https://github.com/Songzhizong/wayline/releases 。
-WaylineCore 包含 MetaCubeX/mihomo v1.19.36，可在「关于 Wayline → 开源许可」定位随附的内核源码。也可在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
-  WaylineCore-source.tar.gz    内核对应源码、依赖与构建脚本
+Wayline 采用 GNU GPL 第 3 版（GPL-3.0-only），不提供担保。WaylineCore 包含 MetaCubeX/mihomo v1.19.36。
+正式版源码：https://github.com/Songzhizong/wayline/releases/tag/v@VERSION@ 提供本版工程源码和 Wayline-@VERSION@-WaylineCore-source.tar.gz（含内核、依赖与构建脚本）。也可从「关于 Wayline → 开源许可」下载本版内核源码。
+在访达中右键 Wayline.app，选择「显示包内容」，打开 Contents/Resources。
+  WaylineCore-Notices.txt      Go 运行时及内核依赖的许可与署名
   GPL-3.0.txt                  GPLv3 许可全文
   WaylineCore-SOURCE.txt       编译说明
   GeoIP-Attribution.txt        DB-IP Country Lite 数据库署名和 CC BY 4.0 许可

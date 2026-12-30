@@ -5385,19 +5385,36 @@
         }
       }
     },
-    "在访达中显示源码和许可" : {
+    "下载此版本的内核源码 ↗" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Display the source code and license in the Finder"
+            "value" : "Download core source for this version ↗"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在访达中显示源码和许可"
+            "value" : "下载此版本的内核源码 ↗"
+          }
+        }
+      }
+    },
+    "浏览项目源码 ↗" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse project source ↗"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览项目源码 ↗"
           }
         }
       }

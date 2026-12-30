@@ -29,8 +29,7 @@ for pair in app:MacOS/Wayline helper:Helpers/WaylineHelper core:Helpers/WaylineC
     fi
 done
 shasum -a 256 "$bundle/Contents/Helpers/WaylineCore" | cut -d' ' -f1 | xxd -r -p | cmp - "$resources/Core.sha256"
-sourceArchive="$resources/WaylineCore-source.tar.gz"
-tar -xOf "$sourceArchive" WaylineCore-source/WaylineCore/COPYING | cmp - "$resources/GPL-3.0.txt"
-tar -xOf "$sourceArchive" WaylineCore-source/WaylineCore/SOURCE.txt | cmp - "$resources/WaylineCore-SOURCE.txt"
-tar -xOf "$sourceArchive" WaylineCore-source/Configuration/GeoIP/Country.mmdb | cmp - "$resources/Country.mmdb"
+for item in GPL-3.0.txt WaylineCore-SOURCE.txt Country.mmdb; do
+    [[ -s "$resources/$item" ]]
+done
 echo "Wayline $(plutil -extract CFBundleVersion raw "$info") ($arch) verified."

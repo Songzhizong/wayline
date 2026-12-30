@@ -90,6 +90,12 @@ local_dmg_version "$info"
     codesign -f --options runtime --timestamp=none -i local.wayline.core -s "$WAYLINE_BUILD_IDENTITY" "$app/Contents/Helpers/WaylineCore"
     shasum -a 256 "$app/Contents/Helpers/WaylineCore" | cut -d" " -f1 | xxd -r -p > "$app/Contents/Resources/Core.sha256"
     sign "$app"
+    # An older installed app may still contain the archive. Only the new app omits it.
+    resources="$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Resources"
+    if [[ -f "$resources/WaylineCore-source.tar.gz" ]]; then
+        python3 -I Scripts/core-notices.py "$resources/WaylineCore-source.tar.gz" > "$resources/WaylineCore-Notices.txt"
+        rm "$resources/WaylineCore-source.tar.gz"
+    fi
     plutil -replace CFBundleShortVersionString -string "$WAYLINE_LOCAL_VERSION" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
     plutil -replace CFBundleVersion -string "$WAYLINE_LOCAL_BUILD" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
     plutil -replace WaylineLocalBuild -string "$WAYLINE_LOCAL_STAMP" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"

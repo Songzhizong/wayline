@@ -8,8 +8,11 @@ mkdir -p "$out/Helpers" "$out/Resources"
 if [[ -n "${WAYLINE_SLICE:-}" && "${WAYLINE_CONFIGURATION:-debug}" == release ]]; then
     ./WaylineCore/build.sh "$WAYLINE_SLICE"
     core="$core-release-$WAYLINE_SLICE"
-    install -m 644 "$core.tar.gz" "$out/Resources/WaylineCore-source.tar.gz"
+    if [[ -z "${WAYLINE_LOCAL_STAGE:-}" ]]; then
+        shasum -a 256 < "$core.tar.gz" | cut -d' ' -f1 > "$out/Resources/WaylineCore-source.sha256"
+    fi
     install -m 644 "$core.COPYING" "$out/Resources/GPL-3.0.txt"
+    python3 -I Scripts/core-notices.py "$core.tar.gz" > "$out/Resources/WaylineCore-Notices.txt"
     install -m 644 WaylineCore/SOURCE.txt "$out/Resources/WaylineCore-SOURCE.txt"
 elif [[ -n "${WAYLINE_SLICE:-}" ]]; then
     ./WaylineCore/build.sh --debug "$WAYLINE_SLICE"

@@ -134,3 +134,5 @@ open .build/Wayline.app
 ## 许可证
 
 Wayline 主应用、WaylineKit、WaylineHelper、WaylineCore 以及仓库内其他原创代码与资源均采用 [GNU 通用公共许可证第 3 版（GPL-3.0-only）](LICENSE)。第三方依赖、图标和 GeoIP 数据库保留各自的许可证与署名。
+
+[GitHub 发布页](https://github.com/Songzhizong/wayline/releases) 单独提供 `Wayline-<版本号>-WaylineCore-source.tar.gz`，包含内核、依赖与构建脚本。正式版可在「关于 Wayline → 开源许可」下载对应版本的内核源码。

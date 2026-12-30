@@ -135,4 +135,6 @@ The detailed guides are in Simplified Chinese.
 
 ## License
 
+Each [GitHub release](https://github.com/Songzhizong/wayline/releases) provides a separate `Wayline-<version>-WaylineCore-source.tar.gz` with the core, its dependencies, and build scripts. In an official build, open **About Wayline → Open Source Licenses** to download the matching archive.
+
 Wayline’s original code and assets, including the app, WaylineKit, WaylineHelper, and WaylineCore, are licensed under the [GNU General Public License, version 3 only](LICENSE). Third-party dependencies, icons, and GeoIP data retain their respective licenses and attributions.

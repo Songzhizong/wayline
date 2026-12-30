@@ -4,6 +4,8 @@ import io
 import json
 import plistlib
 import runpy
+import subprocess
+import tarfile
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,25 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Scripts"))
 import signing
+
+
+class SourceArchiveTests(unittest.TestCase):
+    def test_notices_keep_licenses_without_source_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "core.tar.gz"
+            with tarfile.open(path, "w:gz") as archive:
+                for name in ["Go-LICENSE", "vendor/example/LICENSE.md", "vendor/example/NOTICE",
+                             "vendor/example/main.go", "compile.sh"]:
+                    data = name.encode()
+                    entry = tarfile.TarInfo("WaylineCore-source/WaylineCore/" + name)
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+            script = Path(signing.__file__).with_name("core-notices.py")
+            notices = subprocess.check_output([sys.executable, "-I", script, path], text=True)
+            for expected in ["Go-LICENSE", "vendor/example/LICENSE.md", "vendor/example/NOTICE"]:
+                self.assertIn(expected, notices)
+            self.assertNotIn("main.go", notices)
+            self.assertNotIn("compile.sh", notices)
 
 
 class ReleasePlanTests(unittest.TestCase):
