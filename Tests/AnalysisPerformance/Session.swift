@@ -67,7 +67,7 @@ enum PerformanceSession {
                 continue
             } else if let tab = AnalysisTab.allCases.first(where: { String(describing: $0) == command }) {
                 session.analysis.open(tab.field)
-                session.analysis.query.period = .month
+                session.analysis.query.period = .fourWeeks
                 if window == nil {
                     let host = NSHostingController(rootView: MainWindow(session: session, initialPage: .analysis).waylineTheme(.standard))
                     host.sizingOptions = []

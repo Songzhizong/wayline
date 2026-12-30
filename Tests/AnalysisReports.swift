@@ -100,7 +100,29 @@ import WaylineRuntimeAPI
         print("Reconciliation, gaps, service attribution, IP scope and privacy passed")
     }
 
+    static func timeRanges() {
+        let now = start.addingTimeInterval(1234)
+        let hours: [TimeInterval] = [1, 3, 6, 12, 24, 72, 168, 336, 672]
+        var query = AnalysisQuery()
+        precondition(query.interval(now).duration == 6 * 3600)
+        precondition(AnalysisPeriod.allCases.count == hours.count + 1 && AnalysisPeriod.allCases.last == .custom)
+        for (period, duration) in zip(AnalysisPeriod.allCases, hours) {
+            query.period = period
+            let range = query.interval(now)
+            precondition(range.end == now && range.duration == duration * 3600)
+            precondition(query.interval(now.addingTimeInterval(30)).start == range.start.addingTimeInterval(30))
+        }
+        query.custom = DateInterval(start: start, end: end)
+        query.period = .custom
+        query.zoom = DateInterval(start: start, duration: 300)
+        precondition(query.interval(now) == query.zoom)
+        query.zoom = nil
+        precondition(query.interval(now) == query.custom)
+        print("Rolling periods, default, zoom and custom range passed")
+    }
+
     static func main() async throws {
+        timeRanges()
         try await reconcile()
         let history = TrafficHistory(root: nil)
         var settings = TrafficPreferences()

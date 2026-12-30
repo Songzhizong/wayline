@@ -7,22 +7,27 @@ func analysisText(_ key: String) -> String {
 }
 
 enum AnalysisPeriod: String, CaseIterable {
-    case hour = "最近 1 小时", today = "今天", yesterday = "昨天", week = "最近 7 天", month = "最近 30 天"
-    case thisWeek = "本周", thisMonth = "本月", custom = "自定义范围"
+    case hour = "最近 1 小时", threeHours = "最近 3 小时", sixHours = "最近 6 小时", twelveHours = "最近 12 小时"
+    case day = "最近 1 天", threeDays = "最近 3 天", week = "最近 7 天", twoWeeks = "最近 14 天", fourWeeks = "最近 28 天"
+    case custom = "自定义范围"
+
+    static let defaultPeriod = AnalysisPeriod.sixHours
 
     func interval(now: Date, custom: DateInterval) -> DateInterval {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        func daysAgo(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: today)! }
+        let hours: TimeInterval
         switch self {
-        case .hour: return DateInterval(start: now.addingTimeInterval(-3600), end: now)
-        case .today: return DateInterval(start: today, end: now)
-        case .yesterday: return DateInterval(start: daysAgo(1), end: today)
-        case .week, .month: return DateInterval(start: daysAgo(self == .week ? 6 : 29), end: now)
-        case .thisWeek, .thisMonth:
-            return DateInterval(start: calendar.dateInterval(of: self == .thisWeek ? .weekOfYear : .month, for: now)!.start, end: now)
+        case .hour: hours = 1
+        case .threeHours: hours = 3
+        case .sixHours: hours = 6
+        case .twelveHours: hours = 12
+        case .day: hours = 24
+        case .threeDays: hours = 3 * 24
+        case .week: hours = 7 * 24
+        case .twoWeeks: hours = 14 * 24
+        case .fourWeeks: hours = 28 * 24
         case .custom: return custom
         }
+        return DateInterval(start: now.addingTimeInterval(-hours * 3600), end: now)
     }
 }
 
@@ -60,7 +65,7 @@ extension TrafficDimension {
 
 struct AnalysisQuery: Hashable {
     var field = TrafficDimension.total
-    var period = AnalysisPeriod.today
+    var period = AnalysisPeriod.defaultPeriod
     var custom = DateInterval(start: Date.now.addingTimeInterval(-3600), end: .now)
     var zoom: DateInterval?
     var filters = AnalysisFilters()
