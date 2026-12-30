@@ -309,7 +309,8 @@ import Yams
     let yaml = """
     rule-providers:
       Sample: {type: file, behavior: domain, path: rules/sample.yaml}
-    rules: ['RULE-SET,Sample,DIRECT', 'MATCH,DIRECT']
+      Empty: {type: file, behavior: classical, format: text, path: rules/empty.txt, payload: ['DOMAIN,example.org']}
+    rules: ['RULE-SET,Empty,REJECT', 'RULE-SET,Sample,DIRECT', 'MATCH,DIRECT']
     """
     var links = ConfigurationLinks()
     links.defaults.nodes = [feed.id]
@@ -324,12 +325,42 @@ import Yams
     }
     let payload = Data("payload: ['example.org']".utf8)
     try PrivateFiles.write(payload, to: from.appending(path: path))
+    let empty = "Subscriptions/\(local.id.uuidString)/Providers/rules/empty.txt"
+    let file = from.appending(path: empty)
+    let manager = FileManager.default
+    for kind in ["missing", "directory", "symlink", "hardlink", "oversize"] {
+        switch kind {
+        case "directory": try manager.createDirectory(at: file, withIntermediateDirectories: false)
+        case "symlink": try manager.createSymbolicLink(at: file, withDestinationURL: from.appending(path: path))
+        case "hardlink": try manager.linkItem(at: from.appending(path: path), to: file)
+        case "oversize":
+            try PrivateFiles.write(Data(), to: file)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: UInt64(SubscriptionPayload.byteLimit + 1))
+            try handle.close()
+        default: break
+        }
+        #expect(throws: (any Error).self) {
+            try files.dataBackup(settings: nil, state: nil, login: nil, includeSources: true)
+        }
+        if kind != "missing" { try manager.removeItem(at: file) }
+    }
+    try PrivateFiles.write(Data(), to: file)
     let snapshot = try files.dataBackup(settings: nil, state: nil, login: nil, includeSources: true)
+    let destination = MaintenanceFiles(root: to)
+    let store = SettingsStore(repository: SettingsFiles(directory: to))
+    for key in [nil, UUID().uuidString] {
+        let decoded = try SettingsArchive.readBackup(snapshot.backup(password: key), password: key)
+        for mode in [MaintenanceFiles.RestoreMode.replace, .merge] {
+            if mode == .replace { try? manager.removeItem(at: to.appending(path: empty)) }
+            _ = try destination.restore(decoded, store: store, mode: mode)
+            let restored = SubscriptionFiles(data: to.appending(path: "Data"), subscriptions: to.appending(path: "Subscriptions"))
+            #expect(try await restored.document(local).links == links)
+            #expect(try Data(contentsOf: to.appending(path: path)) == payload)
+            #expect(try Data(contentsOf: to.appending(path: empty)) == Data())
+        }
+    }
     let decoded = try SettingsArchive.readBackup(snapshot.backup(password: nil))
-    _ = try MaintenanceFiles(root: to).restore(decoded, store: SettingsStore(repository: SettingsFiles(directory: to)))
-    let restored = SubscriptionFiles(data: to.appending(path: "Data"), subscriptions: to.appending(path: "Subscriptions"))
-    #expect(try await restored.document(local).links == links)
-    #expect(try Data(contentsOf: to.appending(path: path)) == payload)
     var broken = decoded
     broken.sources.removeFirst()
     #expect(throws: (any Error).self) { try broken.backup(password: nil) }

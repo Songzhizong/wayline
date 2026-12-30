@@ -34,9 +34,10 @@ enum RuntimeProviders {
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-              info.st_size > 0, info.st_size <= SubscriptionPayload.byteLimit else { throw Subscription.Failure.invalid }
+              info.st_size >= 0, info.st_size <= SubscriptionPayload.byteLimit else { throw Subscription.Failure.invalid }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        guard let data = try handle.read(upToCount: SubscriptionPayload.byteLimit + 1), data.count == info.st_size else {
+        let data = try handle.read(upToCount: SubscriptionPayload.byteLimit + 1) ?? Data()
+        guard data.count == info.st_size else {
             throw Subscription.Failure.invalid
         }
         return data
