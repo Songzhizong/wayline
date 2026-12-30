@@ -85,6 +85,10 @@ private struct MenuSessionTests {
             await runChecks()
             exit(EXIT_SUCCESS)
         }
+        // AppKit must dispatch window occlusion events for the analysis preview to refresh.
+        if CommandLine.arguments.contains("--analysis"), ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] != nil {
+            NSApplication.shared.run()
+        }
         while RunLoop.main.run(mode: .default, before: .distantFuture) {}
         exit(EXIT_FAILURE)
     }

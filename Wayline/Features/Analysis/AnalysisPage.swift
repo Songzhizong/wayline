@@ -100,7 +100,6 @@ struct AnalysisLabels {
     let model: OverviewModel
     var processes = [String: Connection.Process]()
     var nodes = [String: ProxyNode]()
-    var icons = [String: Set<String>]()
 
     static func process(_ key: String) -> Connection.Process {
         guard !key.isEmpty else { return .init() }
@@ -174,9 +173,6 @@ private struct AnalysisReportsView: View {
     private var labels: AnalysisLabels {
         let model = session.overview
         var labels = AnalysisLabels(model: model, processes: processes)
-        if query.tab == .websites || query.detail == .site {
-            labels.icons = AnalysisLabels.websiteIcons(model.personal.value.services)
-        }
         if query.tab == .exits || query.tab == .overview || query.detail == .path || query.filters[.path] != nil || filtering {
             if let catalog = model.personal.catalog {
                 for node in catalog.servers + catalog.chains { labels.nodes[node.id] = node }

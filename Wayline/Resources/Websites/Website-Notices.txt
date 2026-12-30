@@ -1,0 +1,123 @@
+Brand marks identify their respective websites. All trademarks belong to their owners.
+Simple Icons collection CC0, individual brand terms may apply.
+https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md
+NetEase uses a custom numeric 163 badge.
+
+Tencent QQ · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/tencentqq.svg
+WeChat · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/wechat.svg
+NetEase Cloud Music · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/neteasecloudmusic.svg
+Baidu · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/baidu.svg
+Bilibili · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/bilibili.svg
+Zhihu · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/zhihu.svg
+Taobao · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/taobao.svg
+Alipay · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/alipay.svg
+Alibaba.com · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/alibabadotcom.svg
+Sina Weibo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/sinaweibo.svg
+Xiaohongshu · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/xiaohongshu.svg
+Meituan · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/meituan.svg
+Kuaishou · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/kuaishou.svg
+ByteDance · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/bytedance.svg
+CSDN · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/csdn.svg
+Juejin · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/juejin.svg
+Gitee · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/gitee.svg
+Sogou · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/sogou.svg
+Huawei · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/huawei.svg
+Xiaomi · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/xiaomi.svg
+Lenovo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/lenovo.svg
+OPPO · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/oppo.svg
+vivo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/vivo.svg
+OnePlus · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/oneplus.svg
+Apple · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/apple.svg
+iCloud · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/icloud.svg
+Microsoft · Simple Icons 11.15.0 · https://github.com/simple-icons/simple-icons/blob/11.15.0/icons/microsoft.svg
+Microsoft Bing · Simple Icons 11.15.0 · https://github.com/simple-icons/simple-icons/blob/11.15.0/icons/microsoftbing.svg
+Microsoft Azure · Simple Icons 11.15.0 · https://github.com/simple-icons/simple-icons/blob/11.15.0/icons/microsoftazure.svg
+Microsoft Outlook · Simple Icons 11.15.0 · https://github.com/simple-icons/simple-icons/blob/11.15.0/icons/microsoftoutlook.svg
+Gmail · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/gmail.svg
+Google Drive · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/googledrive.svg
+Google Maps · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/googlemaps.svg
+Google Play · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/googleplay.svg
+Google Cloud · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/googlecloud.svg
+Google Fonts · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/googlefonts.svg
+Amazon · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/amazon.svg
+Amazon Web Services · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/amazonwebservices.svg
+eBay · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/ebay.svg
+PayPal · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/paypal.svg
+Stripe · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/stripe.svg
+Shopify · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/shopify.svg
+AliExpress · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/aliexpress.svg
+LinkedIn · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/linkedin.svg
+Pinterest · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/pinterest.svg
+Threads · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/threads.svg
+Signal · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/signal.svg
+LINE · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/line.svg
+Snapchat · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/snapchat.svg
+Tumblr · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/tumblr.svg
+Mastodon · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/mastodon.svg
+Bluesky · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/bluesky.svg
+Medium · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/medium.svg
+Quora · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/quora.svg
+Wikipedia · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/wikipedia.svg
+Wikimedia Foundation · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/wikimediafoundation.svg
+OpenStreetMap · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/openstreetmap.svg
+DuckDuckGo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/duckduckgo.svg
+Mozilla · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/mozilla.svg
+Firefox · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/firefox.svg
+Brave · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/brave.svg
+Opera · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/opera.svg
+Proton · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/proton.svg
+DeepL · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/deepl.svg
+Zoom · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/zoom.svg
+Figma · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/figma.svg
+Canva · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/canva.svg
+Adobe · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/adobe.svg
+Behance · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/behance.svg
+Dribbble · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/dribbble.svg
+Unsplash · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/unsplash.svg
+Vimeo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/vimeo.svg
+SoundCloud · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/soundcloud.svg
+Crunchyroll · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/crunchyroll.svg
+IMDb · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/imdb.svg
+Nintendo · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/nintendo.svg
+EA · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/ea.svg
+Ubisoft · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/ubisoft.svg
+Riot Games · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/riotgames.svg
+Roblox · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/roblox.svg
+NVIDIA · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/nvidia.svg
+Intel · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/intel.svg
+AMD · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/amd.svg
+Samsung · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/samsung.svg
+Raspberry Pi · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/raspberrypi.svg
+Stack Overflow · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/stackoverflow.svg
+Stack Exchange · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/stackexchange.svg
+Bitbucket · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/bitbucket.svg
+Atlassian · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/atlassian.svg
+JetBrains · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/jetbrains.svg
+Hugging Face · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/huggingface.svg
+Kaggle · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/kaggle.svg
+Vercel · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/vercel.svg
+Netlify · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/netlify.svg
+DigitalOcean · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/digitalocean.svg
+Fastly · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/fastly.svg
+Heroku · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/heroku.svg
+Supabase · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/supabase.svg
+Firebase · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/firebase.svg
+Sentry · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/sentry.svg
+Postman · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/postman.svg
+PyPI · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/pypi.svg
+Python · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/python.svg
+Rust · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/rust.svg
+Go · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/go.svg
+Node.js · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/nodedotjs.svg
+Swift · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/swift.svg
+Homebrew · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/homebrew.svg
+Ubuntu · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/ubuntu.svg
+Debian · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/debian.svg
+Arch Linux · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/archlinux.svg
+Kubernetes · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/kubernetes.svg
+Linux · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/linux.svg
+Speedtest · Simple Icons 13.21.0 · https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/speedtest.svg
+
+Rust logo · Rust project · CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/
+Debian Open Use Logo · Software in the Public Interest, Inc. · CC BY-SA 3.0 · https://creativecommons.org/licenses/by-sa/3.0/
+SVG paths are unchanged. Icons are tinted at display time.
