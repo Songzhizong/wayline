@@ -51,7 +51,7 @@ struct ProxyProviderForm: View {
                 if type == "file" {
                     DialogSection(title: String(localized: "本地文件")) {
                         DialogField(title: String(localized: "文件路径", table: "Subscriptions"), text: field("path"), prompt: "./providers/local.yaml", secret: true)
-                        hint(String(localized: "相对于 Mihomo 工作目录。当前不会打开或监听文件。", table: "Subscriptions"))
+                        hint(String(localized: "路径相对于当前来源的 Providers 目录。仅保存引用，不导入文件。", table: "Subscriptions"))
                     }
                 }
             }
@@ -72,7 +72,7 @@ struct ProxyProviderForm: View {
                     ForEach(references + dynamic, id: \.self) { Text($0).waylineListRow(.compact, interactive: false) }
                 }
             }
-            hint(String(localized: "仅保存定义。当前不会下载集合、读取外部文件或执行健康检查。", table: "Subscriptions"))
+            hint(String(localized: "编辑时不下载集合、读取外部文件或执行健康检查。", table: "Subscriptions"))
         }
         .onAppear {
             choices = RuleChoices(document)
@@ -114,15 +114,12 @@ struct ProxyProviderForm: View {
             if values["url"]?.lowercased().hasPrefix("http://") == true { WaylineNotice(String(localized: "明文 HTTP 可能暴露下载地址和请求头。", table: "Subscriptions")) }
             ProviderQuantity(title: String(localized: "自动更新"), raw: field("interval"), time: true)
             outlet("proxy", String(localized: "下载代理", table: "Subscriptions"), String(localized: "跟随内核路由", table: "Subscriptions"))
-            if (values["path"] ?? "").isEmpty, let url = values["url"], !url.isEmpty,
-               document[.proxyProviders].contains(where: {
-                   $0.id != row?.id && $0.type == "http" && $0.values["url"] == url && ($0.values["path"] ?? "").isEmpty
-               }) { WaylineNotice(String(localized: "同一地址会共用自动缓存。请求头或密钥不同时请设置独立路径。", table: "Subscriptions")) }
         }
         WaylineDisclosure(title: String(localized: "更多下载设置", table: "Subscriptions"), expanded: $download)
         if download {
             DialogSection {
-                DialogField(title: String(localized: "缓存路径", table: "Subscriptions"), text: field("path"), prompt: String(localized: "留空时按下载地址生成", table: "Subscriptions"), secret: true)
+                DialogField(title: String(localized: "缓存路径", table: "Subscriptions"), text: field("path"), secret: true)
+                hint(String(localized: "此路径仅保存在配置中。Wayline 自动管理缓存。", table: "Subscriptions"))
                 ProviderQuantity(title: String(localized: "限制下载大小", table: "Subscriptions"), raw: field("size-limit"), time: false)
             }
         }

@@ -1,4 +1,4 @@
-"""T01–T20. Only the exact documented gaps are tolerated. See the phase 0 record."""
+"""T01–T20. All cases and the additional HTTP checks are mandatory."""
 import argparse
 import base64
 from contextlib import contextmanager
@@ -23,20 +23,15 @@ OFFLINE = "(version 1)(allow default)(deny network*)"
 MATRIX = {f"T{i:02}" for i in range(1, 21)}
 TESTS = MATRIX | {"HTTP"}
 observed = set()
-gaps = set()
 
 
-def record(case, actual, target, known=None):
+def record(case, actual, target):
     key = case.split("/")[0]
     if key != "control":
         observed.add(key)
-    if actual == target:
-        print(f"PASS {case} {actual}")
-    elif known is not None and actual == known:
-        print(f"GAP  {case} {actual} -> {target}")
-        gaps.add(key)
-    else:
+    if actual != target:
         raise AssertionError((case, actual, target))
+    print(f"PASS {case} {actual}")
 
 
 def encoded(obj):
@@ -1190,7 +1185,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("build", type=Path)
     parser.add_argument("--require", nargs="+", choices=sorted(TESTS), default=[],
-                        help="fail on remaining gaps for these cases")
+                        help="declare required coverage (the full matrix always runs)")
     args = parser.parse_args()
     work = args.build.resolve(strict=True)
     run.binary = work / "core"
@@ -1218,8 +1213,9 @@ if __name__ == "__main__":
         # T18 also covers live updates with a namesake, removal and explicit repair.
         run.external_provider(run.binary, work / "fixture")
     contracts()
+    missing = set(args.require) - observed
+    if missing:
+        raise SystemExit("Missing required cases: " + ", ".join(sorted(missing)))
     assert observed == TESTS, TESTS ^ observed
-    print(f"{len(MATRIX)} cases, {len(gaps & MATRIX)} known gaps:", *sorted(gaps & MATRIX))
-    print("Additional HTTP checks:", "GAP" if "HTTP" in gaps else "PASS")
-    if gaps.intersection(args.require):
-        raise SystemExit("Required cases still diverge: " + ", ".join(sorted(gaps.intersection(args.require))))
+    print(f"{len(MATRIX)} cases passed")
+    print("Additional HTTP checks: PASS")

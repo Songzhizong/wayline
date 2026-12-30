@@ -147,7 +147,7 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 - 独立 DNS 已有节点服务器时，下载出口的节点域名可在主会话就绪前按节点策略直连解析。切换窗口按当前内核版本隔离这次查询，不复用旧缓存、在途查询或 DoH 池。普通分流与代理 DNS 出口仍需版本授权。冷启动期间撤销会话会关闭 HTTP Fetcher，退出时由 [closeProviders](../WaylineCore/run.go) 统一关闭规则集及代理集合。
 - [原生策略发布](../WaylineCore/mihomo-rule-resource.patch)与匹配并发。v1.19.36 直接读写同一接口值，[文件更新测试](../WaylineCore/rule_diagnostics_test.go)可复现竞态。用原子读写发布完整策略。原生 RuleUpdateCallback 异步执行，可能在下一次替换后才读到条数，因此在发布点同步记录实际条数和来源。下载、解析、计时与文件监听仍由原生负责。
 - [加载事件](../WaylineCore/provider_groups.go)经现有内核日志通道展示。区分文件、缓存、下载响应和备用，更新失败保留原策略。零条也是可能的发布结果。相同响应或有效的 304 不重新发布策略。日志受级别和容量限制，不代表服务端最新版本。规则集不使用代理集合的手动刷新标记。
-- Mihomo v1.19.36 直接解析 YAML、text、domain 和 ipcidr 的 MRS。外部 classical 主资源与备用内容共用[依赖检查](../WaylineCore/provider_groups.go)。地理规则的构造函数会初始化数据库。用原生 `common.ParseRulePayload` 拆分条目，`logic` 按原序解析子条件。普通子条件交给 `rules.ParseRule`，将错误原样返回给逻辑父项。只有解析实际到达的地理条件才检查资源，先到达的地理依赖也不会被后续无效条件抵消。[规则集回调](../WaylineCore/mihomo-rule-resource.patch)在原生解码后、插入前执行该检查。
+- Mihomo v1.19.36 直接解析 YAML、text、domain 和 ipcidr 的 MRS。外部 YAML 按行读取，建议把 `payload:` 或 `rules:` 单独放一行，后续每行一项。[回环对照](research/mihomo-baseline.md#批次-20-整体验收与清理)中的单行 `payload: [app.invalid]` 没有末尾换行，原生解析返回 `ErrNoPayload`。外部 classical 主资源与备用内容共用[依赖检查](../WaylineCore/provider_groups.go)。地理规则的构造函数会初始化数据库。用原生 `common.ParseRulePayload` 拆分条目，`logic` 按原序解析子条件。普通子条件交给 `rules.ParseRule`，将错误原样返回给逻辑父项。只有解析实际到达的地理条件才检查资源，先到达的地理依赖也不会被后续无效条件抵消。[规则集回调](../WaylineCore/mihomo-rule-resource.patch)在原生解码后、插入前执行该检查。
 - 进程依赖只检查原生策略保留的整条规则。`Strategy()` 不公开 classical 条目，逻辑子项也没有公开访问接口。规则集回调提供只读遍历，[逻辑子项回调](../WaylineCore/mihomo-logic-children.patch)按实际子规则递归。启动时检查已解析的备用策略，进程识别不可用时在 Fetcher 发布新策略前检查其内容。原生跳过的无效正则或逻辑规则不触发进程依赖。外部内容失败定位到所属规则集，不用备用行号推测下载文件位置。
 
 ## 规则解析与校验

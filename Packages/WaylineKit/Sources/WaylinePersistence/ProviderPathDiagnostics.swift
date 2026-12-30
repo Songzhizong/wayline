@@ -35,12 +35,12 @@ struct ProviderPathDiagnostics {
     func check(_ kind: ResourceKind, _ row: SourceRow, excluding id: Int?, editing: Bool) -> Finding {
         if row.type != "file" { return Finding() }
         guard let entry = Entry(kind, row), !entry.path.trimmingCharacters(in: .whitespaces).isEmpty else {
-            return Finding(error: String(localized: "请填写工作目录内的相对文件路径。", table: "Subscriptions"))
+            return Finding(error: String(localized: "请填写相对于当前来源 Providers 目录的文件路径。", table: "Subscriptions"))
         }
         var warning: String?
         if entry.path.hasPrefix("/") {
-            if editing { return Finding(error: String(localized: "请使用工作目录内的相对文件路径。", table: "Subscriptions")) }
-            warning = String(localized: "绝对路径需要确认 Mihomo 的访问范围。", table: "Subscriptions")
+            if editing { return Finding(error: String(localized: "请填写相对于当前来源 Providers 目录的文件路径。", table: "Subscriptions")) }
+            warning = String(localized: "无法加载绝对路径。请改用相对于当前来源 Providers 目录的路径。", table: "Subscriptions")
         }
         for other in paths[entry.path.lowercased()] ?? [] where other.kind != kind || other.id != id {
             if entry.path != other.path { warning = String(localized: "路径仅大小写不同，可能指向同一文件。", table: "Subscriptions"); continue }

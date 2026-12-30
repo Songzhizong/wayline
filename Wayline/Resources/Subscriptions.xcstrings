@@ -3314,19 +3314,19 @@
         }
       }
     },
-    "仅保存定义。当前不会下载集合、读取外部文件或执行健康检查。" : {
+    "编辑时不下载集合、读取外部文件或执行健康检查。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only save the definition. currently, it will not download collections, read external files or perform health checks."
+            "value" : "Editing does not download providers, read external files, or run health checks."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅保存定义。当前不会下载集合、读取外部文件或执行健康检查。"
+            "value" : "编辑时不下载集合、读取外部文件或执行健康检查。"
           }
         }
       }
@@ -5334,23 +5334,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合并结果"
-          }
-        }
-      }
-    },
-    "同一地址会共用自动缓存。请求头或密钥不同时请设置独立路径。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The same address will share the automatic cache. Please set an independent path when the request header or key is different."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同一地址会共用自动缓存。请求头或密钥不同时请设置独立路径。"
           }
         }
       }
@@ -10630,19 +10613,19 @@
         }
       }
     },
-    "留空时按下载地址生成" : {
+    "此路径仅保存在配置中。Wayline 自动管理缓存。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Generate according to the download address when left blank"
+            "value" : "This path is saved only in the configuration. Wayline manages the cache automatically."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "留空时按下载地址生成"
+            "value" : "此路径仅保存在配置中。Wayline 自动管理缓存。"
           }
         }
       }
@@ -10698,30 +10681,13 @@
         }
       }
     },
-    "相对于 Mihomo 工作目录。当前不会打开或监听文件。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compared with the Mihomo working directory. currently, the file will not be opened or monitored."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "相对于 Mihomo 工作目录。当前不会打开或监听文件。"
-          }
-        }
-      }
-    },
     "路径相对于当前来源的 Providers 目录。仅保存引用，不导入文件。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paths are relative to the source’s Providers folder. Only the reference is saved. The file is not imported."
+            "value" : "Use a path relative to this source’s Providers folder. No file is copied."
           }
         },
         "zh-Hans" : {
@@ -11794,19 +11760,19 @@
         }
       }
     },
-    "绝对路径需要确认 Mihomo 的访问范围。" : {
+    "无法加载绝对路径。请改用相对于当前来源 Providers 目录的路径。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The absolute path needs to confirm the scope of Mihomo's access."
+            "value" : "Absolute paths cannot be loaded. Use a path relative to the source’s Providers folder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "绝对路径需要确认 Mihomo 的访问范围。"
+            "value" : "无法加载绝对路径。请改用相对于当前来源 Providers 目录的路径。"
           }
         }
       }
@@ -12735,23 +12701,6 @@
         }
       }
     },
-    "请使用工作目录内的相对文件路径。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please use the relative file path in the working directory."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用工作目录内的相对文件路径。"
-          }
-        }
-      }
-    },
     "请先在 YAML 中修复 %@ 映射。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12988,19 +12937,19 @@
         }
       }
     },
-    "请填写工作目录内的相对文件路径。" : {
+    "请填写相对于当前来源 Providers 目录的文件路径。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please fill in the relative file path in the working directory."
+            "value" : "Enter a file path relative to the source’s Providers folder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请填写工作目录内的相对文件路径。"
+            "value" : "请填写相对于当前来源 Providers 目录的文件路径。"
           }
         }
       }

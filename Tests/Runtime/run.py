@@ -100,7 +100,7 @@ class StartupFailure(AssertionError):
 
 
 @contextmanager
-def core(payload, failure=False, program=None, command="run", links=None, timeout=12):
+def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0):
     global uds
     with tempfile.TemporaryDirectory(dir='/tmp') as work:
         uds = Path(work) / 'core.sock'
@@ -138,7 +138,9 @@ def core(payload, failure=False, program=None, command="run", links=None, timeou
                     raise
                 if race_check:
                     assert not list(Path(work).glob('race-report.*')), 'Go race detector reported concurrent access'
-                    assert (proc.returncode != 0) == bool(failure)
+            # Check only after a successful body. Startup failures were checked above.
+            if not failure:
+                assert proc.returncode == expected_exit, ('unexpected core exit', proc.returncode, expected_exit)
 
 
 def routed(*rules, selected='A'):
@@ -785,7 +787,7 @@ def lifecycle():
             probe('', listener=cfg['mixed-port'])
             child.terminate()
             assert child.wait(timeout=3) == 0
-    with core(config()) as child, bind(socket.SOCK_DGRAM) as occupied:
+    with core(config(), expected_exit=-9) as child, bind(socket.SOCK_DGRAM) as occupied:
         cfg = config('NETWORK,TCP,REJECT')
         cfg['mixed-port'] = port(occupied)
         reload(cfg, 409)
@@ -801,10 +803,9 @@ def lifecycle():
             with bind(socket.SOCK_DGRAM) as client:
                 send_packet(client, mixed, target, True)
             child.kill()
-            assert child.wait(timeout=3) == -9
-    with core(config()) as child:
+            child.wait(timeout=3)
+    with core(config()):
         probe('')
-    assert child.returncode == 0
     print('PASS partial startup, listener/auth reload rejected, EOF, TERM, KILL and restart', flush=True)
 
 
@@ -1249,9 +1250,8 @@ def udp_expiry():
 
 def stress():
     for _ in range(30):
-        with core(config()) as child:
+        with core(config()):
             probe('')
-        assert child.returncode == 0
     with core(config()) as child:
         def sample():
             time.sleep(.5)

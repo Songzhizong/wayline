@@ -475,11 +475,11 @@ P0、P1、P2 仅表示本专项内的问题优先级。阶段 0～5 为核心调
 | 13 | 5 | 规则集生命周期、状态与失败恢复 | [已完成](../research/mihomo-baseline.md#阶段-5c-复验与交接) |
 | 14 | 6 | 精简规则语法及重复审核 | [已完成](../research/mihomo-baseline.md#批次-14-规则解析与校验) |
 | 15 | 6 | 收敛内联集合和策略组展开 | [已完成](../research/mihomo-baseline.md#批次-15-纯内联集合与策略组) |
-| 16 | 6 | 预检、摘要及性能调整 | [代码已验收](../research/mihomo-baseline.md#批次-16-预检与候选比较)，性能验收见[阶段 8](#81-自动化验证) |
+| 16 | 6 | 预检、摘要及性能调整 | [已完成](../research/mihomo-baseline.md#批次-16-预检与候选比较)，[阶段 8 性能对照](../research/mihomo-baseline.md#两版性能和资源) |
 | 17 | 7 | DNS 原生能力对照与等价精简 | [已完成](../research/mihomo-baseline.md#批次-17-dns-原生能力对照) |
 | 18 | 7 | TUN、UDP 和网络执行职责审查 | [已完成](../research/mihomo-baseline.md#批次-18-网络执行与-tun) |
 | 19 | 7 | 原九份内核补丁及后增六份适配逐项处置 | [已完成](../research/mihomo-baseline.md#批次-19-mihomo-补丁逐项处置) |
-| 20 | 8 | 整体回归、应用验收和文档清理 | 覆盖全部实际调整 |
+| 20 | 8 | 整体回归、应用验收和文档清理 | [已完成阶段验收](../research/mihomo-baseline.md#批次-20-整体验收与清理) |
 
 ## 本轮不纳入的内容
 
