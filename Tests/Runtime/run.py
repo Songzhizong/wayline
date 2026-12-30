@@ -1185,7 +1185,16 @@ def provider_pins():
         del pick["wayline-selected"]
         with core(cfg):
             probe("A")
-    print("PASS filtered rename collision, native default and required nested exit change", flush=True)
+            # A raw Core graph can close a cycle across a selector and a
+            # fallback transport even when neither edge alone is cyclic.
+            pick.update({"filter": "^Missing$", "empty-fallback": "B"})
+            cfg["proxies"].append(dict(name="B", type="socks5", server=HOST, port=lab.b,
+                                       **{"dialer-proxy": "Pick"}))
+            reload(cfg, 409)
+            probe("A")
+        with core(cfg, failure="provider_selection"):
+            pass
+    print("PASS filtered rename collision, native default, required nested exit and fallback cycle", flush=True)
 
 
 def concurrent_reload():

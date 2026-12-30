@@ -940,3 +940,13 @@ A 为本地 `git archive 278c17c916316363ae48d0bd1b1143c808c1c1f1`，C 为本批
 - **本轮实测。** 串行执行 `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}`，20 项和 HTTP 通过，含 T09/static 实收 A、T10 provider_selection、明确预期的下载和规则加载失败。`./Scripts/test-helper.sh` 通过签名监听归属、关闭后拒绝及租约计时。`./Scripts/test-runtime.sh --race` 通过，包含竞态宿主和并发替换。另用临时 Python 驱动导入 run，直接运行 lifecycle、provider_pins 和 stress，核对端口占用、EOF、TERM、KILL、重启、手选失败与恢复，30 次启停、100 次重载及 1,000 次请求和快照通过。
 - **P3 计数。** 已按原始断言更正[健康请求数及周期调度口径](#两版性能和资源)。复用本批两版健康对照、性能计时及首轮独立评审的周期观察。其余配置、应用、签名、分析及窗口结果沿用本批记录，未重跑完整套件和性能基准。此次只改测试和记录，前述未验环境不变。
 - **定向复查。** 两项均已关闭。独立复验 T09/static、真实退出 7 的测试进程、TERM 和 KILL、动态身份失效的 T10 两条失败路径及竞态报告反例，未发现直接回归。健康检查计数与 Go 断言一致。复查复用了修正后的严格矩阵、Helper、竞态与压力日志。
+
+### 综合评审后修正 P1 空组回退的拨号依赖
+
+- **复现。** 基于 `fac999d`，Mihomo v1.19.36。用 Swift Fixture 编译有效文件集合和回环 SOCKS 节点。Relay 的历史手选失效，仍可重选 A。Pick 在组内筛空，回退到通过 Relay 拨号的 B。旧签名 Core 错误接受直接使用 Pick 的冷启动和选择核验。Parent 从 A 切入 Pick 返回 204，代次 1→2。综合评审实测该路径请求 EOF。
+- **定位与修正。** Swift 保留定义并把集合默认选择交给原生解析。[出口快照](../../WaylineCore/provider_groups.go)隐藏回退成员时曾同时丢失拨号依赖。现在仅在 Selector 实际选中隐藏回退时保留其内部拨号代理，沿用手选核验。空成员、空选择、显式身份、加载失败和必要出口检查不变。原生不接受直接回退到组。没有增加自动组选路、健康探测或负载均衡调用。Swift 编译检查依赖环，直接输入 Core 的回退节点和组也可能共同成环，按配置代理表规模限定遍历，重复路径返回 `provider_selection`。
+- **持久回归。** [T10/empty-fallback](../../Tests/Runtime/mihomo_baseline.py)覆盖冷启动拒绝、未选分支隔离、切入 400、代次及选择不变、前后实收 A、重选 Relay 后切入实收 A→B，以及筛选保留 A 时忽略失效的回退链。[provider_pins](../../Tests/Runtime/run.py)直接构造 Pick→B→Pick。最初预期整图热替换返回 400，实测外部集合及拨号配置先命中既有重启边界 409，旧图仍实收 A。另起进程核实环本身触发 `provider_selection`。
+- **串行实测。** `./Scripts/test-configuration.sh` 两组 Go 和完整 Swift 767 项通过。`./Scripts/test-runtime.sh --stress` 含常规运行、自动组健康对照、Swift 会话重选、重启与回滚、内联空组 DIRECT 和 REJECT、DNS 撤销与短连接，通过 30 次启动、100 次重载、1,000 次请求与快照，四次采样均为 22 FD、22 goroutine。`./Scripts/test-runtime.sh --race` 通过，含直接回退循环与并发替换。`./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}` 命中 20 项和 HTTP，含新增 T10、原有 T09、T10 和 T18 的刷新、歧义及选中出口。`./Scripts/build.sh` 本机 x86_64 和 `codesign --verify --deep --strict --all-architectures .build/Wayline.app` 通过。
+- **应用内签名 Core。** 严格矩阵自行编译宿主。另取上述应用内 Core 验签，用同版 Swift Fixture 和回环 Lab 重跑新增 T10 和 provider_pins。临时驱动在同一进程原子更新有效文件，组只保留 A。初始实收 A，文件改为只有 B 后组筛空，连续 100 次 GET /wayline/selections 返回 400，恢复 A 后核验成功且实收 A。初始、第 1、10、50、100 次拒绝及恢复后各静置 400 ms，用 libproc 与 /wayline/stats 采样，六次均为 25 FD、21 goroutine。
+- **复用与限制。** 相对 `fac999d` 仅修改 Core 内部路径核验、回归和文档。沿用批次 20 未变的窗口交互、分析与托管环境记录。保留[原性能对照](#两版性能和资源)，没有重跑两版计时，原数据不含本次遍历边界和回退链开销。本轮只用禁网和回环合成输入，未验真实系统接管、跨权限恢复、完整 Xcode Scheme 或 arm64 应用。
+- **独立复查。** P1 已关闭。签名 Core 和同版 Swift Fixture 复验冷启动、父组切换、文件连续刷新、手选修复、必要出口及回退循环。经过 64 层手选组仍可实收 A→B，末端手选失效时正确拒绝。在负载均衡请求间插入 1、3、5、7 次核验，实收顺序与无额外核验时一致。复用本轮配置、压力、竞态、严格矩阵与构建结果。

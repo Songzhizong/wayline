@@ -376,7 +376,53 @@ def collections():
             print(f"PASS control/{label} provider_failed")
 
 
+def empty_fallback_relay():
+    source = pool()
+    source["proxies"] = [node("A"), {**node("B"), "dialer-proxy": "Relay"}]
+    pick, = source["proxy-groups"]
+    pick.update({"filter": "^Missing$", "empty-fallback": "B"})
+    source["proxy-groups"].insert(0, dict(name="Relay", type="select", proxies=["A"]))
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, encoded({"proxies": [node("A")]}))
+        with run.core(compile_source(root, source, pin="removed"), failure="provider_selection"):
+            pass
+
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, encoded({"proxies": [node("A")]}))
+        source["proxy-groups"].append(dict(name="Parent", type="select", proxies=["A", "Pick"]))
+        source["rules"] = ["MATCH,Parent"]
+        with run.core(compile_source(root, source, pin="removed")):
+            groups = run.api("/wayline/groups")
+            empty, relay, parent = sorted(groups, key=lambda key: len(groups[key]["Members"]))
+            assert not groups[empty]["Members"] and not groups[empty]["Current"] and not groups[empty]["Failed"]
+            before = run.api("/wayline/selections")
+            assert not before[empty] and not before[relay] and before[parent] == groups[parent]["Members"][0]["ID"]
+            generation = run.api("/configs")["wayline-generation"]
+            run.probe("A", DOMAIN)
+            run.api("/proxies/" + parent, "PUT", {"name": empty}, 400)
+            assert run.api("/configs")["wayline-generation"] == generation
+            assert run.api("/wayline/selections") == before
+            run.probe("A", DOMAIN)
+            run.api("/proxies/" + relay, "PUT", {"name": groups[relay]["Members"][0]["ID"]}, 204)
+            run.api("/proxies/" + parent, "PUT", {"name": empty}, 204)
+            assert run.api("/wayline/selections")[parent] == empty
+            run.probe("AB", DOMAIN)
+
+    with TemporaryDirectory(dir=work) as tmp:
+        root = Path(tmp)
+        write_pool(root, encoded({"proxies": [node("A")]}))
+        pick["filter"] = "^A$"
+        source["rules"] = ["MATCH,Pick"]
+        with run.core(compile_source(root, source, pin="removed")):
+            run.probe("A", DOMAIN)
+        print("PASS T10/empty-fallback cold refusal, unchanged parent, relay repair and nonempty group")
+
+
 def selections():
+    empty_fallback_relay()
+
     # The declared fallback may use a source-local relay. Downloaded rows
     # with the same name have no such binding.
     with TemporaryDirectory(dir=work) as tmp:

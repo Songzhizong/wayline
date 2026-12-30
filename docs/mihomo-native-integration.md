@@ -111,6 +111,8 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 [Core](../WaylineCore/provider_groups.go)在启动与替换时安装手选。无法绑定时拒绝该路径，成员列表中即使有 REJECT 也不把它显示为用户选择。切换前检查拟选分支和依赖它的全局或个人出口。动态成员 ID 不在顶层代理表中。组快照保留实际适配器的 `ProxyInfo().DialerProxy`，核验时从当前成员或本次拟选成员继续追到拨号代理。未选分支不影响当前路径。[Bridge](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift)在启动、重载、复用和恢复后读取私有 `GET /wayline/selections`。Core 用同一份组状态检查必要路径并返回手选组当前成员 ID。未使用的历史动态手选允许暂时为空，非空时必须与指定身份一致。本次切换的目标必须读回指定身份，包括切换转为重启的情况。检查不触发自动组选路。见[阶段 2 复验](research/mihomo-baseline.md#阶段-2-复验与交接)。
 
+手选组筛空时，Mihomo v1.19.36 的 `empty-fallback` 可指向节点，不能直接指向策略组。回退节点可以通过策略组拨号。只有手选组实际采用该节点时，Core 才沿其拨号链核验依赖。组成员和当前选择仍为空，回退不能代替用户固定的身份或满足必要代理出口要求。筛选仍有成员时不追踪备用回退。
+
 内联集合的名称覆写和拨号代理由编译器解析，分别用于稳定身份、来源 DNS 和依赖审计。显式清空拨号代理时同步移除被遮蔽的别名。其余已支持的节点参数在每个集合副本的 `override` 中保留一份，由 Mihomo 的 `override.Apply` 在创建适配器前应用。纯内联组的[离线检查](../WaylineCore/check.go)仍拒绝未展开的来源筛选、改名和拨号覆写。
 
 单段筛选时，兼容 Provider 直接使用 `proxies` 的重复位置，清单无需列出显式成员。多段全局排序仍核对完整显式前缀。跨集合重排或保留健康任务需要的筛选只允许编译器生成的锚定运行名称清单。按组计算候选数与清单项数的乘积，全配置累计上限为 2²⁵。[组编译](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift)从可选成员确定默认值。[最终依赖图审计](../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift)检查展开后的引用与环，包括仅参与健康检查的成员和空组回退。Core 对照内联声明、清单和原生解析结果核对数量、顺序、运行名称、拨号代理及实际默认选择。原生解析可能跳过重名行，指定名称不存在时 Selector 还会返回首项。见[批次 16 对照](research/mihomo-baseline.md#批次-16-预检与候选比较)。

@@ -383,7 +383,9 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 	// when the actual route is still usable.
 	check := func(name string, required bool) string {
 		affected := changed == ""
-		for {
+		// Each hop is a configured proxy or group. Provider members jump
+		// directly to their dialer, so a longer path must repeat a hop.
+		for hops := 0; hops <= len(cfg.Proxies); hops++ {
 			g, ok := states[name]
 			if !ok {
 				if p := cfg.Proxies[name]; p != nil && p.ProxyInfo().DialerProxy != "" {
@@ -422,7 +424,7 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 			}) {
 				return "provider_selection"
 			}
-			if !manual || g.Current == "" {
+			if !manual || (g.Current == "" && g.dialer == "") {
 				return ""
 			}
 			name = g.Current
@@ -432,6 +434,7 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 				name, required = g.dialer, false
 			}
 		}
+		return "provider_selection"
 	}
 	if changed == "" {
 		for _, rules := range cfg.SubRules {
@@ -615,6 +618,11 @@ func (cfg *runtimePlan) readGroups(only string, displayFallback bool) map[string
 		members := g.Proxies()
 		if len(members) == 1 && members[0] == g.(interface{ EmptyFallback() C.Proxy }).EmptyFallback() &&
 			!slices.ContainsFunc(g.Providers(), func(pool P.ProxyProvider) bool { return slices.Contains(pool.Proxies(), members[0]) }) {
+			// A selector can dial through the fallback without having a
+			// selectable member. Keep its transport out of the public choice.
+			if g.Type() == C.Selector && selected == members[0] {
+				state.dialer = selected.ProxyInfo().DialerProxy
+			}
 			members = nil
 		}
 		for _, proxy := range members {
