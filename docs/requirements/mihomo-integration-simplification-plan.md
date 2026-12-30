@@ -65,6 +65,40 @@
 
 **完成条件**　确认删除后普通组能恢复真实默认，未确认时不误清，必要代理路径不意外直连，状态与实收一致。交接记录可确认删除的依据、重启结果和仍未覆盖的环境。上述关键结论有缺口时优先在本批解决。
 
+**第二批开发交接（初验）**
+
+从干净的 `main@09ca3a5` 接续第一批，仅阶段 5。交付范围为相对该起点的未暂存差异，含新文件 [mihomo-required-exit.patch](../../WaylineCore/mihomo-required-exit.patch)。未提交，未开展第三批。Darwin 24.6、x86_64、Swift 6.2.4、Go 1.27.5、Mihomo v1.19.36，普通用户，隔离合成数据和回环。
+
+- [删除依据与限制](../mihomo-native-integration.md#最终成员与依赖)。静态按有效来源内的定义核对，内联核对原集合筛选前的原名摘要。外部集合按原集合与覆写后名称区分，新 ID 带集合标识。只消费成功发布，组筛选前仍存在、集合级筛选、仅备用、缓存、304、未变化、失败及歧义均不据此清除。旧 ID 仍可用，冷启动未见原身份时无法确认所属集合，保留手选。无需批量迁移。降级到旧版后，带集合后缀的新手选需要重新选择。
+- [定向对照](../../Tests/Runtime/mihomo_baseline.py)使用锁定原生内核和本地 Core，调用 `download_routes()` 和 `selections()`。首次附加对照的回环端口已占用，换端口后 7 个下载路由对照通过。基线 T09 实收 A，T10 为 `provider_selection`，本版均实收 A。保留 T10 的空组拨号依赖、拒绝切入与修复。T18 以 `go test -mod=vendor -count=1 -v` 定向命中 `TestServiceProviderSelectedExit`、`TestProviderFileRefresh`、`TestProviderAmbiguousChoice`，另命中 `TestProviderHTTPChoicePublication` 和 `TestProviderRequiredParent`。离线 `source.py` 重放补丁，65 份 Go 文件逐字节一致，`compile.sh x86_64` 成功。
+- [回环接收端](../../Tests/Runtime/run.py)的 `external_provider` 指定独立回环下载出口，避免下载自身依赖尚未恢复的 B。若下载仍依赖这个失效出口，沿用原生下载失败，不改道。旧缓存 A、C 缺 B，最新 A、B，重新请求一次后实收 B。跨集合同名未抢占，原集合删除后普通路径直连，重现不自动恢复。`provider_pins` 验证同名换端口、两级筛选、改名碰撞、备用、64 层空组拨号链实收 A→B。插入 1、3、5、7 次查询不改变轮询顺序。相同子组刷新为具名直连后，普通 TCP、UDP 能到达，必要代理父组均未到达。必要路径冷启动拒绝直连，失败热替换仍实收 A，成功后实收 B。
+- [签名应用](../../Tests/LocalAppTests.swift)与[接收端](../../Tests/LocalApp.py)单验手选。英文、简中各自实收 A→B→A→A→A→B，对应默认、菜单选 B、删除后恢复、B 重现后重启、写失败回滚、用户重选。按 `SettingsFiles.loadState()` 重读隔离文件，核对近期记录、提示与菜单勾选。以备份目标为目录触发写失败。另验旧菜单切换目标消失后报告失败、未知身份保留并通过菜单重选、备用组可修复。核对浅色 1060 和深色 900 窗口。第一批已复现的成员滚动断言未改，未将整套滚动验收计为通过。
+- `./Scripts/test-configuration.sh` 回环与禁网两组 Go 及完整 Swift 通过。Swift Testing 报告 769 项、13 个套件，按条件跳过 `trafficDiskReplay` 和 `serviceLibraryReleaseBundle`。修正 `providerMixedIdentityAndRecovery` 旧拒绝断言后整套重跑，检查删除记录、实际默认和重新手选。`providerIntegrationVersionedOriginsAndPins` 覆盖混合显式节点和内联集合，删除后默认指向第二个显式成员。`deletedStaticChoiceRespectsDefaultAndRequiredParent` 与 `retiredChoicePreservesNewerSelectionAndHistory` 核对静态默认、必要出口、迟到清除及记录隔离。
+- `./Scripts/test-runtime.sh --stress` 已含普通运行。9 组原生对照、进程、30 次启动、100 次重载、1,000 次请求和快照通过。[Swift 会话](../../Tests/RuntimeSessionTests.swift)验证运行刷新、删除后冷启、B 重现、全局与个人规则拒绝具名直连、备用组重用、409 转重启时目标消失、旧图恢复以及候选和恢复均失败。首次定向会话发现 Yams 普通节点下标赋空未删除键，改为删除映射键，另核对恢复后的完整 YAML 与摘要。
+- `GOFLAGS=-v ./Scripts/test-runtime.sh --race` 通过。上述四项 Provider 用例各执行三次，竞态版回环覆盖手选与同时换图，未发生意外直连。
+- `./Scripts/build.sh` 与 `codesign --verify --deep --strict --all-architectures .build/Wayline.app` 通过。签名界面沿用 `Scripts/test-menu-session.sh` 的本地测试入口，复用未改动的界面对象，重编受影响文件并只运行 `--rule-diagnostic` 与 `--local-runtime --choice-recovery`。未运行整套菜单测试。
+
+**复用与评审入口**　本批开发及验证约 50 分钟。压力覆盖普通运行，配置集成覆盖 Swift 包。复用锁定的原生参考程序，未沿用第一批的手选结果。定向已覆盖本批变化，未跑完整严格矩阵或性能。仅有 Command Line Tools，未验 Xcode Scheme、其他架构、Darwin 27、真实接管、提权和公网。首次评审优先重建旧缓存与必要父组反例，核对先前身份与发布归属、迟到更新和失败切换、重启恢复的 YAML 及写入失败后的实收出口。首次评审与修复见下。
+
+**第二批独立评审修复（已验收）**
+
+首次评审暂不通过。仍基于 `09ca3a5` 的同一份未暂存差异，保留前述初验记录。以下修复只涉及阶段 5。
+
+- **共享入口。** 初版给 Outer 本身加约束，导致同指 Outer 的普通规则也被拦。[规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)现仅将必要代理的个人规则和全局兜底指向专用入口，入口只引用原组，保留原组身份、手选及健康状态。用 [Swift Fixture](../../Tests/RuntimeFixture.swift) 和 [external_provider](../../Tests/Runtime/run.py) 构造 Outer → Mid → Pick，两个端口先均实收 B。删除后，普通规则无论指向 Outer 还是单独指向 Pick，TCP、UDP 均实收直连。必要个人入口与全局入口均无直连送达，冷启亦拒绝。原始规则匹配按入口区分，界面和统计归属原组。
+- **恢复与持久化。** [签名应用](../../Tests/LocalAppTests.swift)用两次停机回调令候选无可用文件，仅旧图恢复时看到 A。修复前 Core 已报告移除 B、回环实收 A，应用仍保存 B。[LocalProxy](../../Wayline/App/LocalProxy.swift)在代次检查后撤销失败的待选操作，只按仍在运行的已核验版本、配置和原选择核销。不依赖后续采样再次变化。旧菜单动作失败、写失败回滚、状态文件重读及 B 重现后冷启都包含在 `--choice-recovery`。
+- **必要代理拒绝。** 拨号遇到禁止的直连时交给 Mihomo 原生 REJECT。轮询父组、嵌套手选子组、间隔 600 秒、阈值 2。独立回环接收端记录 4 次状态读取均无 HEAD，3 次 TCP 拒绝从额外 6 次 HEAD 降至 0 次。`provider_pins` 同时验证真实 SOCKS 失败仍会触发原生 HEAD。
+- **旧 ID 缓存。** 初版旧摘要额外访问无关集合一次。[初次加载](../../WaylineCore/provider_groups.go)先让各来源暴露已加载成员，再从原组所属集合核对旧摘要。双 HTTP 集合均有新鲜缓存且原集合已有 B，反转顺序后旧、新 ID 均无额外下载，实收 B。单集合缓存 A、C，远程 A、B，两种 ID 各补取一次并实收 B。
+
+**修复后验证**　沿用初验的环境、隔离和未验边界，串行执行。相对 `09ca3a5` 核对全部工作区差异，含未跟踪补丁。未暂存或提交。
+
+- `./Scripts/test-runtime.sh --stress` 的 9 组原生对照、普通运行、压力和进程通过。该次会话编译早于最终出口归属修正，规则计数命中但连接判为未知。重编完整 `RuntimeSessionTests.swift` 配签名应用内 Core 后通过，含组出口两次、其他流量一次确认、刷新和恢复。复用此前不依赖连接展示的通过段。
+- `./Scripts/test-configuration.sh` 的回环和禁网 Go 分组通过。Swift 首次仅 Office 断言仍要求个人规则直接指向原组。改为核对精确规则、唯一专用入口、仅引用 Office 及原组无标记。单独补跑漏生成合成库，补齐 `TestCountry` 产物后，以相同 Core 和 `WAYLINE_CHECK_BUILD` 重跑完整 `./Scripts/test.sh` 通过，769 项、13 个套件，条件跳过同初验。
+- 签名应用内 Core 与重编 Fixture 重跑 7 个下载对照、T09、T10 及空组依赖和热修复，结果同初验。T18 等上述 5 个 Go 测试均命中通过。离线重放后 65 份 Go 文件一致，x86_64 编译通过。
+- `./Scripts/build.sh` 及完整严格验签通过。复用未改界面对象，重编本批受影响文件及模块，签名测试应用简中、英文各实收 A→B→A→A→A→B→A→A。末两次分别为候选失败恢复和 B 重现后冷启。回读状态文件并复核默认 A 的中英文窗口。未改动或重判成员列表滚动断言。
+- `GOFLAGS=-v ./Scripts/test-runtime.sh --race` 通过，Provider 三轮。另以竞态版 Core 和重编 Fixture 单跑 `external_provider`，覆盖双集合缓存、共享与独立入口及全局 TCP、UDP。
+
+**验收结论**　修复与验证约 25 分钟。原评审复查确认四项问题均已关闭。独立复验共享与独立入口的 TCP、UDP，核对六条实际连接链与展示归属。产品拒绝未触发额外健康检查，真实故障仍会触发。双集合缓存八种组合均实收 B，命中时无额外下载。确缺 B 且旧摘要无法确定归属时仍可能补取两个集合。复核双语签名应用的恢复、磁盘重读和再次冷启证据，测试应用与工程应用的 Core 摘要一致。第二批通过，第三批按最终版本补齐完整严格矩阵及跨批次验证。
+
 ### 第三批 回归与最终验收
 
 **开发**　从第二批已验收版本接续。先按[阶段 6](#阶段-6-回归与历史记录)核对重复入口，整理测试、脚本和说明，再在同一对话执行[阶段 7](#阶段-7-整体验收与独立综合评审)。保留独立失败原因和原有历史证据。发现生产缺陷时交原开发方定向修复，避免在清理测试时掩盖问题。
