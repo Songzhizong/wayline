@@ -11,10 +11,14 @@ import (
 	"syscall"
 
 	"github.com/metacubex/mihomo/common/queue"
+	mihomoHTTP "github.com/metacubex/mihomo/component/http"
 	"github.com/metacubex/mihomo/component/mmdb"
 	"github.com/metacubex/mihomo/component/resolver"
+	"github.com/metacubex/mihomo/component/resource"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/listener/inner"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 // Reject builds that resolve the unpatched upstream dependency.
@@ -168,6 +172,7 @@ func run(response *result) *diagnostic {
 	C.SetHomeDir(dir)
 	if os.Args[1] == "preview" {
 		syscall.Umask(0077)
+		C.Version = moduleVersion()
 		plan := &runtimePlan{preview: true}
 		if failure := checkedConfig(data, plan, nil); failure != nil {
 			return failure
@@ -178,6 +183,13 @@ func run(response *result) *diagnostic {
 		resolver.DisableIPv6 = !plan.General.IPv6
 		resolver.DefaultHosts = resolver.NewHosts(plan.Hosts)
 		resolver.UseSystemHosts = plan.DNS.UseSystemHosts
+		// HttpRequest uses a plain dialer when inner is uninitialized.
+		// Install only the preview exits, without listeners or live rules.
+		mihomoHTTP.SetUA(plan.General.GlobalUA)
+		resource.SetETag(plan.General.ETagSupport)
+		tunnel.UpdateProxies(plan.Proxies, plan.Providers)
+		tunnel.OnInnerLoading()
+		inner.New(tunnel.Tunnel)
 		plan.startProviders()
 		response.Groups = plan.groupStates("")
 		return nil

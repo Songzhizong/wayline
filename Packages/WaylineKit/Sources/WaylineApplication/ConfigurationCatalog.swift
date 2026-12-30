@@ -78,6 +78,7 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
         attachedNodeIDs.isEmpty ? ownedNodes : ownedNodes.filter { !attachedNodeIDs.contains($0.id) }
     }
     let dependencies: [String: [String]]
+    let downloads: [String: String]
     let providerOrder: [String]
     public let ruleSets: [String:String]
     public let providers: [String:String]
@@ -127,16 +128,20 @@ public struct ConfigurationCatalog: Identifiable, Sendable {
         })
         providerOrder = doc[.proxyProviders].map { Self.identity(doc, $0, .proxyProviders) }
         var edges = [String: [String]]()
+        var downloads = [String: String]()
         for kind in [ResourceKind.nodes, .groups] {
             for (index, uses) in doc.references[kind] ?? [:] where doc[kind].indices.contains(index) {
                 let target = (kind == .groups ? "group:" : "") + Self.identity(doc, doc[kind][index], kind)
                 for use in uses where !use.inactive {
                     guard let owner = use.owner, owner.isProvider || owner == .nodes,
                           let i = use.index, doc[owner].indices.contains(i) else { continue }
-                    edges[Self.identity(doc, doc[owner][i], owner), default: []].append(target)
+                    let id = Self.identity(doc, doc[owner][i], owner)
+                    if use.providerDownload { downloads[id] = target }
+                    else { edges[id, default: []].append(target) }
                 }
             }
         }
+        self.downloads = downloads
         dependencies = edges
         ruleSets = Dictionary(doc[.ruleProviders].compactMap { row -> (String,String)? in
             guard row.title == row.key(.ruleProviders), !SourcePrivacy.sensitive(row.title) else { return nil }
@@ -483,6 +488,7 @@ extension ConfigurationCatalog {
         let nodes, ownedNodes: [ProxyNode]
         let attachedNodeIDs: Set<String>
         let dependencies: [String: [String]]
+        let downloads: [String: String]
         let providerOrder: [String]
         let ruleSets, providers: [String: String]
         let groups: [Group]
@@ -492,7 +498,7 @@ extension ConfigurationCatalog {
 
     package var index: Index {
         Index(overrideDigest: overrideDigest, summary: summary, savedLinks: savedLinks, enabled: links == savedLinks, nodes: nodes,
-              ownedNodes: ownedNodes, attachedNodeIDs: attachedNodeIDs, dependencies: dependencies, providerOrder: providerOrder,
+              ownedNodes: ownedNodes, attachedNodeIDs: attachedNodeIDs, dependencies: dependencies, downloads: downloads, providerOrder: providerOrder,
               ruleSets: ruleSets, providers: providers,
               groups: definitions.map { .init(id: $0.id, title: $0.title, type: $0.type, fields: $0.values) },
               eligible: eligible, blocked: blocked, local: local, primary: primary, defaultOutlet: defaultOutlet)
@@ -511,6 +517,7 @@ extension ConfigurationCatalog {
         nodeIndex = NodeIndex(nodes)
         ownedNodes = index.ownedNodes
         attachedNodeIDs = index.attachedNodeIDs
+        downloads = index.downloads
         dependencies = index.dependencies
         providerOrder = index.providerOrder
         ruleSets = index.ruleSets

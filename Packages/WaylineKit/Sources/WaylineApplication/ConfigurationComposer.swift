@@ -268,6 +268,7 @@ public enum ConfigurationComposer {
         var pools = [String: [String]]()
         var excludedNames = [String: Set<Data>]()
         var compatible = [String: [ConfigurationCatalog.CompatibleMember]]()
+        var downloads = [String: String]()
         var health = [String: [String]]()
         var groupInfo = [String: ProxyGroup]()
         func register(_ id: String, owner: UUID) {
@@ -279,6 +280,7 @@ public enum ConfigurationComposer {
             for node in source.ownedNodes { register(node.id, owner: source.id) }
             for id in source.providers.keys { register(id, owner: source.id); pending.insert(id) }
             for id in source.ruleSets.keys { register(id, owner: source.id); pending.insert(id) }
+            for (id, target) in source.downloads { downloads[id] = target }
             for (id, targets) in source.dependencies { edges[id] = targets }
         }
         func external(_ owner: UUID, _ name: String) -> String? {
@@ -368,12 +370,17 @@ public enum ConfigurationComposer {
             return .personal(.init(id: row.id, name: row.name, reason: reason))
         }
 
+        var downloadRoots = [String]()
         func collect(_ root: String, rule: PersonalRule? = nil) throws {
             var stack = [(root, false)]
             while let (id, closing) = stack.popLast() {
                 if closing {
                     visiting.remove(id)
                     selected[id] = (edges[id] ?? []) + (health[id] ?? [])
+                    if let target = downloads[id] {
+                        selected[id]?.append(target)
+                        downloadRoots.append(target)
+                    }
                     continue
                 }
                 if id.hasPrefix("builtin:") || selected[id] != nil { continue }
@@ -462,6 +469,9 @@ public enum ConfigurationComposer {
             prefix.append(.init(id: rule.id, target: target))
         }
         for id in definitionsToKeep.sorted() { try Task.checkCancellation(); try collect(id) }
+        // A download can use a group backed by the same pool's cache or fallback.
+        // Collect its definition independently of the member dial graph.
+        while let target = downloadRoots.popLast() { try collect(target) }
         for id in required.sorted() { try checkPath(id) }
         // The health graph can reach nodes (including dialers) that were
         // never available for DNS or manual measurements in this mode.

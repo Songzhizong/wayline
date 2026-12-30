@@ -55,7 +55,6 @@ extension MihomoProxies {
               let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid],
               ["file", "http"].contains(row.type),
               source["age-secret-key"] == nil, source["path-in-bundle"] == nil,
-              source["proxy"] == nil || source["proxy"]?.string == "" || source["proxy"]?.string == "DIRECT",
               source["override"]?["override-expr"] == nil else { throw invalid }
         let kept: Set<String> = ["type", "filter", "exclude-filter", "exclude-type", "health-check",
                                  "override", "dialer-proxy", "payload"]
@@ -67,12 +66,6 @@ extension MihomoProxies {
             fields["wayline-directory"] = YAML.string(root + "/Providers")
         } else {
             fields["wayline-directory"] = YAML.string(root + "/ProviderCache")
-            // Trust the owning document and the individual override, never a YAML field.
-            if doc.local || row.origin == .added {
-                fields["wayline-user-provider"] = "true"
-            } else if let origin = doc.providerOrigin {
-                fields["wayline-origin"] = YAML.string(origin)
-            }
             if (source["interval"]?.int ?? 0) == 0, let refresh = doc.providerRefresh {
                 fields["wayline-refresh"] = YAML.string(String(Int64(refresh.timeIntervalSince1970 * 1000)))
             }
@@ -91,6 +84,14 @@ extension MihomoProxies {
         func transport(_ target: String) -> String? {
             guard let token = local[owner(id)]?[Data(target.utf8)], dependencies.contains(token) else { return nil }
             return names.forward[token]
+        }
+        if row.type == "http", let proxy = source["proxy"] {
+            guard let target = proxy.string else { throw invalid }
+            if !target.isEmpty {
+                let builtin = RuleChoices.builtins.contains(target)
+                guard let mapped = builtin ? target : transport(target) else { throw invalid }
+                fields["proxy"] = YAML.string(mapped)
+            }
         }
         if let target = dialer?.string, !target.isEmpty, target != "DIRECT" {
             guard let mapped = transport(target) else { throw invalid }

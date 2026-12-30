@@ -238,10 +238,11 @@ proxies:
     #expect(try combine(doc, mode: .direct).dependencies.isEmpty)
 }
 
-@Test func groupProviderCycleIsBlockedAfterCombination() throws {
+@Test(arguments: ["proxy", "dialer-proxy"])
+func groupProviderCycleAfterCombination(reference: String) throws {
     let yaml = """
     proxy-providers:
-      Remote: {type: http, url: https://example.invalid/nodes, interval: 3600, proxy: Main}
+      Remote: {type: http, url: https://example.invalid/nodes, interval: 3600, \(reference): Main}
     proxy-groups: [{name: Main, type: select, proxies: [DIRECT]}]
     rules: ['MATCH,Main']
     """
@@ -252,7 +253,15 @@ proxies:
     var settings = MemberSettings(type: "select")
     settings.custom = scope
     doc.links.groups["Main"] = settings
-    #expect(throws: ConfigurationComposer.Issue.cycle) { try combine(doc) }
+    if reference == "dialer-proxy" {
+        #expect(throws: ConfigurationComposer.Issue.cycle) { try combine(doc) }
+    } else {
+        let plan = try combine(doc)
+        let pool = try #require(catalog.providers.keys.first)
+        #expect(plan.pools[plan.fallback] == [pool])
+        #expect(plan.dependencies[pool] == [plan.fallback])
+        #expect(plan.selections[plan.fallback] == ProxyMember.direct.id)
+    }
 }
 
 @Test func unrelatedBrokenPersonalGroupDoesNotBlockOtherModes() throws {

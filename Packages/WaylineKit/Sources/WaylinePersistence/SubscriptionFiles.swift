@@ -322,7 +322,7 @@ public struct SubscriptionFiles: SubscriptionRepository {
 
         // Bump the format when catalog semantics or validation rules change. Bind the
         // index to the exact source bytes, including missing vs empty overrides.
-        var context = Data("Wayline.catalog.v11/\(item.id)/\(version)/\(item.isLocal)/".utf8)
+        var context = Data("Wayline.catalog.v12/\(item.id)/\(version)/\(item.isLocal)/".utf8)
         context.append(contentsOf: SHA256.hash(data: source))
         context.append(contentsOf: SHA256.hash(data: Data(label.utf8)))
         if let changes { context.append(contentsOf: SHA256.hash(data: changes)) }

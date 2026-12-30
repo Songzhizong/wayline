@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,12 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/common/utils"
-	"github.com/metacubex/mihomo/component/dialer"
-	mihomoHttp "github.com/metacubex/mihomo/component/http"
 	"github.com/metacubex/mihomo/component/resource"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -33,8 +28,7 @@ var nativePool = regexp.MustCompile("^wl_pd_[a-f0-9]{32}$")
 
 const providerLimit = 10 << 20
 
-// Keep native HTTP reads and Fetcher scheduling. Scope file access, network
-// authorization and cache ownership to the subscription.
+// Keep file and cache ownership scoped to the subscription.
 type scopedVehicle struct {
 	P.Vehicle
 	events         *eventLog
@@ -42,66 +36,12 @@ type scopedVehicle struct {
 	firstRead      atomic.Bool
 	cache          providerCache
 	limit          int
-	header         http.Header
 	interval       time.Duration
 	refresh        time.Time
 	policy         map[string][]string
 	fingerprint    string
 	dialer         string
 	payloadDialers map[string]bool
-}
-
-func providerAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-}
-
-func providerURL(u *url.URL) bool {
-	if !validServiceURL(u) {
-		return false
-	}
-	h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if ip, e := netip.ParseAddr(h); e == nil {
-		return providerAddress(ip)
-	}
-	return strings.Contains(h, ".") && !strings.HasSuffix(h, ".local") && !strings.HasSuffix(h, ".localhost")
-}
-
-func loopbackHost(host string) bool {
-	ip, _ := netip.ParseAddr(host)
-	return strings.EqualFold(host, "localhost") || ip.Unmap().IsLoopback()
-}
-
-// A local subscription service may publish its feeds on other loopback
-// ports. It cannot grant access to other machines on the LAN.
-func localProviderOrigin(u *url.URL, origin string) bool {
-	if origin == "" {
-		return false
-	}
-	base, err := url.Parse(origin)
-	if err != nil || !validServiceURL(base) {
-		return false
-	}
-	if loopbackHost(base.Hostname()) && loopbackHost(u.Hostname()) {
-		return true
-	}
-	host := strings.ToLower(u.Hostname())
-	ip, _ := netip.ParseAddr(host)
-	return sameProviderOrigin(base, u) && (ip.Unmap().IsPrivate() || strings.HasSuffix(host, ".local"))
-}
-
-func providerPort(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	if u.Scheme == "https" {
-		return "443"
-	}
-	return "80"
-}
-
-func sameProviderOrigin(a, b *url.URL) bool {
-	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && providerPort(a) == providerPort(b)
 }
 
 func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, error) {
@@ -119,11 +59,7 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 		v.source = filepath.Join(dir, rel)
 	case "http":
 		address := field(n, "url").Value
-		u, err := url.Parse(address)
-		if err != nil || !validServiceURL(u) || !validCacheDir(dir) {
-			return nil, errProvider
-		}
-		if field(n, "wayline-user-provider").Value != "true" && !providerURL(u) && !localProviderOrigin(u, field(n, "wayline-origin").Value) {
+		if !validCacheDir(dir) {
 			return nil, errProvider
 		}
 		v.cache = cacheFor(dir, address, options)
@@ -143,25 +79,9 @@ func externalVehicle(n *yaml.Node, options map[string]any) (*scopedVehicle, erro
 				}
 			}
 		}
-		header := make(http.Header)
-		hasAgent := false
-		if h := field(n, "header"); h.Kind != 0 {
-			if h.Decode(&header) != nil || header == nil {
-				return nil, errProvider
-			}
-			for k := range header {
-				switch strings.ToLower(k) {
-				case "user-agent":
-					hasAgent = true
-				case "host", "connection", "content-length", "transfer-encoding", "proxy-authorization", "upgrade":
-					return nil, errProvider
-				}
-			}
-		}
-		if !hasAgent {
-			header.Set("User-Agent", "clash.meta/"+moduleVersion())
-		}
-		v.header = header
+		// HTTPVehicle limits the reader. Read one extra byte so a valid
+		// prefix cannot replace the last complete response.
+		options["size-limit"] = int64(v.limit + 1)
 	default:
 		return nil, errProvider
 	}
@@ -222,39 +142,33 @@ func (v *scopedVehicle) readFile() (io.ReadCloser, error) {
 	return os.NewFile(uintptr(fd), v.source), nil
 }
 
-func (v *scopedVehicle) open(ctx context.Context) (io.ReadCloser, error) {
-	if v.source != "" {
-		return v.readFile()
-	}
-	resp, err := mihomoHttp.HttpRequest(ctx, v.Url(), http.MethodGet, v.header, nil, mihomoHttp.WithDialer(dialer.NewDialer()))
-	if err != nil {
-		return nil, errProvider
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, errProvider
-	}
-	return resp.Body, nil
-}
-
 func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, utils.HashType, error) {
-	ctx, cancel := context.WithTimeout(ctx, resource.DefaultHttpTimeout)
-	defer cancel()
-	body, err := v.open(ctx)
+	if v.source == "" {
+		// With no attributable validator, request the full response. Fetcher
+		// still compares its actual previous hash and keeps unchanged members.
+		previous := old
+		if v.cache.etagURL == "" {
+			previous = utils.HashType{}
+		}
+		buf, hash, err := v.Vehicle.Read(ctx, previous)
+		if err != nil || len(buf) > v.limit {
+			return nil, old, errProvider
+		}
+		if old.Equal(hash) {
+			v.cache.touch(v.limit)
+		}
+		return buf, hash, nil
+	}
+	body, err := v.readFile()
 	if err != nil {
 		return nil, old, errProvider
 	}
 	defer body.Close()
-	// Reject a truncated but otherwise valid YAML prefix for both sources.
 	buf, err := io.ReadAll(io.LimitReader(body, int64(v.limit)+1))
-	if err != nil || len(buf) == 0 || len(buf) > v.limit {
+	if err != nil || len(buf) > v.limit {
 		return nil, old, errProvider
 	}
-	hash := utils.MakeHash(buf)
-	if v.source == "" && old.Equal(hash) {
-		v.cache.touch(v.limit)
-	}
-	return buf, hash, nil
+	return buf, utils.MakeHash(buf), nil
 }
 
 func (v *scopedVehicle) Write(buf []byte) error {
@@ -335,34 +249,23 @@ func (v *scopedVehicle) prepareMember(row map[string]any) error {
 	return nil
 }
 
-// SideUpdate is the public entry to the parser and update callback already
-// wired by ParseProxyProvider, including group health tasks. Its file is
-// private scratch. Only the outer Fetcher is initialized and owns a timer.
-func (v *scopedVehicle) attach(p *provider.ProxySetProvider, preview bool) {
-	// NewProxySetProvider has already parsed the fallback synchronously.
-	// The cache, first response and all refreshes have no payload bindings.
+// Bind once before any provider starts. The fallback has already been parsed
+// with its private dialer references. All external bytes use the same parser.
+func (v *scopedVehicle) attach(p *provider.ProxySetProvider) {
 	v.payloadDialers = nil
-	inner := p.Fetcher
-	v.Vehicle = inner.Vehicle()
+	v.Vehicle = p.Vehicle()
 	if v.source == "" {
 		v.cache.stage(v.Path(), v.limit)
 	}
-	parse := func(buf []byte) (out []C.Proxy, err error) {
-		defer func() {
-			if recover() != nil {
-				err = errProvider
-			}
-		}()
-		defer os.Remove(v.Vehicle.Path())
-		out, _, err = inner.SideUpdate(buf)
-		if err != nil {
-			return nil, errProvider
+	p.WaylineBind(v, func(parse resource.Parser[[]C.Proxy]) resource.Parser[[]C.Proxy] {
+		return func(buf []byte) (out []C.Proxy, err error) {
+			// Keep parser diagnostics containing subscription data out of logs.
+			defer func() {
+				if recover() != nil || err != nil {
+					out, err = nil, errProvider
+				}
+			}()
+			return parse(buf)
 		}
-		return out, nil
-	}
-	interval := v.interval
-	if preview {
-		interval = 0
-	}
-	p.Fetcher = resource.NewFetcher(p.Name(), interval, v, nil, parse, nil)
+	})
 }

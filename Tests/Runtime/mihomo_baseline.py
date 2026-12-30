@@ -2,6 +2,7 @@
 import argparse
 import base64
 from contextlib import contextmanager
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -163,6 +164,7 @@ def download_checks():
         ("HTTP/local", "http://test.local", "http://test.local:8080", {}),
         ("HTTP/header", local, feed, {"header": {"Host": ["example.org"]}}),
         ("HTTP/proxy", local, feed, {"proxy": "A"}),
+        ("HTTP/builtin", local, feed, {"proxy": "COMPATIBLE"}),
     ]:
         with TemporaryDirectory(dir=work) as tmp:
             root = Path(tmp)
@@ -175,8 +177,94 @@ def download_checks():
             else:
                 result = report(root, data)
                 actual = "valid" if isinstance(result, dict) else result
-            known = "compile:invalid_provider" if "proxy" in options else "provider_access/proxy-providers"
-            record(case, actual, "valid", None if case.startswith("control") else known)
+            record(case, actual, "valid")
+
+
+def download_routes():
+    hits = []
+
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = run.lab.paths.get(("tcp", self.client_address[1]), "DIRECT")
+            hits.append((path, self.headers.get_all("X-Test"), self.headers["User-Agent"], self.headers["Host"]))
+            if self.path in ("/start", "/next"):
+                self.send_response(302)
+                self.send_header("Location", "/next" if self.path == "/start"
+                                 else f"http://localhost:{self.server.server_port}/feed")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.end_headers()
+            self.wfile.write(base64.b64encode(f"socks5://{HOST}:{run.lab.a}#A".encode()))
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer((HOST, 0), Feed) as server:
+        run.lab.feed = server.server_port
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            base = f"{HOST}:{server.server_port}"
+            for case, proxy, expected in [
+                ("direct", "DIRECT", "DIRECT"), ("node", "A", "A"), ("group", "Relay", "B"),
+                ("rules", None, "B"), ("self", "Pick", "B"), ("unavailable", "Dead", None),
+                ("removed", "Relay", None)
+            ]:
+                source = pool()
+                source["proxies"] = [node("A"), node("B"), dict(node("Dead"), port=run.lab.dead)]
+                source["proxy-groups"].insert(0, dict(name="Relay", type="select", proxies=["B", "A"]))
+                source["rules"].insert(0, f"DST-PORT,{server.server_port}," + ("B" if not proxy else "REJECT"))
+                opts = dict(type="http", url=f"http://{base}/feed",
+                            header={"X-Test": ["one", "two"], "Host": ["example.org"], "User-Agent": ["sample"]})
+                if case == "direct":
+                    opts["url"] = f"http://{base}/start"
+                if proxy:
+                    opts["proxy"] = proxy
+                if case == "self":
+                    opts["payload"] = [dict(node("B"), name="Seed")]
+                source["proxy-providers"]["Pool"] = opts
+                for mode in ("native", "preview", "runtime"):
+                    if case == "removed" and mode == "native":
+                        continue
+                    with TemporaryDirectory(dir=work) as tmp:
+                        root = Path(tmp)
+                        hits.clear()
+                        attempts = len(run.lab.attempts)
+                        if mode == "native":
+                            with reference(root, source):
+                                if expected:
+                                    run.probe("A", DOMAIN)
+                        else:
+                            data = compile_source(root, source, pin="removed" if case == "removed" else None)
+                            assert not data.startswith((b"compile:", b"compose:", b"stage:")), (case, data[:32])
+                            if mode == "preview":
+                                result = json.loads(subprocess.check_output(sandbox("core", "preview"),
+                                    input=data, cwd=root, env=env(root), timeout=12))
+                                assert result["valid"], result["diagnostics"]
+                                assert any(g["Failed"] for g in result["groups"].values()) == (expected is None)
+                                members = [m for g in result["groups"].values() for m in g["Members"]
+                                           if m["Provider"].startswith("wl_pd_")]
+                                if expected:
+                                    member, = members
+                                    key = (member["Provider"] + "\0A").encode()
+                                    assert member["Name"] == "A" and member["ID"] == "wl_pick_" + sha256(key).hexdigest()
+                                else:
+                                    assert not members
+                            else:
+                                with run.core(data, failure=False if expected else "provider_failed"):
+                                    if expected:
+                                        run.probe("A", DOMAIN)
+                        # One-shot previews have no live routing rules.
+                        via = "DIRECT" if mode == "preview" and proxy is None else expected
+                        hosts = [base, base, f"localhost:{server.server_port}"] if case == "direct" else [base]
+                        want = [(via, ["one", "two"], "sample", host) for host in hosts] if via else []
+                        assert hits == want, (case, mode, hits)
+                        if case == "unavailable":
+                            assert any(a[0] == "dead" for a in run.lab.attempts[attempts:])
+                print("PASS HTTP/" + case, expected or "no delivery")
+        finally:
+            server.shutdown()
+            run.lab.feed = None
 
 
 def write_pool(root, data):
@@ -465,6 +553,7 @@ def rule_result(server, case, native):
 
 def rule_sets():
     with ThreadingHTTPServer((HOST, 0), Rules) as server:
+        run.lab.feed = server.server_port
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -479,6 +568,7 @@ def rule_sets():
                     group, = run.api("/wayline/groups").values()
                     assert server.hits > 0 and group["Failed"] and not group["Members"]
                     record("T09/503", route(), "A")
+            run.lab.feed = None
             for case, known in [
                 ("same", None), ("T11", ("stage:credentials", 0)), ("T12", ("stage:invalid", 0)),
                 ("T13", ("stage:invalid", 0)), ("T14", ("stage:invalid", 1)),
@@ -538,6 +628,7 @@ if __name__ == "__main__":
         collections()
         selections()
         download_checks()
+        download_routes()
         rule_sets()
         # T18 also covers live updates with a namesake, removal and explicit repair.
         run.external_provider(run.binary, work / "fixture")

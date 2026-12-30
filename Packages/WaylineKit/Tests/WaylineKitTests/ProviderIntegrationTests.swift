@@ -141,12 +141,13 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
     #expect(throws: CompilationDiagnostic.self) { _ = try poolOutput(conflict) }
 }
 
-@Test(arguments: ["inline", "file", "fallback"])
+@Test(arguments: ["inline", "file", "fallback", "http"])
 func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
     let external = kind != "inline"
     func makeSource(_ port: Int) throws -> SourceDocument {
         let member = "name: Same, type: http, server: 127.0.0.1, port: 80"
         let definition = switch kind {
+        case "http": "type: http, url: 'https://example.org/pool', proxy: Relay, dialer-proxy: DIRECT"
         case "file": "type: file, path: pool.yaml, override: {dialer-proxy: Relay}"
         case "fallback": "type: file, path: pool.yaml, payload: [{\(member), dialer-proxy: Relay}]"
         default: "type: inline, payload: [{\(member)}], override: {dialer-proxy: Relay}"
@@ -179,7 +180,10 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
             let name = try output.names.resolve(id)
             let pool = try #require(yaml["proxy-providers"]?[YAML.string(name)])
             let target = try output.names.resolve(relay)
-            if kind == "fallback" {
+            if kind == "http" {
+                #expect(pool["proxy"]?.string == target)
+                #expect(pool["dialer-proxy"]?.string == "DIRECT")
+            } else if kind == "fallback" {
                 #expect(pool["payload"]?[0]?["dialer-proxy"]?.string == target)
                 #expect(pool["dialer-proxy"] == nil)
             } else {
@@ -199,6 +203,20 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
     #expect(throws: ConfigurationComposer.Issue.self) {
         try combine(doc, others: [ConfigurationCatalog(sources[0], label: "A")])
     }
+}
+
+@Test(arguments: RuleChoices.builtins)
+func providerBuiltinDownloadExit(_ exit: String) throws {
+    var doc = try compilationDocument("""
+    proxy-providers:
+      Pool: {type: http, url: 'http://localhost/feed', proxy: \(exit)}
+    proxy-groups: [{name: Main, type: select, use: [Pool]}]
+    rules: ['MATCH,Main']
+    """)
+    doc.providerDirectory = "/tmp/\(doc.id)"
+    let output = try poolOutput(doc)
+    let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
+    #expect(output["proxy-providers"]?[ref]?["proxy"]?.string == exit)
 }
 
 @Test func providerIntegrationFullConfiguration() async throws {
@@ -228,8 +246,6 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
         let output = try poolOutput(staged)
         let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
         #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
-        #expect(output["proxy-providers"]?[ref]?["wayline-origin"]?.string == (local ? nil : "http://127.0.0.1:8181"))
-        #expect((output["proxy-providers"]?[ref]?["wayline-user-provider"]?.string == "true") == local)
         #expect(output["proxy-providers"]?[ref]?["interval"]?.int == 3600)
         #expect(output["proxy-groups"]?[0]?["filter"]?.string == "^N-")
         #expect(try combine(source, mode: .direct).pools.isEmpty)
@@ -237,7 +253,7 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
     }
 }
 
-@Test func providerLocalPermissionBelongsToAddedRowOnly() async throws {
+@Test func providerOriginalAndAddedShareSourceCache() async throws {
     let raw = try SourceYAML.document("""
     proxy-providers:
       Original: {type: http, url: 'http://localhost:8181/first'}
@@ -256,9 +272,7 @@ func providerIntegrationCrossSourceNamesAndDependencies(kind: String) throws {
     let pools = try #require(output["proxy-providers"]?.mapping)
     #expect(pools.count == 2)
     for (_, pool) in pools {
-        let added = pool["url"]?.string == "http://localhost:8181/second"
-        #expect((pool["wayline-user-provider"]?.string == "true") == added)
-        #expect(pool["wayline-origin"]?.string == (added ? nil : "https://example.org"))
+        #expect(pool["wayline-directory"]?.string == staged.providerDirectory.map { $0 + "/ProviderCache" })
     }
 }
 

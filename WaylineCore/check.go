@@ -562,7 +562,7 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig, needsCountry *bool
 				}
 			}
 			if key == "proxy-providers" && nativePool.MatchString(name) {
-				if !keys(provider, "type url path wayline-directory wayline-user-provider wayline-origin wayline-refresh wayline-node-policy wayline-fingerprint wayline-payload-dialers header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
+				if !keys(provider, "type url path wayline-directory proxy wayline-refresh wayline-node-policy wayline-fingerprint wayline-payload-dialers header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
 					!safeHealth(field(provider, "health-check")) {
 					return false
 				}

@@ -1,6 +1,6 @@
 # Mihomo 集成阶段 0 实测记录
 
-[阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
+[阶段 4 复验与交接](#阶段-4-复验与交接) · [阶段 3 复验与交接](#阶段-3-复验与交接) · [阶段 2 复验与交接](#阶段-2-复验与交接) · [阶段 1 复验与交接](#阶段-1-复验与交接) · [调整计划](../requirements/mihomo-integration-plan.md) · [回归矩阵](../requirements/mihomo-integration-plan.md#核心回归矩阵) · [旧断言取舍](#旧断言取舍) · [分阶段复验入口](#分阶段复验入口)
 
 生产基线为 `main` 的 `278c17c916316363ae48d0bd1b1143c808c1c1f1`。审查时尚未提交的集合下载、重定向和 IPv6 预览修改已包含在该版本。阶段 0 仅增加测试和文档，下面的结果保留为历史对照。
 
@@ -89,7 +89,7 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 | 1、7 | [TestProviderHealthDuringRefresh](../../WaylineCore/provider_test.go) 在普通构建会跳过，[TestDNSColdHealth](../../WaylineCore/dns_startup_test.go) 只在回环标签下编译。[TestServiceSelectionLazySelector](../../WaylineCore/service_selection_test.go) 使用无显式 URL 的组，需单独看普通构建。清理标签时继续隔离网络。 |
 | 2 | [selectedGroupWithMissingChoiceCannotFallThrough](../../Packages/WaylineKit/Tests/WaylineKitTests/ConfigurationComposerTests.swift) 验证实际依赖的选择，保留。新增 T09 用来区分无关选择，T10 防止统一清空手选。 |
 | 3 | [TestProviderPayloadBoundary、TestProviderMemberOptions](../../WaylineCore/provider_test.go) 直接检查预扫描和默认值处理。迁移到原生解析后看最终成员、覆写、身份和出口，保留敏感信息保护及真实失败。 |
-| 4 | 移除来源分类时，同步调整 [TestProviderHTTPAccess、TestProviderLocalGrant、TestProviderOriginHTTP](../../WaylineCore/provider_test.go) 及 [providerIntegrationFullConfiguration、providerLocalPermissionBelongsToAddedRowOnly](../../Packages/WaylineKit/Tests/WaylineKitTests/ProviderIntegrationTests.swift) 中的分类断言。保留资源归属、跨端口重定向与请求头证据。对 HTTP 206 等结果先做原生对照。 |
+| 4 | 已删除来源分类断言。[原生 HTTP 对照](../../WaylineCore/provider_test.go)核对跨端口、请求头和 206，[编译测试](../../Packages/WaylineKit/Tests/WaylineKitTests/ProviderIntegrationTests.swift)保留来源目录与出口映射。 |
 | 5 | [stagedProviderDependenciesAreIsolated](../../Packages/WaylineKit/Tests/WaylineKitTests/ProxyCompilationTests.swift) 和 [ruleClassicalSnapshotDefersOnlyNativePayloads](../../Packages/WaylineKit/Tests/WaylineKitTests/RuleLocationTests.swift) 中依赖内联快照的部分随迁移调整。保留文件隔离、符号链接边界与规则定位，用 T11～T16 核对真实加载。 |
 
 ## 分阶段复验入口
@@ -103,7 +103,7 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 | [1](../requirements/mihomo-integration-plan.md#阶段-1-节点字段与健康检查) | `T01 T02 T03 T04 T05 T17` | 普通构建与标签差异、无效参数、预览无周期调度 |
 | [2](../requirements/mihomo-integration-plan.md#阶段-2-失效资源与手选) | `T09 T10 T18` | 父子组、切换和启动后核验 |
 | [3](../requirements/mihomo-integration-plan.md#阶段-3-代理集合原生解析) | `T06 T07 T08 T09 T10 T18 T19` | 覆写顺序、重名和来源 DNS |
-| [4](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载) | `HTTP T18` | 上述离线检查之外的真实请求和缓存 |
+| [4](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载) | `HTTP T06 T07 T08 T09 T10 T18 T19` | 上述离线检查之外的真实请求和缓存 |
 | [5](../requirements/mihomo-integration-plan.md#阶段-5-规则集原生生命周期) | `T11 T12 T13 T14 T15 T16` | 分批执行时只要求已处理项，最终核对更新和失败恢复 |
 | [6](../requirements/mihomo-integration-plan.md#阶段-6-配置编译与策略组) | `T17 T18` | 编译语义及集合性能对照 |
 | [7](../requirements/mihomo-integration-plan.md#阶段-7-dns网络执行与内核补丁) | `T17 T18 T19 T20` | 逐项原生对照、竞态和取消。当前构建通过不能证明移除补丁后等价 |
@@ -230,3 +230,48 @@ T09～T10 检查 Wayline 保存的选择。阶段 0 未覆盖 [MihomoBridge.swif
 先读 [AGENTS.md](../../AGENTS.md)、[阶段 4 要求](../requirements/mihomo-integration-plan.md#阶段-4-代理集合原生下载)、[HTTP 原始对照](#代理集合下载补充检查)和[外部资源边界](../mihomo-native-integration.md#外部资源边界)，核对工作区及三份新增补丁。阶段 3 未改来源授权、HTTP 请求、缓存键、状态码或刷新策略。当前 `externalVehicle` 同时绑定成员回调，后续替换下载载体时须保留该回调在配置解析前的绑定，覆盖外部备用内容、首次响应、缓存和更新。
 
 阶段 4 用 `./Scripts/test-mihomo-baseline.sh --require HTTP T06 T07 T08 T09 T10 T18 T19`，另核对实际下载出口、请求头、重定向、缓存重启和损坏更新。保留 409 重启、同名替换、筛空健康任务和上述竞态用例。规则集 T11～T16 仍归阶段 5。
+
+## 阶段 4 复验与交接
+
+起点为干净的 `main` 提交 `ec2c739`，本地领先跟踪分支两次提交。对照 Go 模块缓存中未经修改的 Mihomo v1.19.36 和本次工作区。保留阶段 3 的成员回调及两处指纹标记，另加一处[来源存储绑定](../../WaylineCore/mihomo-fetcher-vehicle.patch)。[补丁输入摘要](../../WaylineCore/source.py)和[对应源码说明](../../WaylineCore/SOURCE.txt)已同步。职责和移除条件见[外部资源边界](../mihomo-native-integration.md#外部资源边界)。
+
+| 场景 | 观察和判定 |
+| --- | --- |
+| HTTP 离线检查 | [矩阵](../../Tests/Runtime/mihomo_baseline.py)删除全部旧失败容许分支。远程来源引用回环、单标签主机、跨端口 `.local`、Host 头、指定节点和内置出口均通过禁网检查。单标签和 `.local` 仅验证编译及离线检查。 |
+| HTTP 出口 | 回环 HTTP 服务按对端端口关联 SOCKS 转发记录。普通规则拒绝下载端口时，原生、预览和运行分别按声明直连、经 A、经组内 B 下载。集合使用自身所在组时经备用 B 取得新成员，运行探针实际走 A。无指定代理时，原生和正式运行命中端口规则走 B，预览无运行规则，直连。指定不可用节点时观察到拒绝，失效手选组也没有投递，必要集合无内容时启动报 `provider_failed`。 |
+| 请求和响应 | 同源相对跳转后由 IPv4 跳至 localhost，实际 Host 随目标变化，多值头及指定 User-Agent 保留。206 有效内容可用，204 无成员、无条件的 304 和超限前缀均未加载。另测跨端口 Referer、IPv6 禁用及启用和原生 localhost Hosts 映射。未修改系统 Hosts。 |
+| 条件请求与恢复 | [签名及竞态进程](../../Tests/Runtime/run.py)从零间隔 URI 首次响应开始，未手动刷新时重启无请求。五次手动刷新均带原 ETag。依次返回 304、503、损坏内容、中断的有效前缀和有效 Base64，前四次保留 A，最后一次保持同一 ID 并走 B。破坏缓存后无条件下载，恢复 A。缓存原字节及 0600 权限符合预期。 |
+| T06～T10、T18 | 文件 URI、Base64、过滤和覆写、备用绑定、嵌套拨号、失效手选拒绝与恢复均通过。同名成员不能冒用旧身份。保留 T09 的 503 实际到达检查，回环 SOCKS 样例只额外放行本次受控服务端口，使未声明下载代理的集合可按 MATCH 走 A。 |
+| T19 | [来源 DNS](../../WaylineCore/dns_test.go)在 HTTP 备用、首次有效响应、缓存和更新后均收到实际查询并完成 CONNECT。[ClientHello](../../WaylineCore/provider_test.go)对照同四条路径，Trojan 省略指纹时使用 Safari，后续显式 Chrome 生效。保留文件及分享链接其他变体。只比较握手开头。 |
+
+### 阶段 4 专项复查
+
+- **下载与节点依赖**　原有组合把下载引用当成必经拨号边，无法表达集合通过自身备用或缓存启动。现在[目录](../../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationCatalog.swift)单列下载目标，索引升至 v12。[组合器](../../Packages/WaylineKit/Sources/WaylineApplication/ConfigurationComposer.swift)独立收集其定义，保留成员拨号环检查。预览显式安装内部隧道和编译出口。下载开始前绑定手选，全部加载后核验必要路径。
+- **写入失败提前发布**　[回归用例](../../WaylineCore/provider_test.go)把隔离缓存目录临时改为 0500。旧双层 Fetcher 返回更新错误时，内层已发布第二个成员。改为原生单个 Fetcher，写入失败后仍是原适配器，恢复 0700 后同一响应可再次更新成功。预览在创建 Fetcher 前关闭定时器，文件预览只调用 Update。未引入自研重试或 HTTP 客户端。
+- **暂时不可用**　另用开发版应用内的签名 Core 运行回环样例。下载组初选拒绝连接的 SOCKS 节点，服务端无请求，业务走备用 A。运行中把下载组切到 B，下一次周期刷新经 B 取得新成员，再次经 B 收到 304，业务实际走 B。
+- **容量和缓存**　沿用 10 MiB 与更小的正数上限，保留文件、目录和托管身份检查。原生 HTTPVehicle 在限长处结束读取，因此保留多读一字节的完整性检查。原生 ETag 元数据随缓存文件扩展属性保存，旧缓存或无扩展属性的文件系统可继续使用，可能需要完整刷新。响应文件按来源、地址、请求头和容量设置隔离。共享 URL 时的验证器归属见下文评审后复验。
+- **旧断言**　[组合测试](../../Packages/WaylineKit/Tests/WaylineKitTests/ConfigurationComposerTests.swift)曾要求一律拦截组引用本组集合的下载。原生自举对照通过后，改为核对组保留 DIRECT 及集合下载引用，同时将同一配置改成成员 `dialer-proxy`，仍须报循环。
+- **实际容量边界**　用签名 Core 预览相同 YAML 加尾部注释的两个响应。10 MiB 可用且缓存长度一致，多一个字节时组失败，无新增缓存文件。
+
+### 阶段 4 验证
+
+- `./Scripts/test-mihomo-baseline.sh --require HTTP T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T17 T18 T19 T20` 通过。未修改的模块与当前 Core 均由脚本构建。HTTP 达标，剩余差异为 T11～T16。
+- `./Scripts/test-runtime.sh --stress` 通过，覆盖原生对照、30 次启动、100 次重载、1000 次请求与快照、签名进程、Swift 会话、409 重启回滚及筛空内联组。复用该轮压力结果，随后扩展的内置下载出口映射由 Swift 和严格矩阵补验。
+- `./Scripts/test-runtime.sh --race` 通过，包括三轮 Provider 回归和跨进程 HTTP 验证。另在回环沙箱用 `go test -race -mod=vendor -c` 构建测试程序，连续三轮执行 `TestDNSSubscriptionNode`、`TestServiceProviderClientHello`、`TestProviderNativeHTTP`、`TestProviderHTTPRefresh`、`TestProviderHTTPCommit`、零间隔、备用绑定、成员选项与混合组用例，均通过。
+- `./Scripts/build.sh` 和 `codesign --verify --deep --strict .build/Wayline.app` 通过。本机 x86_64、Command Line Tools、Go 1.27.5。使用合成来源及回环服务，未运行完整 Xcode Scheme、另一架构实机、真实托管提权、界面及远端服务，未接管系统代理、DNS 或 TUN。
+- `./Scripts/test.sh` 与 `./Scripts/test-configuration.sh` 最终复跑通过，均报告 13 个套件共 756 项。配置集成的两组 Go 测试通过，Swift 仅按原条件跳过缺少独立输入的 `trafficDiskReplay` 和 `serviceLibraryReleaseBundle`。覆盖七种内置出口的名称保留、两份来源的同名下载代理与独立成员拨号设置。早先一轮因测试文件在编译期间修改而中断，随后一轮命中上述旧循环断言，修订后完整复跑。
+
+### 阶段 4 评审后复验
+
+- **同址来源的 ETag 串用**　基于 `ec2c739` 的阶段 4 工作区，在修复前用签名 Core 和[回环服务](../../Tests/Runtime/run.py)复现。两个来源以不同请求头分别缓存相同的 Seed 和各自的 A、B 验证器。服务端切换到 Alpha 配 B、Beta 配 A，仅在条件命中时返回 304。一次合并刷新中两份请求都携带 A，第二份误收 304，单独重启仍返回 Seed。内容摘要相同，无法据此判定验证器的来源。
+- **修复边界**　[启动绑定](../../WaylineCore/provider_groups.go)在暂存前统计各 URL 的使用次数。多个集合共用 URL 时，[读取](../../WaylineCore/provider.go)不向 HTTPVehicle 提供旧摘要，Fetcher 仍以实际摘要比对内容。[持久化](../../WaylineCore/provider_cache.go)不在响应文件和共享记录之间传递验证器。单独使用时按缓存路径摘要定位扩展属性，忽略旧的无归属属性。原子写入后跟踪对应文件，未变化的响应只刷新该文件，避免覆盖另一进程替换后的属性和时间。没有改动上游补丁、调度、过期启动请求次数或成员解析回调。
+- **实测**　相同和不同的旧内容、同一目录不同请求头均用并发屏障验证。合并刷新取得 Alpha、Beta，各自重启后继续命中正确成员，再次刷新分别以 B、A 得到合法 304。A 的新响应在目录改为 0500 时无法写入，重启后仍以 B 请求，恢复写入后发布 Third，下一次以 C 命中 304。[Go 回归](../../WaylineCore/provider_test.go)另测并行替换后的修改时间保持不变。签名 Core 补验旧的无归属属性和从其他目录复制的属性均被忽略，共享 URL 返回相同内容后单独刷新可重新建立条件请求。
+- **验证范围**　复跑上列严格矩阵，HTTP 预览新增成员数量、名称和来源对应的 ID 断言。HTTP 和全部严格编号通过，仍仅 T11～T16 存在差异。复跑 `--race` 通过，另将上述九项回环竞态测试各执行三轮。签名进程和竞态进程均通过同址回归。`--stress` 完整复跑通过，覆盖 30 次启动、100 次重载、1000 次请求与快照，以及进程与 Swift 会话回归。配置集成的两组 Go 测试和 13 个 Swift 套件通过，报告 756 项，原两项仍按条件跳过。复用前一轮独立 `test.sh` 结果。本机构建与深度签名校验复跑通过，环境和未验证范围同上。
+
+**独立复查**　签名 Core 和从工作区独立构建的 Core 均通过同址来源交叉验证器、独立重启和写入失败恢复测试，原 ETag 问题已关闭。四项 HTTP 专项竞态测试各执行三轮，均通过。
+
+**并发写入边界**　用两个独立 Core 进程和回环服务控制同一缓存的响应顺序。迟到的 304 和内容未变的 200 均未改变新文件的内容、扩展属性或修改时间。若迟到的 200 与该进程原先的内容不同，仍可能以较旧的内容覆盖新缓存。重启会读到旧内容，后续刷新可恢复。阶段 3 提交 `ec2c739` 也能复现。原子替换保证单次写入完整，不能保证跨进程按服务端版本顺序发布。
+
+### 阶段 5 交接
+
+按[阶段 5 要求](../requirements/mihomo-integration-plan.md#阶段-5-规则集原生生命周期)核对工作区。阶段 4 的新增补丁与代码须一起使用。规则集仍由 [RuntimeProviders](../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 经原有地址回调、下载及内联快照路径处理，未迁移。T11～T16 仍精确命中[阶段 0 记录](#规则集下载备用和更新)。复验时保留 `HTTP T06 T07 T08 T09 T10 T18 T19`，按阶段 5 完成范围添加严格编号。若规则集也使用原生 URL 元数据，需一并核对与代理集合共用 URL 时的验证器归属。可参考原生载体绑定、私有目录暂存和原子发布，规则命中、备用内容和加载失败按规则集自身的契约独立验证。

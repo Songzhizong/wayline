@@ -334,6 +334,39 @@ func TestDNSSubscriptionNode(t *testing.T) {
 			t.Fatal(key, "provider node did not use the subscription resolver")
 		}
 	}
+	t.Run("HTTP fallback response cache and update", func(t *testing.T) {
+		var hits atomic.Int32
+		row := fmt.Sprintf("{name: A, type: http, server: entry.example.org, port: %d}", peer.Listener.Addr().(*net.TCPAddr).Port)
+		feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := hits.Add(1)
+			if n == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			fmt.Fprintf(w, "proxies: [%s] # %d", row, n)
+		}))
+		defer feed.Close()
+		fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q, payload: [%s], wayline-node-policy: {'*.example.org': ['tcp://%s']}", feed.URL, poolDirectory(t, "ProviderCache"), row, good)
+		check := func(pool *runtimePlan, want int32) {
+			t.Helper()
+			before := calls.Load()
+			if hits.Load() != want || !dial(pool.Proxies["Main"]) || calls.Load() <= before {
+				t.Fatal("missing subscription DNS or unexpected HTTP requests", want, hits.Load())
+			}
+		}
+		pool, _ := loadPool(t, fields, true)
+		check(pool, 1)
+		if err := pool.Providers[testPool].Update(); err != nil {
+			t.Fatal(err)
+		}
+		check(pool, 2)
+		cached, _ := loadPool(t, fields, false)
+		check(cached, 2)
+		if err := cached.Providers[testPool].Update(); err != nil {
+			t.Fatal(err)
+		}
+		check(cached, 3)
+	})
 	rt := new(localRuntime)
 	for _, addr := range []string{empty, good} {
 		path, err := rt.parsePath(t.Context(), "wl_node", []byte(item(addr)))

@@ -1,0 +1,9 @@
+--- a/component/resource/fetcher.go
++++ b/component/resource/fetcher.go
+@@ -47,0 +48,6 @@
++// Wayline binds source-owned storage before Initial, retaining the native updater.
++func (f *Fetcher[V]) WaylineBind(vehicle P.Vehicle, wrap func(Parser[V]) Parser[V]) {
++	f.vehicle = vehicle
++	f.parser = wrap(f.parser)
++}
++

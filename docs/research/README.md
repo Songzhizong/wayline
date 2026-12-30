@@ -22,7 +22,7 @@
 | [服务选线回环原型](service-selection-prototype.md) | 跨订阅固定出口的临时适配器、原生隧道重试、SSH 会话隔离和取消后的资源释放 |
 | [设置中心](settings-validation.md) | 搜索性能、凭据、窗口、端口与异常恢复 |
 | [本地代理与内核实验](runtime-validation.md) | 配置切换耗时、回环收包、进程归属与域名映射 |
-| [Mihomo 集成基线](mihomo-baseline.md) · [阶段 1 复验](mihomo-baseline.md#阶段-1-复验与交接) · [阶段 2 复验](mihomo-baseline.md#阶段-2-复验与交接) · [阶段 3 复验](mihomo-baseline.md#阶段-3-复验与交接) | v1.19.36 原生对照、T01～T20 实测、旧断言取舍和分阶段复验入口 |
+| [Mihomo 集成基线](mihomo-baseline.md) · [阶段 1 复验](mihomo-baseline.md#阶段-1-复验与交接) · [阶段 2 复验](mihomo-baseline.md#阶段-2-复验与交接) · [阶段 3 复验](mihomo-baseline.md#阶段-3-复验与交接) · [阶段 4 复验](mihomo-baseline.md#阶段-4-复验与交接) | v1.19.36 原生对照、T01～T20 实测、旧断言取舍和分阶段复验入口 |
 | [开发版 DNS 实测](dns-validation.md) | 系统解析、停用恢复、TLS 与应用连接对照、VPN 路径 |
 | [Helper 生命周期选型](helper-lifecycle.md) | Build 10 故障证据及安装方式取舍 |
 | [系统代理与服务实机验收](system-proxy-validation.md) | 跨签名识别、开发服务复用、热切换、Build 11 生命周期与旧版网络恢复 |

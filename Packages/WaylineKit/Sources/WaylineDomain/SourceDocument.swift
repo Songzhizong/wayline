@@ -88,6 +88,7 @@ public struct SourceUse: Sendable {
         }
     }
     public enum Requirement: Sendable { case domain, ip, route }
+    package var providerDownload = false
     package var ruleReference = false
     package var inactive = false
     public package(set) var requirement: Requirement?
@@ -120,7 +121,6 @@ public struct SourceDocument: Sendable {
     }
     // Only the repository may grant access. Never populated by subscription YAML.
     package var providerDirectory: String?
-    package var providerOrigin: String?
     package var providerRefresh: Date?
     public var local = false
     public var links = ConfigurationLinks()

@@ -928,6 +928,150 @@ rules: ['MATCH,Parent']
     print("PASS provider preview, selection, actual rule routing and offline restart", flush=True)
 
 
+def provider_http_cache():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    hits = []
+    first = f"socks5://{HOST}:{lab.a}#A".encode()
+    second = base64.b64encode(f"socks5://{HOST}:{lab.b}#A".encode())
+    responses = [(200, first), (304, b""), (503, second), (200, b"broken"),
+                 (200, second), (200, second), (200, first)]
+
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.headers.get("If-None-Match"))
+            status, body = responses[len(hits) - 1]
+            self.send_response(status)
+            self.send_header("ETag", f'"v{len(hits)}"')
+            self.send_header("Content-Length", str(len(body) + int(len(hits) == 5)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer((HOST, 0), Feed) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            folder = Path(root).resolve() / "00000000-0000-4000-8000-000000000001" / "ProviderCache"
+            folder.mkdir(parents=True)
+            pool = "wl_pd_" + "1" * 32
+            cfg = config("NETWORK,TCP,Pick")
+            options = {"type": "http", "url": f"http://localhost:{server.server_port}/pool",
+                       "proxy": "DIRECT", "wayline-directory": str(folder), "interval": 0,
+                       "override": {"additional-prefix": "N-"}}
+            cfg["proxy-providers"] = {pool: options}
+            pick = {"name": "Pick", "type": "select", "use": [pool], "empty-fallback": "REJECT"}
+            cfg["proxy-groups"] = [pick]
+            with core(cfg):
+                member, = api("/wayline/groups")["Pick"]["Members"]
+                assert member["Name"] == "N-A"
+                pick["wayline-selected"] = member["ID"]
+                probe("A", DOMAIN)
+            cached, = folder.iterdir()
+            assert cached.stat().st_mode & 0o777 == 0o600
+            for count in range(1, 8):
+                if count == 7:
+                    cached.write_bytes(b"broken")
+                elif count > 1:
+                    time.sleep(.01)
+                    options["wayline-refresh"] = str(time.time_ns() // 1_000_000)
+                with core(cfg):
+                    assert api("/wayline/groups")["Pick"]["Current"] == member["ID"]
+                    probe("B" if count == 6 else "A", DOMAIN)
+                assert len(hits) == count, hits
+                assert cached.read_bytes() == (second if count == 6 else first)
+            assert hits == [None] + ['"v1"'] * 5 + [None], hits
+        finally:
+            server.shutdown()
+    print("PASS HTTP validator across restarts, damaged response, interrupted read and recovery", flush=True)
+
+
+def provider_http_owners():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Barrier, Thread
+
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            owner = self.headers["X-Source"]
+            name, tag = versions[owner]
+            if fail_write:
+                folders[owner].chmod(0o500)
+            condition = self.headers.get("If-None-Match")
+            hits.append((owner, condition))
+            if concurrent:
+                concurrent.wait(timeout=5)
+            unchanged = condition == tag
+            self.send_response(304 if unchanged else 200)
+            self.send_header("ETag", tag)
+            self.end_headers()
+            if not unchanged:
+                self.wfile.write(f"socks5://{HOST}:{lab.a}#{name}".encode())
+
+        def log_message(self, *_):
+            pass
+
+    def refresh(owners):
+        nonlocal concurrent
+        hits.clear()
+        concurrent = Barrier(2) if len(owners) == 2 else None
+        cfg = config(f"NETWORK,TCP,{owners[0]}")
+        cfg["proxy-providers"], cfg["proxy-groups"] = {}, []
+        time.sleep(.01)
+        stamp = str(time.time_ns() // 1_000_000)
+        for owner in owners:
+            pool = "wl_pd_" + owner.lower() * 32
+            cfg["proxy-providers"][pool] = {
+                "type": "http", "url": f"http://{HOST}:{server.server_port}/pool", "proxy": "DIRECT",
+                "header": {"X-Source": [owner]}, "wayline-directory": str(folders[owner]),
+                "wayline-refresh": stamp, "interval": 0,
+            }
+            cfg["proxy-groups"].append({"name": owner, "type": "select", "use": [pool], "empty-fallback": "REJECT"})
+        with core(cfg):
+            groups = api("/wayline/groups")
+            members = {key: [m["Name"] for m in groups[key]["Members"]] for key in owners}
+        assert sorted(k for k, _ in hits) == sorted(owners), hits
+        return members, dict(hits)
+
+    hits, concurrent, fail_write = [], None, False
+    with ThreadingHTTPServer((HOST, 0), Feed) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for same_dir, seed in [(False, "Seed"), (False, "Other"), (True, "Seed")]:
+                with tempfile.TemporaryDirectory() as root:
+                    folders = {}
+                    versions = {"A": ("Seed", '"A"'), "B": (seed, '"B"')}
+                    for i, owner in enumerate("AB", 1):
+                        key = 1 if same_dir else i
+                        folders[owner] = Path(root).resolve() / f"00000000-0000-4000-8000-{key:012d}" / "ProviderCache"
+                        folders[owner].mkdir(parents=True, exist_ok=True)
+                        assert refresh(owner) == ({owner: [versions[owner][0]]}, {owner: None})
+                    versions = {"A": ("Alpha", '"B"'), "B": ("Beta", '"A"')}
+                    combined = refresh("AB")
+                    separate = {owner: refresh(owner) for owner in "AB"}
+                    assert combined[0] == {"A": ["Alpha"], "B": ["Beta"]}, (combined, separate)
+                    for owner, (name, tag) in versions.items():
+                        assert combined[1][owner] in (None, f'"{owner}"'), combined
+                        members, conditions = separate[owner]
+                        assert members == {owner: [name]} and conditions[owner] in (None, tag), separate
+                        assert refresh(owner) == ({owner: [name]}, {owner: tag})
+
+                    # Deny publication only after the Core has staged the old response.
+                    versions["A"] = ("Third", '"C"')
+                    fail_write = True
+                    try:
+                        assert refresh("A") == ({"A": ["Alpha"]}, {"A": '"B"'})
+                    finally:
+                        folders["A"].chmod(0o700)
+                        fail_write = False
+                    assert refresh("A") == ({"A": ["Third"]}, {"A": '"B"'})
+                    assert refresh("A") == ({"A": ["Third"]}, {"A": '"C"'})
+        finally:
+            server.shutdown()
+    print("PASS concurrent same-URL providers, isolated validators and independent restarts", flush=True)
+
+
 def provider_pins():
     with tempfile.TemporaryDirectory() as root:
         folder = Path(root).resolve() / "00000000-0000-4000-8000-000000000001" / "Providers"
@@ -1174,6 +1318,8 @@ def main():
         dns_routes()
         provider_routes()
         provider_pins()
+        provider_http_cache()
+        provider_http_owners()
         udp_cases()
         tcp_cases()
         concurrent_reload()

@@ -13,6 +13,8 @@ import tempfile
 
 # Each digest pins the input to that step, including prior patches to the same file.
 PATCHES = [
+    ("component/resource/fetcher.go", "647fdd5906c41202974577ff96a00ebc6bda441ae3e9d7717037cedff4eee903",
+     Path(__file__).resolve().with_name("mihomo-fetcher-vehicle.patch")),
     ("common/convert/v.go", "58c84ddb24a53aeef5a39e365cd85dcc89714a54d96b2b2759369b472ee58507",
      Path(__file__).resolve().with_name("mihomo-v-fingerprint.patch")),
     ("common/convert/converter.go", "daea007f98cbc3c7f90f4c58c75c09594e53a6b84cf99948e08e5445eeaec776",

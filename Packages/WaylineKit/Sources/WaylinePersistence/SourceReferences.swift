@@ -280,7 +280,7 @@ struct SourceReferences {
         var seenFallback = false
         var nodeNames = knownNodes
         for definition in definitions where definition.kind == .nodes { nodeNames.insert(definition.key.name) }
-        func add(_ node: Node?, _ format: Format, _ label: String, _ kind: ResourceKind? = nil, _ i: Int? = nil, sub: String? = nil, requires: SourceUse.Requirement? = nil, inactive: Bool = false) {
+        func add(_ node: Node?, _ format: Format, _ label: String, _ kind: ResourceKind? = nil, _ i: Int? = nil, sub: String? = nil, requires: SourceUse.Requirement? = nil, download: Bool = false, inactive: Bool = false) {
             guard let node else { return }
             let tokens: [Token]
             let allowFinal = kind == .rules && !seenFallback
@@ -311,6 +311,7 @@ struct SourceReferences {
                 let location = node.mark.map { String(localized: "\(label) · 第 \($0.line) 行", table: "Subscriptions") } ?? label
                 use = SourceUse(owner: kind, index: i, location: location)
             }
+            use.providerDownload = download
             use.inactive = inactive
             use.requirement = requires
             use.ruleReference = format == .rule
@@ -340,7 +341,7 @@ struct SourceReferences {
             case .proxyProviders:
                 let label = String(localized: "代理集合 #\(i + 1)", table: "Subscriptions")
                 if d.value["type"]?.string == "http" {
-                    add(d.value["proxy"], .target, String(localized: "\(label) 的下载代理", table: "Subscriptions"), d.kind, i)
+                    add(d.value["proxy"], .target, String(localized: "\(label) 的下载代理", table: "Subscriptions"), d.kind, i, download: true)
                 }
                 let overridden = d.value["override"]?["dialer-proxy"] != nil
                 let common = overridden || d.value["dialer-proxy"]?.string?.isEmpty == false

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,22 +210,6 @@ func TestProviderFallbackDialerScope(t *testing.T) {
 	}
 }
 
-func TestProviderHTTPAccess(t *testing.T) {
-	for address, allowed := range map[string]bool{
-		"https://cdn.example.org:8443/feed": true,
-		"http://example.org/list":           true,
-		"http://127.0.0.1/feed":             false,
-		"http://[::ffff:127.0.0.1]/feed":    false,
-		"http://localhost/feed":             false,
-		"http://user@example.org/feed":      false,
-	} {
-		u, err := url.Parse(address)
-		if err != nil || providerURL(u) != allowed {
-			t.Error("unexpected provider access", address)
-		}
-	}
-}
-
 func TestProviderHTTPRefresh(t *testing.T) {
 	var requests atomic.Int32
 	var content atomic.Value
@@ -240,7 +223,7 @@ func TestProviderHTTPRefresh(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	dir := poolDirectory(t, "ProviderCache")
-	fields := fmt.Sprintf("type: http, interval: 3600, url: %q, header: {X-Secret: [sample]}, wayline-user-provider: true, wayline-directory: %q", endpoint.URL, dir)
+	fields := fmt.Sprintf("type: http, interval: 3600, url: %q, header: {X-Secret: [sample]}, wayline-directory: %q", endpoint.URL, dir)
 	for _, preview := range []bool{true, false, false} {
 		cfg, ok := loadPool(t, fields, preview)
 		if !ok {
@@ -404,7 +387,7 @@ func TestProviderZeroIntervalRefresh(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := poolDirectory(t, "ProviderCache")
-	fields := fmt.Sprintf("type: http, url: %q, wayline-user-provider: true, wayline-directory: %q", server.URL, dir)
+	fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q", server.URL, dir)
 	check := func(fields string, preview bool, want string) {
 		cfg, ok := loadPool(t, fields, preview)
 		defer closeProviders(cfg)
@@ -475,7 +458,7 @@ func TestProviderAmbiguousChoice(t *testing.T) {
 	}
 }
 
-func TestProviderOriginHTTP(t *testing.T) {
+func TestProviderNativeHTTP(t *testing.T) {
 	payload := poolContent("A")
 	var otherHits atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -497,6 +480,10 @@ func TestProviderOriginHTTP(t *testing.T) {
 			http.Redirect(w, r, other.URL, http.StatusFound)
 		case "/large":
 			fmt.Fprint(w, payload+" ")
+		case "/unsolicited":
+			w.WriteHeader(http.StatusNotModified)
+		case "/empty":
+			w.WriteHeader(http.StatusNoContent)
 		case "/partial":
 			w.WriteHeader(http.StatusPartialContent)
 			fmt.Fprint(w, payload)
@@ -505,11 +492,11 @@ func TestProviderOriginHTTP(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	for _, path := range []string{"/redirect", "/cross", "/large", "/partial"} {
+	for _, path := range []string{"/redirect", "/cross", "/large", "/partial", "/unsolicited", "/empty"} {
 		dir := poolDirectory(t, "ProviderCache")
-		fields := fmt.Sprintf("type: http, url: %q, wayline-origin: %q, wayline-directory: %q, size-limit: %d, header: {X-Test: [sample], user-agent: [custom]}", server.URL+path, other.URL, dir, len(payload))
+		fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q, size-limit: %d, header: {X-Test: [sample], user-agent: [custom]}", server.URL+path, dir, len(payload))
 		cfg, ok := loadPool(t, fields, true)
-		if ok != (path == "/redirect" || path == "/cross") {
+		if ok != (path == "/redirect" || path == "/cross" || path == "/partial") {
 			t.Fatalf("%s: loaded=%v", path, ok)
 		}
 		if ok {
@@ -518,31 +505,6 @@ func TestProviderOriginHTTP(t *testing.T) {
 	}
 	if otherHits.Load() == 0 {
 		t.Fatal("missing cross-port redirect")
-	}
-}
-
-func TestProviderLocalGrant(t *testing.T) {
-	for _, tc := range []struct {
-		origin, provider string
-		allow            bool
-	}{
-		{"http://localhost", "http://LOCALHOST:80/feed", true},
-		{"http://localhost", "http://localhost:8080/feed", true},
-		{"https://localhost", "http://localhost/feed", true},
-		{"http://127.0.0.1", "http://[::1]/feed", true},
-		{"http://[::1]", "http://[::1]/feed", true},
-		{"http://example.org", "http://127.0.0.1/feed", false},
-		{"http://127.0.0.1:8080", "http://localhost:9090/feed", true},
-		{"http://localhost", "http://example.local/feed", false},
-		{"http://example.local", "http://example.local:9090/feed", false},
-		{"http://example.local", "http://example.local/feed", true},
-		{"https://example.org", "https://example.org/feed", false},
-		{"", "http://127.0.0.1/feed", false},
-	} {
-		u, err := url.Parse(tc.provider)
-		if err != nil || localProviderOrigin(u, tc.origin) != tc.allow {
-			t.Errorf("unexpected grant for %s", tc.provider)
-		}
 	}
 }
 
@@ -555,15 +517,8 @@ func TestServiceProviderClientHello(t *testing.T) {
 	}
 	defer l.Close()
 	dir := poolDirectory(t, "Providers")
-	hello := func(t *testing.T, content, fingerprint string) []uint16 {
+	capture := func(t *testing.T, cfg *runtimePlan) []uint16 {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "pool.yaml"), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q, wayline-fingerprint: %q", dir, fingerprint), true)
-		if !ok {
-			t.Fatal("provider failed")
-		}
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		done := make(chan error, 1)
@@ -596,6 +551,17 @@ func TestServiceProviderClientHello(t *testing.T) {
 		}
 		return suites
 	}
+	hello := func(t *testing.T, content, fingerprint string) []uint16 {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "pool.yaml"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, ok := loadPool(t, fmt.Sprintf("type: file, path: pool.yaml, wayline-directory: %q, wayline-fingerprint: %q", dir, fingerprint), true)
+		if !ok {
+			t.Fatal("provider failed")
+		}
+		return capture(t, cfg)
+	}
 	const uuid = "00000000-0000-4000-8000-000000000001"
 	for _, scheme := range []string{"trojan", "vless", "vmess"} {
 		t.Run(scheme, func(t *testing.T) {
@@ -619,6 +585,29 @@ func TestServiceProviderClientHello(t *testing.T) {
 					t.Error("wrong fingerprint", tc.setting)
 				}
 			}
+			if scheme == "trojan" {
+				var calls atomic.Int32
+				feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch calls.Add(1) {
+					case 1:
+						w.WriteHeader(http.StatusServiceUnavailable)
+					case 2:
+						fmt.Fprint(w, base64.StdEncoding.EncodeToString([]byte(link+"#A")))
+					default:
+						fmt.Fprint(w, link+"&fp=chrome#A")
+					}
+				}))
+				defer feed.Close()
+				fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q, wayline-fingerprint: safari, payload: [{name: A, type: trojan, server: 127.0.0.1, port: %d, password: sample}]", feed.URL, poolDirectory(t, "ProviderCache"), l.Addr().(*net.TCPAddr).Port)
+				cfg, _ := loadPool(t, fields, true)
+				if !slices.Equal(capture(t, cfg), safari) || cfg.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cfg), safari) {
+					t.Fatal("HTTP fallback or first response lost the default")
+				}
+				cached, _ := loadPool(t, fields, false)
+				if calls.Load() != 2 || !slices.Equal(capture(t, cached), safari) || cached.Providers[testPool].Update() != nil || !slices.Equal(capture(t, cached), chrome) {
+					t.Fatal("HTTP cache or explicit fingerprint changed")
+				}
+			}
 			if scheme == "vmess" {
 				raw := fmt.Sprintf(`{"v":"2","ps":"A","add":"127.0.0.1","port":"%d","id":"%s","aid":"0","net":"tcp","tls":"tls"}`, l.Addr().(*net.TCPAddr).Port, uuid)
 				if !slices.Equal(hello(t, "vmess://"+base64.StdEncoding.EncodeToString([]byte(raw)), "safari"), safari) {
@@ -634,5 +623,57 @@ func TestServiceProviderClientHello(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestProviderHTTPCommit(t *testing.T) {
+	var data atomic.Value
+	data.Store(poolContent("First"))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, data.Load())
+	}))
+	defer server.Close()
+	dir := poolDirectory(t, "ProviderCache")
+	fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q", server.URL, dir)
+	cfg, ok := loadPool(t, fields, false)
+	if !ok {
+		t.Fatal("initial")
+	}
+	p := cfg.Providers[testPool]
+	first := p.Proxies()[0]
+	data.Store(poolContent("Second"))
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	err := p.Update()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if err == nil || p.Proxies()[0] != first {
+		t.Fatal("published uncommitted update")
+	}
+	if err := p.Update(); err != nil {
+		t.Fatal(err)
+	}
+	expectMembers(t, cfg, "N-Second")
+
+	// A late unchanged response cannot refresh another process's replacement.
+	path := filepath.Join(dir, cfg.external[testPool].cache.name)
+	other := filepath.Join(dir, "other")
+	if err := os.WriteFile(other, []byte(poolContent("Third")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Unix(100, 0)
+	if err := os.Chtimes(other, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Update(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatal("touched a different response")
 	}
 }

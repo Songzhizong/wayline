@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -31,10 +32,13 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 		}
 		vehicle, e := externalVehicle(field(pools, name), opts)
 		if e != nil {
-			return &diagnostic{Code: "provider_access", Section: "proxy-providers"}
+			return &diagnostic{Code: "invalid_provider", Section: "proxy-providers"}
 		}
 		// The parser may only resolve a compiler-owned workspace file.
 		opts["path"] = name
+		if preview {
+			opts["interval"] = 0
+		}
 		vehicle.events = events
 		if plan != nil {
 			if plan.external == nil {
@@ -67,34 +71,59 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 }
 
 func (cfg *runtimePlan) startProviders() string {
+	// A download may itself use a selector. Bind before the first dial,
+	// then check required paths once the native providers have initialized.
+	if code := cfg.bindChoices(); code != "" {
+		return code
+	}
+	// Native validators are indexed by URL alone. Decide ownership before
+	// staging any validators or starting concurrent downloads.
+	readers := make(map[string]int)
+	for _, v := range cfg.external {
+		readers[v.cache.etagURL]++
+	}
+	for name, v := range cfg.external {
+		if readers[v.cache.etagURL] > 1 {
+			v.cache.etagURL = ""
+		}
+		v.attach(cfg.Providers[name].(*provider.ProxySetProvider))
+	}
 	var wg sync.WaitGroup
 	for name, p := range cfg.Providers {
 		v := cfg.external[name]
-		if v != nil {
-			pool := p.(*provider.ProxySetProvider)
-			v.attach(pool, cfg.preview)
-			if cfg.preview || !v.refresh.IsZero() {
-				wg.Go(func() {
-					// Without a timer, refresh expired previews or a zero-interval
-					// cache older than the user's last manual subscription update.
-					if v.source != "" {
-						_ = pool.Update()
-					} else if pool.Initial() == nil && (pool.UpdatedAt().Before(v.refresh) || v.interval > 0 && time.Since(pool.UpdatedAt()) > v.interval) {
-						_ = pool.Update()
-					}
-				})
-				continue
-			}
-		} else if cfg.preview {
+		if cfg.preview && v == nil {
 			continue
 		}
-		wg.Go(func() { _ = p.Initial() })
+		wg.Go(func() {
+			if cfg.preview && v.source != "" {
+				_ = p.Update() // No file watcher in a one-shot preview.
+				return
+			}
+			if v == nil || v.source != "" {
+				_ = p.Initial()
+				return
+			}
+			pool := p.(*provider.ProxySetProvider)
+			err := pool.Initial()
+			_ = os.Remove(v.Path()) // Private staged copy only.
+			if err == nil && (cfg.preview || !v.refresh.IsZero()) &&
+				(pool.UpdatedAt().Before(v.refresh) || v.interval > 0 && time.Since(pool.UpdatedAt()) > v.interval) {
+				_ = pool.Update()
+			}
+		})
 	}
 	wg.Wait()
-	return cfg.applyChoices()
+	return cfg.verifyChoices()
 }
 
 func (cfg *runtimePlan) applyChoices() string {
+	if code := cfg.bindChoices(); code != "" {
+		return code
+	}
+	return cfg.verifyChoices()
+}
+
+func (cfg *runtimePlan) bindChoices() string {
 	for name, choice := range cfg.choices {
 		s, ok := cfg.Proxies[name].Adapter().(*outboundgroup.Selector)
 		if !ok {
@@ -116,6 +145,10 @@ func (cfg *runtimePlan) applyChoices() string {
 		}
 		s.WaylineSelect(resolve)
 	}
+	return ""
+}
+
+func (cfg *runtimePlan) verifyChoices() string {
 	if len(cfg.external) == 0 && len(cfg.choices) == 0 && len(cfg.requiredExits) == 0 {
 		return ""
 	}

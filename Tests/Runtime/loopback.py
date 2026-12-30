@@ -61,6 +61,7 @@ class Lab(ExitStack):
         super().__init__()
         self.receipts = {}
         self.attempts = []
+        self.feed = None
         self.https_hellos = []
         self.paths = {}
         self.relays = {}
@@ -172,7 +173,7 @@ class Lab(ExitStack):
                 # Only A may reach B. Never resolve or dial a client-supplied host.
                 if command != 1 or host not in (HOST, DOMAIN, 'route.example.org', 'cold.example.org', 'pending.example.org'):
                     return
-                if number not in (self.target, self.other, self.dns, self.smart) and not (name == 'A' and number in (self.b, self.dead)):
+                if number not in (self.target, self.other, self.dns, self.smart, self.feed) and not (name == 'A' and number in (self.b, self.dead)):
                     return
                 with bind() as upstream:
                     key = ('tcp', port(upstream))
