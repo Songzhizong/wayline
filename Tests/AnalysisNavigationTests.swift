@@ -41,6 +41,26 @@ private extension MenuSessionTests {
     static func analysisChecks() async throws {
         try await trafficBoundaryChecks()
         _ = NSApplication.shared
+        let catalog = try PersonalFiles.bundledServices()
+        for (icon, hosts) in WebsiteIcon.brands {
+            let name: String
+            switch icon {
+            case .routing(let id):
+                guard let service = catalog.service(id) else { throw Failure("缺少服务图标 " + id) }
+                name = "Routing-" + service.icon
+            case .original(let asset), .tinted(let asset, _):
+                name = asset
+            }
+            guard let image = WebsiteIcon.image(name), image.isValid,
+                  hosts.allSatisfy({ WebsiteIcon.lookup($0) == icon }) else {
+                throw Failure("网站图标或域名映射无效 " + name)
+            }
+        }
+        guard WebsiteIcon.lookup("API.OpenAI.com.") == .routing("openai"),
+              WebsiteIcon.lookup("mail.google.com") != WebsiteIcon.lookup("google.com"),
+              WebsiteIcon.lookup("www.qq.com.cn") == WebsiteIcon.lookup("qq.com"),
+              WebsiteIcon.lookup("notapple.com") == nil, WebsiteIcon.lookup("apple.com.example.org") == nil,
+              WebsiteIcon.lookup("192.0.2.12") == nil else { throw Failure("网站图标匹配范围错误") }
         let session = AppSession(environment: .subscriptionPreview(0))
         let history = session.traffic.history
         let state = session.analysis
@@ -52,6 +72,21 @@ private extension MenuSessionTests {
             try await captureAnalysis(session, folder: root)
         }
         try await history.previewAnalytics(now: now)
+        if ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] != nil {
+            // Synthetic website rows only in the in-memory preview.
+            let epoch = try await history.begin(now: now)
+            var events = [TrafficDelta]()
+            for host in ["api.openai.com", "www.qq.com.cn", "www.163.com", "www.apple.com", "mail.google.com"] {
+                var row = Connection(session: now, started: now, process: .init(bundleID: "org.example.app"),
+                                     host: host, ip: nil, port: 443, transport: "TCP", inbound: "HTTP",
+                                     capture: "", domainSource: nil, origin: .configuration, rule: "", exit: .direct,
+                                     revision: epoch, profile: "")
+                row.ended = now
+                events.append(.init(connection: row, uploaded: 0, downloaded: 100_000, isNew: true))
+            }
+            try await history.append(.init(recording: UUID(), sequence: 1, deltas: events, dropped: 0, incomplete: false),
+                                     epoch: epoch, catalog: catalog, now: now)
+        }
         await session.traffic.refresh()
         state.query.period = .week
         let overview = try await history.analysis(state.query, now: now)
@@ -163,10 +198,18 @@ private extension MenuSessionTests {
             }
             return
         }
+        state.open(.total)
+        window.setContentSize(.init(width: 1140, height: 740))
+        let end = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970 / 300) * 300)
+        for hours in [8, 1] {
+            state.query.zoom = DateInterval(start: end.addingTimeInterval(-Double(hours * 3600)), end: end)
+            try await capture("trend-\(hours)h")
+        }
+        state.query.zoom = nil
         for (field, key, width) in [(TrafficDimension.total, "", 1370), (.app, "com.apple.Safari", 1370),
-                                    (.site, "example.org", 1370), (.service, "github", 1370), (.path, "", 1370),
-                                    (.total, "", 900), (.app, "com.apple.Safari", 900), (.site, "example.org", 900),
-                                    (.host, "site0.example.org", 900), (.ip, "", 900), (.owner, "", 1140),
+                                    (.site, "qq.com.cn", 1370), (.service, "github", 1370), (.path, "", 1370),
+                                    (.total, "", 900), (.app, "com.apple.Safari", 900), (.site, "openai.com", 900),
+                                    (.host, "mail.google.com", 900), (.ip, "", 900), (.owner, "", 1140),
                                     (.service, "github", 900), (.path, "Example 01", 900)] {
             window.appearance = NSAppearance(named: width > 1200 ? .aqua : .darkAqua)
             window.setContentSize(.init(width: width, height: width == 900 ? 560 : 760))

@@ -100,9 +100,9 @@ jobs:
         run: |
           set -euo pipefail
           build="$(plutil -extract CFBundleVersion raw Configuration/CommandLineInfo.plist)"
-          base="dist/Wayline-${TAG#v}-$build"
+          base="dist/Wayline-${TAG#v}"
           assets="$(mktemp -d "$RUNNER_TEMP/wayline-release.XXXXXXXX")"
-          cp "$base"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
+          cp "$base-$build"-{Apple-Silicon,Intel}.dmg{,.sha256} "$base"-WaylineCore-source.tar.gz{,.sha256} \
             "$base"-{Install.txt,GPL-3.0.txt,SHA256SUMS} "$assets/"
           notes="docs/releases/${TAG#v}.md"
           if [[ -s "$notes" ]]; then
@@ -136,6 +136,8 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum -c Wayline-*-SHA256SUMS
+          core_source="Wayline-${TAG#v}-WaylineCore-source.tar.gz"
+          sha256sum -c "$core_source.sha256"
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
           guide="https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/distribution.md"
           title="Wayline ${TAG#v}"
@@ -182,6 +184,11 @@ jobs:
             echo
             echo '校验失败、文件损坏、恶意软件警告或设备策略限制时，请停止安装。没有「仍要打开」时，请联系发布者或设备管理员。'
             printf '\n[完整安装说明](%s)\n' "$guide"
+            echo
+            echo '### 对应源码'
+            echo
+            printf '[工程源码](https://github.com/%s/tree/%s) · [WaylineCore 源码、依赖和构建脚本](https://github.com/%s/releases/download/%s/%s)\n' \
+              "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" "$core_source"
           } > "$RUNNER_TEMP/wayline-notes.md"
           options=(--verify-tag --draft)
           if [[ ! -s release-notes.md ]]; then

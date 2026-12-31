@@ -7,14 +7,14 @@
 | 需要了解 | 主要文档 | 相关入口 |
 | --- | --- | --- |
 | 产品边界、分流顺序和权限 | [整体架构](architecture.md) | [两层分流](architecture.md#两层分流) |
-| 查看开发顺序、优先级和需求状态 | [Wayline 后续开发计划](requirements/README.md) | [近期开发顺序](requirements/README.md#近期开发顺序) · [需求专题](requirements/README.md#需求专题) |
+| 查看需求和版本进度 | [需求总目录](requirements/README.md) | [版本规划](requirements/README.md#版本规划) · [需求池](requirements/README.md#需求池) · [历史归档](requirements/README.md#历史归档) |
 | 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
-| 从应用追踪流量、网站、服务与出口 | [网络分析中心](requirements/network-analysis.md) | [记录与清理](settings-center.md#网络分析记录) · [统计口径](requirements/network-analysis.md#统计口径) · [开发与验收状态](requirements/README.md#031-网络分析中心) |
+| 从应用追踪流量、网站、服务与出口 | [网络分析中心](requirements/network-analysis.md) | [记录与清理](settings-center.md#网络分析记录) · [统计口径](requirements/network-analysis.md#统计口径) · [开发与验收状态](requirements/README.md#040-发布前验收) |
 | 核对原应用新连接命中的规则和实际出口 | [分流验证](configuration-and-proxies.md#分流验证) | [判断依据](requirements/routing-verification.md#三类证据) · [版本集成验收](requirements/routing-verification.md#版本集成验收) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
-| 比较同一服务在不同订阅中的出口，选择分流范围 | [服务选线需求与验收](requirements/service-selection.md)（0.3.0 候选） | [临时出口回环原型](research/service-selection-prototype.md) · [分流验证](requirements/routing-verification.md) |
+| 比较同一服务在不同订阅中的出口，选择分流范围 | [服务选线需求与验收](requirements/archive/0.3.0/service-selection.md) | [临时出口回环原型](research/service-selection-prototype.md) · [分流验证](requirements/routing-verification.md) |
 | 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) · [第二轮集成精简计划与三个批次](requirements/mihomo-integration-simplification-plan.md#三个执行批次) · [第一轮集成计划](requirements/mihomo-integration-plan.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
@@ -33,7 +33,7 @@
 | --- | --- |
 | 如何安装、使用，有什么限制 | 中英文项目 README。避免依赖仓库内部讨论和本机环境 |
 | 项目当前能做什么，还有哪些关键限制 | [项目上下文](project-context.md)保留项目级结论，具体行为在上表对应专题维护 |
-| 下一步做什么、新需求有哪些取舍 | [后续开发计划](requirements/README.md)统一维护顺序、优先级、状态和专题入口。具体设计与验收条件按专题记录，当前行为查对应使用说明 |
+| 下一步做什么、新需求有哪些取舍 | [需求总目录](requirements/README.md)按[需求管理约定](../AGENTS.md#需求管理)维护。具体设计与验收条件按专题记录，当前行为查对应使用说明 |
 | 到哪里改，为什么这样设计 | [工程结构](project-structure.md)记录模块归属，[架构](architecture.md)解释职责边界和关键取舍 |
 | 如何复现和验证 | [开发指南](development.md)记录环境与命令，[验收清单](acceptance.md)记录可重复场景。一次性结果放[研究记录](research/README.md)，注明版本、环境和未覆盖范围 |
 | AI 如何协作 | [全局约定](../AGENTS.md)规定工作边界和默认做法，[项目 Skill](../AGENTS.md#项目-skill-匹配)提供专项判断和操作。检查方式见[规则校验](development.md#规则校验) |
@@ -57,7 +57,7 @@
 - [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
 - [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
 - 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态（接入方式与电源光晕）](design/overview-status.jpg)、[服务可用性与选线](design/overview-services.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
-- [网络分析中心](requirements/network-analysis.md)已完成 0.3.1 功能开发和[隔离回归](acceptance.md#031-整体回归记录)。关窗内存与关闭记录时的 CPU 仍超限，详见[发布前验收](requirements/README.md#031-发布前验收)。查看[关闭状态介绍页](design/network-analysis-welcome.jpg)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[应用网络档案](design/network-analysis-apps.jpg)、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。总览采用卡片布局，应用、网站、服务和出口采用通栏列表与详情分栏布局。
+- [网络分析中心](requirements/network-analysis.md)的[隔离回归记录](acceptance.md#031-整体回归记录)与[发布前验收](requirements/README.md#040-发布前验收)分开维护。查看[关闭状态介绍页](design/network-analysis-welcome.jpg)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[应用网络档案](design/network-analysis-apps.jpg)、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。总览采用卡片布局，应用、网站、服务和出口采用通栏列表与详情分栏布局。五页的流量趋势统一以[双向曲线与柱状图](design/network-analysis-trend.jpg)为准。
 - [连接列表详细模式](design/connections.jpg)展示应用名旁的连接数、无常驻底色的分组行和缩进的双行明细。另见[规则操作入口](design/connections-rule-menu.jpg)、[从连接创建规则](design/connections-create-rule.jpg)、[加入已有规则](design/connections-add-to-rule.jpg)和[拦截目标](design/connections-block-target.jpg)。
 - 旧版配置来源包括[顶栏操作](design/subscriptions-toolbar.jpg)、[单配置通栏](design/subscriptions-single.jpg)、[多配置网格与当前配置高亮](design/subscriptions.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
 - 新版[订阅管理](requirements/subscriptions.md)已实现主页面、五类原始资源的只读详情与引用跳转、旧数据管理、更新差异、个人影响分析、本地导入预览、删除影响预览、替换预览、版本恢复、节点健康度、完整检测快照和用量与到期提醒。下列设计稿同时包含仍待实现的场景。
@@ -68,7 +68,7 @@
   - 集合与规则包括[代理集合列表](design/subscriptions-proxy-providers.jpg)、[集合详情](design/subscriptions-proxy-provider-detail.jpg)、[集合引用](design/subscriptions-proxy-provider-references.jpg)、[规则列表](design/subscriptions-rules.jpg)、[规则详情](design/subscriptions-rule-detail.jpg)、[规则集列表](design/subscriptions-rule-providers.jpg)、[规则集详情](design/subscriptions-rule-provider-detail.jpg)和[规则集引用](design/subscriptions-rule-provider-references.jpg)。另见[资源 YAML](design/subscriptions-resource-yaml.jpg)和[原始 YAML](design/subscriptions-yaml.jpg)。
   - 更新记录包括[列表](design/subscriptions-history.jpg)、[原位展开](design/subscriptions-history-expanded.jpg)、[资源变更](design/subscriptions-changes.jpg)、[字段对比](design/subscriptions-change-detail.jpg)和[脱敏配置差异](design/subscriptions-change-yaml.jpg)。
   - 影响与恢复包括[个人影响列表](design/subscriptions-impacts.jpg)、[引用路径与修复](design/subscriptions-impact-detail.jpg)、[恢复上一版本](design/subscriptions-restore.jpg)和[恢复受阻](design/subscriptions-restore-blocked.jpg)。
-- [服务选线](requirements/service-selection.md)已采纳十个场景，运行边界见[服务选线](local-runtime.md#服务选线)。
+- [服务选线](requirements/archive/0.3.0/service-selection.md)已采纳十个场景，运行边界见[服务选线](local-runtime.md#服务选线)。
   - 核心流程包括[候选出口选择](design/service-selection.jpg)、[检测结果对比](design/service-selection-results.jpg)和[组成员独立启用](design/service-selection-apply.jpg)。最快响应只在符合预期的候选中比较。
   - 检测状态包括[检测进行中](design/service-selection-running.jpg)、[检测详情](design/service-selection-detail.jpg)和[全部检测异常](design/service-selection-failed.jpg)。
   - 选择与适配包括[检测目标设置](design/service-selection-target.jpg)（可搜索、单选）、[批量加入与筛选](design/service-selection-batch.jpg)、[切换策略组确认](design/service-selection-switch.jpg)和[窄窗口](design/service-selection-compact.jpg)。
@@ -94,5 +94,5 @@
     - 分别展示[未观察到连接](design/rules-verify-empty.jpg)、[无法确认命中规则](design/rules-verify-unknown.jpg)和[运行配置变化导致验证中断](design/rules-verify-interrupted.jpg)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。
-  - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口（分栏查找与测速）](design/dns-outlet-picker.jpg)。
+  - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口（来源与类型组合筛选）](design/dns-outlet-picker.jpg)。查询出口第二版已采纳，见[需求 38](requirements/README.md#040-发布前验收)。
   - 高级设置包含[保护与解析](design/dns-advanced-protection.jpg)、[VPN 与局域网](design/dns-advanced-vpn.jpg)、[缓存与记录](design/dns-advanced-cache.jpg)和 [TUN 与 Fake-IP](design/dns-advanced-tun.jpg)。

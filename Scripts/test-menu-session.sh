@@ -200,6 +200,7 @@ if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --dns-hand
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     cp -R "$work/Routing" "$app/Resources/"
+    if [[ "${1:-}" == --analysis ]]; then cp "$work"/Wayline/Resources/Websites/Website-* "$app/Resources/"; fi
     cp "$work/Wayline/Resources/PublicSuffixList.txt" "$app/Resources/"
     if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --server-checks ]]; then
         cp "$work"/Service-*.svg "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"

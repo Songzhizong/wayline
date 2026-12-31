@@ -32,6 +32,10 @@ import WaylineApplication
         return ReleaseCheck.evaluate(local: "0.9.9", status: 200, data: data, chip: "Intel")
     }
     let intel = "Wayline-1.0.0-13-Intel.dmg"
+    let short = "Wayline-1.0.0-Intel.dmg"
+    #expect(try evaluate([short, short + ".sha256", "Wayline-1.0.0-Apple-Silicon.dmg"]) == .installable(tag: "v1.0.0", image: short))
+    #expect(try evaluate([short, intel]) == .newer("v1.0.0"))
+    #expect(try evaluate(["Wayline-1.0.0--Intel.dmg", "Wayline-0.9.0-Intel.dmg"]) == .newer("v1.0.0"))
     #expect(try evaluate([intel, "Wayline-1.0.0-13-Apple-Silicon.dmg"]) == .installable(tag: "v1.0.0", image: intel))
     #expect(try evaluate([intel, "Wayline-1.0.0-14-Intel.dmg"]) == .newer("v1.0.0"))
     #expect(try evaluate(["Wayline-1.0.0-../Intel.dmg", "Wayline-0.9.0-13-Intel.dmg"]) == .newer("v1.0.0"))

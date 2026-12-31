@@ -100,7 +100,6 @@ struct AnalysisLabels {
     let model: OverviewModel
     var processes = [String: Connection.Process]()
     var nodes = [String: ProxyNode]()
-    var icons = [String: Set<String>]()
 
     static func process(_ key: String) -> Connection.Process {
         guard !key.isEmpty else { return .init() }
@@ -174,9 +173,6 @@ private struct AnalysisReportsView: View {
     private var labels: AnalysisLabels {
         let model = session.overview
         var labels = AnalysisLabels(model: model, processes: processes)
-        if query.tab == .websites || query.detail == .site {
-            labels.icons = AnalysisLabels.websiteIcons(model.personal.value.services)
-        }
         if query.tab == .exits || query.tab == .overview || query.detail == .path || query.filters[.path] != nil || filtering {
             if let catalog = model.personal.catalog {
                 for node in catalog.servers + catalog.chains { labels.nodes[node.id] = node }
@@ -268,7 +264,7 @@ private struct AnalysisReportsView: View {
         // Auto-selecting the first result restarts this task. Query duration and historical
         // range end are unrelated to the time since the last successful refresh.
         if loaded == request.query, !failed, let completed, completed.duration(to: .now) < .seconds(1) {
-            if request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
+            if request.query.zoom != nil || request.query.period == .custom { return }
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
         }
         repeat {
@@ -296,7 +292,7 @@ private struct AnalysisReportsView: View {
                 if !Task.isCancelled { failed = true; snapshot = nil }
                 return
             }
-            if request.query.zoom != nil || [.yesterday, .custom].contains(request.query.period) { return }
+            if request.query.zoom != nil || request.query.period == .custom { return }
             try? await Task.sleep(for: .seconds(30))
         } while !Task.isCancelled
     }
@@ -344,7 +340,7 @@ private struct AnalysisReportsView: View {
                     HStack {
                         if let interval = query.zoom ?? (query.period == .custom ? query.custom : nil) {
                             Button(interval.analysisLabel, systemImage: "xmark.circle") {
-                                if query.zoom != nil { state.query.zoom = nil } else { state.query.period = .today }
+                                if query.zoom != nil { state.query.zoom = nil } else { state.query.period = .defaultPeriod }
                             }
                         }
                         ForEach(TrafficDimension.allCases, id: \.self) { field in

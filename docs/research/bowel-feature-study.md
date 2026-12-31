@@ -1069,7 +1069,7 @@ Bowel 用组把「使用、设置、检测、观察」连在一起，优点是�
 
 **如果只带回三件事，我会选按服务添加个人规则、用新连接验证分流、按实际目标比较候选出口。** 它们依次解决「规则不会写」「不知道有没有生效」「不知道换哪条更好」。只加 AI、视频和开发三个组名，最多解决第一步里给规则起名的问题。
 
-判断尺度有四个。普通用户能少猜几次，能否从一次真实连接得到证据，做错了能否单独撤销，会不会扩大系统接管、对外发送或后台维护的范围。下表保留调研时的产品建议。当前优先级和进展见[Wayline 后续开发计划](../requirements/README.md)，已交付能力见[项目上下文](../project-context.md)。
+判断尺度有四个。普通用户能少猜几次，能否从一次真实连接得到证据，做错了能否单独撤销，会不会扩大系统接管、对外发送或后台维护的范围。下表保留调研时的产品建议。当前安排和进展见[需求总目录](../requirements/README.md)，已交付能力见[项目上下文](../project-context.md)。
 
 | 借鉴项 | Wayline 已有基础 | 最有价值的增量 | 取舍 |
 | --- | --- | --- | --- |
@@ -1110,7 +1110,7 @@ Bowel 用组把「使用、设置、检测、观察」连在一起，优点是�
 
 **为什么不建议开箱默认接管这 43 个服务。** Wayline 的日常前提是沿用当前配置。跨配置个人规则一旦启用，在全局与直连模式仍然优先。把 Bowel 的默认项原样装进来，可能在三种模式里同时压过用户原来的分流。Bowel 自己在与订阅合并时也让出大部分内置服务。适合 Wayline 的是可搜索、按需选用、确认后独立可查的内容。
 
-对照　[个人规则与默认分流](../configuration-and-proxies.md#分流规则与默认分流)、[规则数据](../../Packages/WaylineKit/Sources/WaylineDomain/PersonalRule.swift)、[规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)。与已有[服务地址簿构想](../requirements/README.md#服务地址簿)区别在于，地址簿用于打开服务，服务模板用于识别应分流的连接。
+对照　[个人规则与默认分流](../configuration-and-proxies.md#分流规则与默认分流)、[规则数据](../../Packages/WaylineKit/Sources/WaylineDomain/PersonalRule.swift)、[规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/PersonalRuleCompiler.swift)。与已有[服务地址簿构想](../requirements/service-addresses.md)区别在于，地址簿用于打开服务，服务模板用于识别应分流的连接。
 
 <a id="choice-3"></a>
 
@@ -1134,7 +1134,7 @@ Bowel 的「测试一个地址」把规则变成可提问的对象。Wayline 更
 
 Wayline 已有从连接添加、补入规则、选择是否断开相关旧连接并撤销的基础。上述增量是把编辑和下一次复现接起来。静态检查复用已有规则关系，运行时听取 Mihomo 的结果，避免在 Swift 里维护一套平行分流引擎。
 
-对照　[分流验证构想](../requirements/README.md#分流验证)、[连接诊断](../configuration-and-proxies.md#连接诊断)、[连接详情](../../Wayline/Features/Connections/ConnectionInspector.swift)、[连接记录](../../Packages/WaylineKit/Sources/WaylineApplication/ConnectionStore.swift)。
+对照　[分流验证构想](../requirements/routing-verification.md)、[连接诊断](../configuration-and-proxies.md#连接诊断)、[连接详情](../../Wayline/Features/Connections/ConnectionInspector.swift)、[连接记录](../../Packages/WaylineKit/Sources/WaylineApplication/ConnectionStore.swift)。
 
 <a id="choice-4"></a>
 
@@ -1157,7 +1157,7 @@ Bowel 把主目标绑定在分组上，适合让一批流量围绕一个目标�
 
 **有一个现成限制。** Wayline 手动节点测速能为部分未加载目标准备临时适配器。服务检测指定出口走的是当前会话已加载路径，具备前一种能力不能推出后一种能力。没有真实执行的候选就明确标注。自动长期选优和大流量带宽试验需要额外使用理由。
 
-对照　[服务选线构想](../requirements/README.md#服务选线)、[网络路径对比实验室构想](../requirements/README.md#网络路径对比实验室)、[服务可用性与测速](../local-runtime.md#服务可用性)、[服务检测](../../WaylineCore/service.go)、[分段计时](../../WaylineCore/service_trace.go)、[按次测速](../../WaylineCore/measurement.go)。
+对照　[服务选线构想](../requirements/archive/0.3.0/service-selection.md)、[网络路径对比实验室构想](../requirements/path-comparison.md)、[服务可用性与测速](../local-runtime.md#服务可用性)、[服务检测](../../WaylineCore/service.go)、[分段计时](../../WaylineCore/service_trace.go)、[按次测速](../../WaylineCore/measurement.go)。
 
 <a id="choice-5"></a>
 
@@ -1175,7 +1175,7 @@ Bowel 同时呈现来源可用率、剩余量、被哪些组使用、更新后�
 
 例如「示例订阅 A 已更新，移除 8 个节点。1 个被示例代理链使用，影响 2 条个人规则。当前运行仍沿用上一版。」这里最后一句只有取得实际版本证据才能显示。整份恢复与仅重绑失效节点是两种不同成本的修复，别让前者成为唯一选项。
 
-对照　[订阅更新差异](../requirements/README.md#订阅更新差异)、[已有引用检查](../configuration-and-proxies.md#引用检查与写入保护)、[个人代理与引用](../configuration-and-proxies.md#我的代理)。
+对照　[订阅更新差异](../requirements/subscriptions.md#更新记录)、[已有引用检查](../configuration-and-proxies.md#引用检查与写入保护)、[个人代理与引用](../configuration-and-proxies.md#我的代理)。
 
 <a id="choice-6"></a>
 
@@ -1192,7 +1192,7 @@ Bowel 同时呈现来源可用率、剩余量、被哪些组使用、更新后�
 
 这里要保留 Wayline 已有的按组最近手选记录。它回答「上次我主动选了谁」，变化时间线回答「网络期间还发生了什么」。自动切换不应污染用户的最近选择。用内存里的有限时段和现有脱敏诊断即可覆盖很多场景。例如用户选择「最近 10 分钟」，监测只开始了 3 分钟，就明示有效时段只有这 3 分钟。
 
-对照　[应用网络档案](../requirements/README.md#应用网络档案)、[网络诊断与流量分析](../requirements/README.md#网络诊断与流量分析)、[设置本地诊断](../settings-center.md#跨页面提示与本地诊断)。
+对照　[应用网络档案](../requirements/network-analysis.md#应用)、[网络诊断与流量分析](../requirements/README.md#网络诊断与流量分析)、[设置本地诊断](../settings-center.md#跨页面提示与本地诊断)。
 
 <a id="choice-7"></a>
 
@@ -1207,7 +1207,7 @@ Bowel 最贴近开发者的地方是会问「哪个程序在发请求」。命�
 | 当前网络的接口、私有后缀、系统解析器、接管范围和个人规则同屏对照 | VPN 共存时更容易找到错误层次 | 不自动重排用户规则、改写第三方配置或排除全部私网。地址相同也可能代表两个网络 |
 | 预览将修改的位置、适用进程、生效时机、退出后果 | 即使需要长期设置，用户也知道如何撤销 | 复核文件是否已被其他工具改过，仅撤销自己管理的内容。不能替所有项目统一更换依赖来源 |
 
-将这项能力与[项目级网络环境](../requirements/README.md#项目级网络环境)放在一起看，按单次命令、终端或项目选择，往往比修改整机启动脚本更符合用户本来的范围。若用户只是想通过 SSH 访问某个 TCP 服务，Wayline 已能用[个人服务器和双跳链](../configuration-and-proxies.md#通过-ssh-访问服务)保留原始目标地址。这里无需再引入网关或一整套组网客户端。
+将这项能力与[项目级网络环境](../requirements/project-network.md)放在一起看，按单次命令、终端或项目选择，往往比修改整机启动脚本更符合用户本来的范围。若用户只是想通过 SSH 访问某个 TCP 服务，Wayline 已能用[个人服务器和双跳链](../configuration-and-proxies.md#通过-ssh-访问服务)保留原始目标地址。这里无需再引入网关或一整套组网客户端。
 
 <a id="choice-8"></a>
 
@@ -1226,7 +1226,7 @@ Bowel 直接把端口交给组。Wayline 还要面对固定在首位的拦截名
 | 固定完整代理链 | 要看入口与落地分别是否允许变化 | 只看到落地不能证明入口。任一跳引用消失都要明确报告 |
 | 关闭接管也不能从系统路径联网 | 需要系统入口层面的持续覆盖 | 已超出一条个人规则能独自保证的范围。不能悄悄保留系统代理来改变用户的停止选择 |
 
-Wayline 已有指定出口失效保护和三种模式下的个人规则优先。新增价值在于可验证的实际覆盖、允许切换的范围和未覆盖时的提示。与[网络出口锁定](../requirements/README.md#网络出口锁定)和[临时分流](../requirements/README.md#临时分流)一起看，临时改道结束时还要尊重期间手动调整过的内容。Bowel 的「跟随默认」「直接连接后保留原策略」提供了可逆操作的参考，不表示它已经实现带倒计时的个人规则。
+Wayline 已有指定出口失效保护和三种模式下的个人规则优先。新增价值在于可验证的实际覆盖、允许切换的范围和未覆盖时的提示。与[网络出口锁定](../requirements/outlet-lock.md)和[临时分流](../requirements/temporary-routing.md)一起看，临时改道结束时还要尊重期间手动调整过的内容。Bowel 的「跟随默认」「直接连接后保留原策略」提供了可逆操作的参考，不表示它已经实现带倒计时的个人规则。
 
 <a id="choice-9"></a>
 
@@ -1239,7 +1239,7 @@ Wayline 已有指定出口失效保护和三种模式下的个人规则优先。
 | 显示双跳链的入口、落地与协议限制 | 位置、失败、整链测速各有归属，能区分 TCP 与 UDP | 代理链定义和新连接的真实路径要分别标明，已有手动选择历史继续独立 |
 | 已保存值与受接管影响的生效值并列 | 解释独立 DNS、TUN 会话、固定网卡、临时覆盖和恢复时机 | Wayline 已有局部提示。只增加可核实的当前值和未采用原因，避免再建设置副本 |
 | 兼容导入前看摘要，覆盖后能退回 | 知道将替换哪些关联、端口认证和设备设置，误操作后有明确恢复点 | 用户恢复后又改了内容时，不能以撤销为名覆盖新改动。还原文件本身含敏感信息 |
-| 将公开模板与私有备份分开 | [网络配置随身包](../requirements/README.md#网络配置随身包)能共享结构，由接收者绑定本机资源 | 账号、私钥、真实来源及可识别的地址不应搭便车。现有完整备份仍适合本人换机 |
+| 将公开模板与私有备份分开 | [网络配置随身包](../requirements/network-template.md)能共享结构，由接收者绑定本机资源 | 账号、私钥、真实来源及可识别的地址不应搭便车。现有完整备份仍适合本人换机 |
 | 提供一致的可读状态、错误分类和命令结果 | 菜单栏、诊断报告、未来的本机命令可共用表达 | 读取最近访问记录也有隐私成本。读状态、发起探测、改网络都要分开 |
 | 无窗口时降低无变化数据的读取频率 | 大订阅时有机会减少闲置读取 | 要看本机实际开销，不能中断连接监测、更新调度或丢掉界面草稿 |
 | 用真实组件和样例状态展示常见组合 | 对照不同语言、错误、空状态和键盘操作 | 保留 Wayline 的原生控件和隔离数据约定即可 |

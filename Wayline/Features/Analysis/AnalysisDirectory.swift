@@ -18,17 +18,6 @@ extension AppSort {
 }
 
 extension AnalysisLabels {
-    // Artwork is local. Never contact an observed host or infer its recorded service from the icon.
-    static func websiteIcons(_ services: RoutingServices) -> [String: Set<String>] {
-        var icons = [String: Set<String>]()
-        for target in ServiceTarget.presets {
-            guard let id = ServiceSelection.service(for: target, in: services), let host = ServiceSelection.host(target) else { continue }
-            icons[host, default: []].insert(id)
-            icons[RuleDomainScopes.bundled.site(host), default: []].insert(id)
-        }
-        return icons
-    }
-
     func region(_ key: String) -> ServerRegion {
         if let region = model.local?.outletRegions[key] { return region }
         guard let node = nodes[key] else { return .unknown }
@@ -64,13 +53,7 @@ extension AnalysisLabels {
         case .path:
             ServerRegionIcon(region: region(key), size: size)
         case .site, .host, .subdomain, .target:
-            if let ids = icons[key], ids.count == 1, let id = ids.first,
-               let service = model.personal.value.services.service(id) {
-                RoutingLogo(service: service, size: size)
-            } else {
-                Image(systemName: "globe").font(.system(size: size * 0.8)).foregroundStyle(.secondary)
-                    .frame(width: size, height: size)
-            }
+            WebsiteLogo(host: key, services: model.personal.value.services, size: size)
         default:
             Image(systemName: field == .owner ? "tray.full" : field == .ip ? "network" : "globe")
                 .font(.system(size: size * 0.8)).foregroundStyle(.secondary).frame(width: size, height: size)

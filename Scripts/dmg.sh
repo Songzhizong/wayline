@@ -25,16 +25,18 @@ fi
 version="$(plutil -extract CFBundleShortVersionString raw "$primary/Info.plist")"
 build="$(plutil -extract CFBundleVersion raw "$primary/Info.plist")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
-base="Wayline-$version-$build"
+base="Wayline-$version"
+image_base="$base-$build"
 output=dist
 if [[ -n "$local_slice" ]]; then
     [[ "$WAYLINE_LOCAL_STAMP" =~ ^[0-9]{8}-[0-9]{6}$ ]]
     [[ "$(plutil -extract WaylineLocalBuild raw "$primary/Info.plist")" == "$WAYLINE_LOCAL_STAMP" ]]
     [[ "$version" == "$WAYLINE_LOCAL_VERSION" && "$build" == "$WAYLINE_LOCAL_BUILD" ]]
-    base="$base-Local-$WAYLINE_LOCAL_STAMP"
+    base="$image_base-Local-$WAYLINE_LOCAL_STAMP"
+    image_base="$base"
     output=dist/local
 else
-    for item in Info.plist Resources/{WaylineCore-source.tar.gz,WaylineCore-SOURCE.txt,GPL-3.0.txt} \
+    for item in Info.plist Resources/{WaylineCore-source.sha256,WaylineCore-SOURCE.txt,WaylineCore-Notices.txt,GPL-3.0.txt,Country.mmdb} \
                 Resources/Routing/{services.json,Routing-Keys.txt,presets.json}; do
         cmp "$primary/$item" "$intel/$item"
     done
@@ -45,7 +47,18 @@ stage="$(mktemp -d "$PWD/.build/wayline-dist.XXXXXXXX")"
 trap 'rm -r "$stage"' EXIT
 sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" -e "s/@IDENTITY@/$leaf/g" \
     "$layout/Install.txt" > "$stage/$base-Install.txt"
-cp "$primary/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
+if [[ -z "$local_slice" ]]; then
+    archive="$stage/$base-WaylineCore-source.tar.gz"
+    cp .build/release/arm64/WaylineCore-source.tar.gz "$archive"
+    cmp "$archive" .build/release/x86_64/WaylineCore-source.tar.gz
+    shasum -a 256 < "$archive" | cut -d' ' -f1 | cmp - "$primary/Resources/WaylineCore-source.sha256" || {
+        echo '源码归档与应用签名中记录的摘要不符，请使用同一批正式构建。' >&2
+        exit 1
+    }
+    tar -xOf "$archive" WaylineCore-source/WaylineCore/COPYING | cmp - "$primary/Resources/GPL-3.0.txt"
+    tar -xOf "$archive" WaylineCore-source/WaylineCore/SOURCE.txt | cmp - "$primary/Resources/WaylineCore-SOURCE.txt"
+    tar -xOf "$archive" WaylineCore-source/Configuration/GeoIP/Country.mmdb | cmp - "$primary/Resources/Country.mmdb"
+fi
 cp "$primary/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 
 export PYTHONPATH="$PWD/.build/dmg-tools"
@@ -77,14 +90,17 @@ if [[ -n "$local_slice" ]]; then
         echo "Wayline $version ($build) · 本地构建 $WAYLINE_LOCAL_STAMP"
         echo '本机自用包，与正式版共用数据。请勿分发。'
         echo "shasum -a 256 -c $base-$chip.dmg.sha256"
-        sed -n '/^结果应为 OK/,$p' "$stage/$base-Install.txt" | sed '/请从本版发布页获取完整对应源码/d'
+        sed -n '/^结果应为 OK/,$p' "$stage/$base-Install.txt" | sed '/^正式版源码：/d'
     } > "$stage/local.txt"
     mv "$stage/local.txt" "$stage/$base-Install.txt"
 fi
 verify_app() {
     ./Scripts/verify-release.sh "$1" "$leaf" "$slice"
     cmp "$1/Contents/Resources/Routing/services.json" "$primary/Resources/Routing/services.json"
-    cmp "$1/Contents/Resources/WaylineCore-source.tar.gz" "$stage/$base-WaylineCore-source.tar.gz"
+    [[ ! -e "$1/Contents/Resources/WaylineCore-source.tar.gz" && -s "$1/Contents/Resources/WaylineCore-Notices.txt" ]]
+    if [[ -z "$local_slice" ]]; then
+        cmp "$1/Contents/Resources/WaylineCore-source.sha256" "$primary/Resources/WaylineCore-source.sha256"
+    fi
     cmp "$1/Contents/Resources/GPL-3.0.txt" "$stage/$base-GPL-3.0.txt"
 }
 verify_app "$app"
@@ -95,7 +111,7 @@ cleanup() {
     rm -r "$work"
 }
 trap cleanup EXIT
-name="$base-$chip"
+name="$image_base-$chip"
 volume="Wayline $version $chip"
 mkdir "$work/mount"
 hdiutil create -quiet -size 220m -fs HFS+ -volname "$volume" "$work/write.dmg"
@@ -135,6 +151,7 @@ else
 fi
 (
     cd "$stage"
+    shopt -s nullglob
     for item in *.dmg *.tar.gz; do
         shasum -a 256 "$item" > "$item.sha256"
     done

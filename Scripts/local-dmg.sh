@@ -42,10 +42,10 @@ WAYLINE_BUILD_IDENTITY="$(shasum -a 1 < "$stage/cert0" | awk '{print toupper($1)
 export WAYLINE_BUILD_IDENTITY
 ./Scripts/verify-release.sh "$app" "$WAYLINE_BUILD_IDENTITY" "$arch"
 info="$app/Contents/Info.plist"
-version="$(plutil -extract CFBundleShortVersionString raw "$info")"
-build="$(plutil -extract CFBundleVersion raw "$info")"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+$ ]]
-export WAYLINE_LOCAL_VERSION="$version" WAYLINE_LOCAL_BUILD="$build"
+installed_version="$(plutil -extract CFBundleShortVersionString raw "$info")"
+source Scripts/local-version.sh
+local_dmg_version "$info"
+echo "本地构建更新基准：Wayline $WAYLINE_LOCAL_VERSION ($WAYLINE_LOCAL_BUILD)"
 export WAYLINE_LOCAL_STAGE="$stage" WAYLINE_LOCAL_STAMP WAYLINE_LOCAL_ORIGINAL
 WAYLINE_LOCAL_STAMP="$(date +%Y%m%d-%H%M%S)"
 export WAYLINE_LOCAL_BASE="$app"
@@ -55,8 +55,8 @@ export WAYLINE_LOCAL_REUSE_HELPER=0
 inputs=(Packages/WaylineKit/{Package.swift,Package.resolved,Sources/{WaylineHelper,WaylineProxyService,WaylineNetworkValues,CWaylineTUN}}
         Configuration/local.wayline.helper.plist Scripts/embed-helper.sh)
 if ! plutil -extract WaylineLocalHelper raw "$info" >/dev/null 2>&1 &&
-   git rev-parse --verify -q "refs/tags/v$version^{commit}" >/dev/null &&
-   git diff --quiet "refs/tags/v$version" -- "${inputs[@]}" &&
+   git rev-parse --verify -q "refs/tags/v$installed_version^{commit}" >/dev/null &&
+   git diff --quiet "refs/tags/v$installed_version" -- "${inputs[@]}" &&
    untracked="$(git ls-files --others -- "${inputs[@]}")" && [[ -z "$untracked" ]]; then
     export WAYLINE_LOCAL_REUSE_HELPER=1
     echo '复用已验证的正式版 Helper。'
@@ -150,5 +150,5 @@ fi
 unset pass encoded
 image="$(cat "$stage/image-path")"
 if "$install"; then
-    "$stage/install" "$image" "$arch" "$WAYLINE_BUILD_IDENTITY" "$version" "$build" "$WAYLINE_LOCAL_STAMP" "$WAYLINE_LOCAL_ORIGINAL"
+    "$stage/install" "$image" "$arch" "$WAYLINE_BUILD_IDENTITY" "$WAYLINE_LOCAL_VERSION" "$WAYLINE_LOCAL_BUILD" "$WAYLINE_LOCAL_STAMP" "$WAYLINE_LOCAL_ORIGINAL"
 fi

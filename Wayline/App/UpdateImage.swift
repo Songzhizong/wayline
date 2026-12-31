@@ -19,7 +19,8 @@ enum UpdateImage {
               let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
               tag == "v" + version else { throw CocoaError(.fileReadCorruptFile) }
         let chip = image.hasSuffix("-Intel.dmg") ? "Intel" : "Apple-Silicon"
-        guard image == "Wayline-\(version)-\(build)-\(chip).dmg", let executable = bundle.executablePath else {
+        guard image == "Wayline-\(version)-\(chip).dmg" || image == "Wayline-\(version)-\(build)-\(chip).dmg",
+              let executable = bundle.executablePath else {
             throw CocoaError(.fileReadCorruptFile)
         }
         try UpdateArchive.run("/usr/bin/lipo", [executable, "-verify_arch", chip == "Intel" ? "x86_64" : "arm64"])

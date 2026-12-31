@@ -49,6 +49,14 @@ import WaylineRuntimeAPI
             precondition(page.proxy == 60_000_000 && page.connections == (tab == .exits ? 1 : 3))
             precondition(page.series.points.reduce(0) { $0 + $1.down + $1.up } == page.total)
             precondition(page.timeline.gaps.count == 1)
+            let series = page.series
+            precondition(series.step == 300 && series.points.allSatisfy { $0.downloadY == -$0.down })
+            precondition(!series.usesBars(width: 144, end: end))
+            precondition(series.usesBars(width: 143, end: end))
+            let week = DateInterval(start: start, duration: 7 * 86400)
+            let merged = AnalysisSeries(page.timeline, range: week)
+            precondition(merged.step == 3600 && merged.usesBars(width: 600, end: week.end))
+            precondition(merged.points.count == 1 && merged.points[0].up + merged.points[0].down == page.total)
             if tab != .exits {
                 precondition(page.series.points.count == 2 && page.series.points.first?.group != page.series.points.last?.group)
             }
@@ -92,7 +100,29 @@ import WaylineRuntimeAPI
         print("Reconciliation, gaps, service attribution, IP scope and privacy passed")
     }
 
+    static func timeRanges() {
+        let now = start.addingTimeInterval(1234)
+        let hours: [TimeInterval] = [1, 3, 6, 12, 24, 72, 168, 336, 672]
+        var query = AnalysisQuery()
+        precondition(query.interval(now).duration == 6 * 3600)
+        precondition(AnalysisPeriod.allCases.count == hours.count + 1 && AnalysisPeriod.allCases.last == .custom)
+        for (period, duration) in zip(AnalysisPeriod.allCases, hours) {
+            query.period = period
+            let range = query.interval(now)
+            precondition(range.end == now && range.duration == duration * 3600)
+            precondition(query.interval(now.addingTimeInterval(30)).start == range.start.addingTimeInterval(30))
+        }
+        query.custom = DateInterval(start: start, end: end)
+        query.period = .custom
+        query.zoom = DateInterval(start: start, duration: 300)
+        precondition(query.interval(now) == query.zoom)
+        query.zoom = nil
+        precondition(query.interval(now) == query.custom)
+        print("Rolling periods, default, zoom and custom range passed")
+    }
+
     static func main() async throws {
+        timeRanges()
         try await reconcile()
         let history = TrafficHistory(root: nil)
         var settings = TrafficPreferences()

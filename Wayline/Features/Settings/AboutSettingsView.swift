@@ -27,7 +27,6 @@ struct AboutCommands: Commands {
 private struct BuildInfo {
     let core: CoreDescriptor
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? String(localized: "未知")
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? String(localized: "未知")
     let system = ProcessInfo.processInfo.operatingSystemVersion
     var macOS: String { "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)" }
     #if arch(arm64)
@@ -52,7 +51,7 @@ private struct BuildInfo {
     #endif
 
     var summary: String {
-        "Wayline \(version) (\(build)) · \(channel)\nmacOS \(macOS) · \(architecture)\n\(core.name) \(core.version) / \(HelperIdentity.name)"
+        "Wayline \(version) · \(channel)\nmacOS \(macOS) · \(architecture)\n\(core.name) \(core.version) / \(HelperIdentity.name)"
     }
 }
 
@@ -105,7 +104,7 @@ struct AboutSettingsView: View {
                     VStack(alignment: .leading, spacing: theme.metrics.small) {
                         Text("Wayline").font(theme.fonts.itemTitle)
                         Text("macOS 代理与应用分流客户端", tableName: "Settings").foregroundStyle(theme.colors.muted)
-                        Text("版本 \(info.version)（构建 \(info.build)） · \(info.channel)", tableName: "Settings")
+                        Text("版本 \(info.version) · \(info.channel)", tableName: "Settings")
                             .font(theme.fonts.compactBody).textSelection(.enabled)
                     }.setting(.version)
                     Spacer(minLength: 0)
@@ -184,12 +183,13 @@ struct AboutSettingsView: View {
                 Link("Mihomo v1.19.36 ↗", destination: URL(string: "https://github.com/MetaCubeX/mihomo/tree/v1.19.36")!)
                 Text("WaylineCore 包含 Mihomo，按 GNU 通用公共许可证第 3 版分发，不提供担保。", tableName: "Settings")
                     .font(theme.fonts.compactBody)
-                if let source = Bundle.main.url(forResource: "WaylineCore-source", withExtension: "tar.gz") {
-                    Button(String(localized: "在访达中显示源码和许可", table: "Settings")) {
-                        NSWorkspace.shared.activateFileViewerSelecting([source])
-                    }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                Link(String(localized: "GNU GPL 第 3 版 ↗", table: "Settings"), destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!)
+                if Bundle.main.url(forResource: "WaylineCore-source", withExtension: "sha256") != nil {
+                    Link(String(localized: "下载此版本的内核源码 ↗", table: "Settings"),
+                         destination: WaylineReleases.page.appending(path: "download/v\(info.version)/Wayline-\(info.version)-WaylineCore-source.tar.gz"))
                 } else {
-                    Link(String(localized: "GNU GPL 第 3 版 ↗", table: "Settings"), destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!)
+                    Link(String(localized: "浏览项目源码 ↗", table: "Settings"),
+                         destination: WaylineReleases.page.deletingLastPathComponent())
                 }
             }
             DialogSection(title: String(localized: "内置 GeoIP 数据库", table: "Settings")) {

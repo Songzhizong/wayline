@@ -1,6 +1,6 @@
 # 网络分析中心专项性能验证
 
-[0.3.1 开发计划](../requirements/README.md#近期开发顺序) · [采集与存储调研](network-analysis.md) · [正式应用性能验收](../requirements/network-analysis.md#性能验收标准)
+[0.3.1 开发与验证记录](../requirements/network-analysis.md#031-开发与验证记录) · [采集与存储调研](network-analysis.md) · [正式应用性能验收](../requirements/network-analysis.md#性能验收标准)
 
 **结论**　隔离原型支持继续开发。每秒 100 条短连接时，开启域名统计比基准多用 0.49 个 CPU 百分点和 2.04 MiB 常驻内存。高速回环吞吐量中位数下降 0.44%。磁盘开销对域名数量和提交频率更敏感。采纳 60 秒批量提交、首次移除时交付关闭记录、消费端去重和两个默认关闭的记录开关。正式应用的[第六阶段验收](#第六阶段应用性能验收)单独记录。
 

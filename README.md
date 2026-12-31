@@ -67,7 +67,7 @@ In **Connections**, expand an app and select a connection to see the rule it mat
 
 After changing a rule, click **Verify Routing** in **Routing Rules**, then make a new connection from the original app. Wayline checks the new connection against the rule and marks the result as unknown if there isn’t enough evidence. [How routing verification works](docs/configuration-and-proxies.md#分流验证)
 
-**Experimental Network Analytics (0.3.1, unreleased).** Compare traffic by app, website, service, or exit. The feature is off by default. Enable it from the welcome screen or **Settings → Advanced → Analytics**. Statistics stay on this Mac. Turn on **Record website details** separately to save domains and IP addresses. Turning analytics off hides reports and stops collection. History remains until it expires or you clear it.
+**Experimental Network Analytics (0.4.0, unreleased).** Compare traffic by app, website, service, or exit. The feature is off by default. Enable it from the welcome screen or **Settings → Advanced → Analytics**. Statistics stay on this Mac. Turn on **Record website details** separately to save domains and IP addresses. Turning analytics off hides reports and stops collection. History remains until it expires or you clear it.
 
 ## Everyday use on macOS
 
@@ -101,7 +101,7 @@ Wayline follows the system language by default. Choose English or Simplified Chi
 
 Once the installed helper supports independent core updates, in-app updates and local installs with `--install` retain authorization when only the core changes.
 
-**If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app. In earlier versions, choose **Prepare to update…** under **Application management**.
+**If an update changes the system service**, users who installed it will need to authorize it again. For a manual upgrade in this case, open **Settings → Advanced → System Service → More (…) → Remove Service for Manual Upgrade…** in the current app.
 
 </details>
 
@@ -134,5 +134,7 @@ The detailed guides are in Simplified Chinese.
 - [Project structure](docs/project-structure.md) and [development guide](docs/development.md)
 
 ## License
+
+Each [GitHub release](https://github.com/Songzhizong/wayline/releases) provides a separate `Wayline-<version>-WaylineCore-source.tar.gz` with the core, its dependencies, and build scripts. In an official build, open **About Wayline → Open Source Licenses** to download the matching archive.
 
 Wayline’s original code and assets, including the app, WaylineKit, WaylineHelper, and WaylineCore, are licensed under the [GNU General Public License, version 3 only](LICENSE). Third-party dependencies, icons, and GeoIP data retain their respective licenses and attributions.

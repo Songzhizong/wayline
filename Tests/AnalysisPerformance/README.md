@@ -82,4 +82,4 @@ python3 "$tools/run.py" "$work/new" --pages "$work/basic" --modes basic --dashbo
 - 出现错误时保留原始文件，排查后用 --cases 指定完整场景重跑。汇总表按模式取各轮中位数，峰值取最大值。复测另存，不覆盖失败轮。通过 `summary.py --readings` 导出每轮读数，传入的文件名会出现在 CSV 中，使用通用名称。
 - 页面组使用 10 万主机名重复 30 次的 300 万条输入，按页记录展示前、打开、稳定展示、关窗和关窗 60 秒后。--dashboard 先打开普通概览再关闭，分别比较从未开窗和普通概览关窗后的基线。检查窗口实际可见性，加载失败或被遮挡时重测。可用 `--tabs websites services exits` 指定需要重测的页面。
 
-0.3.1 发布前不运行 `--soak`。工具保留供后续专项排查使用。
+[网络分析发布前验收](../../docs/requirements/network-analysis.md#性能验收标准)不要求运行 `--soak`。工具保留供后续专项排查使用。

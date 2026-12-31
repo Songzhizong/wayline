@@ -535,14 +535,14 @@ struct RulesView: View {
                     }
                 }
             } else {
-                HSplitView {
+                HStack(spacing: 0) {
                     navigator(matches, active: active, compact: false)
-                        .frame(minWidth: listWidth, maxWidth: min(500, width - 415))
+                        .frame(width: listWidth)
+                    Divider()
                     Group {
                         if let active { detail(active) }
                         else { emptyState }
-                    }.frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                        .layoutPriority(1)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -889,6 +889,7 @@ struct RulesView: View {
         let marker = belowGroup || (drop == row.id && dragging != row.id
                                   && !(below && expanded.contains(row.id) && !row.members.isEmpty))
         let inactive = !row.participates(in: entry.parent)
+        let selectRow = { select(row.id, compact: compact) }
         let content = HStack(spacing: 5) {
             if row.supportsQuickBlock {
                 let hint = String(localized: "内置规则，优先匹配", table: "Rules")
@@ -908,18 +909,20 @@ struct RulesView: View {
                     }
                     handle(row)
                 }.frame(minWidth: 19)
-                if row.isGroup { disclosure(row) }
             }
             HStack(spacing: 8) {
                 if !row.supportsQuickBlock {
                     RuleIdentityIcon(rule: row, library: personal.value.services, size: 23)
+                        .onTapGesture(perform: selectRow)
                 }
-                title(entry, issue: issue, partial: problem == nil && personal.coverage[row.id]?.complete != true)
+                title(entry, issue: issue, partial: problem == nil && personal.coverage[row.id]?.complete != true,
+                      selectRow: selectRow)
             }
             .opacity(inactive ? 0.65 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { select(row.id, compact: compact) }
+            .background {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform: selectRow)
+            }
             VStack(spacing: theme.metrics.titleGap) {
                 RuleSwitch(rule: row, owner: entry.parent, change: setEnabled)
                 RuleHitCount(reading: entry.reading)
@@ -983,12 +986,12 @@ struct RulesView: View {
             } else { expanded.insert(row.id) }
         } label: {
             Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(theme.fonts.caption).frame(width: 14, height: 24).contentShape(Rectangle())
+                .font(theme.fonts.caption).frame(width: 18, height: 18).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(filtering)
             .accessibilityLabel(open ? String(localized: "收起规则组", table: "Rules") : String(localized: "展开规则组", table: "Rules"))
     }
 
-    private func title(_ entry: Entry, issue: String?, partial: Bool) -> some View {
+    private func title(_ entry: Entry, issue: String?, partial: Bool, selectRow: @escaping () -> Void) -> some View {
         let row = entry.element
         let outlet = model.outlet(row.exit)
         let subtitle = entry.search.listSubtitle(row, library: personal.value.services, member: entry.parent != nil, outlet: outlet)
@@ -996,15 +999,19 @@ struct RulesView: View {
         return VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
             HStack(spacing: 5) {
                 entry.search.text(row.name).font(theme.fonts.secondaryNavigation).help(row.name)
+                    .onTapGesture(perform: selectRow)
+                if row.isGroup { disclosure(row) }
                 if let issue {
                     Image(systemName: partial ? "circle.lefthalf.filled" : "exclamationmark.triangle.fill")
                         .foregroundStyle(blocked ? theme.colors.error : partial ? theme.colors.muted : theme.colors.warning)
                         .font(theme.fonts.caption).help(issue).accessibilityLabel(issue)
+                        .onTapGesture(perform: selectRow)
                 }
             }
             entry.search.text(subtitle).font(theme.fonts.compactBody)
                 .foregroundStyle(blocked ? theme.colors.error : theme.colors.muted)
                 .help([subtitle, issue].compactMap { $0 }.joined(separator: "\n"))
+                .onTapGesture(perform: selectRow)
         }.lineLimit(1).truncationMode(.middle)
     }
 

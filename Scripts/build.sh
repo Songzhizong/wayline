@@ -116,6 +116,9 @@ codesign --verify --strict --all-architectures \
     -R="identifier \"$appID\" and certificate leaf = H\"$identity\"" "$product"
 touch "$product"
 xcrun lipo -archs "$out/MacOS/Wayline"
+if [[ "${1:-}" == --release ]]; then
+    install -m 644 "WaylineCore/.build/WaylineCore-release-$WAYLINE_SLICE.tar.gz" "$(dirname "$destination")/WaylineCore-source.tar.gz"
+fi
 # Publish only a verified bundle. A failed swap leaves the previous app intact.
 if [[ -e "$destination" ]]; then
     xcrun swift -module-cache-path .build/cache -e 'import Darwin

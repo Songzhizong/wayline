@@ -94,7 +94,7 @@ def prepare(work):
     geo.mkdir(parents=True)
     for name in ("Country.mmdb", "GeoIP-Attribution.txt", "Country.json"):
         shutil.copyfile(Path("../Configuration/GeoIP") / name, geo / name)
-    # Both DMGs must carry byte-identical archives without builder names or dates.
+    # Both architectures must produce byte-identical archives without builder names or dates.
     with gzip.GzipFile(str(work / "WaylineCore-source.tar.gz"), "wb", mtime=0, compresslevel=5) as gz:
         with tarfile.open(fileobj=gz, mode="w|") as archive:
             for path in sorted([*root.rglob("*"), *geo.iterdir()]):

@@ -13,6 +13,21 @@ enum LocalInstallTests {
         try Data("example".utf8).write(to: data.appending(path: "settings.json"))
         let id = try LocalInstall.identity(app)
         let install = Array(args.dropFirst()) + [id]
+        let chip = args[2] == "arm64" ? "Apple-Silicon" : "Intel"
+        let pin = " and certificate leaf = H\"\(args[3])\""
+        func verifyImage(_ name: String) throws {
+            let stage = root.appending(path: UUID().uuidString)
+            try files.createDirectory(at: stage, withIntermediateDirectories: false)
+            defer { try? files.removeItem(at: stage) }
+            _ = try UpdateImage.extract(diskImage: URL(fileURLWithPath: args[1]), tag: "v" + args[4],
+                image: name, directory: stage, appRequirement: "identifier \"local.wayline.app\"" + pin,
+                imageRequirement: "identifier \"local.wayline.image\"" + pin)
+        }
+        try verifyImage("Wayline-\(args[4])-\(chip).dmg")
+        do {
+            try verifyImage("Wayline-\(args[4])-0\(args[5])-\(chip).dmg")
+            fatalError("accepted mismatched build")
+        } catch CocoaError.fileReadCorruptFile {}
         let original = SetupRecord(root: data, installation: InstalledFile(path: app.path).installationID)
         try original.finish(.system)
         let serviceID = UUID()
@@ -92,6 +107,8 @@ enum LocalInstallTests {
             precondition(values["WaylineLocalBuild"] as? String == args[6])
             let version = values["CFBundleShortVersionString"] as! String
             precondition(version == args[4] && values["CFBundleVersion"] as? String == args[5])
+            let current = Data(#"{"tag_name":"v0.3.0","draft":false,"prerelease":false}"#.utf8)
+            precondition(ReleaseCheck.evaluate(local: version, status: 200, data: current) == .current)
             let receipt = Data(#"{"tag_name":"v99.0.0","draft":false,"prerelease":false,"assets":[{"name":"Wayline-99.0.0-100-Intel.dmg"}]}"#.utf8)
             guard case .installable = ReleaseCheck.evaluate(local: version, status: 200, data: receipt, chip: "Intel") else {
                 fatalError("official update not detected")

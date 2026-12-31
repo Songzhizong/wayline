@@ -90,7 +90,6 @@ enum LocalInstall {
             throw Failure(reason: """
             需要更换系统服务，已停止安装。首次升级到支持独立更新内核的 Helper 需要重新授权。
             请在原应用中选择「设置 → 高级 → 系统服务 → 更多（…）→ 为手动升级移除服务…」。
-            较早版本请在「设置 → 高级 → 应用管理」中选择「准备更新…」。
             等待应用退出后，安装已生成的本地 DMG，再按提示重新授权。
             """)
         }
@@ -113,7 +112,7 @@ enum LocalInstall {
         var cleanup = true
         defer { if cleanup { try? files.removeItem(at: stage) } }
         let chip = arch == "arm64" ? "Apple-Silicon" : "Intel"
-        // The transport filename carries a local stamp. Check the original version/build independently.
+        // The transport filename carries a local stamp. Check the target version/build independently.
         let candidate = try UpdateImage.extract(diskImage: disk, tag: "v" + version,
             image: "Wayline-\(version)-\(build)-\(chip).dmg", directory: stage,
             appRequirement: requirement, imageRequirement: "identifier \"local.wayline.image\" and certificate leaf = H\"\(leaf)\"")

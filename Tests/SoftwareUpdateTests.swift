@@ -333,7 +333,7 @@ private extension MenuSessionTests {
             defaults.removePersistentDomain(forName: suite)
         }
         let fixture = TransferFixture()
-        let image = "Wayline-9.0.0-1-" + WaylineReleases.chip + ".dmg"
+        let image = "Wayline-9.0.0-" + WaylineReleases.chip + ".dmg"
         let earlier = image.replacingOccurrences(of: "9.0.0", with: "8.0.0")
         await fixture.publish(ReleaseInfo(.installable(tag: "v8.0.0", image: earlier)))
         let update = SoftwareUpdate(check: { _ in await fixture.release },

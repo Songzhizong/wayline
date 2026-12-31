@@ -61,8 +61,22 @@ export WAYLINE_BUILD_IDENTITY="$(tail -1 "$root/result" | cut -d= -f2)"
 export WAYLINE_SIGNING_P12="$(/usr/bin/base64 < "$root/Wayline-Release.p12")"
 export WAYLINE_LOCAL_STAGE="$root/stage" WAYLINE_LOCAL_STAMP=20261224-010203
 info="$root/Wayline.app/Contents/Info.plist"
-export WAYLINE_LOCAL_VERSION="$(plutil -extract CFBundleShortVersionString raw "$info")"
-export WAYLINE_LOCAL_BUILD="$(plutil -extract CFBundleVersion raw "$info")"
+source Scripts/local-version.sh
+plutil -replace CFBundleShortVersionString -string 0.2.1 "$info"
+plutil -replace CFBundleVersion -string 20 "$info"
+git init -q
+git add Configuration/CommandLineInfo.plist
+git -c user.name=Test -c user.email=user@example.org commit -qm initial
+local_dmg_version "$info"
+[[ "$WAYLINE_LOCAL_VERSION-$WAYLINE_LOCAL_BUILD" == 0.2.1-20 ]]
+plutil -replace CFBundleShortVersionString -string 0.3.0 Configuration/CommandLineInfo.plist
+plutil -replace CFBundleVersion -string 21 Configuration/CommandLineInfo.plist
+git -c user.name=Test -c user.email=user@example.org commit -qam release
+git tag v0.3.0
+git tag v0.4.0-beta
+plutil -replace CFBundleVersion -string 22 Configuration/CommandLineInfo.plist
+local_dmg_version "$info"
+[[ "$WAYLINE_LOCAL_VERSION-$WAYLINE_LOCAL_BUILD" == 0.3.0-21 ]]
 ./Scripts/with-release-keychain.sh /bin/bash -eu -c '
     app="$1/Wayline.app"
     sign() { codesign -f --preserve-metadata=identifier,flags --timestamp=none --sign "$WAYLINE_BUILD_IDENTITY" "$1"; }
@@ -76,6 +90,14 @@ export WAYLINE_LOCAL_BUILD="$(plutil -extract CFBundleVersion raw "$info")"
     codesign -f --options runtime --timestamp=none -i local.wayline.core -s "$WAYLINE_BUILD_IDENTITY" "$app/Contents/Helpers/WaylineCore"
     shasum -a 256 "$app/Contents/Helpers/WaylineCore" | cut -d" " -f1 | xxd -r -p > "$app/Contents/Resources/Core.sha256"
     sign "$app"
+    # An older installed app may still contain the archive. Only the new app omits it.
+    resources="$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Resources"
+    if [[ -f "$resources/WaylineCore-source.tar.gz" ]]; then
+        python3 -I Scripts/core-notices.py "$resources/WaylineCore-source.tar.gz" > "$resources/WaylineCore-Notices.txt"
+        rm "$resources/WaylineCore-source.tar.gz"
+    fi
+    plutil -replace CFBundleShortVersionString -string "$WAYLINE_LOCAL_VERSION" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$WAYLINE_LOCAL_BUILD" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
     plutil -replace WaylineLocalBuild -string "$WAYLINE_LOCAL_STAMP" "$WAYLINE_LOCAL_STAGE/Wayline.app/Contents/Info.plist"
     sign "$WAYLINE_LOCAL_STAGE/Wayline.app"
     ./Scripts/dmg.sh --local "$2"

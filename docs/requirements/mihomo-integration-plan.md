@@ -4,7 +4,7 @@
 
 **目标**　使用户能直接使用 Mihomo 支持的配置，减少局部资源失效对代理启动的影响，消除重复的网络执行和配置审核逻辑。保留跨来源身份、显式手选、来源级节点 DNS、服务选线、短连接统计和 macOS 系统恢复能力。
 
-本文保留第一轮调整和验收条件。进程、地理资源、空文件、手选和指纹的后续变化见[第二轮取舍](mihomo-integration-simplification-plan.md#已确定的取舍)。项目排期与状态见[后续开发计划](README.md#需求专题)，当前行为见[本地运行](../local-runtime.md)和[内核集成与适配依据](../mihomo-native-integration.md)。实施遵循[工程约定](../../AGENTS.md#工程约定)与[内核集成边界](../architecture.md#内核集成边界)。
+本文保留第一轮调整和验收条件。进程、地理资源、空文件、手选和指纹的后续变化见[第二轮取舍](mihomo-integration-simplification-plan.md#已确定的取舍)。第一轮实施与验收见[分批验证记录](../research/mihomo-baseline.md)，当前行为见[本地运行](../local-runtime.md)和[内核集成与适配依据](../mihomo-native-integration.md)。实施遵循[工程约定](../../AGENTS.md#工程约定)与[内核集成边界](../architecture.md#内核集成边界)。
 
 [阶段与依赖](#阶段与依赖) · [回归矩阵](#核心回归矩阵) · [实施批次](#建议的实施批次) · [范围限制](#本轮不纳入的内容) · [最终验收标准](#最终验收标准)
 
