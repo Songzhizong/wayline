@@ -108,9 +108,9 @@ with ThreadingHTTPServer((host, 0), Website) as website, socket.socket() as targ
             assert incoming.recv(len(token), socket.MSG_WAITALL) == token
             with client():
                 assert not select.select([target], [], [], 1)[0], 'new request bypassed REJECT'
-        assert app.wait(timeout=40) == 0
+        status = app.wait(timeout=40)
         result = app.stdout.read().decode().strip()
-        assert "PASS signed AppSession" in result, result
+        assert status == 0 and "PASS signed AppSession" in result, (status, result)
         print(result)
     finally:
         if app.poll() is None:

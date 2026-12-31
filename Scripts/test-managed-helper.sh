@@ -68,7 +68,7 @@ cp Configuration/CommandLineInfo.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.wayline.fixture "$app/Contents/Info.plist"
 sed -e "s|/private/var/run/wl-|$work/run/wl-|g" -e 's/"local\.wayline\.core"/"local.wayline.fixture.core"/g' \
     "$src/WaylineBridgeMihomo/CoreProcess.swift" > "$work/CoreProcess.swift"
-xcrun swiftc -package-name WaylineKit -D MANAGED_RUNTIME "${flags[@]}" "$work"/{Check,CoreProcess}.swift \
+xcrun swiftc -package-name waylinekit -D MANAGED_RUNTIME "${flags[@]}" "$work"/{Check,CoreProcess}.swift \
     "$src/WaylineBridgeMihomo/"{MihomoController,CountrySnapshot,DNSProcess,DNSProbeReport}.swift \
     "${objects[@]}" -lbsm -o "$app/Contents/MacOS/Wayline"
 codesign -f --options runtime --timestamp=none -s "$leaf" -i local.wayline.fixture "$app"

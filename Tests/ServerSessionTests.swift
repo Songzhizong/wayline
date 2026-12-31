@@ -2440,7 +2440,7 @@ private extension MenuSessionTests {
             let views = [
                 ("exit", AnyView(GlobalExitDialog(model: model, request: request))),
                 ("details", AnyView(MemberDetails(model: model, member: .node(chain), browse: { _ in }))),
-                ("rule-picker", AnyView(RuleOutletCard(model: model, rule: draft, compact: true, choose: { _ in })
+                ("rule-picker", AnyView(RuleOutletCard(model: model, rule: draft, page: .constant(nil), choose: { _ in })
                     .padding().frame(width: 340)))
             ]
             window.setContentSize(.init(width: 760, height: 710))
