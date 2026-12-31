@@ -273,9 +273,11 @@ def download_routes():
                                 else:
                                     assert not members
                             else:
-                                with run.core(data, failure=False if expected else "provider_failed"):
+                                with run.core(data):
                                     if expected:
                                         run.probe("A", DOMAIN)
+                                    else:
+                                        assert any(g["Failed"] for g in run.api("/wayline/groups").values())
                         # One-shot previews have no live routing rules.
                         via = "DIRECT" if mode == "preview" and proxy is None else expected
                         hosts = [base, base, f"localhost:{server.server_port}"] if case == "direct" else [base]
@@ -380,8 +382,8 @@ def collections():
             else:
                 assert native_members(root, source) is None
                 assert preview(root, data) == "empty/failed"
-                with run.core(data, failure="provider_failed"):
-                    pass
+                with run.core(data):
+                    run.probe("")
             print(f"PASS T08/override up {original} -> {replacement}")
 
     for label, invalid in [
@@ -397,9 +399,11 @@ def collections():
             assert native_members(root, pool()) is None, label
             data = compile_source(root, pool())
             assert preview(root, data) == "empty/failed"
-            with run.core(data, failure="provider_failed"):
-                pass
-            print(f"PASS control/{label} provider_failed")
+            with run.core(data):
+                group, = run.api("/wayline/groups").values()
+                assert group["Failed"] and not group["Members"]
+                run.probe("")
+            print(f"PASS control/{label} native empty fallback")
 
 
 def node_dns():

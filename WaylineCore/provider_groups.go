@@ -451,11 +451,11 @@ func (cfg *runtimePlan) checkExits(states map[string]groupState, changed, choice
 					return "provider_selection"
 				}
 			}
-			if affected && len(g.Members) == 0 && g.Failed {
+			if affected && required && len(g.Members) == 0 && g.Failed {
 				return "provider_failed"
 			}
 			if affected && required && !slices.ContainsFunc(g.Members, func(m groupMember) bool {
-				return (!manual || m.ID == g.Current) && m.Kind != C.Direct.String() &&
+				return (!manual || m.ID == g.Current) && m.Kind != C.Direct.String() && m.Kind != C.Compatible.String() &&
 					m.Kind != C.Reject.String() && m.Kind != C.RejectDrop.String()
 			}) {
 				return "provider_selection"

@@ -45,7 +45,7 @@ func TestOffline(t *testing.T) {
 		{"explicit empty group", "mode: rule\nproxy-groups: [{name: g, type: select, proxies: [REJECT], empty-fallback: DIRECT}]\nrules: ['MATCH,DIRECT']", ""},
 		{"unprotected exit", "mode: rule\nproxies: [{name: A, type: http, server: test.invalid, port: 80}]\nrules: ['MATCH,A']", "invalid_fallback"},
 		{"wrong guard", "mode: rule\nproxies: [{name: A, type: http, server: test.invalid, port: 80}]\nrules: ['NETWORK,UDP,DIRECT','NETWORK,UDP,REJECT','MATCH,A']", "invalid_fallback"},
-		{"implicit empty fallback", "mode: rule\nproxy-groups: [{name: g, type: select, proxies: [REJECT]}]\nrules: ['MATCH,DIRECT']", "unsafe_fallback"},
+		{"implicit empty fallback", "mode: rule\nproxy-groups: [{name: g, type: select, proxies: [REJECT]}]\nrules: ['MATCH,DIRECT']", ""},
 		{"other traffic skips UDP guard", "mode: rule\nwayline-other-traffic: 3\nproxies: [{name: A, type: http, server: test.invalid, port: 80}]\nrules: ['NETWORK,TCP,wl_follow_0','NETWORK,UDP,A','NETWORK,UDP,REJECT','MATCH,A']", "invalid_fallback"},
 		{"other traffic cycle", "mode: rule\nwayline-other-traffic: 1\nrules: ['NETWORK,TCP,wl_follow_0','NETWORK,UDP,wl_follow_1','MATCH,DIRECT']", "invalid_configuration"},
 		{"minimal", "mode: rule\nrules: ['MATCH,DIRECT']", ""},

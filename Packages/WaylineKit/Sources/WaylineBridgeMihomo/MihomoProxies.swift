@@ -328,9 +328,10 @@ struct MihomoProxies {
             guard let uuid = UUID(uuidString: owner(id)), let doc = input.documents[uuid], doc.enabled else { return true }
             return doc.links.groups[exact: row.title]?.keepOriginal != false
         } ?? true
-        var fallback = "REJECT"
+        // Imported groups inherit Mihomo’s empty-group behavior unless explicitly overridden.
+        var fallback: String? = original && resources[id] != nil ? nil : "REJECT"
         if original, let target = source["empty-fallback"]?.string, !target.isEmpty {
-            if ["DIRECT", "REJECT", "REJECT-DROP"].contains(target) { fallback = target }
+            if ["DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE"].contains(target) { fallback = target }
             else if let token = local[owner(id)]?[Data(target.utf8)], !token.hasPrefix("group:"),
                     plan.dependencies[id]?.contains(token) == true {
                 fallback = try names.resolve(token)
@@ -367,7 +368,7 @@ struct MihomoProxies {
             // No identity in this graph. Keep the original ID in SessionState
             // and explicitly leave the selector unbound until reselected.
             fields["wayline-selected"] = YAML.string("")
-            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback)]) }
+            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback ?? "COMPATIBLE")]) }
         } else if native {
             if type == "select" {
                 if original { fields["default-selected"] = source["default-selected"] }
@@ -377,7 +378,7 @@ struct MihomoProxies {
             guard original, plan.pools[id]?.isEmpty == false else {
                 throw CompilationDiagnostic("empty_group", String(localized: "策略组没有可用成员。", table: "Runtime"), resource: id)
             }
-            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback)]) }
+            if fields["use"] == nil && fields["proxies"] == nil { fields["proxies"] = YAML.list([YAML.string(fallback ?? "COMPATIBLE")]) }
             // EmptyFallback is not a selectable member. Mihomo supplies it when filtering leaves no candidates.
         } else if type == "select" {
             let preferred = original && !pinned ? source["default-selected"]?.string : nil
@@ -401,7 +402,7 @@ struct MihomoProxies {
             } else { throw invalid }
             fields["default-selected"] = YAML.string(selected)
         }
-        fields["empty-fallback"] = YAML.string(fallback)
+        fields["empty-fallback"] = fallback.map(YAML.string)
         return YAML.map(fields)
     }
 }

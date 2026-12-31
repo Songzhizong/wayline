@@ -47,7 +47,10 @@ func loadPool(t *testing.T, fields string, preview bool) (*runtimePlan, bool) {
 		t.Fatal(d)
 	}
 	t.Cleanup(func() { closeProviders(cfg) })
-	return cfg, cfg.startProviders() == ""
+	if code := cfg.startProviders(); code != "" {
+		t.Fatalf("ordinary rule failed to start: %s", code)
+	}
+	return cfg, !cfg.groupStates("Main")["Main"].Failed
 }
 
 func poolContent(names ...string) string {

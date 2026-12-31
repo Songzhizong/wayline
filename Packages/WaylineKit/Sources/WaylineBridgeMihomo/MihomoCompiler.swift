@@ -273,7 +273,7 @@ enum MihomoCompiler {
         guard root["mode"]?.string == "rule", let rows = root["rules"]?.sequence,
               rows.count == count, rows.last?.string?.hasPrefix("MATCH,") == true,
               !rows.dropLast().contains(where: { $0.string?.hasPrefix("MATCH,") == true }) else { throw invalid }
-        let builtins = Set(["DIRECT", "REJECT", "REJECT-DROP"])
+        let builtins = Set(["DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE"])
         var edges = [String: Set<String>]()
         func add(_ node: Node, targets: [String]) throws {
             guard let name = node["name"]?.string, name.hasPrefix("wl_"), edges[name] == nil else { throw invalid }

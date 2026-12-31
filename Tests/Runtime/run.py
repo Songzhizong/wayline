@@ -900,6 +900,22 @@ rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']
                                               input=config, cwd=root, env=dict(HOME=root, TMPDIR=root))
             return next(iter(json.loads(preview)["groups"].items()))
 
+        # No preview or cached members. The feed itself matches Pick.
+        with tempfile.TemporaryDirectory() as cold:
+            with core(compile_source(source, WAYLINE_POOL_ROOT=cold), program=program):
+                state, = api("/wayline/groups").values()
+                assert [m["Name"] for m in state["Members"]] == ["N-A", "N-B"]
+                probe("A", DOMAIN)
+                assert Feed.count == 1
+        Feed.count = 0
+        with tempfile.TemporaryDirectory() as cold:
+            reject = source.replace("include-all: true", "include-all: true, empty-fallback: REJECT")
+            with core(compile_source(reject, WAYLINE_POOL_ROOT=cold), program=program):
+                state, = api("/wayline/groups").values()
+                assert state["Failed"] and not state["Members"]
+                probe(None)
+                assert Feed.count == 0
+        print("PASS cold provider download and explicit REJECT without preview", flush=True)
         cfg = compile_source(source)
         group, state = preview_group(cfg)
         assert [m["Name"] for m in state["Members"]] == ["N-A", "N-B"]
@@ -1217,8 +1233,28 @@ def provider_pins():
             saved, local = [m["ID"] for m in state()["Members"]]
             api("/proxies/Pick", "PUT", {"name": local}, 204)
             probe("")
-        pick["wayline-selected"] = saved
+        # Only the ordinary rule may use the native COMPATIBLE fallback
+        # when a running group loses all matching proxies.
         outer["wayline-require-proxy"] = True
+        del pick["empty-fallback"]
+        pick["filter"] = "^Same$"
+        with core(cfg):
+            probe("B")
+            publish()
+            for _ in range(60):
+                if not state()["Members"]:
+                    break
+                time.sleep(.1)
+            assert not state()["Members"]
+            probe(None)
+            probe("", number=lab.other)
+            with bind(socket.SOCK_DGRAM) as udp, connect(mixed) as control:
+                assert handshake(control, port(udp), cmd=3)[1] == mixed
+                send_packet(udp, mixed, target, False)
+                send_packet(udp, mixed, lab.other, True)
+        pick.update({"empty-fallback": "REJECT", "filter": ".*"})
+        publish(("B", lab.b))
+        pick["wayline-selected"] = saved
         with core(cfg):
             probe("B")
             api("/proxies/Pick", "PUT", {"name": local}, 400)

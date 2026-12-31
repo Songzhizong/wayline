@@ -146,7 +146,7 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	// Selector.Now reads GetProxies(false), without touching health checks.
 	for i, group := range field(root, "proxy-groups").Content {
 		switch field(group, "empty-fallback").Value {
-		case "", "COMPATIBLE", "GLOBAL", "PASS", "PASS-RULE":
+		case "GLOBAL", "PASS", "PASS-RULE":
 			return &diagnostic{Code: "unsafe_fallback", Section: "proxy-groups", Index: &i}
 		}
 		proxy := parsed.Proxies[field(group, "name").Value]
@@ -371,7 +371,7 @@ func matchesGroup(row *yaml.Node, proxy C.Proxy, parsed *config.Config) bool {
 		}
 	}
 	if len(expected) == 0 && (included != nil || excluded != nil) {
-		expected = append(expected, field(row, "empty-fallback").Value)
+		expected = append(expected, group.(interface{ EmptyFallback() C.Proxy }).EmptyFallback().Name())
 	}
 	members := group.Proxies()
 	if len(expected) == 0 || len(members) != len(expected) {

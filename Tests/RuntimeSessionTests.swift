@@ -886,11 +886,13 @@ import WaylineRuntime
             """, id: UUID(), version: UUID()))
             let missingSource = try await SubscriptionFiles(data: locks, subscriptions: locks)
                 .runtimeDocument(unavailablePool, plan: input(port, .rule, source: unavailablePool).configuration)
-            do {
-                _ = try await session.apply(input(port, .rule, source: missingSource))
-                fatalError("accepted unavailable provider")
-            } catch RuntimeFailure.providerFailed {}
-            print("PASS missing provider startup diagnosis")
+            let missingCatalog = ConfigurationCatalog(missingSource, label: "Missing")
+            let missingGroup = missingCatalog.preview(in: [missingCatalog], personal: nil).groups[0]
+            let missingStatus = try await session.apply(input(port, .rule, source: missingSource))
+            let missingState = try await session.providerGroup(missingGroup, revision: missingStatus.revision)
+            precondition(missingState?.providerFailure == true && missingState?.members.isEmpty == true)
+            await session.stop()
+            print("PASS missing provider reported without stopping ordinary rules")
             let spare = try SourceOverrides().merge(SourceYAML.document("""
             proxy-providers: {Pool: {type: file, path: sample.yaml}}
             proxy-groups:

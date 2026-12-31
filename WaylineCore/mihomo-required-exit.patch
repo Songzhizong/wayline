@@ -11,7 +11,7 @@
 +		ctx = context.WithValue(ctx, requiredExit{}, p.WaylineRequiredReject)
 +	} else if reject, ok := ctx.Value(requiredExit{}).(C.ProxyAdapter); ok {
 +		switch p.Type() {
-+		case C.Direct:
++		case C.Direct, C.Compatible:
 +			return ctx, reject
 +		case C.Selector, C.Fallback, C.URLTest, C.LoadBalance:
 +			// The selected member inherits the same context.

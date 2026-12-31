@@ -101,7 +101,7 @@ private func poolOutput(_ doc: SourceDocument) throws -> Node {
         let doc = try compilationDocument(pair + "\nproxy-groups: [{name: Empty, type: select, use: [A], filter: '^none'\(suffix)}]")
         let yaml = try poolOutput(doc)
         #expect(yaml["proxy-groups"]?[0]?["default-selected"] == nil)
-        #expect(yaml["proxy-groups"]?[0]?["empty-fallback"]?.string == (suffix.isEmpty ? "REJECT" : "DIRECT"))
+        #expect(yaml["proxy-groups"]?[0]?["empty-fallback"]?.string == (suffix.isEmpty ? nil : "DIRECT"))
         #expect(yaml["proxy-providers"] == nil)
     }
 }
@@ -270,6 +270,7 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
         #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
         #expect(output["proxy-providers"]?[ref]?["interval"]?.int == 3600)
         #expect(output["proxy-groups"]?[0]?["filter"]?.string == "^N-")
+        #expect(output["proxy-groups"]?[0]?["empty-fallback"] == nil)
         #expect(try combine(source, mode: .direct).pools.isEmpty)
         #expect(source.text == staged.text)
     }
@@ -657,7 +658,7 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
         let group = try #require(yaml["proxy-groups"]?[0])
         if title.utf8.elementsEqual(composed.utf8) {
             #expect(group["default-selected"] == nil)
-            #expect(group["empty-fallback"]?.string == "REJECT")
+            #expect(group["empty-fallback"] == nil)
         } else {
             let member = try #require(yaml["proxy-providers"]?.mapping?.first?.value["payload"]?[0]?["name"]?.string)
             #expect(group["default-selected"]?.string == member)
