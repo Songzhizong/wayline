@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import plistlib
 import re
 import shutil
@@ -10,10 +11,21 @@ import sys
 from pathlib import Path
 
 
+LATEST_RELEASE = "https://api.github.com/repos/Songzhizong/wayline/releases/latest"
+
+
 def curl(*args):
+    env = os.environ.copy()
+    token = env.pop("GITHUB_TOKEN", None)
+    # Keep credentials out of argv, tracebacks and asset downloads.
+    header = None
+    if token and args == (LATEST_RELEASE,):
+        header = f"Authorization: Bearer {token}\n".encode()
+        args = ("--header", "@-", *args)
     return subprocess.check_output(["curl", "--proto", "=https", "--proto-redir", "=https",
                                     "--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "60",
-                                    "--fail", "--silent", "--show-error", "--location", "--retry", "3", *args])
+                                    "--fail", "--silent", "--show-error", "--location", "--retry", "3", *args],
+                                   input=header, env=env)
 
 
 def checksum(path):
@@ -34,7 +46,7 @@ def check_upgrade(info, prior_version, prior_build):
 
 
 def latest_release():
-    release = json.loads(curl("https://api.github.com/repos/Songzhizong/wayline/releases/latest"))
+    release = json.loads(curl(LATEST_RELEASE))
     tag = release["tag_name"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or release["draft"] or release["prerelease"]:
         raise SystemExit("Expected a published stable Wayline release")

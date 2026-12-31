@@ -56,13 +56,17 @@ jobs:
           services="$(mktemp -d)"
           python3 -I Scripts/service_library.py --fetch-release "$services"
           echo "WAYLINE_SERVICE_DIR=$services" >> "$GITHUB_ENV"
+      - name: Verify version and fetch the previous release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .build/baseline
+          python3 -I Scripts/release-baseline.py .build/baseline --check-version
       - name: Test and prepare dependencies before importing secrets
         run: |
           set -eu
           swift --version
           go version
-          mkdir -p .build/baseline
-          python3 -I Scripts/release-baseline.py .build/baseline --check-version
           ./Scripts/test.sh
           python3 -IB Tests/test_signing.py
           ./Scripts/test-release-signing.sh
