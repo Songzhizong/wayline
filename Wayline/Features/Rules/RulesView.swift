@@ -13,7 +13,7 @@ extension OverviewModel {
         if failure.id == row.id || row.isGroup && row.members.contains(where: { $0.id == failure.id }) {
             return failure
         }
-        if failure.isOutlet, owner?.id == failure.id { return failure }
+        if failure.isOutlet, !row.hasCustomExit, owner?.id == failure.id { return failure }
         return nil
     }
 }
@@ -136,7 +136,7 @@ struct RulesView: View {
             return String(localized: "缺少服务数据 · \(ids.joined(separator: "、"))", table: "Rules")
         }
         if missingBundles.contains(rule.id) { return String(localized: "应用包已移动、不可用或身份发生变化。请编辑规则并重新绑定。", table: "Rules") }
-        if rule.isGroup, rule.members.contains(where: { personal.coverage[$0.id]?.complete == true || missingBundles.contains($0.id) || $0.missingServiceData }) {
+        if rule.isGroup, rule.members.contains(where: { personal.coverage[$0.id]?.complete == true || missingBundles.contains($0.id) || $0.missingServiceData || ($0.hasCustomExit && model.outlet($0.exit).invalid) }) {
             return String(localized: "组内有需要检查的规则", table: "Rules")
         }
         return nil
@@ -389,7 +389,7 @@ struct RulesView: View {
                 update(select: group.members.first?.id) { try $0.dissolveGroup(group.id) }
             }
         } message: { group in
-            Text("「\(group.name)」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。", tableName: "Rules")
+            Text("「\(group.name)」的成员将原地变为独立规则，保留各自的出口。组已停用时，所有成员保持停用。", tableName: "Rules")
         }
         .alert(removing?.isGroup == true ? String(localized: "删除规则组及全部成员？", table: "Rules") : String(localized: "删除分流规则？", table: "Rules"),
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { row in
@@ -478,7 +478,7 @@ struct RulesView: View {
         } else {
             let owner = group ?? rows.parent(of: after ?? rule.id)
             var draft = rule
-            if let owner { draft.exit = owner.exit }
+            if let owner, !draft.hasCustomExit { draft.exit = owner.exit }
             sheet = RuleSheet(rule: draft, revision: revision, after: after, editingPorts: ports, parent: owner)
         }
     }
@@ -493,7 +493,7 @@ struct RulesView: View {
             }.buttonStyle(.waylineIcon).controlSize(.regular).accessibilityLabel(String(localized: "分流规则帮助", table: "Rules")).help(String(localized: "分流规则帮助", table: "Rules"))
                 .popover(isPresented: $showHelp) {
                     WaylineHelpPopover(title: String(localized: "分流规则")) {
-                        Text("拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。", tableName: "Rules")
+                        Text("拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则默认跟随组出口，可单独更换出口或启停。", tableName: "Rules")
                         Text("单击规则查看详情，右键选择「编辑规则…」进行编辑。按 ⌥↑ 或 ⌥↓ 调整优先级，右键可移至顶部或底部。搜索或筛选时请先清除条件再排序。", tableName: "Rules")
                         Text("未命中规则或命中「跟随其他流量」时，按「其他流量」分流。暂停规则后，全部已接管流量都按此设置分流。", tableName: "Rules")
                     }
@@ -665,9 +665,18 @@ struct RulesView: View {
             } catch { notify(sourceMessage(error), .error) }
         }, remove: { condition, name in
             removal = (row, condition, name)
-        }, separate: entry.parent.map { _ in { exit in
-            transfer = RuleTransfer(revision: personal.value.ruleSet.revision, rule: row, exit: exit)
-        } }, choose: { setExit($0, for: entry.parent ?? row) })
+        }, follow: {
+            guard let owner = entry.parent else { return }
+            var next = row
+            next.hasCustomExit = false
+            next.exit = owner.exit
+            replace(next, old: row)
+        }, choose: { exit in
+            var next = row
+            next.hasCustomExit = entry.parent != nil
+            next.exit = exit
+            replace(next, old: row)
+        })
     }
 
     private func applyPromotion(_ change: RulePromotion, selecting id: UUID) {
@@ -1049,7 +1058,7 @@ struct RulesView: View {
     private func replace(_ row: PersonalRule, old: PersonalRule, selectAfterSave: Bool = true) {
         guard rows.rule(id: old.id) == personal.value.services.resolving(old) else { return }
         let owner = rows.parent(of: row.id)
-        if row.participates(in: owner) && model.outlet(row.exit).invalid {
+        if owner?.enabled != false && [row].exitOwners.contains(where: { $0.usesRuleExit && model.outlet($0.exit).invalid }) {
             notify(String(localized: "请先修复失效出口。", table: "Rules"), .error)
             return
         }

@@ -372,8 +372,7 @@ public enum ConfigurationComposer {
         var visiting = Set<String>()
         func failure(_ rule: PersonalRule, _ reason: RuleFailure.Reason) -> Issue {
             guard rule.id != PersonalRule.blocklistID else { return .library }
-            // A member owns its conditions, but only its group can change the shared outbound.
-            let row = reason.isOutlet ? (library.rules.parent(of: rule.id) ?? rule) : rule
+            let row = reason.isOutlet && !rule.hasCustomExit ? (library.rules.parent(of: rule.id) ?? rule) : rule
             return .personal(.init(id: row.id, name: row.name, reason: reason))
         }
 

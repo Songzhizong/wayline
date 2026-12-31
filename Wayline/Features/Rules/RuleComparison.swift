@@ -122,7 +122,7 @@ struct RuleComparison: View {
             if move.moving.isGroup {
                 Text(move.moving.dragSummary).foregroundStyle(theme.colors.warning)
             } else if move.withinGroup {
-                Text("只调整组内顺序，共用出口不变。", tableName: "Rules").foregroundStyle(theme.colors.muted)
+                Text("只调整组内顺序，各自出口不变。", tableName: "Rules").foregroundStyle(theme.colors.muted)
             }
         }.fixedSize(horizontal: false, vertical: true)
     }

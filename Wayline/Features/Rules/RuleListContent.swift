@@ -53,7 +53,7 @@ extension RuleSearch {
             if !summary.network.isEmpty { parts.append(summary.network) }
             scope = parts.isEmpty ? String(localized: "所有连接", table: "Rules") : parts.joined(separator: " · ")
         }
-        return member ? scope : scope + " → " + outlet.displayTitle
+        return member && !row.hasCustomExit ? scope : scope + " → " + outlet.displayTitle
     }
 }
 

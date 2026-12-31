@@ -1617,15 +1617,15 @@ private struct MenuSessionTests {
             var draft = member
             draft.enabled.toggle()
             var sheet = RuleSheet(rule: member, revision: library.ruleSet.revision, parent: group)
-            sheet.changeExit(.direct, for: &draft, detach: true)
-            guard !draft.enabled else { throw Failure("停用组分离成员时应默认停用") }
-            sheet.changeExit(.reject, for: &draft, detach: true)
-            sheet.changeExit(group.exit, for: &draft, detach: false)
+            sheet.changeExit(.direct, for: &draft)
+            guard draft.hasCustomExit, draft.enabled != member.enabled else { throw Failure("自定义出口改变了成员开关") }
+            sheet.changeExit(.reject, for: &draft)
+            sheet.changeExit(nil, for: &draft)
             var restored = library.editableRules
             try sheet.store(draft, in: &restored)
-            guard restored.parent(of: member.id)?.id == group.id,
+            guard restored.parent(of: member.id)?.id == group.id, !draft.hasCustomExit, draft.exit == group.exit,
                   restored.rule(id: member.id)?.enabled == !member.enabled else {
-                throw Failure("取消移出组覆盖了成员草稿的开关")
+                throw Failure("恢复跟随覆盖了成员草稿的开关")
             }
         }
         group.enabled = true
@@ -1903,6 +1903,13 @@ private struct MenuSessionTests {
         guard let hits = search("EXAMPLE"), hits.addresses == [1, 3], hits.applications == [1],
               hits.subtitle?.contains("3") == true, search("*.")?.addresses == [3],
               search("missing") == nil else { throw Failure("应用与目标地址的搜索结果不准确") }
+        var custom = rule
+        custom.hasCustomExit = true
+        let services = try PersonalFiles.bundledServices()
+        let inherited = hits.listSubtitle(rule, library: services, member: true, outlet: outlet)
+        guard !inherited.contains(outlet.title),
+              hits.listSubtitle(custom, library: services, member: true, outlet: outlet) == inherited + " → " + outlet.title
+        else { throw Failure("成员出口应仅在自定义时显示") }
         let text = hits.highlighted("example.EXAMPLE.org")
         guard String(text.characters) == "example.EXAMPLE.org",
               text.runs.filter({ $0.backgroundColor != nil }).count == 2 else { throw Failure("高亮未保留原文或漏掉重复匹配") }

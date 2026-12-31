@@ -23,8 +23,9 @@ extension OverviewModel {
         guard !rules.isEmpty else { return String(localized: "未设置") }
         let rows = rules.filter(\.enabled)
         if personal.paused { return String(localized: "已暂停 \(rows.count)/\(rules.count)", table: "Rules") }
-        if rows.contains(where: { outlet($0.exit).checking }) { return String(localized: "检查出口中", table: "Rules") }
-        if rows.contains(where: { outlet($0.exit).invalid }) { return String(localized: "出口待修复", table: "Rules") }
+        let active = rows.exitOwners.filter { $0.usesRuleExit }
+        if active.contains(where: { outlet($0.exit).checking }) { return String(localized: "检查出口中", table: "Rules") }
+        if active.contains(where: { outlet($0.exit).invalid }) { return String(localized: "出口待修复", table: "Rules") }
         return String(localized: "已启用 \(rows.count)/\(rules.count)", table: "Rules")
     }
 
@@ -152,37 +153,18 @@ struct RuleOutletCard: View {
     private var compact: Bool { page != nil }
     var search: RuleSearch?
     var owner: PersonalRule?
-    var showOwner: (() -> Void)?
-    var separate: ((PersonalRule.Exit) -> Void)?
     let choose: (PersonalRule.Exit) -> Void
 
-    private func open(detach: Bool = false) {
-        let target = detach ? rule : owner ?? rule
-        let request = RuleExitRequest(rule: target, detach: detach, choose: detach ? separate ?? choose : choose)
+    private func open() {
+        let request = RuleExitRequest(rule: rule, inheriting: owner != nil && !rule.hasCustomExit, choose: choose)
         if let page { page.wrappedValue = request } else { sheet = request }
     }
 
     @ViewBuilder private var card: some View {
         if rule.supportsQuickBlock {
             content
-        } else if let owner {
-            Menu {
-                if separate != nil {
-                    Button { open(detach: true) } label: {
-                        Text("移出组，仅更换「\(rule.name)」出口", tableName: "Rules")
-                    }
-                }
-                Button { open() } label: {
-                    Text("更换整组出口（\(owner.memberCount) 条）· \(owner.name)", tableName: "Rules")
-                }
-                if let showOwner {
-                    Divider()
-                    Button(String(localized: "查看规则组", table: "Rules"), action: showOwner)
-                }
-            } label: { content }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden)
         } else {
-            Button { open() } label: { content }.buttonStyle(.plain)
+            Button(action: open) { content }.buttonStyle(.plain)
         }
     }
 
@@ -230,7 +212,7 @@ struct RuleOutletCard: View {
     private var content: some View {
         let outlet = model.outlet(rule.exit)
         let display = presentation
-        let ownerLabel = owner.map { String(localized: "跟随规则组「\($0.name)」", table: "Rules") }
+        let ownerLabel = owner.map { rule.hasCustomExit ? String(localized: "自定义出口", table: "Rules") : String(localized: "跟随规则组「\($0.name)」", table: "Rules") }
         let detail = [ownerLabel, display.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let failure = compact ? nil : model.ruleFailure(for: rule, owner: owner)
         let blocked = failure?.isOutlet == true

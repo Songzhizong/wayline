@@ -29,6 +29,7 @@ struct VerificationCheck {
     let rule: PersonalRule
     let outlet: RuleOutlet
     let target: String?
+    let memberTargets: [UUID: String]
     let revision: UUID?
     let session: Date?
     var issue: String?
@@ -46,8 +47,11 @@ struct VerificationCheck {
         let owner = rows.parent(of: request.id)
         let current = rows.rule(id: request.id)
         rule = current ?? PersonalRule(id: request.id)
-        outlet = model.outlet(rule.exit)
         let active = [rule].resolvedRules.filter(\.participatesInRouting)
+        let outlets = active.map { model.outlet($0.exit) }
+        let mixed = Set(active.map(\.exit)).count > 1
+        outlet = mixed ? RuleOutlet(title: String(localized: "按成员设置", table: "Rules"), symbol: "arrow.triangle.branch")
+            : model.outlet(active.first?.exit ?? rule.exit)
         if let local = model.local {
             revision = local.verifiedRevision
             session = local.status?.sessionStarted
@@ -58,11 +62,13 @@ struct VerificationCheck {
         if let bindings = model.local == nil ? model.previewTargets : model.effective?.personal {
             let ids = Set(active.map(\.id))
             let targets = bindings.filter { ids.contains($0.id) }
-            target = targets.count == ids.count && Set(targets.map(\.target)).count == 1 ? targets.first?.target : nil
+            memberTargets = Dictionary(targets.map { ($0.id, $0.target) }, uniquingKeysWith: { first, _ in first })
+            target = memberTargets.count == ids.count ? targets.first?.target : nil
         } else {
+            memberTargets = [:]
             target = model.local == nil ? "preview" : nil
         }
-        let exitOwner = owner?.id ?? rule.id
+        let exitOwner = rule.hasCustomExit ? rule.id : owner?.id ?? rule.id
         unavailable = active.first { missing.contains($0.id) }
         if current == nil {
             issue = String(localized: "规则已移除。", table: "Rules")
@@ -72,24 +78,24 @@ struct VerificationCheck {
             action = .locate(rule.id)
         } else if !rule.enabled || owner?.enabled == false {
             issue = String(localized: "规则或所属规则组已停用，请先启用。", table: "Rules")
-            action = .locate(owner?.enabled == false ? exitOwner : rule.id)
+            action = .locate(owner?.enabled == false ? owner?.id ?? rule.id : rule.id)
         } else if active.isEmpty {
             issue = String(localized: "没有可验证的条件，请添加地址或启用组内规则。", table: "Rules")
             action = .locate(rule.id)
         } else if let failure = model.ruleFailure {
             issue = model.local?.configurationFailure ?? failure.message
             invalidOutlet = failure.isOutlet && (failure.id == exitOwner || active.contains { $0.id == failure.id })
-            action = invalidOutlet ? .edit(exitOwner) : .locate(failure.id)
+            action = invalidOutlet ? .edit(failure.id) : .locate(failure.id)
         } else if let broken = active.first(where: { $0.missingServiceData || $0.issue != nil }) {
             issue = broken.issue ?? String(localized: "缺少服务数据，请检查服务库。", table: "Rules")
             action = .edit(broken.id)
-        } else if outlet.checking || personal.busy || model.local?.applying == true {
+        } else if outlets.contains(where: \.checking) || personal.busy || model.local?.applying == true {
             issue = String(localized: "正在检查并应用配置，请稍候。", table: "Rules")
             action = .wait
-        } else if outlet.invalid {
+        } else if let index = outlets.firstIndex(where: \.invalid) {
             issue = String(localized: "请检查出口来源、代理链或策略组成员。", table: "Rules")
             invalidOutlet = true
-            action = .edit(exitOwner)
+            action = .edit(active[index].hasCustomExit ? active[index].id : exitOwner)
         } else if let unavailable, active.allSatisfy({ missing.contains($0.id) && $0.applications.count == 1 }) {
             issue = String(localized: "应用已移动或不可用，请重新绑定。", table: "Rules")
             action = .edit(unavailable.id)
@@ -126,10 +132,12 @@ struct VerificationCheck {
         generation = model.generation
         rules = model.personal.value.editableRules
         // Resolve same-named nodes against the catalogs at the start, even after an interruption.
-        if case .node = check.rule.exit { nodeSources = model.configurations }
+        if [check.rule].resolvedRules.contains(where: { if case .node = $0.exit { true } else { false } }) {
+            nodeSources = model.configurations
+        }
         else { nodeSources = [] }
         model.refreshConnections()
-        evidence = RuleVerification(rule: check.rule, target: target, revision: revision, session: session,
+        evidence = RuleVerification(rule: check.rule, target: target, memberTargets: check.memberTargets, revision: revision, session: session,
                                     start: .now, scope: scope, existing: model.connections.active)
         model.local?.verification = self
     }

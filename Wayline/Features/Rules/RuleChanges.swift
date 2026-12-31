@@ -109,7 +109,7 @@ extension PersonalRule {
 
     // An enabled group with no active members retains its exit without routing through it.
     var usesRuleExit: Bool {
-        isGroup ? enabled && members.contains(where: \.participatesInRouting) : participatesInRouting
+        isGroup ? enabled && followingMembers.contains(where: \.participatesInRouting) : participatesInRouting
     }
 
     /// Presets fill gaps. Explicit library additions may still add a service without
@@ -147,10 +147,6 @@ struct RuleTransfer: Identifiable {
             result[i].exit = exit
         } else {
             try result.moveRule(original.id, to: destination)
-            if let exit {
-                guard destination == nil, let i = result.topLevelIndex(of: original.id) else { throw SourceIssue.stale }
-                result[i].exit = exit
-            }
         }
         return result
     }

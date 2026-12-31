@@ -84,7 +84,7 @@ struct RuleGroupEditor: View {
 
     private var help: some View {
         WaylineHelpPopover(title: String(localized: "组内规则", table: "Rules")) {
-            Text("每个服务创建一条成员规则，可分别排序或停用。组内所有规则共用出口。", tableName: "Rules")
+            Text("每个服务创建一条成员规则，默认跟随组出口，可分别排序或停用。", tableName: "Rules")
             Text("停用规则组会保留成员自身的开关。重新启用后，只有开关打开的成员恢复分流。", tableName: "Rules")
         }
     }
@@ -221,7 +221,8 @@ struct RuleGroupEditor: View {
         var draft = group
         draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let issue = draft.issue { error = issue; return }
-        if draft.enabled && (!editing || draft.exit != request.rule.exit || draft.usesRuleExit) && model.outlet(draft.exit).invalid {
+        if draft.enabled && ((!editing || draft.exit != request.rule.exit) && model.outlet(draft.exit).invalid ||
+                             [draft].exitOwners.contains(where: { $0.usesRuleExit && model.outlet($0.exit).invalid })) {
             error = String(localized: "请先修复失效出口。", table: "Rules")
             return
         }
@@ -266,7 +267,7 @@ struct RuleGroupDetail: View {
                     RuleSelectionButton(model: model, rule: group, choose: fastest)
                 }
                 RuleOutletCard(model: model, rule: group, search: search, choose: choose)
-                Text("\(group.memberCount) 条规则共用此出口，当前启用 \(group.enabled ? group.members.count(where: \.enabled) : 0) 条。", tableName: "Rules")
+                Text("\(group.followingMembers.count) 条规则共用此出口，当前启用 \(group.enabled ? group.followingMembers.count(where: \.enabled) : 0) 条。", tableName: "Rules")
                     .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 ViewThatFits(in: .horizontal) {
                     HStack { memberHeading.fixedSize(); Spacer(minLength: 0); memberActions.fixedSize() }

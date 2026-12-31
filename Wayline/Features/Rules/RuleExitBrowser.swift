@@ -5,7 +5,7 @@ import WaylineDomain
 struct RuleExitRequest: Identifiable {
     let id = UUID()
     let rule: PersonalRule
-    let detach: Bool
+    let inheriting: Bool
     let choose: (PersonalRule.Exit) -> Void
 }
 
@@ -113,7 +113,7 @@ private struct RuleExitList: View {
 
     private func contents(rows: [DNSOutlet]) -> some View {
         let selected = rows.first { $0.id == choice }.flatMap { catalog.exits[$0.id] }
-        let valid = selected.flatMap { usable($0) && ($0 != rule.exit || request.detach) ? $0 : nil }
+        let valid = selected.flatMap { usable($0) && ($0 != rule.exit || request.inheriting) ? $0 : nil }
         return VStack(spacing: theme.metrics.medium) {
             heading
             WaylineSearchField(title: String(localized: "搜索出口名称或来源", table: "Rules"), query: $filter.search, focus: $searching)
@@ -141,11 +141,11 @@ private struct RuleExitList: View {
                 Divider()
                 HStack {
                     if rule.isGroup {
-                        Text("将影响组内 \(rule.memberCount) 条规则", tableName: "Rules").foregroundStyle(theme.colors.muted)
+                        Text("将影响组内 \(rule.followingMembers.count) 条规则", tableName: "Rules").foregroundStyle(theme.colors.muted)
                     }
                     Spacer()
                     DialogActions(enabled: valid != nil, cancel: close,
-                                  primary: request.detach ? String(localized: "下一步", table: "Rules") : String(localized: "确认更换", table: "Rules")) {
+                                  primary: String(localized: "确认更换", table: "Rules")) {
                         if let valid { apply(valid) }
                     }
                 }
@@ -276,7 +276,7 @@ private struct RuleExitList: View {
 
     private func apply(_ exit: PersonalRule.Exit) {
         close()
-        if request.detach || exit != rule.exit { request.choose(exit) }
+        if request.inheriting || exit != rule.exit { request.choose(exit) }
     }
 
     private func option(_ row: DNSOutlet, exit: PersonalRule.Exit, transport: String?) -> some View {
@@ -309,7 +309,7 @@ private struct RuleExitList: View {
             .buttonStyle(.waylineRow).disabled(item.invalid || item.checking)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .simultaneousGesture(TapGesture(count: 2).onEnded {
-                if !inline && usable(exit) && (request.detach || exit != rule.exit) { apply(exit) }
+                if !inline && usable(exit) && (request.inheriting || exit != rule.exit) { apply(exit) }
             })
             if row.kind != .builtIn {
                 Button { Task { await model.nodes.toggleFavorite(row.id) } } label: {

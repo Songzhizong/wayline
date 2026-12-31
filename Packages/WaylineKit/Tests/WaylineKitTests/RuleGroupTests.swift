@@ -156,3 +156,57 @@ private func ruleGroup(_ members: [PersonalRule]) -> PersonalRule {
     _ = try MaintenanceFiles(root: target).restore(archive, store: SettingsStore(repository: SettingsFiles(directory: target)))
     #expect(try PersonalFiles(directory: target.appending(path: "Data")).load().0.rules == [group, rule])
 }
+
+@Test func customMemberExitRoutingAndMoves() throws {
+    var first = addressRule("login.example.org")
+    first.hasCustomExit = true
+    let second = addressRule("api.example.org")
+    var group = ruleGroup([first, second])
+    group.exit = .direct
+    #expect(group.followingMembers.map(\.id) == [second.id])
+    group.exit = .reject
+    #expect(group.copy().members.map(\.exit) == [.direct, .reject])
+    var rows = [group]
+    #expect(rows.exitOwners.map(\.id) == [group.id, first.id])
+    let mixed = try PersonalLibrary().replacingRules(rows)
+    let output = try MihomoCompiler.compile(compilationInput(library: mixed, mode: .direct))
+    let yaml = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    let compiled = try #require(yaml["rules"]?.array(of: String.self))
+    #expect(compiled.prefix(2) == ["DOMAIN,login.example.org,DIRECT", "DOMAIN,api.example.org,REJECT"])
+    #expect(output.rules.prefix(2) == [.personal(first.id), .personal(second.id)])
+    var restored = try #require(rows.rule(id: first.id))
+    restored.hasCustomExit = false
+    try rows.storeRule(restored, in: group.id)
+    #expect(rows.rule(id: first.id)?.exit == .reject)
+    group.enabled = false
+    rows = [group]
+    #expect(RulePlan(rows, paused: false, mode: .rule).personal.isEmpty)
+    #expect(rows.exitOwners.allSatisfy { !$0.enabled })
+    try rows.dissolveGroup(group.id)
+    #expect(rows.map(\.exit) == [.direct, .reject])
+    #expect(rows.allSatisfy { !$0.enabled && !$0.hasCustomExit })
+    let other = ruleGroup([])
+    rows = [group, other]
+    try rows.moveRule(first.id, to: other.id)
+    #expect(rows.rule(id: first.id)?.hasCustomExit == true)
+    try rows.moveRule(first.id, to: nil)
+    first.hasCustomExit = false
+    #expect(rows.last == first)
+    first.hasCustomExit = true
+    let source = UUID()
+    first.exit = .node(source: source, name: "示例节点 01")
+    group.members = [first, second]
+    let library = try PersonalLibrary().replacingRules([group])
+    #expect(library.references(to: source, document: nil).map(\.owner) == [first.id])
+    group.enabled = true
+    let broken = try library.replacingRules([group])
+    #expect {
+        try combine(library: broken, mode: .direct)
+    } throws: { error in
+        guard case ConfigurationComposer.Issue.personal(let failure) = error else { return false }
+        return failure.id == first.id && failure.isOutlet
+    }
+    first.exit = .personal(UUID())
+    group.members = [first]
+    #expect(throws: (any Error).self) { try PersonalLibrary().replacingRules([group]) }
+}

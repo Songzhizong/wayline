@@ -171,9 +171,9 @@ public struct SubscriptionImpactIndex: Sendable {
             objects["global"] = Object(step: .init("global", "", kind: .global), edges: [target],
                 broken: route.result == .missing, pending: route.result == .pending, inactive: !input.global)
         }
-        for rule in library.rules {
+        for rule in library.rules.exitOwners {
             let id = "rule:" + rule.id.uuidString
-            let count = rule.isGroup ? rule.members.filter(\.enabled).count : 1
+            let count = rule.isGroup ? rule.followingMembers.count(where: \.enabled) : 1
             var inactive = !rule.enabled || count == 0 || input.paused
             let target: String?
             switch rule.exit {

@@ -213,10 +213,11 @@ public struct PersonalLibrary: Codable, Sendable {
         let ids = Set(outlets + groups.map(\.id))
         var seen = Set<UUID>()
         for row in rules {
-            guard seen.insert(row.id).inserted, let exit = row.exit, row.issue == nil else { throw SourceIssue.stale }
+            guard !row.hasCustomExit, seen.insert(row.id).inserted, let exit = row.exit, row.issue == nil else { throw SourceIssue.stale }
             if row.isGroup {
                 for member in row.members {
                     guard seen.insert(member.id).inserted else { throw SourceIssue.stale }
+                    if case .personal(let id) = member.exit, !ids.contains(id) { throw SourceIssue.stale }
                 }
             }
             if case .personal(let id) = exit, !ids.contains(id) { throw SourceIssue.stale }

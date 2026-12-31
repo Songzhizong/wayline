@@ -52,7 +52,7 @@ extension SettingsArchive {
             if let owner = hop.sourceID, !ids.contains(owner) { throw SourceIssue.stale }
             if case .node(let id, let name) = hop { try check(id, name) }
         }
-        for rule in personal.rules {
+        for rule in personal.rules.exitOwners {
             if case .configurationGroup(let id, _) = rule.exit, !ids.contains(id) { throw SourceIssue.stale }
             if case .node(let id, let name) = rule.exit { try check(id, name) }
         }

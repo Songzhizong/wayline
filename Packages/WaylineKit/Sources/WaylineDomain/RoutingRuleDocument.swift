@@ -80,7 +80,8 @@ package struct RoutingRuleDocument: Codable, Sendable {
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.ruleFields(Keys.self)
-        guard try fields.decode(Int.self, forKey: .version) == 3 else { throw SourceIssue.stale }
+        let version = try fields.decode(Int.self, forKey: .version)
+        guard (3...4).contains(version) else { throw SourceIssue.stale }
         storeID = try fields.decode(UUID.self, forKey: .storeID)
         let revision = try fields.decode(UUID.self, forKey: .revision)
         let list = try fields.decode(Blocklist.self, forKey: .blocklist)
@@ -90,7 +91,7 @@ package struct RoutingRuleDocument: Codable, Sendable {
         var rows = preset == .defaultBlocklist ? [] : [preset]
         var ids: Set<UUID> = [PersonalRule.blocklistID]
         for item in try fields.decode([Item].self, forKey: .items) {
-            let row = try item.rule(member: false)
+            let row = try item.rule(member: false, version: version)
             guard ids.insert(row.id).inserted, row.issue == nil else { throw SourceIssue.stale }
             for child in row.members {
                 guard ids.insert(child.id).inserted else { throw SourceIssue.stale }
@@ -102,7 +103,8 @@ package struct RoutingRuleDocument: Codable, Sendable {
 
     package func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: Keys.self)
-        try fields.encode(3, forKey: .version)
+        let custom = set.rules.contains { $0.groupedRules?.contains(where: \.hasCustomExit) == true }
+        try fields.encode(custom ? 4 : 3, forKey: .version)
         try fields.encode(storeID, forKey: .storeID)
         try fields.encode(set.revision, forKey: .revision)
         let preset = set.rules.first(where: \.supportsQuickBlock) ?? .defaultBlocklist
@@ -135,24 +137,26 @@ package struct RoutingRuleDocument: Codable, Sendable {
             id = row.id
             name = row.name
             enabled = row.enabled
-            if !member {
+            if !member || row.hasCustomExit {
                 guard let exit = row.exit else { throw SourceIssue.stale }
-                type = row.isGroup ? .group : .rule
+                if !member { type = row.isGroup ? .group : .rule }
                 outbound = Outbound(exit)
             }
             if row.isGroup { rules = try row.members.map { try Item($0, member: true) } }
             else { match = try Match(row) }
         }
 
-        func rule(member: Bool) throws -> PersonalRule {
-            guard member == (type == nil), member == (outbound == nil) else { throw SourceIssue.stale }
+        func rule(member: Bool, version: Int) throws -> PersonalRule {
+            guard member == (type == nil),
+                  member ? (outbound == nil || version >= 4) : outbound != nil else { throw SourceIssue.stale }
             var row = PersonalRule(id: id)
             row.name = name
             row.enabled = enabled
             row.exit = try outbound?.exit()
+            row.hasCustomExit = member && outbound != nil
             if type == .group {
                 guard match == nil, let rules else { throw SourceIssue.stale }
-                row.members = try rules.map { try $0.rule(member: true) }
+                row.members = try rules.map { try $0.rule(member: true, version: version) }
             } else {
                 guard rules == nil, let match else { throw SourceIssue.stale }
                 try match.apply(to: &row)

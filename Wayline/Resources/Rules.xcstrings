@@ -630,23 +630,6 @@
         }
       }
     },
-    "保存时将同时更改整个规则组的出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saving will also change the exit for the entire group."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存时将同时更改整个规则组的出口。"
-          }
-        }
-      }
-    },
     "服务库已更新，已取消选择不可用的服务。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2105,23 +2088,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从「%@」移除「%@」。清空某类条件后，该类将不再限制匹配范围。"
-          }
-        }
-      }
-    },
-    "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The blocklist takes priority. Standalone rules and rule groups are checked in order until one matches. Members share the group exit and can be switched on or off individually."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则共用组出口，可分别启停。"
           }
         }
       }
@@ -4761,23 +4727,6 @@
         }
       }
     },
-    "规则组只能包含普通规则，成员共用组出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A group can contain only standalone rules that share its exit."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则组只能包含普通规则，成员共用组出口。"
-          }
-        }
-      }
-    },
     "新建规则" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5012,23 +4961,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除规则组及全部成员？"
-          }
-        }
-      }
-    },
-    "「%@」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rules in “%@” will keep their order and exit. If the group is off, all its rules will remain off."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%@」的成员将原地变为独立规则，保留组出口。组已停用时，所有成员保持停用。"
           }
         }
       }
@@ -8467,23 +8399,6 @@
         }
       }
     },
-    "每个服务创建一条成员规则，可分别排序或停用。组内所有规则共用出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Each service becomes a separate rule. You can reorder or disable members individually. They share one exit."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个服务创建一条成员规则，可分别排序或停用。组内所有规则共用出口。"
-          }
-        }
-      }
-    },
     "停用规则组会保留成员自身的开关。重新启用后，只有开关打开的成员恢复分流。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8616,23 +8531,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "整组已停用，成员均不参与分流。"
-          }
-        }
-      }
-    },
-    "已停用成员重新启用后也将使用此出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Disabled members will also use this exit when enabled."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已停用成员重新启用后也将使用此出口。"
           }
         }
       }
@@ -9011,40 +8909,6 @@
         }
       }
     },
-    "保存后移出「%@」，作为独立规则排在原组之后。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On save, the rule will move out of “%@” and follow it as a standalone rule."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存后移出「%@」，作为独立规则排在原组之后。"
-          }
-        }
-      }
-    },
-    "继续跟随规则组" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep in Group"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "继续跟随规则组"
-          }
-        }
-      }
-    },
     "重新启用后恢复：%@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9109,40 +8973,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "比较组出口…"
-          }
-        }
-      }
-    },
-    "移出组，仅更换「%@」出口" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move Out and Change Only “%@”"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出组，仅更换「%@」出口"
-          }
-        }
-      }
-    },
-    "更换整组出口（%lld 条）· %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Change Group Outlet (%lld Rules) · %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更换整组出口（%lld 条）· %@"
           }
         }
       }
@@ -9364,23 +9194,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将「%@」移到「%@」之前"
-          }
-        }
-      }
-    },
-    "只调整组内顺序，共用出口不变。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reorder within the group. The shared exit stays the same."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只调整组内顺序，共用出口不变。"
           }
         }
       }
@@ -10452,6 +10265,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已从服务排除列表中移除 %@"
+          }
+        }
+      }
+    },
+    "自定义出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom Exit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义出口"
+          }
+        }
+      }
+    },
+    "按成员设置" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per-Rule Exits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按成员设置"
+          }
+        }
+      }
+    },
+    "恢复跟随规则组" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Group Exit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复跟随规则组"
+          }
+        }
+      }
+    },
+    "规则组只能包含普通规则。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rule group can only contain individual rules."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则组只能包含普通规则。"
+          }
+        }
+      }
+    },
+    "仅更改跟随规则组的成员出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only rules using the group exit will change."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅更改跟随规则组的成员出口。"
+          }
+        }
+      }
+    },
+    "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则默认跟随组出口，可单独更换出口或启停。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The blocklist takes priority. Standalone rules and groups are checked in order until one matches. Members use the group exit by default. Each can have its own exit and switch."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截名单优先。独立规则和规则组从 1 开始按顺序匹配，命中后停止。组内规则默认跟随组出口，可单独更换出口或启停。"
+          }
+        }
+      }
+    },
+    "「%@」的成员将原地变为独立规则，保留各自的出口。组已停用时，所有成员保持停用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Members of “%@” will become standalone rules in place and keep their respective exits. If the group is disabled, all members will remain disabled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的成员将原地变为独立规则，保留各自的出口。组已停用时，所有成员保持停用。"
+          }
+        }
+      }
+    },
+    "每个服务创建一条成员规则，默认跟随组出口，可分别排序或停用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each service creates one rule that uses the group exit by default. Reorder or disable rules individually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个服务创建一条成员规则，默认跟随组出口，可分别排序或停用。"
+          }
+        }
+      }
+    },
+    "只调整组内顺序，各自出口不变。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the order changes. Each rule keeps its exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只调整组内顺序，各自出口不变。"
+          }
+        }
+      }
+    },
+    "已停用的跟随成员重新启用后也将使用此出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disabled rules following the group will also use this exit when re-enabled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停用的跟随成员重新启用后也将使用此出口。"
           }
         }
       }

@@ -144,7 +144,7 @@ public enum PersonalEditor {
                 edits = try adapter(value)
             }
         case .remove(let id):
-            guard !value.rules.contains(where: { $0.exit == .personal(id) }) else {
+            guard !value.rules.exitOwners.contains(where: { $0.exit == .personal(id) }) else {
                 throw SourceIssue.invalid(String(localized: "分流规则仍在使用此出口，请先更换规则出口或删除相关规则。", table: "Proxies"))
             }
             if value.chains.contains(where: { $0.relay == .group(PersonalLibrary.key(id)) }) {

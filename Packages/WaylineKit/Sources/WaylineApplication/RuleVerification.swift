@@ -110,6 +110,11 @@ public struct RuleVerification {
     public let start: Date
     public let scope: VerificationScope
     public let target: String
+    private let memberTargets: [UUID: String]
+
+    public func expectedTarget(for member: UUID?) -> String {
+        member.flatMap { memberTargets[$0] } ?? target
+    }
     private let members: [Member]
     private let ids: Set<UUID>
     private var seen = Set<UUID>()
@@ -128,13 +133,14 @@ public struct RuleVerification {
     public private(set) var incomplete = false
     public private(set) var hitSignal = false
 
-    public init(rule: PersonalRule, target: String, revision: UUID, session: Date, start: Date,
+    public init(rule: PersonalRule, target: String, memberTargets: [UUID: String] = [:], revision: UUID, session: Date, start: Date,
                 scope: VerificationScope = .init(), existing: [Connection] = []) {
         self.start = start
         self.scope = scope
         self.revision = revision
         self.session = session
         self.target = target
+        self.memberTargets = memberTargets
         members = [rule].resolvedRules.filter(\.participatesInRouting).map(Member.init)
         ids = Set(members.map(\.id))
         seen = Set(existing.map(\.id))
@@ -156,6 +162,7 @@ public struct RuleVerification {
     private func classify(_ row: Connection) -> (UUID?, Finding)? {
         if let id = row.ruleID, ids.contains(id) {
             if row.protection { return (id, .protection) }
+            let target = expectedTarget(for: id)
             if target == EffectiveConfiguration.Personal.otherTraffic {
                 return (id, row.outletIDs.isEmpty ? .uncertainOutlet : .confirmed)
             }
