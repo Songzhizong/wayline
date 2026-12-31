@@ -22,7 +22,7 @@ public enum SettingID: CaseIterable, Sendable {
     case engine, check, preview
     case service
     case networkHistory, websiteHistory
-    case appLevel, kernelLevel, disk, cleanup, retention, limit, records, diagnostics
+    case appLevel, kernelLevel, disk, cleanup, retention, limit, diagnostics
     case storage, delays, traffic, logs, reset
     case previous, backup, restore
     case version, update, environment, changes, licenses

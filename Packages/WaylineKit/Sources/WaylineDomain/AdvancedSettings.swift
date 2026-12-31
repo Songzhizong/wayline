@@ -15,7 +15,6 @@ public struct AdvancedSettings: Codable, Equatable, Sendable {
     }
     public var retentionDays = 7
     public var maxSizeMB = 100
-    public var recordConnections = false
     public var autoCleanup = true
     public init() {}
 

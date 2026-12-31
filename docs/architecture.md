@@ -33,7 +33,7 @@ Wayline 将 Clash 的订阅、策略组和默认分流与 Proxifier 的精细分
 | 业务 | MainActor 管理视图状态，actor 串行协调会话，AsyncStream 传快照 | 异步等待期间仍可重入，所有操作携带会话代号并过滤过期结果 |
 | 数据面 | 独立进程 `WaylineCore` 引用固定版本的官方 mihomo Go Module | 随应用打包，校验摘要和签名。增强按需启用，官方二进制仅用于回归对照 |
 | 系统集成 | 管理员授权安装系统 LaunchDaemon，NSXPCConnection 提供窄接口 | 需要签名、系统批准和安装升级测试 |
-| 数据 | Codable 版本化 JSON，Yams 解析与生成 YAML，本地文件保存凭据，Logger 记录脱敏事件 | 本地业务文件明文保存，权限 0600，导出备份使用密码加密。连接历史默认不落盘 |
+| 数据 | Codable 版本化 JSON，Yams 解析与生成 YAML，本地文件保存凭据，Logger 记录脱敏事件 | 本地业务文件明文保存，权限 0600，导出备份使用密码加密。连接列表仅保留在内存中 |
 | 通信 | URLSession 拉取订阅，普通用户 Bridge 通过 Unix 域套接字控制内核，特权请求单独走 XPC | 先用有界轮询，按需增加流式接口，避免自行解析 HTTP |
 
 主应用、Swift Package 与 Go 内核的依赖见[工程结构](project-structure.md#模块依赖)。主应用始终以普通用户身份运行。服务托管的主内核以 root 身份运行，仅本地代理也支持普通用户内核。系统服务独立安装，不能从开发目录以 root 执行用户可写的程序。签名和包内组件校验见[分发说明](distribution.md)。

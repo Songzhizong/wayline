@@ -174,8 +174,6 @@ struct AdvancedSettingsView: View {
                         }
                     }.setting(.limit)
                 }
-                Divider()
-                toggle(String(localized: "记录连接历史", table: "Settings"), \.recordConnections).setting(.records)
                 note(String(localized: "磁盘默认只保存应用事件。内核日志可能包含域名、IP 和节点名称。关闭保存后已有文件仍会保留。", table: "Settings"))
                 if let issue = session.logs.disk?.issue { note(issue) }
             }.disabled(store.loadError != nil)

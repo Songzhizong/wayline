@@ -51,7 +51,7 @@ private final class BackupSecrets: SubscriptionSecrets {
     let repo = SettingsFiles(directory: root)
     let store = SettingsStore(repository: repo)
     var value = AppSettings()
-    value.advanced.recordConnections = true
+    value.advanced.retentionDays = 14
     var state = SessionState()
     state.mockMode = "直连"
     let backup = try files.snapshot(value, state: state, login: nil, includeSources: true)

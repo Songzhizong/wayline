@@ -259,7 +259,7 @@ import Yams
     dns.capacity = 1024
     try DNSFiles(root: output).save(dns)
     var settings = AppSettings()
-    settings.advanced.recordConnections = true
+    settings.advanced.retentionDays = 14
     let full = try files.dataBackup(settings: settings, state: SessionState(), login: nil, includeSources: true)
     let archive = try SettingsArchive.readBackup(full.backup(password: nil))
     let personal = PersonalFiles(directory: data)
@@ -287,7 +287,7 @@ import Yams
     _ = try destination.restore(archive, store: store, mode: .replace)
     #expect(try repo.load().isEmpty)
     #expect(try DNSFiles(root: output).read() == DNSSettings())
-    #expect(store.settings.advanced.recordConnections)
+    #expect(store.settings.advanced == settings.advanced)
 }
 
 @Test @MainActor func migrateFileProviderAndCrossSourceLinks() async throws {
@@ -378,14 +378,15 @@ import Yams
     dns.capacity = 2048
     try DNSFiles(root: root).save(dns)
     var legacy = AppSettings()
-    legacy.advanced.recordConnections = true
+    legacy.advanced.retentionDays = 14
     let file = root.appending(path: "legacy.zip")
     try SettingsArchive(settings: legacy).plainSettings().write(to: file)
     let archive = try SettingsArchive.readBackup(SettingsArchive.readBackupFile(file))
     #expect(archive.hasSettings && !archive.hasResources && archive.dns == nil && archive.state == nil)
-    #expect(!store.settings.advanced.recordConnections)
+    #expect(store.settings.advanced != legacy.advanced)
     _ = try files.restore(archive, store: store)
-    #expect(store.settings.advanced.recordConnections && store.settings.proxy.credentialID == id)
+    #expect(store.settings.advanced == legacy.advanced)
+    #expect(store.settings.proxy.credentialID == id)
     #expect(try store.login() == login)
     #expect(try DNSFiles(root: root).read() == dns)
     let state = try JSONEncoder().encode(SessionState())

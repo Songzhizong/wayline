@@ -12578,23 +12578,6 @@
         }
       }
     },
-    "记录连接历史" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record the connection history"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记录连接历史"
-          }
-        }
-      }
-    },
     "设置参数已修复，已恢复正常保存和备份。" : {
       "extractionState" : "manual",
       "localizations" : {

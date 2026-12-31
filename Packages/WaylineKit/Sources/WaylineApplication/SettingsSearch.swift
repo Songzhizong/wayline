@@ -161,7 +161,6 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.cleanup, .advanced, "日志与诊断", "自动清理过期日志"),
         .init(.retention, .advanced, "日志与诊断", "保留时间"),
         .init(.limit, .advanced, "日志与诊断", "大小上限"),
-        .init(.records, .advanced, "日志与诊断", "记录连接历史"),
         .init(.diagnostics, .advanced, "日志与诊断", "本地诊断", "参数诊断 诊断 诊断报告 开始检查 导出脱敏报告"),
 
         .init(.storage, .advanced, "数据管理", "应用数据", "数据目录 数据占用"),
