@@ -283,10 +283,6 @@ private struct MenuSessionTests {
         try await waitFor("规则页未显示") {
             window.toolbar?.visibleItems?.contains { $0.itemIdentifier.rawValue.hasPrefix("pageTitle.\(Destination.rules.rawValue)") } == true
         }
-        guard let find = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
-            window.performKeyEquivalent(with: find) else { throw Failure("规则查找快捷键不可用") }
         func searchField(in view: NSView) -> SearchResultEditor.Field? {
             if let field = view as? SearchResultEditor.Field { return field }
             return view.subviews.lazy.compactMap { searchField(in: $0) }.first
@@ -294,6 +290,14 @@ private struct MenuSessionTests {
         guard let content = window.contentView, let field = searchField(in: content) else {
             throw Failure("侧栏搜索框未显示")
         }
+        // The rules field can already be editing on launch. Start in the sidebar
+        // so the wait below observes the focus change requested by ⌘F.
+        field.selectText(nil)
+        try await waitFor("侧栏搜索框未取得初始焦点") { field.currentEditor() != nil }
+        guard let find = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
+            window.performKeyEquivalent(with: find) else { throw Failure("规则查找快捷键不可用") }
         try await waitFor("规则搜索未聚焦") { window.firstResponder is NSTextView && field.currentEditor() == nil }
         session.navigation.searchRequested = true
         try await waitFor("全局搜索未聚焦") { field.currentEditor() != nil }
