@@ -1,6 +1,7 @@
 """Generate a complete, reviewed Wayline service release. No application signing keys."""
 import argparse
 import base64
+import copy
 import hashlib
 import ipaddress
 import json
@@ -58,7 +59,18 @@ def normalized(row):
     return value + marker + ',@'.join(sorted(set(attributes.split(',@'))))
 
 
-def extract(lines, decisions, previous=(), network=False):
+class PendingReview(ValueError):
+    def __init__(self, rows):
+        self.rows = rows
+        super().__init__(', '.join(rows))
+
+
+def promotional(row):
+    flags = row.partition(':@')[2].split(',@')
+    return bool({'ads', 'telemetry'}.intersection(flags))
+
+
+def extract(lines, decisions, previous=(), network=False, automatic=None):
     # Scope approvals to this service, source, category, type and all attributes.
     include = set(map(normalized, decisions['include']))
     ignored = {normalized(item) for reason, rows in decisions.items() if reason != 'include' for item in rows}
@@ -70,11 +82,33 @@ def extract(lines, decisions, previous=(), network=False):
              for r in previous if r['type'] in ('domain', 'domainSuffix')}
     suffixes = {r['value'] for r in previous if r['type'] == 'domainSuffix'}
     accepted, pending = set(), []
-    for raw in sorted(set(map(normalized, lines))):
+    present = set(map(normalized, lines))
+    retained = {r.split(':')[1] for r in present & include if r.startswith('domain:')} & suffixes
+    for raw in sorted(present):
         if raw in ignored:
             continue
+        kind, _, host = raw.partition(':')
+        bare = host.partition(':@')[0]
+        # After automatic narrowing, restoring the suffix requires explicit
+        # review of both forms, even if the original suffix is still on file.
+        if (kind == 'domain' and raw in include and 'full:' + bare in prior
+                and bare not in suffixes and 'full:' + host not in include):
+            pending.append(raw)
+            continue
         if raw not in include:
-            kind, _, host = raw.partition(':')
+            # Require the same attributes and a previously effective, approved suffix.
+            if (not network and kind == 'full' and 'domain:' + host in include
+                    and ('domain:' + bare in prior or 'full:' + bare in prior)):
+                accepted.add(raw)
+                if automatic is not None and bare in suffixes:
+                    automatic.append(dict(action='narrow', row=raw))
+                continue
+            if (not network and kind in ('full', 'domain') and promotional(raw)
+                    and any(bare.endswith('.' + base) for base in retained)):
+                address(raw)
+                if automatic is not None:
+                    automatic.append(dict(action='covered', row=raw))
+                continue
             ordinary = (not network and kind in ('domain', 'full') and ':' not in host
                         and any(host.endswith('.' + base) for base in approved)
                         and (raw in prior or any(host.endswith('.' + base) for base in suffixes))
@@ -86,7 +120,7 @@ def extract(lines, decisions, previous=(), network=False):
                 continue
         accepted.add(raw)
     if pending:
-        raise ValueError('unreviewed scope or attributes: ' + ", ".join(pending))
+        raise PendingReview(pending)
     return accepted
 
 
@@ -133,6 +167,7 @@ def overlaps(entries):
 
 def generate(definitions, review, sources, previous, report):
     entries, catalog = {}, {}
+    report['pending'], report['automatic'] = {}, {}
     old = previous.get('entries', {})
     metadata = {item['id']: item for item in previous.get('catalog', [])}
     seen = set()
@@ -141,6 +176,7 @@ def generate(definitions, review, sources, previous, report):
 
     def retain(key, reason):
         report['held'][key] = reason
+        report['automatic'].pop(key, None)
         if key in old:
             entries[key], catalog[key] = old[key], metadata[key]
         else:
@@ -162,9 +198,19 @@ def generate(definitions, review, sources, previous, report):
                     or not re.fullmatch('[a-fA-F0-9]{6}', item['color'])
                     or not isinstance(item['aliases'], list) or not all(isinstance(a, str) for a in item['aliases'])):
                 raise ValueError('invalid metadata')
-            raw = extract(sources[source], review[key][source], old.get(key, []))
-            if key == 'telegram':
-                raw |= extract(sources['telegram/cidr'], review[key]['telegram/cidr'], network=True)
+            automatic, pending, raw = [], {}, set()
+            inputs = [source, 'telegram/cidr'] if key == 'telegram' else [source]
+            for origin in inputs:
+                try:
+                    raw |= extract(sources[origin], review[key][origin], old.get(key, []),
+                                   network=origin == 'telegram/cidr', automatic=automatic)
+                except PendingReview as error:
+                    pending[origin] = error.rows
+            if pending:
+                report['pending'][key] = pending
+                retain(key, ' | '.join(f"{origin}: unreviewed scope or attributes: {', '.join(rows)}"
+                                       for origin, rows in pending.items()))
+                continue
             rows = sorted(set(map(address, raw | set(extra))))
             candidate = [dict(type=k, value=v) for k, v in rows]
             if not rows or key in required and not any(value == required[key] for _, value in rows):
@@ -175,6 +221,8 @@ def generate(definitions, review, sources, previous, report):
                     raise ValueError('more than 25% removed, review approvedDrop ' + change)
             entries[key] = candidate
             catalog[key] = item
+            if automatic:
+                report['automatic'][key] = automatic
         except (ValueError, KeyError) as error:
             retain(key, f'{source}: {error}')
     for a, b, x, y in overlaps(entries):
@@ -220,6 +268,45 @@ def sign(body, key):
         return subprocess.check_output(['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', str(key), '-in', str(payload)])
 
 
+def propose(definitions, review, sources, previous, report):
+    """Simulate recommendations separately. Never sign or publish this output."""
+    proposed = copy.deepcopy(review)
+    for key, item in report['pending'].items():
+        for origin, rows in item.items():
+            decisions = proposed[key][origin]
+            for row in rows:
+                if row.startswith(('regexp:', 'keyword:')):
+                    reason = 'unsupported match type'
+                elif promotional(row):
+                    reason = 'advertising or telemetry'
+                elif row.startswith(('domain:', 'full:')) or origin == 'telegram/cidr':
+                    reason = 'include'
+                else:
+                    continue
+                if reason == 'include' and row in decisions['include']:
+                    row = 'full:' + row.removeprefix('domain:')
+                if row not in decisions.setdefault(reason, []):
+                    decisions[reason].append(row)
+
+        # Check against effective data before combining recommendations. A
+        # conflicting new domain must not discard another service's valid PR.
+        trial = dict(held={}, changed={})
+        generate(definitions, {**review, key: proposed[key]}, sources, previous, trial)
+        if key in trial['held'] or trial['held'].keys() - report['held'].keys():
+            proposed[key] = review[key]
+
+    # Two individually valid additions can still overlap each other.
+    if proposed != review:
+        trial = dict(held={}, changed={})
+        generate(definitions, proposed, sources, previous, trial)
+        for key in trial['held']:
+            proposed[key] = review[key]
+        if proposed != review:
+            report['suggested'] = {k: trial['changed'].get(k, {}) for k in sorted(proposed)
+                                   if proposed[k] != review[k]}
+            return proposed
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--inputs', type=Path)
@@ -257,8 +344,13 @@ def main():
     if args.first:
         args.previous = BUNDLE/'services.json'
     previous = json.loads(args.previous.read_bytes()) if args.previous else {}
-    result = generate(json.loads((CONFIG/'definitions.json').read_bytes()),
-                      json.loads((CONFIG/'review.json').read_bytes()), sources, previous, report)
+    definitions = json.loads((CONFIG/'definitions.json').read_bytes())
+    review = json.loads((CONFIG/'review.json').read_bytes())
+    result = generate(definitions, review, sources, previous, report)
+    if report['pending']:
+        suggestion = propose(definitions, review, sources, previous, report)
+        if suggestion:
+            (out/'review.json').write_text(json.dumps(suggestion, ensure_ascii=False, indent=2) + '\n')
     (out/'report.json').write_text(json.dumps(report, indent=2) + '\n')
     if all(previous.get(field) == result[field] for field in ('catalog', 'entries')):
         if not args.first:

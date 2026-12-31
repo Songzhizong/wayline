@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
     env:
       PUBLISH_ENABLED: ${{ vars.SERVICE_LIBRARY_PUBLISH_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.publish == true) }}
     steps:
@@ -73,6 +75,7 @@ jobs:
           python3 Scripts/service_library.py --output candidate --sign "$key"
           python3 Scripts/service_library.py --verify candidate
       - name: Publish immutable data before switching manifest
+        id: publish_data
         if: env.PUBLISH_ENABLED == 'true' && hashFiles('candidate/manifest.json') != ''
         run: |
           set -euo pipefail
@@ -92,3 +95,11 @@ jobs:
           git add manifest.json
           git commit -m 'Activate service manifest'
           git push origin HEAD:refs/heads/service-data
+      - name: Summarize service changes
+        if: always() && hashFiles('candidate/report.json') != ''
+        run: python3 Scripts/service_review.py summary "${{ steps.publish_data.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Synchronize review issue and suggested changes
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Scripts/service_review.py sync

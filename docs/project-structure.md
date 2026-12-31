@@ -6,7 +6,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 
 | 位置 | 职责 |
 | --- | --- |
-| Configuration/Services | [服务定义](../Configuration/Services/definitions.json)、按服务与上游分类保存的[审核记录](../Configuration/Services/review.json)。[生成脚本](../Scripts/service_library.py)与[独立工作流](../.github/workflows/service-library.yml)维护数据包 |
+| Configuration/Services | [服务定义](../Configuration/Services/definitions.json)、按服务与上游分类保存的[审核记录](../Configuration/Services/review.json)。[生成脚本](../Scripts/service_library.py)与[独立工作流](../.github/workflows/service-library.yml)维护数据包，[审核脚本](../Scripts/service_review.py)生成摘要并同步异常 Issue 和建议 PR |
 | [Wayline/Resources/Brands](../Wayline/Resources/Brands/) | 本地品牌图标和来源声明。[共享组件](../Wayline/SharedUI/Network/BrandIcon.swift)负责域名匹配、加载和展示，供网站分析、检测、测速、DNS 和分流复用 |
 | Wayline/Resources/Routing | 离线服务目录、预置规则组、许可声明和服务更新信任公钥。客户端使用 [ServiceUpdates](../Packages/WaylineKit/Sources/WaylinePersistence/ServiceUpdates.swift) 验签并暂存候选 |
 | Configuration/GeoIP | 内置 DB-IP 国家数据库、固定摘要与署名，由 Scripts/embed-core.sh 校验后打包 |

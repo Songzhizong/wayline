@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import service_library as lib
+import service_review as review
 
 
 class ServicePipeline(unittest.TestCase):
@@ -30,7 +31,7 @@ class ServicePipeline(unittest.TestCase):
         self.previous['published'] = 1
 
     def build(self):
-        self.report = dict(held={}, changed={})
+        self.report = dict(held={}, changed={}, v2fly='fixture')
         return lib.generate(self.definitions, self.review, self.sources, self.previous, self.report)
 
     def test_release_authentication_is_limited_to_github_metadata(self):
@@ -83,7 +84,8 @@ class ServicePipeline(unittest.TestCase):
         self.sources['telegram/cidr'].append('192.0.0.0/8')
         del self.sources['v2fly/beta']
         self.build()
-        self.assertEqual(set(self.report['held']), {'alpha', 'beta', 'telegram'})
+        self.assertEqual(set(self.report['held']), {'beta', 'telegram'})
+        self.assertEqual(self.report['automatic']['alpha'][0]['action'], 'covered')
 
     def test_review_uses_last_published_scope(self):
         self.sources['v2fly/alpha'] = ['full:trial.example.org']
@@ -119,6 +121,100 @@ class ServicePipeline(unittest.TestCase):
         self.definitions.pop(1)
         self.assertNotIn('beta', self.build()['entries'])
         self.assertTrue(self.report['changed']['beta']['removed'])
+
+    def test_narrowing_survives_repeat_and_widening_requires_review(self):
+        self.sources['v2fly/alpha'] = ['full:example.org']
+        self.previous = self.build()
+        self.assertEqual(self.report['automatic']['alpha'][0]['action'], 'narrow')
+        self.assertEqual(self.previous['entries']['alpha'], [dict(type='domain', value='example.org')])
+        self.build()
+        self.assertFalse(self.report['held'] or self.report['changed'])
+        self.sources['v2fly/alpha'] = ['domain:example.org']
+        self.build()
+        self.assertIn('alpha', self.report['held'])
+        proposal = lib.propose(self.definitions, self.review, self.sources, self.previous, self.report)
+        self.review = proposal
+        self.assertEqual(self.build()['entries']['alpha'][0]['type'], 'domainSuffix')
+
+    def test_covered_ads_require_retained_parent_and_matching_attributes(self):
+        self.sources['v2fly/alpha'].append('domain:stats.example.org:@!cn,@telemetry')
+        self.build()
+        self.assertFalse(self.report['held'] or self.report['changed'])
+        self.assertEqual(self.report['automatic']['alpha'][0]['action'], 'covered')
+        for row in ['full:example.org', 'domain:example.org:@cn']:
+            self.sources['v2fly/alpha'][0] = row
+            self.build()
+            self.assertIn('stats.example.org', self.report['held']['alpha'])
+        self.sources['v2fly/alpha'] = ['full:example.org:@cn']
+        self.build()
+        self.assertIn('alpha', self.report['held'])
+
+    def test_proposal_is_independent_and_validated(self):
+        self.sources['v2fly/alpha'] += ['full:other.example.net', 'regexp:^other$']
+        self.sources['v2fly/beta'].append('domain:example.org')
+        self.sources['telegram/cidr'].append('198.51.100.0/24')
+        self.sources['v2fly/telegram'].append('full:new.example.edu')
+        self.assertEqual(self.build()['entries'], self.previous['entries'])
+        # Both domain changes conflict with published services.
+        proposed = lib.propose(self.definitions, self.review, self.sources, self.previous, self.report)
+        self.assertEqual(set(self.report['suggested']), {'telegram'})
+        self.assertEqual(proposed['alpha'], self.review['alpha'])
+        self.assertEqual(set(self.report['pending']['telegram']), {'v2fly/telegram', 'telegram/cidr'})
+        self.assertEqual(len(self.report['suggested']['telegram']['added']), 2)
+        self.sources['v2fly/telegram'].pop()
+        self.sources['v2fly/alpha'][-2] = 'full:new.example.edu'
+        self.build()
+        proposed = lib.propose(self.definitions, self.review, self.sources, self.previous, self.report)
+        self.assertIn('full:new.example.edu', proposed['alpha']['v2fly/alpha']['include'])
+        self.assertNotIn('full:new.example.edu', self.review['alpha']['v2fly/alpha']['include'])
+        self.assertEqual(self.report['suggested']['alpha']['added'], ['domain:new.example.edu'])
+        self.assertFalse(self.report['changed'])
+
+    def test_review_summary_and_notification_lifecycle(self):
+        self.sources['v2fly/alpha'].append('full:new.example.edu')
+        self.build()
+        lib.propose(self.definitions, self.review, self.sources, self.previous, self.report)
+        body = review.summary(self.report, 'skipped', False)
+        self.assertIn('无有效变化', body)
+        self.assertIn('new.example.edu', body)
+        self.assertIn('未发布', body)
+        items, writes = [], []
+
+        def api(path, method='GET', **fields):
+            if method == 'GET':
+                if path.startswith('issues?'):
+                    return items
+                return dict(head=dict(sha='abc'))
+            writes.append((method, path))
+            if method == 'POST':
+                item = dict(number=len(items)+1, state='open', user=dict(login='github-actions[bot]'), **fields)
+                if path == 'pulls':
+                    item['pull_request'] = {}
+                items.append(item)
+                return item
+            items[int(path.split('/')[1])-1].update(fields)
+
+        with patch.object(review, 'api', api), patch.object(review, 'push_suggestion', return_value=('branch', 'abc')):
+            review.sync(self.report, Path('.'))
+            review.sync(self.report, Path('.'))
+            self.assertEqual(writes, [('POST', 'issues'), ('POST', 'pulls')])
+            self.sources['v2fly/alpha'].pop()
+            self.build()
+            review.sync(self.report, Path('.'))
+            review.sync(self.report, Path('.'))
+            self.assertEqual(writes[2:], [('PATCH', 'issues/1'), ('PATCH', 'pulls/2')])
+            self.sources['v2fly/alpha'].append('keyword:example')
+            self.build()
+            review.sync(self.report, Path('.'))
+            self.assertEqual(writes[-1], ('PATCH', 'issues/1'))
+            self.assertEqual(items[0]['state'], 'open')
+
+    def test_edited_pr_is_preserved(self):
+        item = dict(number=2, state='open', body=review.PR + 'old abc -->', pull_request={})
+        with patch.object(review, 'reviews', return_value=[item]), patch.object(
+                review, 'api', return_value=dict(head=dict(sha='edited'))) as api:
+            review.sync(dict(held={}), Path('.'))
+            api.assert_called_once_with('pulls/2')
 
     def signed_release(self):
         temp = tempfile.TemporaryDirectory()
