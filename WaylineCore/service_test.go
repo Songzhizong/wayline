@@ -109,6 +109,42 @@ func TestServiceHTTP(t *testing.T) {
 	}
 }
 
+func TestStandaloneServiceComparison(t *testing.T) {
+	rt := serviceTestRuntime(t, &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"wl_node": adapter.NewProxy(outbound.NewDirect())}}})
+	rt.delayOnly = true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != "Wayline/1.0" || r.Method != r.URL.Query().Get("method") {
+			t.Error("service method or user agent changed")
+		}
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/end?method="+r.Method, 302)
+			return
+		}
+		w.WriteHeader(403)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		proxy, method     string
+		follow, reference bool
+		status, code      int
+	}{
+		{"wl_node", "GET", true, false, 200, 403},
+		{"wl_node", "HEAD", false, false, 200, 302},
+		{"DIRECT", "GET", true, false, 403, 0},
+		{"", "GET", true, false, 403, 0},
+		{"wl_node", "GET", true, true, 403, 0},
+	} {
+		body, _ := json.Marshal(serviceRequest{Address: server.URL + "/start?method=" + tc.method, Method: tc.method,
+			Proxy: tc.proxy, Timeout: 2, Follow: tc.follow, Reference: tc.reference})
+		w := httptest.NewRecorder()
+		rt.handle(nil, w, httptest.NewRequest("POST", "/wayline/compare", bytes.NewReader(body)))
+		var result serviceResponse
+		if w.Code != tc.status || (w.Code == 200 && (json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Code != tc.code)) {
+			t.Fatalf("unexpected result for %+v: %d %+v", tc, w.Code, result)
+		}
+	}
+}
+
 func TestServiceUserAgent(t *testing.T) {
 	rt := serviceTestRuntime(t, &runtimePlan{Config: &config.Config{Proxies: map[string]C.Proxy{"DIRECT": adapter.NewProxy(outbound.NewDirect())}}})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

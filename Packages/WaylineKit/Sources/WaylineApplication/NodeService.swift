@@ -64,17 +64,22 @@ public struct NodeMeasurement: Sendable {
     public let connection: @Sendable (ServerEndpoint) async throws -> ServerProbe
     public let custom: (@Sendable (ProxyNode, String) async throws -> Int?)?
     public let chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)?
+    /// Explicit fixed paths in a standalone measurement core.
+    public typealias ServiceCheck = @Sendable (String, ServiceTarget) async throws -> ServiceResult
+    public let service: ServiceCheck?
     public let close: @Sendable () async -> Void
 
     public init(latency: @escaping @Sendable (ProxyNode) async throws -> Int?,
                 connection: @escaping @Sendable (ServerEndpoint) async throws -> ServerProbe = { _ in ServerProbe(.notRun) },
                 custom: (@Sendable (ProxyNode, String) async throws -> Int?)? = nil,
                 chain: (@Sendable (ProxyNode, String, ChainMeasurement.Kind) async throws -> ChainMeasurement)? = nil,
+                service: ServiceCheck? = nil,
                 close: @escaping @Sendable () async -> Void = {}) {
         self.latency = latency
         self.connection = connection
         self.custom = custom
         self.chain = chain
+        self.service = service
         self.close = close
     }
 }

@@ -16,11 +16,12 @@ struct NodesView: View {
     @FocusState private var searchFocused: Bool
     @ViewState private var filter = MemberFilter()
     @ViewState private var status: NodesViewModel.MeasurementStatus?
-    @ViewState private var selection: SelectionRequest?
+    @ViewState private var serviceTest: MemberServiceTest?
     @ViewState private var detail: ProxyMember?
     @Environment(\.isEnabled) private var isEnabled
     @ViewState private var retry = 0
     @ViewState private var providerError: String?
+    @ViewState private var wideList = false
     @ViewState private var locateSelection = false
     @ViewState private var filteredRows: FilteredRows?
     @Environment(\.waylineNotify) private var notify
@@ -97,16 +98,28 @@ struct NodesView: View {
         }
     }
 
-    var body: some View {
+    private var filterRequest: FilterRequest? {
         // Keep a filtered batch in place until the last result is published, just like latency sorting.
-        let matchingIDs = status.map { status in
-            let nodes = model.nodes
-            if nodes.measuring { return filteredRows?.request.matchingIDs ?? [] }
-            let thresholds = speed
-            return nodes.tested.filter { nodes.measurementStatus($0, speed: thresholds) == status }
+        let matchingIDs: Set<String>?
+        let delays: [String: Int]
+        if let test = serviceTest {
+            matchingIDs = test.run.running ? filteredRows?.request.matchingIDs : test.matchingIDs
+            delays = filter.order != .latency ? [:] : test.run.running ? filteredRows?.request.delays ?? [:] : test.responseTimes
+        } else {
+            matchingIDs = status.map { status in
+                let nodes = model.nodes
+                if nodes.measuring { return filteredRows?.request.matchingIDs ?? [] }
+                let thresholds = speed
+                return nodes.tested.filter { nodes.measurementStatus($0, speed: thresholds) == status }
+            }
+            delays = filter.order == .latency ? model.nodes.sortingDelays : [:]
         }
-        let request = filter == MemberFilter() && status == nil ? nil : FilterRequest(group: group, filter: filter,
-            delays: filter.order == .latency ? model.nodes.sortingDelays : [:], matchingIDs: matchingIDs)
+        return filter == MemberFilter() && matchingIDs == nil ? nil : FilterRequest(group: group, filter: filter,
+            delays: delays, matchingIDs: matchingIDs)
+    }
+
+    var body: some View {
+        let request = filterRequest
         // Keep the grid mounted while a new query is running. Only settled
         // results can be selected, measured, or used as a scroll target.
         let result = request != nil && filteredRows?.request.group === group ? filteredRows : nil
@@ -117,12 +130,22 @@ struct NodesView: View {
         let count = providerSource == nil ? (result?.nodeCount ?? group.nodeCount) : members.filter { $0.node != nil && model.globalID(for: $0) != nil }.count
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
-                header(choice, hidden: hidden, loading: loading, members: members).padding([.top, .horizontal], theme.metrics.large)
+                header(choice, hidden: hidden, loading: loading).padding([.top, .horizontal], theme.metrics.large)
                 tools(members, count: count, loading: loading).padding(theme.metrics.large)
-                MemberMeasurements(nodes: model.nodes, members: result?.scope ?? group.displayMembers, speed: speed,
-                                   measure: measure, controls: .init(status: $status, order: $filter.order))
-                    .padding(.horizontal, theme.metrics.large)
-                    .disabled(loading && !model.nodes.measuring)
+                if let test = serviceTest {
+                    MemberServiceSummary(test: test, scope: result?.scope ?? group.displayMembers, order: $filter.order,
+                                         retry: { start(test.run.target, members: $0) }, close: exitService)
+                        .padding(.horizontal, theme.metrics.large)
+                        .observeSelection(test.run)
+                        .onChange(of: test.run.message) { _, message in
+                            if let message { notify(message, .error) }
+                        }
+                } else {
+                    MemberMeasurements(nodes: model.nodes, members: result?.scope ?? group.displayMembers, speed: speed,
+                                       measure: measure, controls: .init(status: $status, order: $filter.order))
+                        .padding(.horizontal, theme.metrics.large)
+                        .disabled(loading && !model.nodes.measuring)
+                }
                 if let providerError {
                     WaylineNotice(providerError, kind: .error) {
                         Button(group.liveSelection ? String(localized: "重新检查", table: "Nodes") : String(localized: "重试")) {
@@ -168,7 +191,7 @@ struct NodesView: View {
             let rows = try? await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
             if !Task.isCancelled { filteredRows = rows }
         }
-        .sheet(item: $selection) { ServiceSelectionView(model: model, request: $0) }
+        .onDisappear { exitService() }
         .sheet(item: $detail) { member in
             MemberDetails(model: model, member: member) { id in
                 detail = nil
@@ -191,7 +214,8 @@ struct NodesView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             if list {
-                WaylineTableHeader { MemberColumns(identity: nil) { Text("延迟", tableName: "Nodes") } }
+                WaylineTableHeader { MemberColumns(identity: nil, test: serviceTest, speed: speed, wide: wideList) { Text("延迟", tableName: "Nodes") } }
+                    .onGeometryChange(for: Bool.self) { $0.size.width >= 610 } action: { wideList = $0 }
                     .padding(.horizontal, theme.metrics.large)
             }
             WaylineScrollView {
@@ -202,7 +226,7 @@ struct NodesView: View {
                                    added: group.addedIDs.contains(member.id), showSource: group.duplicateNames.contains(member.name),
                                    list: list, index: index, selected: member.id == selected,
                                    manual: group.mode == .select && !group.shadowedIDs.contains(member.id), nodes: model.nodes,
-                                   speed: speed,
+                                   speed: speed, test: serviceTest, wide: wideList,
                                    choose: { model.select(member, in: group, using: snapshot) },
                                    inspect: { detail = member }, browse: browse) {
                             memberActions(member)
@@ -222,12 +246,14 @@ struct NodesView: View {
             Button("查看策略组") { browse(child) }
         }
         if let node = member.node {
-            if let id = model.globalID(for: member) {
-                Button(selectionText("比较服务响应")) {
-                    selection = .init(group: group.id, scope: (filteredRows?.members ?? group.displayMembers).compactMap { model.globalID(for: $0) },
-                                      selected: [id])
+            if model.globalID(for: member) != nil {
+                if let test = serviceTest {
+                    Button(String(localized: "重测此服务", table: "Nodes")) {
+                        start(test.run.target, members: [member])
+                    }.disabled(test.run.running)
+                } else {
+                    Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
                 }
-                Button("单独测速") { measure([node]) }.disabled(model.nodes.measuring)
             }
             let favorite = model.nodes.favorites.contains(node.id)
             Button(favorite ? String(localized: "取消节点收藏", table: "Nodes") : String(localized: "收藏节点"),
@@ -244,7 +270,7 @@ struct NodesView: View {
         Button("查看详情") { detail = member }
     }
 
-    private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool, members: [ProxyMember]) -> some View {
+    private func header(_ choice: ProxyMember?, hidden: Bool, loading: Bool) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 HStack(spacing: theme.metrics.small) {
@@ -268,9 +294,6 @@ struct NodesView: View {
                 } else { info }
             }.lineLimit(1)
             Spacer()
-            Button(selectionText("服务选线"), systemImage: "arrow.triangle.branch") {
-                selection = .init(group: group.id, scope: members.compactMap { model.globalID(for: $0) })
-            }.buttonStyle(.waylineGhost).disabled(loading)
             if group.mode == .select {
                 RecentMembersButton(model: model, group: group, snapshot: snapshot)
                     .id(group.id)
@@ -299,7 +322,11 @@ struct NodesView: View {
                 identity.icon(19)
                 Text(verbatim: identity.title(in: group)).fontWeight(.medium).truncationMode(.middle)
                 if let node = choice.node {
-                    MemberDelay(node: node, nodes: model.nodes, speed: speed, inline: true)
+                    if let serviceTest {
+                        MemberResponse(test: serviceTest, id: choice.id, speed: speed)
+                    } else {
+                        MemberDelay(node: node, nodes: model.nodes, speed: speed, inline: true)
+                    }
                 }
                 Image(systemName: hidden ? "line.3.horizontal.decrease.circle" : "scope")
                     .foregroundStyle(theme.colors.accent).fixedSize()
@@ -311,7 +338,7 @@ struct NodesView: View {
     }
 
     private func clearFilters() {
-        status = nil
+        if let serviceTest { serviceTest.status = .all } else { status = nil }
         filter.query = ""
         filter.transport = nil
         filter.source = nil
@@ -340,20 +367,44 @@ struct NodesView: View {
             Button(String(localized: "清除条件", table: "Nodes")) { clearFilters() }
         }.fixedSize()
         WaylinePicker(title: String(localized: "排序"), selection: $filter.order,
-                      choices: MemberFilter.Order.allCases.map { ($0, $0.localizedTitle) }, fillsWidth: false)
+                      choices: MemberFilter.Order.allCases.map { ($0, $0 == .latency && serviceTest != nil
+                        ? String(localized: "按响应时间排序", table: "Nodes") : $0.localizedTitle) }, fillsWidth: false)
             .fixedSize()
         WaylineSegments(title: String(localized: "成员布局", table: "Nodes"), values: [false, true], selection: Binding(
             get: { list }, set: { useList in model.settings.updateState { $0.proxyListLayout = useList } }
         ), label: { $0 ? String(localized: "列表") : String(localized: "网格") }) { list in
             Image(systemName: list ? "list.bullet" : "square.grid.2x2.fill").font(theme.fonts.input)
         }.controlSize(.large).frame(width: 94)
-        Button {
+        let title = count == group.nodeCount ? String(localized: "延迟测速") : String(localized: "测速 (\(count))", table: "Nodes")
+        MemberTestButton(saved: model.targets, current: serviceTest?.run.target, title: title, count: count) {
+            start($0, members: members)
+        }.disabled(count == 0 || loading || serviceTest?.run.running == true || model.nodes.measuring)
+    }
+
+    private func exitService() {
+        guard let test = serviceTest else { return }
+        test.run.stop(close: true)
+        filter = test.original
+        serviceTest = nil
+    }
+
+    private func start(_ target: ServiceTarget?, members: [ProxyMember]) {
+        guard let target else {
+            exitService()
             measure(members.compactMap { model.globalID(for: $0) == nil ? nil : $0.node })
-        } label: {
-            Label(count == group.nodeCount ? String(localized: "延迟测速") : String(localized: "测速 (\(count))", table: "Nodes"), systemImage: "speedometer")
-        }.buttonStyle(.waylineSecondary).controlSize(.large).fixedSize()
-        .waylineLoading(model.nodes.measuring).disabled(count == 0 || loading)
-            .help(String(localized: "测试当前结果中的 \(count) 个节点", table: "Nodes"))
+            return
+        }
+        let test: MemberServiceTest
+        if let active = serviceTest, active.run.target.id == target.id {
+            test = active
+        } else {
+            test = MemberServiceTest(model: model, target: target, filter: serviceTest?.original ?? filter)
+        }
+        guard test.measure(members) else {
+            notify(test.startFailure, .error)
+            return
+        }
+        serviceTest = test
     }
 
     private func measure(_ nodes: [ProxyNode]) {

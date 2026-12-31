@@ -2517,23 +2517,6 @@
         }
       }
     },
-    "比较服务响应" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compare Service Responses"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "比较服务响应"
-          }
-        }
-      }
-    },
     "没有出口符合预期" : {
       "extractionState" : "manual",
       "localizations" : {

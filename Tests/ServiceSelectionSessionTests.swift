@@ -1,6 +1,20 @@
 
 private extension MenuSessionTests {
+    static func memberTargetIcons() throws {
+        let targets = Array(ServiceTarget.presets.prefix(5))
+        for scheme in [ColorScheme.light, .dark] {
+            let menu = MemberTargetMenu(targets: targets, current: targets[0], start: { _ in }, more: {}).makeMenu(scheme: scheme)
+            for target in targets {
+                guard let item = menu.item(withTitle: target.name), let image = item.image,
+                      max(image.size.width, image.size.height) == 16,
+                      item.state == (target == targets[0] ? .on : .off) else { throw Failure("service menu icon or selection") }
+            }
+        }
+        print("PASS service target menu icons and checkmarks")
+    }
+
     static func selectionChecks() async throws {
+        try memberTargetIcons()
         try await selectionSourceChecks()
         var environment = AppEnvironment.preview
         environment.makePowerSession = { PowerSession(started: .now) {} }
@@ -33,6 +47,20 @@ private extension MenuSessionTests {
         guard run.service == "claude", !run.running, run.automatic, run.items.count == 5, choices.count == 48 else {
             throw Failure("selection initial scope")
         }
+        let grid = MemberServiceTest(model: model, target: target, filter: .init())
+        guard !grid.measure([.direct, .reject]), grid.measure(choices.prefix(21).map(\.member)),
+              grid.run.round.count == 21, grid.run.confirmation == nil else { throw Failure("grid service scope") }
+        try await waitFor("grid service results") { !grid.run.running }
+        grid.status = .unmatched
+        guard grid.responseTimes[choices[1].id] == 320, grid.responseTimes[choices[3].id] == nil,
+              grid.matchingIDs?.contains(choices[3].id) == true, grid.row(choices[3].id)?.result?.code == 403,
+              let preserved = grid.row(choices[0].id)?.batch, grid.measure([choices[3].member]),
+              grid.run.round.count == 1 else { throw Failure("grid service filter or retry") }
+        grid.run.stop()
+        try await waitFor("grid service cancellation") { !grid.run.running }
+        guard grid.row(choices[0].id)?.batch == preserved, model.nodes.delays == delays,
+              model.personal.value.ruleSet.revision == before else { throw Failure("grid service isolation") }
+        print("PASS proxy service scope, response ranking, filtering, retry and cancellation")
         let empty = SelectionSession(model, .init(target: target))
         empty.catalog = []
         empty.prepareCandidates()
@@ -431,6 +459,10 @@ private extension MenuSessionTests {
         let scoped = SelectionSession(model, .init(target: run.target, source: two.owner))
         guard scoped.selected.map(\.id) == [two.id] else { throw Failure("selection source boundary") }
         run.setTarget(ServiceTarget.presets[0], service: nil)
+        let grid = MemberServiceTest(model: model, target: run.target, filter: .init())
+        guard grid.measure([one.member, alias.member, two.member]), grid.run.round.count == 2,
+              grid.row(alias.id)?.id == one.id else { throw Failure("grid service alias mapping") }
+        grid.run.stop(close: true)
         run.add([one, alias, two, chain])
         guard run.original == one.id, run.items.map(\.id) == [one.id, two.id, chain.id],
               run.additions([alias, two]).isEmpty else { throw Failure("selection aliases or original") }

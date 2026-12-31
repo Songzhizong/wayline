@@ -6,6 +6,9 @@ struct MemberColumns<Delay: View>: View {
     var identity: MemberIdentity?
     var selected = false
     var added = false
+    let test: MemberServiceTest?
+    let speed: KernelSettings.SpeedTest
+    let wide: Bool
     @ViewBuilder var delay: () -> Delay
 
     var body: some View {
@@ -23,10 +26,24 @@ struct MemberColumns<Delay: View>: View {
             Text(identity?.kind ?? String(localized: "类型")).waylineColumn(.init(86))
             Text(identity == nil ? String(localized: "来源") : identity?.member.kind == "代理链" ? String(localized: "我的代理") : identity?.member.node?.source ?? "—")
                 .waylineColumn(.init(94))
-            delay().waylineNumberColumn(88)
+            if let test {
+                if wide { delay().waylineNumberColumn(88) }
+                response(test)
+            } else { delay().waylineNumberColumn(88) }
         }
         .lineLimit(1).padding(.horizontal, 9).frame(minHeight: theme.metrics.list.regular).contentShape(Rectangle())
         .foregroundStyle(identity == nil ? theme.colors.muted : theme.colors.ink)
+    }
+
+    private func response(_ test: MemberServiceTest) -> some View {
+        Group {
+            if let identity {
+                if identity.member.node != nil { MemberResponse(test: test, id: identity.member.id, speed: speed) }
+                else { Color.clear.frame(height: 1) }
+            } else {
+                Text(verbatim: test.run.target.name).help(test.run.target.name)
+            }
+        }.waylineNumberColumn(100)
     }
 }
 
@@ -42,6 +59,8 @@ struct MemberCell<Actions: View>: View {
     let manual: Bool
     let nodes: NodesViewModel
     let speed: KernelSettings.SpeedTest
+    let test: MemberServiceTest?
+    let wide: Bool
     let choose: () -> Void
     let inspect: () -> Void
     let browse: (String) -> Void
@@ -83,7 +102,11 @@ struct MemberCell<Actions: View>: View {
                     metadata
                     Spacer(minLength: 0)
                     if let node = member.node {
-                        MemberDelay(node: node, nodes: nodes, speed: speed, inline: true)
+                        if let test {
+                            MemberResponse(test: test, id: member.id, speed: speed)
+                        } else {
+                            MemberDelay(node: node, nodes: nodes, speed: speed, inline: true)
+                        }
                     }
                 }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted).frame(height: 23)
             }
@@ -121,7 +144,7 @@ struct MemberCell<Actions: View>: View {
         ZStack(alignment: list ? .trailing : .bottomTrailing) {
             Button(action: manual ? choose : inspect) {
                 if list {
-                    MemberColumns(identity: identity, selected: selected, added: added) {
+                    MemberColumns(identity: identity, selected: selected, added: added, test: test, speed: speed, wide: wide) {
                         if let node = member.node { MemberDelay(node: node, nodes: nodes, speed: speed) }
                         else if member == .direct || member == .reject { Text("—") }
                     }

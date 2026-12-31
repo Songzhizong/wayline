@@ -91,23 +91,35 @@ struct MemberMeasurements: View {
     @ViewBuilder private func statistic(_ status: NodesViewModel.MeasurementStatus, _ title: String, _ tone: WaylineStatusTone) -> some View {
         if let controls {
             let selected = controls.status == status
-            let shape = RoundedRectangle(cornerRadius: theme.metrics.groupRadius, style: .circular)
-            Button {
+            MeasurementChip(title: title, tone: tone, selected: selected) {
                 controls.status = selected ? nil : status
-            } label: {
-                HStack(spacing: 6) {
-                    WaylineStatusDot(tone).accessibilityHidden(true)
-                    Text(verbatim: title)
-                }
-                .foregroundStyle(selected ? theme.colors.accent : theme.colors.muted)
-                .padding(.horizontal, 10).frame(height: 28)
-                .background(theme.colors.accent.opacity(selected ? 0.1 : 0), in: shape)
-                .overlay(shape.strokeBorder(selected ? theme.colors.accent : theme.materials.controlBorder))
-                .contentShape(shape)
             }
-            .buttonStyle(.plain).fixedSize().accessibilityAddTraits(selected ? .isSelected : [])
         } else {
             WaylineStatusBadge(.init(title, tone), style: .inline, marker: .dot).fixedSize()
         }
+    }
+}
+
+struct MeasurementChip: View {
+    @Environment(\.wayline) private var theme
+    let title: String
+    let tone: WaylineStatusTone
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: theme.metrics.groupRadius, style: .circular)
+        Button(action: action) {
+            HStack(spacing: 6) {
+                WaylineStatusDot(tone).accessibilityHidden(true)
+                Text(verbatim: title)
+            }
+            .foregroundStyle(selected ? theme.colors.accent : theme.colors.muted)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(theme.colors.accent.opacity(selected ? 0.1 : 0), in: shape)
+            .overlay(shape.strokeBorder(selected ? theme.colors.accent : theme.materials.controlBorder))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain).fixedSize().accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

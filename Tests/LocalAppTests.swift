@@ -354,6 +354,7 @@ private extension MenuSessionTests {
             return
         }
         guard let relayPort = Int(CommandLine.arguments[2]) else { throw Failure("缺少测试中转端口") }
+        try await standaloneMemberService(relayPort)
         try await localChain(relayPort)
         let session = AppSession(environment: .localTest)
         let model = session.overview
@@ -469,6 +470,41 @@ private extension WaylineMenu {
 }
 
 private extension MenuSessionTests {
+    static func standaloneMemberService(_ port: Int) async throws {
+        var environment = AppEnvironment.localTest
+        environment.previewLibrary = {
+            var library = PersonalLibrary()
+            library.servers = [.init(yaml: "{name: Sample, type: http, server: 127.0.0.1, port: \(port)}")]
+            return library
+        }
+        let session = AppSession(environment: environment)
+        let model = session.overview
+        try await waitFor("standalone service node") { model.personal.catalog?.servers.first != nil }
+        guard let local = model.local, local.status == nil, let node = model.personal.catalog?.servers.first else {
+            throw Failure("expected stopped local proxy")
+        }
+        let delays = model.nodes.delays
+        var target = ServiceTarget("Google", "http://127.0.0.1:34567/generate_204")
+        target.expected = 204
+        let grid = MemberServiceTest(model: model, target: target, filter: .init())
+        guard grid.measure([.node(node)]) else { throw Failure(grid.startFailure) }
+        try await waitFor("standalone service request") { !grid.run.running }
+        guard grid.row(node.id)?.matches == true, grid.row(node.id)?.result?.code == 204,
+              local.status == nil, model.power.phase == .stopped, model.nodes.delays == delays else {
+            throw Failure(grid.row(node.id)?.reason ?? "standalone service result or isolation")
+        }
+        guard grid.measure([.node(node)]) else { throw Failure("standalone retry") }
+        grid.run.stop()
+        try await waitFor("standalone cancellation") { !grid.run.running }
+        guard grid.row(node.id)?.pending == true, local.status == nil else { throw Failure("standalone cancellation") }
+        model.nodes.prepare = { _, _ in throw RuntimeFailure.startupTimeout }
+        guard grid.measure([.node(node)]) else { throw Failure("standalone failure retry") }
+        try await waitFor("standalone failure") { !grid.run.running }
+        guard grid.run.message == RuntimeFailure.startupTimeout.localizedDescription,
+              grid.row(node.id)?.result == nil, local.status == nil else { throw Failure("standalone error reporting") }
+        print("PASS stopped AppSession service test, cancellation, retry and startup failure")
+    }
+
     static func localChain(_ port: Int) async throws {
         var environment = AppEnvironment.localTest
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)

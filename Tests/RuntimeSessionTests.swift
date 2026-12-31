@@ -142,7 +142,7 @@ import WaylineRuntime
 
     // Two independent catalogs deliberately use the same display name.
     static func comparePaths(_ session: RuntimeSession<MihomoBridge>, _ status: RuntimeStatus,
-                             _ loaded: SourceDocument, _ listener: Int32) async throws {
+                             _ loaded: SourceDocument, _ listener: Int32, core: URL, digest: Data) async throws {
         let limit = KernelSettings.SpeedTest.concurrencyRange.upperBound
         let capacity = 2 * limit
         let (other, port) = try reserve(backlog: Int32(capacity))
@@ -212,6 +212,25 @@ import WaylineRuntime
             try send("HTTP/1.1 \(code) Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             return code
         }
+
+        let standalone = try await MihomoBridge(executable: core, expectedSHA256: digest).measurement(input, aliases: [:])
+        do {
+            guard let service = standalone.service else { throw RuntimeFailure.unavailable }
+            var expected = target
+            expected.expected = 202
+            for i in [0, 1, 2] {
+                let fd = i == 1 ? other : listener
+                let server = Task.detached { try respond(fd) }
+                let answer = try await service(ids[i], expected)
+                guard answer.code == (try await server.value), (answer.state == .normal) == (i == 0),
+                      await session.status?.revision == status.revision else { throw RuntimeFailure.mismatch }
+            }
+        } catch {
+            await standalone.close()
+            throw error
+        }
+        await standalone.close()
+        print("PASS standalone service GET, expected status and fixed chain through loopback proxies")
 
         // A single acceptor per listener keeps poll's timeout effective even
         // if one of the expected requests never arrives.
@@ -508,7 +527,7 @@ import WaylineRuntime
             let verification = try input(port, .rule, source: localDoc, rules: [rule])
             let nodeID = ConfigurationCatalog.identity(localDoc, localDoc[.nodes][0], .nodes)
             let installed = try await session.apply(verification, labels: [nodeID: "Sample"])
-            try await comparePaths(session, installed, localDoc, server)
+            try await comparePaths(session, installed, localDoc, server, core: core, digest: digest)
             try await verifyRouting(session, installed, rule, verification.configuration.personal[0].target, port, server)
             // Identical compiled text can retain the old native counters across an ID change.
             let replacement = rule.copy()

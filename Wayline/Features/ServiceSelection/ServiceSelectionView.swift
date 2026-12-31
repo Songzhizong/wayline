@@ -80,17 +80,7 @@ struct ServiceSelectionView: View {
                         ids.count, run.estimatedTimeoutSeconds(for: ids.count)))
         }
         .onAppear { run.startQuickSelection() }
-        .onChange(of: run.sources) { run.reload() }
-        .onChange(of: run.model.personal.catalog?.snapshotID) { run.reload() }
-        .onChange(of: run.sourceVersions) { run.invalidate() }
-        .onChange(of: run.sourceRevisions) { run.invalidate() }
-        .onChange(of: run.model.local?.status?.revision) { run.reload() }
-        .onChange(of: run.model.local?.status?.session) { run.invalidate() }
-        .onChange(of: run.model.local?.applying) { _, applying in
-            if applying == false { run.resumeAfterApply() }
-        }
-        .onChange(of: run.model.local?.networkRevision) { run.invalidate() }
-        .onChange(of: run.model.profile) { run.reload() }
+        .observeSelection(run)
         .onDisappear { run.stop(close: true) }
     }
 
@@ -178,5 +168,22 @@ struct CompareRuleButton: View {
                     changed(value)
                 }))
             }
+    }
+}
+
+extension View {
+    func observeSelection(_ run: SelectionSession) -> some View {
+        self
+            .onChange(of: run.sources) { run.reload() }
+            .onChange(of: run.model.personal.catalog?.snapshotID) { run.reload() }
+            .onChange(of: run.sourceVersions) { run.invalidate() }
+            .onChange(of: run.sourceRevisions) { run.invalidate() }
+            .onChange(of: run.model.local?.status?.revision) { run.reload() }
+            .onChange(of: run.model.local?.status?.session) { run.invalidate() }
+            .onChange(of: run.model.local?.applying) { _, applying in
+                if applying == false { run.resumeAfterApply() }
+            }
+            .onChange(of: run.model.local?.networkRevision) { run.invalidate() }
+            .onChange(of: run.model.profile) { run.reload() }
     }
 }

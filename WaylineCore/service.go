@@ -25,6 +25,7 @@ type serviceRequest struct {
 	Timeout                       int
 	Generation                    uint64
 	Follow, ExitLookup, Reference bool
+	standaloneComparison          bool
 }
 
 type serviceHop struct {
@@ -173,7 +174,15 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	if (!compare && spec.Reference) || (compare && (rt.delayOnly || spec.ExitLookup ||
+	// A measurement core already owns the compiled nodes. Only the live
+	// core resolves references or accepts per-request adapter definitions.
+	spec.standaloneComparison = compare && rt.delayOnly
+	if spec.standaloneComparison {
+		if spec.Reference || spec.ExitLookup || !strings.HasPrefix(spec.Proxy, "wl_") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+	} else if (!compare && spec.Reference) || (compare && (spec.ExitLookup ||
 		spec.Reference == (spec.Adapters != nil) || (!spec.Reference && !strings.HasPrefix(spec.Proxy, "wl_")))) {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -185,7 +194,9 @@ func (rt *localRuntime) checkService(w http.ResponseWriter, r *http.Request) {
 	}
 	// Probes only accept explicit, non-redirecting HEAD requests.
 	slots := rt.services
-	if probe {
+	if spec.standaloneComparison {
+		slots = rt.delays
+	} else if probe {
 		if !strings.HasPrefix(spec.Proxy, "wl_") || spec.Method != "HEAD" || spec.Follow || spec.ExitLookup {
 			w.WriteHeader(403)
 			return
@@ -385,7 +396,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 			}}
 		// Identify service checks and exit lookups on every hop. Leave
 		// the separate chain measurement path unchanged.
-		if !rt.delayOnly && timing == nil {
+		if spec.standaloneComparison || (!rt.delayOnly && timing == nil) {
 			req.Header.Set("User-Agent", "Wayline/1.0")
 		}
 		res, err := transport.RoundTrip(req)
@@ -441,7 +452,7 @@ func (rt *localRuntime) service(parent context.Context, spec serviceRequest) ser
 		case 301, 302, 303, 307, 308:
 			if spec.Follow {
 				next, e := res.Location()
-				if e != nil || !validServiceURL(next) || (job != nil && !validComparisonURL(next, res.Header.Get("Location"))) || (req.URL.Scheme == "https" && next.Scheme != "https") {
+				if e != nil || !validServiceURL(next) || ((job != nil || spec.standaloneComparison) && !validComparisonURL(next, res.Header.Get("Location"))) || (req.URL.Scheme == "https" && next.Scheme != "https") {
 					return redirectFailure()
 				}
 				address = next.String()

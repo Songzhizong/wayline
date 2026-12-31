@@ -16,7 +16,7 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | Wayline/Platform | macOS 登录项服务、只读网络服务及网卡列表、GitHub 发布版本查询，由 AppEnvironment 注入 |
 | Wayline/Navigation | 主窗口、侧边栏、[全局搜索](wayline-ui.md#搜索框)、窗口级选择状态 |
 | Wayline/Features/MenuBar | 原生 NSStatusItem 和 NSMenu，使用矢量模板图标，与主窗口共享 AppSession |
-| [Wayline/Features/ServiceSelection](../Wayline/Features/ServiceSelection/) | 概览、代理、订阅与规则编辑器共用的选线工作区。SelectionSession 管理内存批次、复测与失效，SelectionAdoption 复用规则草稿、手选和验证入口 |
+| [Wayline/Features/ServiceSelection](../Wayline/Features/ServiceSelection/) | 概览、订阅与规则编辑器共用的选线工作区。代理页按服务测速复用检测会话。SelectionSession 管理内存批次、复测与失效，SelectionAdoption 复用规则草稿、手选和验证入口 |
 | Wayline/Features/Overview | 七张概览卡片、Swift Charts 流量图与服务可用性列表。ServiceChecks 调度检测，通过 RuntimeService 使用已核验的内核会话。GlobalRoute 统一解析全局出口，OverviewModel 在应用内共享，通过 SettingsStore 保存选择，概览中排随窗口宽度重排，订阅与配置卡片按来源数量显示详情或列表 |
 | Wayline/Features/Connections | 原生连接表格、筛选与分流详情。OverviewModel 共享 ConnectionStore，正式运行从 RuntimeSession 发布连接快照，预览注入 WaylineMock 的 MockConnections，模拟记录仅存于内存 |
 | [网络分析](../Wayline/Features/Analysis/) | [总览](../Wayline/Features/Analysis/AnalysisOverview.swift)和应用、网站、服务、出口的[列表](../Wayline/Features/Analysis/AnalysisDirectory.swift)与[详情](../Wayline/Features/Analysis/ApplicationProfile.swift)共用[时间与组合查询](../Wayline/Features/Analysis/AnalysisQuery.swift)。连接行与应用分组可打开应用档案，规则操作复用连接页的草稿与确认流程 |

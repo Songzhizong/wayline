@@ -17,6 +17,7 @@ struct SelectionRequest: Identifiable {
     var selected: [String] = []
     var draft: PersonalRule?
     var quick = false
+    var memberTest = false
     var fill: ((SelectionExit) -> Void)?
 }
 
@@ -139,7 +140,13 @@ final class SelectionSession {
     }
     var sources: [UUID] { model.configurations.map(\.snapshotID) }
     var revision: UUID? { model.local?.verifiedRevision }
-    var ready: Bool { model.local == nil || (model.canCheck && revision != nil && !model.waitingForNetwork) }
+    var ready: Bool {
+        guard let local = model.local else { return true }
+        if request.memberTest && local.status == nil {
+            return local.measurementReady && !local.usingTUN && !model.power.stopping
+        }
+        return model.canCheck && revision != nil && !model.waitingForNetwork
+    }
     var linkedGroup: String?
     var group: ProxyGroup? {
         let id = request.group ?? linkedGroup ?? model.primaryID
@@ -169,6 +176,7 @@ final class SelectionSession {
     @ObservationIgnored private var queue: ArraySlice<String> = []
     @ObservationIgnored private var active = [String: Task<Void, Never>]()
     @ObservationIgnored private var preparation: Task<ServiceProbe, Error>?
+    @ObservationIgnored private var standalone: Task<NodeMeasurement, Error>?
     @ObservationIgnored private var basis = SelectionBasis()
     @ObservationIgnored private var batch = UUID()
     @ObservationIgnored private var closed = false
@@ -374,7 +382,15 @@ final class SelectionSession {
         showingResults = true
         stopping = false
         running = true
-        if let local = model.local, let version = basis.version, !queue.isEmpty {
+        if request.memberTest, model.local != nil, basis.version == nil, !queue.isEmpty {
+            // Share one listener-free measurement core across all fixed members.
+            let nodes = rows.compactMap { $0.batch == batch ? $0.choice.member.node : nil }
+            standalone = Task { [model] in
+                try Task.checkCancellation()
+                guard let prepare = model.nodes.prepare, model.local?.status == nil else { throw RuntimeFailure.unavailable }
+                return try await prepare(nodes, nil)
+            }
+        } else if let local = model.local, let version = basis.version, !queue.isEmpty {
             let fixedIDs = Set(rows.compactMap { row in
                 wanted.contains(row.id) && row.state == .waiting && !row.choice.reference ? row.id : nil
             })
@@ -404,14 +420,22 @@ final class SelectionSession {
             active[id] = Task { await execute(index, token: batch) }
         }
         if active.isEmpty {
-            preparation = nil
-            running = false
-            stopping = false
+            finishBatch()
             if selection.isEmpty, let fastest {
                 suggestedID = fastest.id
                 selection = [fastest.id]
             }
         }
+    }
+
+    private func finishBatch() {
+        preparation = nil
+        if let task = standalone {
+            standalone = nil
+            Task { await (try? task.value)?.close() }
+        }
+        running = false
+        stopping = false
     }
 
     private func execute(_ index: Int, token: UUID) async {
@@ -421,13 +445,19 @@ final class SelectionSession {
         defer {
             active[id] = nil
             if !closed { pump() }
-            else if active.isEmpty { preparation = nil; running = false }
+            else if active.isEmpty { finishBatch() }
         }
         do {
             try Task.checkCancellation()
             guard valid(choice) else { rows[index].state = .stale; return }
             let answer: ServiceComparison
-            if let local = model.local {
+            if let standalone {
+                let measurement = try await standalone.value
+                try Task.checkCancellation()
+                guard valid(choice), !choice.reference, let check = measurement.service else { throw RuntimeFailure.unavailable }
+                rows[index].state = .testing
+                answer = ServiceComparison(try await check(id, target), hops: [])
+            } else if let local = model.local {
                 guard let version = basis.version, let preparation else { throw CancellationError() }
                 let path: ServicePath
                 if id.isEmpty { path = .current }
@@ -471,6 +501,13 @@ final class SelectionSession {
             if rows[index].state == .stale { return }
             if !valid(choice) { rows[index].state = .stale }
             else if Task.isCancelled { rows[index].state = .cancelled }
+            else if standalone != nil {
+                let reason = (error as? CompilationDiagnostic)?.message ?? (error as? RuntimeFailure)?.localizedDescription
+                    ?? selectionText("来源、依赖或运行环境已变化，请重新检测。")
+                if rows[index].state == .preparing { message = reason }
+                rows[index].issue = reason
+                rows[index].state = .skipped
+            }
             else if rows[index].state == .preparing,
                     model.local?.applying == true || (generation != model.generation && ready) {
                 // Only requeue work that has never called the probe. A changed
@@ -524,7 +561,8 @@ final class SelectionSession {
         stopping = true
         queue = []
         preparation?.cancel()
+        standalone?.cancel()
         for task in active.values { task.cancel() }
-        if active.isEmpty { preparation = nil; running = false; stopping = false }
+        if active.isEmpty { finishBatch() }
     }
 }

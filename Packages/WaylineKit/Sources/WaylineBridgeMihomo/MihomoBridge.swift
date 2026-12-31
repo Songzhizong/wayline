@@ -540,7 +540,15 @@ public struct MihomoBridge: CoreBridge {
                 throw RuntimeFailure.mismatch
             }
             return try Self.batch(controller, generation: state.generation, names: output.names, aliases: aliases,
-                                  test: input.settings.kernel.speedTest, close: { [process] in await process.stop() })
+                                  test: input.settings.kernel.speedTest, service: { [names = output.names, generation = state.generation] id, target in
+                guard let name = names.forward[aliases[id] ?? id], name.hasPrefix("wl_"),
+                      target.outlet.isEmpty, ServiceSelection.host(target) != nil else { throw RuntimeFailure.invalid }
+                let report = try await Self.probe {
+                    try await controller.compare(.init(address: target.address, method: target.method, proxy: name,
+                        timeout: target.timeout, generation: generation, follow: target.follow))
+                }
+                return Self.serviceResult(report, target: target, outlet: .unknown, rule: nil)
+            }, close: { [process] in await process.stop() })
         } catch {
             await process.stop()
             throw RuntimeFailure.sanitized(error)
@@ -561,7 +569,8 @@ public struct MihomoBridge: CoreBridge {
 
     private static func batch(_ controller: MihomoController, generation: Int, names: RuntimeNames,
                               aliases: [String: String], test: KernelSettings.SpeedTest,
-                              extra: MeasurementAdapters? = nil, close: @escaping @Sendable () async -> Void = {}) throws -> NodeMeasurement {
+                              extra: MeasurementAdapters? = nil, service: NodeMeasurement.ServiceCheck? = nil,
+                              close: @escaping @Sendable () async -> Void = {}) throws -> NodeMeasurement {
         guard (1...60).contains(test.timeout), let url = URL(string: test.effectiveURL) else { throw RuntimeFailure.invalid }
         @Sendable func latency(_ node: ProxyNode, _ target: URL) async throws -> Int? {
             let id = aliases[node.id] ?? node.id
@@ -608,7 +617,7 @@ public struct MihomoBridge: CoreBridge {
                     }
                 }
             }
-        }, close: close)
+        }, service: service, close: close)
     }
 
     private static func probe<T>(_ request: () async throws -> T) async throws -> T {
