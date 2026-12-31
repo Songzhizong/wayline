@@ -119,15 +119,12 @@ extension PersonalRule {
         return ids.filter { !linked.contains($0) }
     }
 
-    mutating func addPreset(_ title: String, ids: [String], from library: RoutingServices, keepExit: Bool) throws {
+    mutating func addPreset(_ title: String, ids: [String], from library: RoutingServices) throws {
         let wasEmpty = memberCount == 0
         try appendServices(missingPresetServices(ids), from: library)
         if wasEmpty {
             name = title
-            if !keepExit {
-                enabled = false
-                exit = .unassigned
-            }
+            if exit == nil { enabled = false }
         }
     }
 }

@@ -12,7 +12,7 @@ struct RuleGroupEditor: View {
     @ViewState private var group: PersonalRule
     @ViewState private var error: String?
     @ViewState private var saving = false
-    @ViewState private var choseExit = false
+    @ViewState private var exitPage: RuleExitRequest?
     @ViewState private var picking = false
     @ViewState private var presets: [PersonalFiles.Preset] = []
     @ViewState private var removing: PersonalRule?
@@ -24,7 +24,7 @@ struct RuleGroupEditor: View {
         self.model = model
         _request = State(initialValue: request)
         self.completed = completed
-        _group = State(initialValue: request.initialRule(in: model))
+        _group = State(initialValue: request.rule)
     }
 
     private var editing: Bool { model.personal.value.rules.contains { $0.id == group.id } }
@@ -71,6 +71,7 @@ struct RuleGroupEditor: View {
                 catch { self.error = sourceMessage(error) }
             }, addingMembers: true)
         }
+        .ruleExitPage($exitPage, model: model, back: editing ? String(localized: "编辑规则组", table: "Rules") : String(localized: "新建规则组", table: "Rules"))
         .onChange(of: group) { error = nil }
         .alert(String(localized: "删除分流规则？", table: "Rules"),
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { member in
@@ -94,7 +95,7 @@ struct RuleGroupEditor: View {
                 let ids = preset.services.map(\.id)
                 let missing = group.missingPresetServices(ids)
                 Button {
-                    do { try group.addPreset(preset.title, ids: ids, from: services, keepExit: choseExit || editing) }
+                    do { try group.addPreset(preset.title, ids: ids, from: services) }
                     catch { self.error = sourceMessage(error) }
                 } label: {
                     Label(preset.title, systemImage: "folder")
@@ -205,11 +206,9 @@ struct RuleGroupEditor: View {
                 Spacer()
                 CompareRuleButton(model: model, rule: $group) {
                     request.checkSelection = $0.isCurrent
-                    choseExit = true
                 }
             }
-            RuleOutletCard(model: model, rule: group, compact: true) {
-                choseExit = true
+            RuleOutletCard(model: model, rule: group, page: $exitPage) {
                 request.checkSelection = nil
                 group.exit = $0
             }
@@ -251,6 +250,7 @@ struct RuleGroupDetail: View {
     let readings: [UUID: RuleHits]
     let toggle: (PersonalRule, Bool) -> Void
     let choose: (PersonalRule.Exit) -> Void
+    let fastest: (PersonalRule.Exit) -> Void
     let add: () -> Void
     let services: () -> Void
     let select: (UUID) -> Void
@@ -263,7 +263,7 @@ struct RuleGroupDetail: View {
                     Text("组出口", tableName: "Rules").font(theme.fonts.section)
                     RuleExitHelp()
                     Spacer(minLength: 0)
-                    RuleSelectionButton(model: model, rule: group, choose: choose)
+                    RuleSelectionButton(model: model, rule: group, choose: fastest)
                 }
                 RuleOutletCard(model: model, rule: group, search: search, choose: choose)
                 Text("\(group.memberCount) 条规则共用此出口，当前启用 \(group.enabled ? group.members.count(where: \.enabled) : 0) 条。", tableName: "Rules")

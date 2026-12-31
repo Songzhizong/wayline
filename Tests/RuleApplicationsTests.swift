@@ -143,19 +143,20 @@ private struct RuleApplicationsTests {
         let library = try JSONDecoder().decode(RoutingServices.self, from: Data(fixture.utf8))
         var empty = PersonalRule()
         empty.members = []
-        empty.exit = .defaultProxy
-        try empty.addPreset("Preset", ids: ["a"], from: library, keepExit: false)
-        precondition(empty.name == "Preset" && !empty.enabled && empty.exit == .unassigned)
+        try empty.addPreset("Preset", ids: ["a"], from: library)
+        precondition(empty.name == "Preset" && !empty.enabled && empty.exit == nil && empty.issue != nil)
+        empty.exit = .unassigned
+        precondition(empty.issue == nil)
         var group = PersonalRule()
         group.members = []
         group.exit = .direct
-        try group.addPreset("First", ids: ["b"], from: library, keepExit: true)
+        try group.addPreset("First", ids: ["b"], from: library)
         precondition(group.exit == .direct && group.enabled)
         group.members[0].enabled = false
         group.members[0].ports = "443"
         group.name = "Example"
         let first = group.members[0]
-        try group.addPreset("Second", ids: ["a", "b"], from: library, keepExit: false)
+        try group.addPreset("Second", ids: ["a", "b"], from: library)
         precondition(group.name == "Example" && group.exit == .direct && group.enabled)
         precondition(group.members.map(\.serviceIDs) == [["b"], ["a"]] && group.members[0] == first)
         precondition(group.missingPresetServices(["a", "b"]).isEmpty && group.pureServiceIDs == ["a"])

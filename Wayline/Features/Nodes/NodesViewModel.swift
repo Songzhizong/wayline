@@ -415,7 +415,7 @@ final class NodesViewModel {
 
     func toggle(_ node: ProxyNode) async { await toggleFavorite(node.id) }
 
-    private func toggleFavorite(_ id: String) async {
+    func toggleFavorite(_ id: String) async {
         guard ready else { return }
         ready = false
         defer { ready = true }

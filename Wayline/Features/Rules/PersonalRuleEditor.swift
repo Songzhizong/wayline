@@ -41,13 +41,6 @@ struct RuleSheet: Identifiable {
             rows[i].exit = rule.exit
         }
     }
-
-    @MainActor func initialRule(in model: OverviewModel) -> PersonalRule {
-        guard rule.exit == nil, parent == nil, model.global.ruleTarget(.defaultProxy) != nil else { return rule }
-        var initial = rule
-        initial.exit = .defaultProxy
-        return initial
-    }
 }
 
 struct PersonalRuleEditor: View {
@@ -63,6 +56,7 @@ struct PersonalRuleEditor: View {
     @ViewState private var portsShown: Bool
     private var hosts: String { custom.current }
     private var exclusions: String { excluded.current }
+    @ViewState private var exitPage: RuleExitRequest?
     @ViewState private var picking = false
     @ViewState private var inspecting: ServiceInspection?
     @ViewState private var viewingGroup = false
@@ -78,7 +72,7 @@ struct PersonalRuleEditor: View {
         _request = State(initialValue: request)
         self.completed = completed
         _original = State(initialValue: model.personal.value.editableRules.rule(id: request.rule.id) ?? request.rule)
-        _draft = State(initialValue: request.initialRule(in: model))
+        _draft = State(initialValue: request.rule)
         _entry = State(initialValue: ApplicationEntry(text: ApplicationEntry.contents(request.rule)))
         _excluded = State(initialValue: RuleAddressInput(text: (request.rule.excludedAddresses ?? []).joined(separator: "\n"), collapsed: true))
         _custom = State(initialValue: RuleAddressInput(text: request.rule.addresses.joined(separator: "\n")))
@@ -117,7 +111,7 @@ struct PersonalRuleEditor: View {
                     focus = enlarged ? .exclusions : .hosts
                 }
             }
-        } else { form }
+        } else { form.ruleExitPage($exitPage, model: model, back: editorTitle) }
     }
 
     private var form: some View {
@@ -155,7 +149,7 @@ struct PersonalRuleEditor: View {
             }
             .background {
                 RuleEditorKeys { field in
-                    guard !busy, review == nil else { return false }
+                    guard exitPage == nil, !busy, review == nil else { return false }
                     switch field {
                     case .apps:
                         if entry.editing?.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { entry.cancelLine() }
@@ -443,7 +437,7 @@ struct PersonalRuleEditor: View {
                 Spacer()
                 CompareRuleButton(model: model, rule: $draft, group: !separating && request.parent != nil) { request.checkSelection = $0.isCurrent }
             }
-            RuleOutletCard(model: model, rule: draft, compact: true, owner: separating ? nil : request.parent,
+            RuleOutletCard(model: model, rule: draft, page: $exitPage, owner: separating ? nil : request.parent,
                            showOwner: request.parent.map { _ in { viewingGroup = true } },
                            separate: separateExit) { exit in
                 request.changeExit(exit, for: &draft, detach: separating)

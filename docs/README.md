@@ -79,7 +79,7 @@
   - **主页面**　[规则列表与成员详情](design/rules-list.jpg)、[规则组详情](design/rules-group-detail.jpg)、[搜索与筛选](design/rules-search.jpg)、[无订阅首次使用](design/rules-first-use.jpg)、[窄窗口列表](design/rules-compact.jpg)。
   - **规则编辑**　[新建规则](design/personal-rule-editor.jpg)、[运行中的应用多选](design/rules-app-picker.jpg)、[应用与进程条件](design/rules-app-conditions.jpg)、[域名匹配范围](design/rules-address-scope.jpg)、[地址列表与行内编辑](design/rules-address-list.jpg)、[批量输入](design/rules-address-batch.jpg)、[展开编辑](design/rules-address-expanded.jpg)、[多服务排除与端口协议](design/rules-service-editor.jpg)、[匹配预览](design/rules-match-preview.jpg)、[移除应用限制](design/rules-scope-expansion.jpg)。
   - **连接操作**　[匹配范围菜单](design/connections-rule-scope.jpg)、[从连接创建服务规则](design/connections-create-rule.jpg)、[追加目标地址](design/connections-add-to-rule.jpg)、[首次限制应用](design/connections-rule-restrict-app.jpg)。
-  - **出口选择**　[快捷出口菜单](design/rules-exit.jpg)、[多来源出口选择](design/rules-exit-picker.jpg)、[仅有个人代理](design/rules-exit-personal.jpg)、[成员更换出口](design/rules-member-exit.jpg)、[整组出口变更影响](design/rules-group-exit.jpg)。
+  - **出口选择**　[详情双栏选择器](design/rules-outlet-detail.jpg)、[编辑器内选择页](design/rules-outlet-editor.jpg)、[成员更换出口](design/rules-member-exit.jpg)、[整组出口变更影响](design/rules-group-exit.jpg)。历史稿：[快捷出口菜单](design/rules-exit.jpg)、[多来源出口选择](design/rules-exit-picker.jpg)、[仅有个人代理](design/rules-exit-personal.jpg)。
   - **组与成员**　[服务库批量添加目标](design/rules-service-destination.jpg)、[新建组与追加预置服务](design/rules-group-create.jpg)、[移入停用组](design/rules-group-join.jpg)、[移出停用组](design/rules-group-leave.jpg)、[整组停用](design/rules-group-disabled.jpg)。
   - **优先级**　[完全覆盖与部分重叠](design/rules-coverage.jpg)、[前序规则对照](design/rules-compare.jpg)、[整组排序](design/rules-group-reorder.jpg)。
   - **保存与应用**　[已应用但暂未命中](design/rules-applied.jpg)、[已保存但应用失败](design/rules-apply-failure.jpg)。

@@ -621,7 +621,9 @@ struct RulesView: View {
             }.padding(.horizontal, theme.metrics.large).padding(.top, theme.metrics.large)
             if row.isGroup {
                 RuleGroupDetail(model: model, group: row, search: entry.search, readings: currentReadings, toggle: setEnabled,
-                                choose: { setExit($0, for: row) }, add: { edit(PersonalRule(), in: row) },
+                                choose: { setExit($0, for: row) }, fastest: {
+                                    transfer = RuleTransfer(revision: personal.value.ruleSet.revision, rule: row, exit: $0)
+                                }, add: { edit(PersonalRule(), in: row) },
                                 services: { libraryRequest = LibraryRequest(group: row.id) }, select: reveal)
             } else {
                 memberDetail(entry)
@@ -643,10 +645,6 @@ struct RulesView: View {
     }
 
     private func setExit(_ exit: PersonalRule.Exit, for row: PersonalRule) {
-        if row.isGroup && row.memberCount > 0 {
-            transfer = RuleTransfer(revision: personal.value.ruleSet.revision, rule: row, exit: exit)
-            return
-        }
         var next = row
         next.exit = exit
         replace(next, old: row)
