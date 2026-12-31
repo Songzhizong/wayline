@@ -8,7 +8,7 @@ trap 'rm -r "$work"' EXIT
 src=Packages/WaylineKit/Sources
 source Scripts/modules.sh
 build_modules "$(uname -m)" "$work"
-xcrun swiftc -D DEBUG "${flags[@]}" \
+xcrun swiftc -package-name waylinekit -D DEBUG "${flags[@]}" \
     "$src/WaylineBridgeMihomo/"{CoreProcess,MihomoController,CountrySnapshot,DNSProcess,DNSProbeReport}.swift Tests/Process/{ProcessTests,Concurrency}.swift \
     "${objects[@]}" -o "$work/test"
 python3 -I Tests/Process/fixture.py "$work" "${1:-WaylineCore/.build/WaylineCore}"
