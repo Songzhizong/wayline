@@ -37,6 +37,23 @@ private func failure(_ candidate: MihomoCompilation, section: String = "rules", 
     return report.failure(for: candidate)
 }
 
+@Test func offlineFailureLogsOnlyKnownSections() throws {
+    let doc = try compilationDocument("""
+    proxies: [{name: A, type: http, server: proxy.example.org, port: 8080}]
+    rules: ['MATCH,A']
+    """)
+    let candidate = try MihomoCompiler.compile(compilationInput(doc))
+    for section in ["proxy-providers", "proxy-groups", "proxies", "rule-providers", "sub-rules", "rules"] {
+        let issue = failure(candidate, section: section, code: "offline_unsupported", index: 0)
+        #expect(issue.code == "offline_unsupported")
+        #expect(issue.logCode.description == "offline_unsupported.\(section)")
+    }
+    let unknown = failure(candidate, section: "private-marker", code: "offline_unsupported", index: nil)
+    #expect(unknown.logCode.description == "compilation")
+    let untrusted = failure(candidate, section: "proxy-providers", code: "private-marker", index: nil)
+    #expect(untrusted.logCode.description == "compilation")
+}
+
 @Test func ruleLocationsKeepOriginalOffsetsAndGuards() throws {
     let raw = try compilationDocument("""
     proxies: [{name: A, type: http, server: proxy.example.org, port: 8080}]

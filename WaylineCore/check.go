@@ -568,11 +568,13 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig) bool {
 				}
 			}
 			if key == "proxy-providers" && nativePool.MatchString(name) {
-				if !keys(provider, "type url path wayline-directory proxy wayline-refresh wayline-node-policy wayline-fingerprint wayline-payload-dialers header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") ||
-					!safeHealth(field(provider, "health-check")) {
+				if !keys(provider, "type url path wayline-directory proxy wayline-refresh wayline-node-policy wayline-fingerprint wayline-payload-dialers header size-limit interval filter exclude-filter exclude-type health-check override dialer-proxy payload") {
 					return false
 				}
-				if over := field(provider, "override"); over.Kind != 0 && !keys(over, adapterOverrides+" dialer-proxy additional-prefix additional-suffix proxy-name") {
+				// Mihomo decodes health-check and override. externalVehicle
+				// adds its callback to a mapping, and the compiler cannot
+				// resolve dependencies rewritten by override expressions.
+				if over := field(provider, "override"); over.Kind != 0 && (over.Kind != yaml.MappingNode || field(over, "override-expr").Kind != 0) {
 					return false
 				}
 				continue
@@ -594,7 +596,7 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig) bool {
 				if !keys(provider, "type behavior payload") || !checkRules(payload) {
 					return false
 				}
-			} else if !keys(provider, "type payload health-check override") || !safeHealth(field(provider, "health-check")) {
+			} else if !keys(provider, "type payload health-check override") {
 				return false
 			} else if over := field(provider, "override"); over.Kind != 0 && !keys(over, adapterOverrides) {
 				return false
@@ -603,10 +605,6 @@ func allowed(key string, n *yaml.Node, raw *config.RawConfig) bool {
 		return true
 	}
 	return false
-}
-
-func safeHealth(h *yaml.Node) bool {
-	return h.Kind == 0 || keys(h, "enable url interval timeout lazy expected-status")
 }
 
 func invalidProxyResource(rows []map[string]any) *int {

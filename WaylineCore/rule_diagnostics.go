@@ -29,6 +29,12 @@ func ruleGroup(groups *yaml.Node, name string) *int {
 
 func parserFailure(root *yaml.Node, err error) *diagnostic {
 	message := err.Error()
+	if strings.HasPrefix(message, "parse proxy provider ") {
+		return &diagnostic{Code: "invalid_provider", Section: "proxy-providers"}
+	}
+	if strings.HasPrefix(message, "proxy group[") {
+		return &diagnostic{Code: "invalid_group", Section: "proxy-groups"}
+	}
 	if strings.HasPrefix(message, "sub-rule error: circular references [") {
 		return &diagnostic{Code: "subrule_cycle", Section: "sub-rules"}
 	}

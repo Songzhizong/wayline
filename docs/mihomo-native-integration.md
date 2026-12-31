@@ -125,6 +125,8 @@ Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](.
 
 ### 外部集合成员解析
 
+文件和 HTTP 集合的 `health-check` 和 `override` 由 Mihomo 解析。Wayline 不按子字段白名单拒绝整个集合。内核忽略的扩展字段不保证生效。编译器仍解析拨号引用，无法静态确定依赖的 `override-expr` 仍不支持。
+
 [文件和 HTTP 集合](../WaylineCore/provider.go)由 Mihomo 的原生 Fetcher 将原始字节送入解析器。[v1.19.36 解析器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/adapter/provider/provider.go#L375-L455)先尝试 YAML，在解码出错时才调用分享链接转换器。筛选、分段去重、集合拨号选项、覆写和适配器创建均沿用原生顺序。筛空、损坏或保留的成员解析失败会使这次更新失败，已有可用成员继续生效。首次加载时可用的备用 `payload` 也经过同一解析器。预览失败、必要出口失败和失效手选分别见[阶段 3 实测](research/mihomo-baseline.md#阶段-3-复验与交接)。
 
 - `ParseProxyProvider` 已绑定解析器和健康任务，公开接口没有在覆写后、创建适配器前传入来源信息的位置。[成员回调](../WaylineCore/mihomo-provider-member.patch)只绑定到当前外部集合。Core 从实际入选的映射登记[日志脱敏值](../WaylineCore/events.go)，检查文件型凭据和资源归属，核对编译器映射的拨号引用。服务器字段按适配器的精确键优先及大小写别名取值。最终指定拨号代理（含 DIRECT）时不注入来源 DNS。多段筛选可能再次命中改名后的同一行，每次都按所属来源重新应用 DNS。

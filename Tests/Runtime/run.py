@@ -887,7 +887,8 @@ proxy-providers:
   Pool:
     <<: *base
     url: http://localhost:{server.server_port}/feed
-    override: {{additional-prefix: 'N-'}}
+    health-check: {{enable: false, tolerance: 50}}
+    override: {{additional-prefix: 'N-', client-fingerprint: chrome}}
 proxy-groups:
   - {{name: Pick, type: select, include-all: true, filter: '^N-[AB]'}}
 rules: ['DOMAIN,{DOMAIN},Pick', 'MATCH,Pick']

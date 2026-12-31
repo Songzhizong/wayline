@@ -249,11 +249,12 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
     common: &http
       type: http
       interval: 3600
+      health-check: {enable: false, tolerance: 50}
     proxy-providers:
       Remote:
         <<: *http
         url: https://cdn.example.org/pool
-        override: {additional-prefix: 'N-'}
+        override: {additional-prefix: 'N-', client-fingerprint: chrome}
     proxy-groups:
       - {name: Main, type: select, include-all: true, filter: '^N-'}
     rules: ['MATCH,Main']
@@ -269,6 +270,8 @@ func providerBuiltinDownloadExit(_ exit: String) throws {
         let ref = try #require(output["proxy-groups"]?[0]?["use"]?[0]?.string)
         #expect(output["proxy-providers"]?[ref]?["url"]?.string == "https://cdn.example.org/pool")
         #expect(output["proxy-providers"]?[ref]?["interval"]?.int == 3600)
+        #expect(output["proxy-providers"]?[ref]?["health-check"]?["tolerance"]?.int == 50)
+        #expect(output["proxy-providers"]?[ref]?["override"]?["client-fingerprint"]?.string == "chrome")
         #expect(output["proxy-groups"]?[0]?["filter"]?.string == "^N-")
         #expect(output["proxy-groups"]?[0]?["empty-fallback"] == nil)
         #expect(try combine(source, mode: .direct).pools.isEmpty)

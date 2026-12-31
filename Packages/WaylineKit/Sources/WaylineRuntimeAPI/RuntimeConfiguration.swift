@@ -106,8 +106,35 @@ public struct CompilationDiagnostic: LocalizedError, Equatable {
     public let location: RuleLocation?
     public var errorDescription: String? { message }
 
+    private let section: String?
+
+    /// Only fixed labels can enter the journal and exported report.
+    public var logCode: StaticString {
+        switch code {
+        case "invalid_rule": return "invalid_rule"
+        case "invalid_proxy": return "invalid_proxy"
+        case "invalid_group": return "invalid_group"
+        case "invalid_provider": return "invalid_provider"
+        case "invalid_selection": return "invalid_selection"
+        case "rule_provider": return "rule_provider"
+        case "provider_content": return "provider_content"
+        case "offline_unsupported":
+            switch section {
+            case "proxy-providers": return "offline_unsupported.proxy-providers"
+            case "proxy-groups": return "offline_unsupported.proxy-groups"
+            case "proxies": return "offline_unsupported.proxies"
+            case "rule-providers": return "offline_unsupported.rule-providers"
+            case "sub-rules": return "offline_unsupported.sub-rules"
+            case "rules": return "offline_unsupported.rules"
+            default: return "offline_unsupported"
+            }
+        default: return "compilation"
+        }
+    }
+
     package init(_ code: String, _ message: String, resource: String? = nil, index: Int? = nil,
-                 location: RuleLocation? = nil) {
+                 location: RuleLocation? = nil, section: String? = nil) {
+        self.section = section
         self.code = code
         self.message = message
         self.resource = resource

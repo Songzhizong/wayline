@@ -18,9 +18,13 @@ extension CoreChecker.Report {
         case ("proxies", "invalid_proxy"), ("proxies", "offline_unsupported"):
             guard let index = issue.index, candidate.proxyOrigins.indices.contains(index) else { return generic }
             return CompilationDiagnostic(issue.code, String(localized: "节点协议、参数或嵌套字段不受支持。", table: "Runtime"),
-                                         resource: candidate.proxyOrigins[index])
-        case ("proxy-providers", _), ("proxy-groups", _):
-            return CompilationDiagnostic(issue.code, String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"))
+                                         resource: candidate.proxyOrigins[index], section: issue.section)
+        case ("proxy-groups", _):
+            return CompilationDiagnostic(issue.code, String(localized: "策略组类型、测速地址或参数不受支持。", table: "Runtime"),
+                                         section: issue.section)
+        case ("proxy-providers", _):
+            return CompilationDiagnostic(issue.code, String(localized: "请检查代理集合的地址、文件路径和加载选项。", table: "Runtime"),
+                                         section: issue.section)
         case (_, "invalid_country"):
             return CompilationDiagnostic("invalid_country", String(localized: "GeoIP 数据库未通过离线校验。", table: "Runtime"))
         default:
@@ -30,7 +34,7 @@ extension CoreChecker.Report {
         let message = location.protection
             ? String(localized: "\(label)的拒绝保护未通过内核校验。", table: "Runtime")
             : String(localized: "\(label)未通过内核校验。", table: "Runtime")
-        return CompilationDiagnostic(issue.code, message, index: location.index, location: location)
+        return CompilationDiagnostic(issue.code, message, index: location.index, location: location, section: issue.section)
     }
 }
 

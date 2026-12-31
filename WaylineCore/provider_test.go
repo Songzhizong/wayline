@@ -80,6 +80,39 @@ func expectMembers(t *testing.T, cfg *runtimePlan, want ...string) groupState {
 	}
 }
 
+func TestProviderNativeOptions(t *testing.T) {
+	dir := poolDirectory(t, "ProviderCache")
+	for _, tc := range []struct {
+		options string
+		code    string
+	}{
+		{"health-check: {enable: false, tolerance: 50}", ""},
+		{"override: {additional-prefix: 'N-', client-fingerprint: chrome}", ""},
+		{"health-check: {enable: true, expected-status: invalid}", "invalid_provider"},
+		{"override: {proxy-name: [{pattern: '[', target: invalid}]}", "invalid_provider"},
+		{"override: invalid", "offline_unsupported"},
+	} {
+		data := fmt.Sprintf(`mode: rule
+proxy-providers:
+  %s: {type: http, url: https://example.org/feed, wayline-directory: %q, %s}
+proxy-groups: [{name: Pick, type: select, use: [%s], filter: '^N-'}]
+rules: ['DOMAIN,login.example.org,Pick', 'MATCH,REJECT']`, testPool, dir, tc.options, testPool)
+		d := check([]byte(data))
+		if d == nil && tc.code != "" || d != nil && (d.Code != tc.code || d.Section != "proxy-providers") {
+			t.Errorf("%s: got %+v, want %q", tc.options, d, tc.code)
+		}
+	}
+}
+
+func TestProviderGroupDiagnostic(t *testing.T) {
+	data := []byte(`mode: rule
+proxy-groups: [{name: Pick, type: select, proxies: [DIRECT], empty-fallback: Missing}]
+rules: ['MATCH,REJECT']`)
+	if d := check(data); d == nil || d.Code != "invalid_group" || d.Section != "proxy-groups" {
+		t.Errorf("missing fallback: got %+v", d)
+	}
+}
+
 func TestProviderFileRefresh(t *testing.T) {
 	dir := poolDirectory(t, "Providers")
 	file := filepath.Join(dir, "pool.yaml")

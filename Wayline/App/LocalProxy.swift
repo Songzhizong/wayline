@@ -443,17 +443,7 @@ final class LocalProxy {
         case ResourceFailure.unavailable: return "resource_unavailable"
         case is ConfigurationComposer.Issue: return "composition"
         case let issue as CompilationDiagnostic:
-            switch issue.code {
-            case "invalid_rule": return "invalid_rule"
-            case "invalid_proxy": return "invalid_proxy"
-            case "invalid_group": return "invalid_group"
-            case "invalid_provider": return "invalid_provider"
-            case "invalid_selection": return "invalid_selection"
-            case "rule_provider": return "rule_provider"
-            case "provider_content": return "provider_content"
-            case "offline_unsupported": return "offline_unsupported"
-            default: return "compilation"
-            }
+            return issue.logCode
         case let failure as RuntimeFailure:
             switch failure {
             case .scope: return "scope"
