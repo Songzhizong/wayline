@@ -2145,7 +2145,28 @@ private extension MenuSessionTests {
 }
 
 private extension MenuSessionTests {
+    static func sourceSelectionChecks() throws {
+        var selection = Set<String>()
+        var sidebar = SourceSelection<String>()
+        let order = ["personal", "B", "A", "C"]
+        func click(_ id: String?, _ flags: NSEvent.ModifierFlags, _ expected: Set<String>) throws {
+            sidebar.select(id, in: order, selection: &selection, modifiers: flags)
+            guard selection == expected else { throw Failure("来源单选、多选或连续选择不符合侧栏顺序") }
+        }
+        try click("personal", [], ["personal"])
+        try click("A", [], ["A"])
+        try click("A", [], ["A"])
+        try click("C", .command, ["A", "C"])
+        try click("A", .command, ["C"])
+        try click("B", .shift, ["B", "A", "C"])
+        try click("A", .shift, ["A", "C"])
+        try click(nil, .shift, [])
+        try click("B", .shift, ["B"])
+        try click("B", .command, [])
+    }
+
     static func chainChecks() async throws {
+        try sourceSelectionChecks()
         let targets: [(String, String?)] = [
             (KernelSettings.SpeedTest.defaultURL, "cloudflare"),
             ("https://CP.CLOUDFLARE.COM:443/check", "cloudflare"),

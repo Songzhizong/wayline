@@ -50,6 +50,7 @@ struct ChainEditor: View {
     @ViewState private var exit: Hop?
     @ViewState private var editingRelay = true
     @ViewState private var scopes = Set<Scope>()
+    @ViewState private var sourceSelection = SourceSelection<Scope>()
     @ViewState private var favorites = false
     @ViewState private var region = ""
     @ViewState private var showGroups = false
@@ -495,8 +496,9 @@ struct ChainEditor: View {
         return Button {
             switch key {
             case .favorites: favorites.toggle()
-            case .all: scopes.removeAll()
-            default: if scopes.remove(key) == nil { scopes.insert(key) }
+            default:
+                let order = [Scope.personal] + input.items.map { Scope.source($0.id) }
+                sourceSelection.select(key == .all ? nil : key, in: order, selection: &scopes)
             }
         } label: {
             HStack(spacing: 6) {

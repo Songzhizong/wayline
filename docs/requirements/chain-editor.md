@@ -1,6 +1,6 @@
 # 代理链编辑器
 
-[需求 52](README.md#版本规划)采用第三版设计稿。模式在标题行切换，来源、收藏、地区与搜索组合筛选，区分跨来源同名项。最终出口保持独立节点。
+[需求 52](README.md#版本规划)采用第三版设计稿。模式在标题行切换，来源、收藏、地区与搜索组合筛选，区分跨来源同名项。最终出口保持独立节点。来源栏沿用 [DNS 查询出口的选择方式](dns-outlet-picker.md#来源与类型组合筛选)。
 
 - [指定节点](../design/proxy-chain-node.jpg)兼容旧固定链，允许交换两跳。[指定策略组](../design/proxy-chain-group.jpg)引用已有组，展示策略、成员数和可确认的手选成员。由 Mihomo 通过最终出口的 dialer-proxy 使用原组，保留原组选路。核对改选、重载、缺失和循环依赖。
 - [故障转移](../design/proxy-chain-fallback.jpg)按优先级拖动，[自动选择](../design/proxy-chain-automatic.jpg)按完整链路择优。候选排序和复测不改优先级。

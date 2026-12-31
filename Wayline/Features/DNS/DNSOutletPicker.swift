@@ -70,6 +70,7 @@ struct DNSOutletPanel: View {
     @ViewState private var position = ScrollPosition()
     @ViewState private var pressedRows: [DNSOutlet]?
     @ViewState private var selecting = false
+    @ViewState private var sourceSelection = SourceSelection<String>()
     private let sourceWidth: CGFloat = 156
     let model: DNSModel
     let draft: DNSSettings
@@ -262,7 +263,7 @@ struct DNSOutletPanel: View {
         let active = favorites ? filter.favoritesOnly : source.map(filter.sources.contains) ?? filter.sources.isEmpty
         return Button {
             if favorites { tests.filter.favoritesOnly.toggle() }
-            else { tests.filter.toggleSource(source) }
+            else { sourceSelection.select(source, in: sources.map(\.sourceID), selection: &tests.filter.sources) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol).frame(width: 18)
