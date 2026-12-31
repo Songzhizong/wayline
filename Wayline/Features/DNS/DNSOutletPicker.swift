@@ -19,7 +19,7 @@ struct DNSOutletPicker: View {
             if server.route.hasPrefix("group:"), let row = model.loadedGroup(server.route) {
                 return row.summary
             }
-            return model.sourceNodeName(server.route) ?? model.outlets[server.route] ?? String(localized: "出口不可用")
+            return model.catalogOutletName(server.route) ?? model.outlets[server.route] ?? String(localized: "出口不可用")
         }
     }
 
@@ -52,7 +52,7 @@ struct DNSOutletPicker: View {
 }
 
 private extension DNSOutlet {
-    var summary: String { source.isEmpty ? name : sourceTitle + "  /  " + name }
+    var summary: String { source.isEmpty ? name : source + "  /  " + name }
 
     var symbol: String {
         switch kind {
@@ -238,81 +238,71 @@ struct DNSOutletPanel: View {
     }
 
     private var sidebar: some View {
-        WaylineScrollView {
+        let counts = Dictionary(grouping: tests.rows, by: \.sourceID).mapValues(\.count)
+        let favorites = model.favoriteOutlets
+        let favoriteCount = tests.rows.filter { favorites.contains($0.id) }.count
+        return WaylineScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                section(String(localized: "常用", table: "DNS"))
-                item(String(localized: "全部出口", table: "DNS"), "globe")
-                item(String(localized: "我的收藏", table: "DNS"), "star", favorites: true)
-                section(String(localized: "出口类型", table: "DNS"))
-                item(String(localized: "策略组"), "square.3.layers.3d", kind: .group)
-                item(String(localized: "代理节点", table: "DNS"), "paperplane", kind: .node)
-                item(String(localized: "代理链"), "link", kind: .chain)
-                if !sources.isEmpty {
-                    section(String(localized: "来源"))
-                    ForEach(sources) { row in
-                        item(row.source, row.sourceID == "personal" ? "person" : "folder", source: row.sourceID)
-                    }
+                item(String(localized: "我的收藏", table: "DNS"), "star", count: favoriteCount, favorites: true)
+                Divider().padding(.vertical, 6)
+                Text("来源").font(theme.fonts.compactBody.weight(.semibold)).foregroundStyle(theme.colors.muted)
+                    .padding(.horizontal, 7).padding(.bottom, 3)
+                item(String(localized: "全部来源"), "globe", count: tests.rows.count)
+                ForEach(sources) { row in
+                    item(row.source, row.sourceID == "personal" ? "person" : "folder",
+                         count: counts[row.sourceID, default: 0], source: row.sourceID)
                 }
             }.padding(8)
         }.frame(width: 184).background(theme.colors.muted.opacity(0.07))
     }
 
-    private func section(_ title: String) -> some View {
-        Text(title).font(theme.fonts.compactBody.weight(.semibold)).foregroundStyle(theme.colors.muted)
-            .padding(.horizontal, 7).padding(.top, 8).padding(.bottom, 3)
-    }
-
-    private func item(_ name: String, _ symbol: String, kind: DNSOutlet.Kind? = nil,
+    private func item(_ name: String, _ symbol: String, count: Int,
                       favorites: Bool = false, source: String? = nil) -> some View {
         let filter = tests.filter
-        let active = filter.kind == kind && filter.favoritesOnly == favorites &&
-            (source.map { filter.sources == [$0] } ?? (kind != nil || favorites || filter.sources.count != 1))
+        let active = favorites ? filter.favoritesOnly : source.map(filter.sources.contains) ?? filter.sources.isEmpty
         return Button {
-            tests.filter = .init()
-            tests.filter.search = filter.search
-            tests.filter.kind = kind
-            tests.filter.favoritesOnly = favorites
-            if let source { tests.filter.sources = [source] }
+            if favorites { tests.filter.favoritesOnly.toggle() }
+            else { tests.filter.toggleSource(source) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol).frame(width: 18)
-                Text(verbatim: name).lineLimit(1).minimumScaleFactor(0.9).truncationMode(.middle)
+                Text(verbatim: name).lineLimit(2).minimumScaleFactor(0.9).truncationMode(.middle)
                 Spacer(minLength: 0)
+                Text(verbatim: String(count)).font(theme.fonts.compactBody).monospacedDigit().opacity(0.8)
             }
-            .padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
+            .padding(.horizontal, 8).frame(minHeight: 29).contentShape(Rectangle())
             .foregroundStyle(active ? Color.white : theme.colors.ink)
             .background(active ? theme.colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(.plain).help(name).accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private var category: String {
-        if tests.filter.favoritesOnly { return String(localized: "我的收藏", table: "DNS") }
-        switch tests.filter.kind {
-        case .group: return String(localized: "策略组")
-        case .chain: return String(localized: "代理链")
-        case .node: return String(localized: "代理节点", table: "DNS")
-        default: return String(localized: "全部出口", table: "DNS")
+    private func typeLabel(_ kind: DNSOutlet.Kind?) -> String {
+        switch kind {
+        case .group: String(localized: "策略组", table: "DNS")
+        case .chain: String(localized: "代理链", table: "DNS")
+        case .node: String(localized: "代理节点", table: "DNS")
+        default: String(localized: "全部类型")
         }
     }
 
     private func filters(_ count: Int) -> some View {
         HStack(spacing: 8) {
-            Text(category).fontWeight(.semibold)
-            Text(verbatim: String(count)).foregroundStyle(theme.colors.muted)
-            Spacer(minLength: 0)
-            menu(group: \.sourceID, name: { $0.source }, selected: $tests.filter.sources,
-                 title: String(localized: "来源"), all: String(localized: "全部来源"))
+            WaylineSegments(title: String(localized: "出口类型", table: "DNS"),
+                            values: [nil, .group, .node, .chain], selection: $tests.filter.kind, label: typeLabel) {
+                Text(verbatim: typeLabel($0))
+            }.layoutPriority(1)
             if tests.filter.kind != .group && tests.filter.kind != .chain {
                 menu(group: \.regionID, name: { $0.region.regionLabel }, selected: $tests.filter.regions,
                      title: String(localized: "地区"), all: String(localized: "全部地区", table: "DNS"))
             }
+            Text(verbatim: String(count)).monospacedDigit().foregroundStyle(theme.colors.muted).fixedSize()
         }.padding(8).lineLimit(1)
     }
 
     private func menu(group: KeyPath<DNSOutlet,String>, name: (DNSOutlet) -> String,
                       selected: Binding<Set<String>>, title: String, all: String) -> some View {
         var labels = [String: String]()
-        for row in tests.rows where row.kind != .builtIn && labels[row[keyPath: group]] == nil {
+        for row in tests.rows where row.kind == .node && labels[row[keyPath: group]] == nil {
             labels[row[keyPath: group]] = name(row)
         }
         let names = labels
@@ -330,7 +320,7 @@ struct DNSOutletPanel: View {
             }
         } label: { Text(verbatim: value) }
         .accessibilityLabel(title).accessibilityValue(value).help(value)
-        .frame(maxWidth: 156)
+        .frame(width: 130)
     }
 
     private func membership(_ id: String, in selection: Binding<Set<String>>) -> Binding<Bool> {
@@ -359,8 +349,14 @@ struct DNSOutletPanel: View {
                         .waylineCheckbox(.compact).labelsHidden().disabled(rows.isEmpty || tests.running)
                         .help(String(localized: "全选当前结果", table: "DNS"))
                     } else { Color.clear.frame(width: 16, height: 1) }
-                    Text("出口名称", tableName: "DNS").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("来源").frame(width: sourceWidth, alignment: .leading)
+                    if tests.filter.kind == .group {
+                        Text("策略组名称", tableName: "Subscriptions").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("策略类型", tableName: "Subscriptions").frame(width: 110, alignment: .leading)
+                        Text("成员数", tableName: "DNS").frame(width: 70)
+                    } else {
+                        Text("出口名称", tableName: "DNS").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("来源").frame(width: sourceWidth, alignment: .leading)
+                    }
                     Button {
                         tests.order.toggle()
                         position.scrollTo(edge: .top)
@@ -370,7 +366,7 @@ struct DNSOutletPanel: View {
                             Image(systemName: tests.order == .original ? "arrow.up.arrow.down" :
                                   tests.order == .fastestFirst ? "arrow.up" : "arrow.down").accessibilityHidden(true)
                         }
-                    }.buttonStyle(.plain).foregroundStyle(tests.order == .original ? theme.colors.muted : theme.colors.accent).frame(width: 100, alignment: .trailing)
+                    }.buttonStyle(.plain).foregroundStyle(tests.order == .original ? theme.colors.muted : theme.colors.accent).frame(width: 112, alignment: .trailing)
                         .accessibilityValue(sortDescription).help(sortDescription)
                 }
                 .padding(.horizontal, 10)
@@ -396,29 +392,33 @@ struct DNSOutletPanel: View {
         }
     }
 
-    private func details(_ row: DNSOutlet) -> String? {
+    private func groupInfo(_ row: DNSOutlet) -> (mode: String, count: String, member: String?)? {
         guard row.kind == .group else { return nil }
         if model.preview {
             let mode: ProxyGroup.Mode = row.sourceID == "personal" ? .automatic : .select
             let number = mode == .automatic ? "03" : "04"
-            return mode.localizedTitle + " · " + String(localized: "示例节点 \(number)", table: "DNS")
+            return (mode.localizedTitle, "4", String(localized: "示例节点 \(number)", table: "DNS"))
         }
         guard let selection = model.overview?.proxies,
               let group = selection.groups.first(where: { "group:" + $0.id == row.id }) else { return nil }
-        if let member = selection.selected(group) {
-            return group.mode.localizedTitle + " · " + group.displayName(member)
-        }
-        return String(localized: "\(group.mode.localizedTitle) · \(group.members.count) 个成员", table: "Nodes")
+        let member = selection.selected(group).map { group.displayName($0) }
+        return (group.mode.localizedTitle, String(group.members.count), member)
     }
 
     private func node(_ row: DNSOutlet, in rows: [DNSOutlet]) -> some View {
         let chosen = server.route == row.id
         let checked = membership(row.id, in: $tests.selected)
-        let detail = details(row)
+        let group = groupInfo(row)
+        let grouped = tests.filter.kind == .group && !directOnly
+        let source = grouped && tests.filter.sources.count != 1 ? row.source : nil
+        let current = group?.member.map { String(localized: "当前：\($0)", table: "DNS") }
+        let parts = [grouped ? nil : group?.mode, grouped ? current : group?.member].compactMap { $0 }
+        let issue = tests.issues[row.id]
+        let detail = issue ?? (parts.isEmpty ? nil : parts.joined(separator: " · "))
         return HStack(spacing: 10) {
             if selecting {
                 Toggle(isOn: checked) {
-                    Text("勾选测速 · \(row.name) · \(row.sourceTitle)", tableName: "DNS")
+                    Text("勾选测速 · \(row.name) · \(row.source)", tableName: "DNS")
                 }.waylineCheckbox(.compact).labelsHidden().disabled(tests.running)
             }
             Button {
@@ -432,12 +432,19 @@ struct DNSOutletPanel: View {
                     Image(systemName: row.symbol).foregroundStyle(theme.colors.accent).frame(width: 18)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: row.name).fontWeight(.medium)
+                        if let source {
+                            Text(verbatim: source).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                        }
                         if let detail {
-                            Text(verbatim: detail).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                            Text(verbatim: detail).font(theme.fonts.compactBody).minimumScaleFactor(0.85)
+                                .foregroundStyle(issue == nil ? theme.colors.muted : theme.colors.error)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    if !directOnly {
-                        Text(verbatim: row.sourceTitle.isEmpty ? "—" : row.sourceTitle)
+                    if grouped {
+                        Text(verbatim: group?.mode ?? "—").minimumScaleFactor(0.85).frame(width: 110, alignment: .leading)
+                        Text(verbatim: group?.count ?? "—").monospacedDigit().frame(width: 70)
+                    } else if !directOnly {
+                        Text(verbatim: row.source.isEmpty ? "—" : row.source)
                             .foregroundStyle(theme.colors.muted).minimumScaleFactor(0.9).frame(width: sourceWidth, alignment: .leading)
                     }
                 }.lineLimit(1).truncationMode(.middle).contentShape(Rectangle())
@@ -450,7 +457,7 @@ struct DNSOutletPanel: View {
             .accessibilityAddTraits(chosen ? .isSelected : [])
             timing(row.id, row.name)
         }
-        .padding(.horizontal, 10).frame(minHeight: detail == nil ? 35 : 48)
+        .padding(.horizontal, 10).frame(minHeight: source != nil && detail != nil ? 64 : detail == nil ? 35 : 48)
         .background(chosen ? theme.colors.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
@@ -462,7 +469,7 @@ struct DNSOutletPanel: View {
     private func timing(_ id: String, _ name: String) -> some View {
         DNSOutletLatency(name: name, pending: tests.pending.contains(id), sample: tests.samples[id],
                          speed: model.speedTest) { run([id]) }
-            .disabled(tests.running || selecting).frame(width: 100, alignment: .trailing)
+            .disabled(tests.running || selecting).frame(width: 112, alignment: .trailing)
     }
 
     private func run(_ ids: Set<String>) {

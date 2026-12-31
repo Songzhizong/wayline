@@ -1812,6 +1812,12 @@ private extension MenuSessionTests {
             guard tests.visible(favorites: dns.favoriteOutlets).map(\.id) == [target.route] else {
                 throw Failure("个人策略组筛选不准确")
             }
+            try await Task.sleep(for: .milliseconds(150))
+            try capture(panel, "dns-outlets-group-\(Int(height))")
+            tests.filter.toggleSource("A")
+            guard Set(tests.visible(favorites: dns.favoriteOutlets).map(\.id)) == [target.route, "group:A:sample"] else {
+                throw Failure("多来源策略组筛选不准确")
+            }
             tests.filter.search = "no-match"
             try await Task.sleep(for: .milliseconds(150))
             try capture(panel, "dns-outlets-empty-\(Int(height))")

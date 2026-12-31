@@ -1,8 +1,12 @@
 package main
 
 import (
+	"crypto/x509"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -188,5 +192,126 @@ proxies:
 				t.Fatal("wrong resolver or unexpected extra request")
 			}
 		})
+	}
+}
+
+func TestDNSMeasurementPrivateGroup(t *testing.T) {
+	a := newHealthExit(t, 204, "192.0.2.11")
+	b := newHealthExit(t, 204, "192.0.2.12")
+	rt := automaticRuntime(t, false, a, b, "url-test", "204")
+	measurementSockets(t, rt)
+	version := rt.dnsLinks.version
+	for _, chosen := range []string{"wl_auto", "wl_b"} {
+		payload := fmt.Sprintf(`
+- {name: wl_a, type: http, server: 127.0.0.1, port: %d}
+- {name: wl_b, type: http, server: 127.0.0.1, port: %d}
+- {name: wl_auto, type: url-test, proxies: [wl_a, wl_b], url: '%s', empty-fallback: REJECT}
+- {name: wl_pick, type: select, proxies: [wl_auto, wl_b], default-selected: %s, empty-fallback: REJECT}
+`, a.port, b.port, healthURL, chosen)
+		path, proxy, err := rt.parseDNSPath(t.Context(), []byte(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := dnsCommand{Op: "measure", Domain: "example.com", Kind: "A",
+			Config: dnsConfig{Routes: map[string]string{"sample": proxy.Name()}, Version: version, proxies: path.nodes},
+			Tests:  []dnsServer{{Transport: "TCP", Address: "127.0.0.1", Route: "sample"}}}
+		result := cmd.measure()
+		path.close()
+		want := "192.0.2.11"
+		if chosen == "wl_b" {
+			want = "192.0.2.12"
+		}
+		if !result.OK || len(result.Records) != 1 || result.Records[0].Address != want {
+			t.Fatalf("private route %s: %+v", chosen, result)
+		}
+	}
+	if a.queries.Load() != 1 || b.queries.Load() != 1 || rt.active.Proxies["wl_pick"] != nil || version != rt.dnsLinks.version {
+		t.Fatal("unexpected route or live change")
+	}
+	for _, bad := range []string{
+		"- {name: wl_pick, type: select, proxies: [A], empty-fallback: REJECT}",
+		"- {name: wl_exit, type: http, server: 127.0.0.1, port: 1234, dialer-proxy: B}",
+	} {
+		if path, _, err := rt.parseDNSPath(t.Context(), []byte(bad)); err == nil {
+			path.close()
+			t.Fatal("used a live dependency")
+		}
+	}
+}
+
+// A DoH POST must cross the selected CONNECT relay in both measurement modes.
+// Only the test server can receive the forwarded bytes.
+func TestDNSMeasurementPersonalDoH(t *testing.T) {
+	var posts, connects atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(r.Body)
+		q := new(dns.Msg)
+		if err != nil || q.Unpack(b) != nil || r.Method != "POST" {
+			t.Error("invalid DoH request")
+			return
+		}
+		posts.Add(1)
+		wire, _ := fixedDNS(q, []string{"192.0.2.35"}, 60).Pack()
+		w.Header().Set("Content-Type", "application/dns-message")
+		w.Write(wire)
+	}))
+	defer server.Close()
+	addr := server.Listener.Addr().String()
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != addr {
+			t.Error("unexpected CONNECT")
+			return
+		}
+		peer, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer peer.Close()
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		connects.Add(1)
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		peer.SetDeadline(time.Now().Add(5 * time.Second))
+		rw.WriteString("HTTP/1.1 200 OK\r\n\r\n")
+		rw.Flush()
+		go func() { io.Copy(peer, rw); peer.Close() }()
+		io.Copy(conn, peer)
+	}))
+	defer relay.Close()
+	port := relay.Listener.Addr().(*net.TCPAddr).Port
+	nodes := fmt.Sprintf("- {name: wl_server, type: http, server: 127.0.0.1, port: %d}\n", port)
+	group := "- {name: wl_group, type: select, proxies: [REJECT, wl_server], default-selected: wl_server, empty-fallback: REJECT}\n"
+	rt := delayRuntime(t, true, delayPlan(t, "proxies:\n"+nodes+"proxy-groups:\n"+group))
+	if code := rt.active.applyChoices(); code != "" {
+		t.Fatal(code)
+	}
+	measurementSockets(t, rt)
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	const route = "group:personal:sample"
+	cmd := dnsCommand{Op: "measure", Domain: "example.com", Kind: "A",
+		Config: dnsConfig{Routes: map[string]string{route: "wl_group"}, Version: rt.dnsLinks.version},
+		Tests:  []dnsServer{{Transport: "DoH", Address: server.URL + "/dns-query", Route: route, roots: roots}}}
+	check := func() {
+		result := cmd.measure()
+		if !result.OK || len(result.Records) != 1 || result.Records[0].Address != "192.0.2.35" {
+			t.Fatalf("DoH failed: %+v connects %d posts %d", result, connects.Load(), posts.Load())
+		}
+	}
+	check()
+	path, _, err := rt.parseDNSPath(t.Context(), []byte(nodes+group))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer path.close()
+	cmd.Config.proxies = path.nodes
+	check()
+	if connects.Load() != 2 || posts.Load() != 2 {
+		t.Fatal("DoH did not follow personal group")
 	}
 }

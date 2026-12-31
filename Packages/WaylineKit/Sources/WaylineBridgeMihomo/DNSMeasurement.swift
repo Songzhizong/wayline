@@ -22,12 +22,12 @@ public struct DNSMeasurement: Sendable {
         self.init(routes: liveRoutes.names, directory: nil, version: liveRoutes.version, protectedCore: protectedCore, close: {})
     }
 
-    // Only the selected independent adapter crosses the private controller socket. The
+    // Only the selected outlet and its dependencies crosses the private controller socket. The
     // live tunnel supplies the interface finder and the installed DNS policy.
     public static func compiledProxies(_ input: RuntimeConfiguration, ids: Set<String>) throws -> [String:String] {
-        let adapters = try MeasurementAdapters(MihomoCompiler.compile(input))
+        let adapters = try MeasurementAdapters(MihomoCompiler.compile(input), includeGroups: true)
         var result = [String:String]()
-        for id in ids { result[id] = adapters.independent(id) }
+        for id in ids { result[id] = try adapters.dnsPath(id) }
         return result
     }
 

@@ -236,7 +236,9 @@ struct DNSEditor: View {
         }
         DialogField(title:String(localized: "服务地址", table: "DNS"),text:$server.address,prompt:server.transport == "DoH" ? "https://dns.example.com/dns-query" : String(localized: "主机或 IP，可带端口", table: "DNS"))
         DNSOutletPicker(model: model, server: server, tests: outletTests, open: $choosingOutlet)
-        if !model.preview, model.local?.status == nil, !["main", "direct"].contains(server.route) {
+        if let issue = model.personalOutletIssue(server.route) {
+            WaylineNotice(issue, kind: .error)
+        } else if !model.preview, model.local?.status == nil, !["main", "direct"].contains(server.route) {
             hint(String(localized: "使用此节点需运行本地代理。", table: "DNS"))
         }
         DialogField(title:String(localized: "引导地址（可选）", table: "DNS"),text:$server.bootstrap,prompt:String(localized: "IP 地址，多个用空格分隔", table: "DNS"))
@@ -246,10 +248,10 @@ struct DNSEditor: View {
         }
         testBar(String(localized: "测试解析", table: "DNS")) {
             let data = try configuration()
-            if model.outlets[server.route] == nil, model.sourceNodeName(server.route) != nil {
+            if model.outlets[server.route] == nil, model.catalogOutletName(server.route) != nil {
                 var sample: DNSOutletMeasurements.Sample?
                 try await model.measure([server.route], server: server, config: data) { _, row in
-                    sample = .init(row)
+                    sample = .init(row, issue: model.personalOutletIssue(server.route))
                 }
                 if let ms = sample?.ms { return "NOERROR · \(ms) ms" }
                 return sample?.detail ?? String(localized: "失败")

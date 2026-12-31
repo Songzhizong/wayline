@@ -1,3 +1,4 @@
+@testable import WaylinePersistence
 import Foundation
 import Testing
 import WaylineApplication
@@ -213,5 +214,123 @@ struct DNSOutletTests {
             try #require(peer >= 0)
             peers.append(peer)
         }
+    }
+}
+
+extension DNSOutletTests {
+    @Test func dnsPersonalResourcesAreIndependentOfMainRoute() throws {
+        let docs = try ["a", "b"].map { host in
+            try compilationDocument("proxies: [{name: Same, type: http, server: \(host).example.org, port: 80}]")
+        }
+        let sources = docs.map { ConfigurationCatalog($0, label: $0.id.uuidString) }
+        let refs = docs.map { PersonalLibrary.GroupNode(source: $0.id, original: "Same") }
+        var group = PersonalLibrary.Entry(yaml: """
+        {name: Auto, type: url-test, url: https://example.org/check, interval: 60, proxies: ['\(refs[0].key)', '\(refs[1].key)']}
+        """)
+        group.memberNodes = refs
+        let nested = PersonalLibrary.Entry(yaml: "{name: Pick, type: select, proxies: [Auto, Chain], default-selected: Chain}")
+        let server = PersonalLibrary.Entry(yaml: "{name: Exit, type: http, server: exit.example.org, port: 80}")
+        let chain = PersonalLibrary.Chain(name: "Chain", relay: .node(docs[0].id, "Same"), exit: .personal(server.id))
+        var library = PersonalLibrary()
+        library.servers = [server]
+        library.chains = [chain]
+        library.groups = [group, nested]
+        let key = PersonalLibrary.key
+        let auto = "group:" + key(group.id), pick = "group:" + key(nested.id)
+        let ids: Set<String> = [auto, pick, key(server.id), key(chain.id)]
+        let document = try PersonalEditor.document(library)
+        for available in [sources, Array(sources.prefix(1)), sources] {
+            let catalog = PersonalCatalog(library, document: document,
+                external: Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0.personalEndpoints) }))
+            let selection = ProxySelection(profile: "", groups: catalog.groups, state: .init())
+            let route = GlobalRoute(selection: selection, sources: available, library: catalog, primary: nil, pin: nil)
+            let rows = DNSOutlet.candidates(in: available, loaded: [auto: "Old"], regions: [:], chains: [], personal: catalog)
+            #expect(rows.filter { $0.sourceID == "personal" }.count == 4)
+            #expect(rows.first { $0.id == auto }?.name == "Auto")
+            #expect(rows.first { $0.id == key(chain.id) }?.kind == .chain)
+            var filter = DNSOutletFilter()
+            filter.toggleSource("personal")
+            filter.kind = .group
+            var reversed = DNSOutletFilter()
+            reversed.kind = .group
+            reversed.toggleSource("personal")
+            #expect(filter == reversed)
+            #expect(Set(filter.matches(rows, favorites: []).map(\.id)) == [auto, pick])
+            filter.toggleSource(sources[0].key)
+            filter.regions = ["JP"]
+            filter.search = "Auto"
+            #expect(filter.matches(rows, favorites: []).map(\.id) == [auto])
+            filter.toggleSource(nil)
+            #expect(filter.sources.isEmpty && filter.kind == .group && filter.search == "Auto")
+            let roots = DNSOutlet.additional(ids.union(["group:personal:deleted"]), in: available,
+                                              personal: catalog, selection: selection)
+            let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil, library: library,
+                personal: catalog, paused: false, mode: .direct, measurementNodes: roots)
+            #expect(plan.fallback == ProxyMember.direct.id && plan.personal.isEmpty)
+            if available.count == 1 {
+                #expect(roots == [key(server.id), key(chain.id)])
+                #expect(plan.dependencies[auto] == nil && plan.dependencies[pick] == nil)
+                #expect(DNSOutlet.personalIssues(catalog, selection: selection)[pick]?.contains("Auto") == true)
+                continue
+            }
+            #expect(roots == ids)
+            #expect(plan.selections[pick] == key(chain.id))
+            #expect(plan.versions.count == 2)
+            let input = RuntimeConfiguration(configuration: plan, documents: Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0) }),
+                                             library: library, settings: .init(), target: .localOnly)
+            let labels = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.name) })
+            let candidate = try MihomoBridge.Candidate(input, profile: "", labels: labels)
+            #expect(roots.isSubset(of: Set(candidate.dnsNames.keys)))
+            #expect(candidate.dnsNames["main"] == nil)
+            let paths = try DNSMeasurement.compiledProxies(input, ids: roots)
+            let automatic = try #require(paths[auto])
+            #expect(automatic.contains("a.example.org") && automatic.contains("b.example.org"))
+            #expect(!automatic.contains("exit.example.org"))
+            #expect(try YAML.parse(automatic).sequence?.last?["type"]?.string == "url-test")
+            let fixed = try YAML.parse(#require(paths[key(chain.id)]))
+            #expect(fixed.sequence?.count == 2)
+            #expect(fixed[1]?["dialer-proxy"]?.string == fixed[0]?["name"]?.string)
+            let parent = try YAML.parse(#require(paths[pick]))
+            #expect(parent.sequence?.count == 5)
+            #expect(parent.sequence?.last?["default-selected"]?.string == fixed[1]?["name"]?.string)
+            #expect(try YAML.parse(#require(paths[key(server.id)])).sequence?.count == 1)
+
+            var state = SessionState()
+            state.mockSelections["personal"] = [key(nested.id): auto]
+            let changed = ProxySelection(profile: "", groups: catalog.groups, state: state)
+            let newRoute = GlobalRoute(selection: changed, sources: available, library: catalog, primary: nil, pin: nil)
+            let updated = try ConfigurationComposer.compose(route: newRoute, preview: nil, rules: nil, library: library,
+                personal: catalog, paused: false, mode: .direct, measurementNodes: [pick])
+            #expect(updated.selections[pick] == auto)
+            #expect(updated.fallback == plan.fallback && updated.versions == plan.versions)
+            let next = RuntimeConfiguration(configuration: updated, documents: Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0) }),
+                                            library: library, settings: .init(), target: .localOnly)
+            let after = try MihomoBridge.Candidate(next, profile: "", labels: labels)
+            #expect(after.dnsNames[pick] == candidate.dnsNames[pick])
+            let recompiled = try DNSMeasurement.compiledProxies(next, ids: [pick])
+            let selector = try YAML.parse(#require(recompiled[pick])).sequence?.last
+            #expect(selector?["default-selected"]?.string == candidate.dnsNames[auto])
+        }
+    }
+
+    @Test func dnsPersonalRouteSurvivesReloadAndKeepsDirectOnlyConstraints() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var settings = DNSSettings()
+        let route = "group:" + PersonalLibrary.key(UUID())
+        settings.servers[0].route = route
+        try DNSFiles(root: root).save(settings)
+        let saved = try DNSFiles(root: root).read()
+        #expect(saved.servers[0].route == route)
+        for transport in ["UDP", "DoQ"] {
+            var invalid = saved
+            invalid.servers[0].transport = transport
+            invalid.servers[0].address = "192.0.2.1"
+            #expect(throws: DNSIssue.self) { try invalid.validate() }
+            invalid.servers[0].route = "direct"
+            try invalid.validate()
+        }
+        settings.node = settings.servers[0].id
+        #expect(throws: DNSIssue.self) { try settings.validate() }
     }
 }

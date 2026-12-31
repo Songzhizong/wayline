@@ -16,11 +16,6 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
         self.region = region
     }
 
-    public var sourceTitle: String {
-        if kind == .group && sourceID == "personal" { return String(localized: "个人策略组") }
-        return source
-    }
-
     public var regionID: String {
         switch region {
         case .country(let code): code
@@ -36,6 +31,47 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
         })
     }
 
+    /// Personal groups keep their public group token even when their members change.
+    public static func personalIssues(_ catalog: PersonalCatalog, selection: ProxySelection) -> [String:String] {
+        var issues = [String:String]()
+        for node in catalog.servers + catalog.chains where catalog.unresolved.contains(node.id) {
+            issues[node.id] = String(localized: "「\(node.name)」引用的服务器不可用。", table: "DNS")
+        }
+        var parents = [String:[String]]()
+        for group in catalog.groups {
+            let id = "group:" + group.id
+            if catalog.invalidGroups.contains(group.id) || catalog.unverifiedGroups.contains(group.id) ||
+                group.members.isEmpty || (group.mode == .select && selection.selected(group) == nil) {
+                issues[id] = ConfigurationComposer.Issue.group(group.name).message
+            }
+            for case .group(let child, _) in group.members {
+                parents["group:" + child, default: []].append(id)
+            }
+        }
+        var pending = Array(issues.keys)
+        while let id = pending.popLast() {
+            for parent in parents[id] ?? [] where issues[parent] == nil {
+                issues[parent] = issues[id]
+                pending.append(parent)
+            }
+        }
+        return issues
+    }
+
+    public static func additional(_ ids: Set<String>, in catalogs: [ConfigurationCatalog],
+                                  personal: PersonalCatalog?, selection: ProxySelection) -> Set<String> {
+        var result = independent(ids, in: catalogs)
+        guard let personal, ids.contains(where: isPersonal) else { return result }
+        let issues = personalIssues(personal, selection: selection)
+        let owned = Set(personal.byID.values.map(\.id) + personal.groups.map { "group:" + $0.id })
+        result.formUnion(ids.intersection(owned).subtracting(issues.keys))
+        return result
+    }
+
+    public static func isPersonal(_ id: String) -> Bool {
+        id.hasPrefix("personal:") || id.hasPrefix("group:personal:")
+    }
+
     public static func loaded(id: String, name: String, catalogs: [ConfigurationCatalog],
                               regions: [String:ServerRegion], chains: Set<String>) -> Self {
         let group = id.hasPrefix("group:")
@@ -49,7 +85,7 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
     }
 
     public static func candidates(in catalogs: [ConfigurationCatalog], loaded: [String:String],
-                                  regions: [String:ServerRegion], chains: Set<String>) -> [Self] {
+                                  regions: [String:ServerRegion], chains: Set<String>, personal: PersonalCatalog? = nil) -> [Self] {
         var rows = [Self]()
         var seen = Set<String>()
         for source in catalogs where !source.blocked {
@@ -58,12 +94,30 @@ public struct DNSOutlet: Identifiable, Sendable, Equatable {
                                  region: regions[node.id] ?? .identify(name: node.name)))
             }
         }
-        for (id, name) in loaded where seen.insert(id).inserted {
+        if let personal {
+            let source = String(localized: "我的代理")
+            for group in personal.groups {
+                let id = "group:" + group.id
+                seen.insert(id)
+                rows.append(Self(id: id, name: group.name, sourceID: "personal", source: source,
+                                 region: .unknown, kind: .group))
+            }
+            for (nodes, kind) in [(personal.servers, Kind.node), (personal.chains, Kind.chain)] {
+                for node in nodes {
+                    seen.insert(node.id)
+                    rows.append(Self(id: node.id, name: node.name, sourceID: "personal", source: source,
+                                     region: regions[node.id] ?? .identify(name: node.name), kind: kind))
+                }
+            }
+        }
+        for (id, name) in loaded where (personal == nil || !isPersonal(id)) && seen.insert(id).inserted {
             rows.append(Self.loaded(id: id, name: name, catalogs: catalogs, regions: regions, chains: chains))
         }
+        let local = Set(catalogs.filter(\.local).map(\.key))
         return rows.sorted { a, b in
             if a.sourceID != b.sourceID {
                 if a.sourceID == "personal" || b.sourceID == "personal" { return a.sourceID == "personal" }
+                if local.contains(a.sourceID) != local.contains(b.sourceID) { return local.contains(b.sourceID) }
                 return a.source == b.source ? a.sourceID < b.sourceID : a.source.localizedStandardCompare(b.source) == .orderedAscending
             }
             return a.name == b.name ? a.id < b.id : a.name.localizedStandardCompare(b.name) == .orderedAscending
@@ -79,15 +133,19 @@ public struct DNSOutletFilter: Sendable, Equatable {
     public var search = ""
     public init() {}
 
+    public mutating func toggleSource(_ id: String?) {
+        guard let id else { sources.removeAll(); return }
+        if sources.remove(id) == nil { sources.insert(id) }
+    }
+
     public func matches(_ rows: [DNSOutlet], favorites: Set<String>) -> [DNSOutlet] {
         let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return rows.filter {
             (kind == nil || kind == $0.kind) &&
             (sources.isEmpty || sources.contains($0.sourceID)) &&
-            (regions.isEmpty || ($0.kind != .builtIn && regions.contains($0.regionID))) &&
+            (kind == .group || kind == .chain || regions.isEmpty || ($0.kind == .node && regions.contains($0.regionID))) &&
             (!favoritesOnly || favorites.contains($0.id)) &&
-            (text.isEmpty || $0.name.localizedCaseInsensitiveContains(text) || $0.source.localizedCaseInsensitiveContains(text) ||
-             $0.sourceTitle.localizedCaseInsensitiveContains(text))
+            (text.isEmpty || $0.name.localizedCaseInsensitiveContains(text) || $0.source.localizedCaseInsensitiveContains(text))
         }
     }
 

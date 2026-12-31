@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -248,7 +249,10 @@ func dialDNSProxy(ctx context.Context, proxy C.Proxy, addr netip.AddrPort) (C.Co
 
 func (rt *localRuntime) dnsDial(conn *net.UnixConn) {
 	var req dnsDial
-	if json.NewDecoder(io.LimitReader(conn, 2048)).Decode(&req) != nil {
+	// Consume the encoder's newline before watching for peer cancellation.
+	// A JSON decoder may finish at the closing brace with the newline still on the socket.
+	line, err := bufio.NewReaderSize(conn, 2048).ReadSlice('\n')
+	if err != nil || json.Unmarshal(line, &req) != nil {
 		return
 	}
 	addr, err := netip.ParseAddrPort(req.Address)

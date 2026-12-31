@@ -46,7 +46,9 @@ struct MeasurementAdapters: Sendable {
     let names: RuntimeNames
     private var rows = [String: (yaml: String, via: String?)]()
 
-    init(_ output: MihomoCompilation) throws {
+    private var groups = [String: (yaml: String, members: [String])]()
+
+    init(_ output: MihomoCompilation, includeGroups: Bool = false) throws {
         names = output.names
         let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
         for node in root["proxies"]?.sequence ?? [] {
@@ -54,6 +56,14 @@ struct MeasurementAdapters: Sendable {
             guard let name = node["name"]?.string else { throw RuntimeFailure.invalid }
             let row = try Yams.serialize(node: YAML.list([node]), width: -1, allowUnicode: true)
             rows[name] = (row, node["dialer-proxy"]?.string)
+        }
+        guard includeGroups else { return }
+        for group in root["proxy-groups"]?.sequence ?? [] {
+            try Task.checkCancellation()
+            guard let name = group["name"]?.string, let members = group["proxies"]?.sequence,
+                  group["use"] == nil else { continue }
+            let row = try Yams.serialize(node: YAML.list([group]), width: -1, allowUnicode: true)
+            groups[name] = (row, members.compactMap { $0.string })
         }
     }
 
@@ -73,5 +83,26 @@ struct MeasurementAdapters: Sendable {
     func independent(_ id: String) -> String? {
         guard let name = names.forward[id], let row = rows[name], row.via == nil else { return nil }
         return row.yaml
+    }
+
+    // Postorder lets Mihomo resolve every member inside this request. The last row is the root.
+    func dnsPath(_ id: String) throws -> String? {
+        if let row = independent(id) { return row }
+        guard let name = names.forward[id] else { return nil }
+        var emitted: Set<String> = ["DIRECT", "REJECT"]
+        var yaml = ""
+        func append(_ key: String) throws {
+            try Task.checkCancellation()
+            guard emitted.insert(key).inserted else { return }
+            if let row = rows[key] {
+                if let via = row.via { try append(via) }
+                yaml += row.yaml
+            } else if let group = groups[key] {
+                for member in group.members { try append(member) }
+                yaml += group.yaml
+            } else { throw RuntimeFailure.unavailable }
+        }
+        try append(name)
+        return yaml.isEmpty ? nil : yaml
     }
 }

@@ -427,7 +427,8 @@ final class OverviewModel {
         return try await Task.detached {
             try ConfigurationComposer.compose(route: route, preview: result, rules: rules,
                 library: library, personal: catalog, paused: input.paused, mode: selectedMode,
-                measurementNodes: DNSOutlet.independent(input.dnsOutlets, in: route.sources))
+                measurementNodes: DNSOutlet.additional(input.dnsOutlets, in: route.sources,
+                                                      personal: catalog, selection: route.selection))
         }.value
     }
 

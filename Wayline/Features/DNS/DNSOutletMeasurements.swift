@@ -3,9 +3,28 @@ import Observation
 import WaylineApplication
 import WaylineBridgeMihomo
 import WaylineDomain
+import WaylineRuntimeAPI
 
 extension DNSModel {
-    func sourceNodeName(_ id: String) -> String? {
+    var personalOutletIssues: [String:String] {
+        guard let overview, let catalog = overview.personal.catalog else { return [:] }
+        return DNSOutlet.personalIssues(catalog, selection: overview.proxies)
+    }
+
+    func personalOutletIssue(_ id: String) -> String? {
+        guard !preview, DNSOutlet.isPersonal(id), overview?.personal.catalog != nil else { return nil }
+        if catalogOutletName(id) == nil {
+            return String(localized: "引用的个人出口已不存在，请重新选择。", table: "DNS")
+        }
+        return personalOutletIssues[id]
+    }
+
+    func catalogOutletName(_ id: String) -> String? {
+        if DNSOutlet.isPersonal(id), let catalog = overview?.personal.catalog {
+            let name = catalog.groups.first { "group:" + $0.id == id }?.name ??
+                catalog.byID.values.first { $0.id == id }?.name
+            return name.map { $0 + " · " + String(localized: "我的代理") }
+        }
         guard let sources = overview?.configurations else { return nil }
         for source in sources where !source.blocked {
             if let node = source.node(id: id) { return node.name + " · " + source.label }
@@ -43,8 +62,12 @@ extension DNSModel {
                                  sourceID: key, source: String(localized: "示例订阅 \(key)", table: "DNS"), region: .country(code))
             }
         }
+        var regions = local?.outletRegions ?? [:]
+        if let personal = overview?.personal, let catalog = personal.catalog {
+            for node in catalog.servers { regions[node.id] = personal.memberRegion(node) }
+        }
         return DNSOutlet.candidates(in: overview?.configurations ?? [], loaded: outlets,
-                                    regions: local?.outletRegions ?? [:], chains: Set((local?.chainHops ?? [:]).keys))
+                                    regions: regions, chains: Set((local?.chainHops ?? [:]).keys), personal: overview?.personal.catalog)
     }
 
     var favoriteOutlets: Set<String> {
@@ -65,7 +88,7 @@ extension DNSModel {
         let live = routeSnapshot
         let generation = overview?.generation
         let network = local?.networkRevision
-        let extra = DNSOutlet.independent(ids.subtracting(live.names.keys), in: overview?.configurations ?? [])
+        let extra = ids.subtracting(live.names.keys).subtracting(["direct", "main"])
         let loaded = ids.subtracting(extra)
         let current: @MainActor @Sendable () -> Bool = {
             !Task.isCancelled && !self.readOnly && self.probeContext == context &&
@@ -88,7 +111,12 @@ extension DNSModel {
         }
         try Task.checkCancellation()
         guard current() else { return }
-        if !extra.isEmpty {
+        guard !extra.isEmpty, let overview else { return }
+        let eligible = DNSOutlet.additional(extra, in: overview.configurations, personal: overview.personal.catalog,
+                                            selection: overview.proxies)
+        for id in extra.subtracting(eligible) { receive(id, nil) }
+        func runExtra(_ extra: Set<String>) async throws {
+            guard !extra.isEmpty, current() else { return }
             guard let local else { throw DNSIssue(String(localized: "出口不可用")) }
             let input = try await local.measurementInput(extra, usingTUN: probe != nil)
             guard current() else { return }
@@ -109,6 +137,25 @@ extension DNSModel {
             }
             await session.close()
         }
+        // Split only resource failures. Never retry an unavailable process or a stale snapshot.
+        func runBatch(_ ids: Set<String>) async throws {
+            do { try await runExtra(ids) }
+            catch {
+                try Task.checkCancellation()
+                guard current() else { return }
+                guard error is ConfigurationComposer.Issue || (error as? CompilationDiagnostic)?.resource != nil else {
+                    throw error
+                }
+                guard ids.count > 1 else {
+                    if let id = ids.first { receive(id, nil) }
+                    return
+                }
+                let left = Set(ids.prefix(ids.count / 2))
+                try await runBatch(left)
+                try await runBatch(ids.subtracting(left))
+            }
+        }
+        try await runBatch(eligible)
     }
 }
 
@@ -120,11 +167,12 @@ final class DNSOutletMeasurements {
         let detail: String
         let timeout: Bool
 
-        init(_ row: DNSRecord?) {
+        init(_ row: DNSRecord?, issue: String? = nil) {
             let attempts = row?.probe?.attempts ?? []
             ms = row.flatMap { $0.status == "NOERROR" && !$0.address.isEmpty ? $0.ms : nil }
             timeout = ["budget", "timeout"].contains(attempts.last?.failure ?? "")
-            if let failure = attempts.last, !failure.failure.isEmpty {
+            if let issue { detail = issue }
+            else if let failure = attempts.last, !failure.failure.isEmpty {
                 detail = failure.failureTitle
             } else if let row, row.status != "NOERROR" {
                 detail = DNSRecord.statusTitle(row.status)
@@ -140,6 +188,7 @@ final class DNSOutletMeasurements {
     var selected = Set<String>()
     var order = DNSOutletOrder.original
     var rows = [DNSOutlet]()
+    var issues = [String:String]()
     private(set) var samples = [String:Sample]()
     private(set) var pending = Set<String>()
     private(set) var total = 0
@@ -150,6 +199,7 @@ final class DNSOutletMeasurements {
 
     func load(model: DNSModel, server: DNSServer) {
         rows = model.outletCandidates
+        issues = model.personalOutletIssues
         if !initialized && !rows.isEmpty {
             initialized = true
             if let saved = model.outletFilters[server.id] { filter = saved }
@@ -175,7 +225,7 @@ final class DNSOutletMeasurements {
             do {
                 try await model.measure(ids, server: server, config: config) { id, row in
                     guard !Task.isCancelled else { return }
-                    self.samples[id] = Sample(row)
+                    self.samples[id] = Sample(row, issue: self.issues[id])
                     self.pending.remove(id)
                 }
             } catch {

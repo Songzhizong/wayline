@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
@@ -23,10 +22,8 @@ import (
 	mdns "github.com/metacubex/mihomo/dns"
 	lc "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
-	"github.com/metacubex/mihomo/tunnel"
 	tun "github.com/metacubex/sing-tun"
 	"github.com/miekg/dns"
-	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
 )
 
@@ -551,22 +548,12 @@ func (rt *localRuntime) probeTUNDNS(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		var doc yaml.Node
-		var items []map[string]any
-		if yaml.Unmarshal([]byte(input.Proxy), &doc) != nil || len(doc.Content) != 1 ||
-			!safeTree(doc.Content[0], 0) ||
-			doc.Decode(&items) != nil || len(items) != 1 || !proxyResources(items[0]) || items[0]["dialer-proxy"] != nil || items[0]["name"] == "direct" {
-			w.WriteHeader(400)
-			return
-		}
-		// Only independent source nodes are candidates. Never resolve a
-		// temporary adapter's dependencies against the running graph.
-		proxy, err := adapter.ParseProxy(items[0], adapter.WithTunnelForAPI(tunnel.Tunnel))
+		path, proxy, err := rt.parseDNSPath(ctx, []byte(input.Proxy))
 		if err != nil {
 			w.WriteHeader(400)
 			return
 		}
-		defer proxy.Close()
+		defer path.close()
 		cfg.proxies = map[string]C.Proxy{proxy.Name(): proxy}
 		cfg.Routes = map[string]string{route: proxy.Name()}
 	}

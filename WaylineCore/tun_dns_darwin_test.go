@@ -769,3 +769,36 @@ func TestTUNDNSHotPolicyAndProbes(t *testing.T) {
 		t.Fatal("new Hosts did not override old rule")
 	}
 }
+
+func TestTUNDNSPersonalOutletProbe(t *testing.T) {
+	dnsTestDirectory(t)
+	rt := &localRuntime{daily: &dailyAttachment{lifetime: t.Context()}, tunSession: "11111111-1111-4111-8111-111111111111"}
+	rt.ready.Store(true)
+	rt.advanceTUNGraph()
+	defer rt.unmountDaily()
+	activateTestDNS(t, rt, "first")
+	session := dailyResolver.current.Load()
+	installed := session.policy.Load()
+	peer := newHealthExit(t, 204, "192.0.2.42")
+	relay := "- {name: wl_entry, type: direct}\n"
+	chain := fmt.Sprintf("- {name: wl_exit, type: http, server: 127.0.0.1, port: %d, dialer-proxy: wl_entry}\n", peer.port)
+	group := "- {name: wl_group, type: url-test, proxies: [wl_exit], empty-fallback: REJECT, url: '" + healthURL + "'}\n"
+	probe := func(proxy string) *httptest.ResponseRecorder {
+		payload := fmt.Sprintf(`{"session":%q,"version":%q,"revision":%d,"proxy":%q,"query":{"op":"measure","domain":"example.com","kind":"A","tests":[{"transport":"TCP","address":"127.0.0.1","route":"group:personal:example"}]}}`, rt.tunSession, rt.dnsLinks.version, rt.daily.revision, proxy)
+		w := httptest.NewRecorder()
+		rt.handle(nil, w, httptest.NewRequest("POST", "/wayline/tun/dns/probe", strings.NewReader(payload)))
+		return w
+	}
+	if w := probe(chain + group); w.Code != 400 || peer.queries.Load() != 0 {
+		t.Fatal("accepted missing dependency")
+	}
+	for _, path := range []string{relay + chain, relay + chain + group} {
+		w := probe(path)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "192.0.2.42") {
+			t.Fatalf("probe status %d: %s", w.Code, w.Body.String())
+		}
+	}
+	if peer.queries.Load() != 2 || installed != session.policy.Load() || installed.cfg.Routes["group:personal:example"] != "" {
+		t.Fatal("probe changed live policy")
+	}
+}
