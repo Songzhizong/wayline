@@ -921,3 +921,35 @@ rules: ['NETWORK,TCP,Main','MATCH,REJECT']`, testPool, server.URL, dir, refresh,
 		}
 	}
 }
+
+func TestProviderDiagnosticPrivacy(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "private-body", http.StatusForbidden)
+	}))
+	defer server.Close()
+	fields := fmt.Sprintf("type: http, url: %q, wayline-directory: %q", server.URL+"/private-path", poolDirectory(t, "ProviderCache"))
+	cfg, ok := loadPool(t, fields, false)
+	events := cfg.external[testPool].events
+	events.observe(log.Event{LogLevel: log.WARNING, Payload: "[Provider] private-body"})
+	lines := events.startupEvidence()
+	if ok || !slices.Equal(lines, []string{
+		"[Provider] P1 cache_missing", "[Provider] P1 cache_unusable",
+		"[Provider] P1 download_started configured_proxy default", "[Provider] P1 failed HTTP 403",
+		"[Provider] P1 members 0 group G2 Selector members 0 fallback Reject",
+	}) {
+		t.Fatalf("unexpected startup evidence %q", lines)
+	}
+	for range 100 {
+		cfg.external[testPool].observeProvider("members 1 group G2 Selector members 1 fallback Reject")
+	}
+	retained := events.startupEvidence()
+	if len(retained) < 4 || !slices.Equal(retained[:4], lines[:4]) {
+		t.Fatal("group summaries displaced failure evidence")
+	}
+	if len(strings.Join(retained, "   ")) > 3000 {
+		t.Fatal("unbounded failure frame")
+	}
+	if providerReason(context.DeadlineExceeded) != "timeout" || providerReason(fmt.Errorf("private-path")) != "download" {
+		t.Fatal("provider error classification")
+	}
+}

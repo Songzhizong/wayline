@@ -6,6 +6,16 @@ public enum LogReason: Codable, Sendable, Equatable {
     case stale, encryptedData, conflict, port, capture, dns, settings, interface, unavailable, rateLimited
     case automatic, manual, launch, restore, listener
 
+    fileprivate var reportCode: String {
+        switch self {
+        case .http(let code): (100...599).contains(code) ? "HTTP \(code)" : "HTTP"
+        case .timeout, .network, .invalid, .tooLarge, .credentials, .storage, .fileRead, .insecureRedirect,
+             .stale, .encryptedData, .conflict, .port, .capture, .dns, .settings, .interface, .unavailable,
+             .rateLimited, .automatic, .manual, .launch, .restore, .listener:
+            String(describing: self)
+        }
+    }
+
     public var title: String {
         switch self {
         case .timeout: String(localized: "连接超时")
@@ -16,7 +26,7 @@ public enum LogReason: Codable, Sendable, Equatable {
         case .storage: String(localized: "存储失败", table: "Logs")
         case .fileRead: String(localized: "文件读取失败", table: "Logs")
         case .insecureRedirect: String(localized: "不安全的重定向", table: "Logs")
-        case .http(let code): "HTTP \(code)"
+        case .http: reportCode
         case .stale: String(localized: "版本已变化", table: "Logs")
         case .encryptedData: String(localized: "加密数据无法验证", table: "Logs")
         case .conflict: String(localized: "存在引用冲突", table: "Logs")
@@ -119,22 +129,28 @@ public struct AppLogRecord: Sendable {
         switch content {
         case .mihomo(let level, let text):
             let message: String
+            let reportLabel: String?
             switch text {
             case "[TCP] SSH host mismatch":
+                reportLabel = "ssh_host_mismatch"
                 message = String(localized: "SSH 服务器身份不匹配，已停止连接。请重新核实主机公钥。", table: "Logs")
             case "[TCP] SSH login failed":
+                reportLabel = "ssh_login_failed"
                 message = String(localized: "SSH 登录失败。请检查用户名和登录凭据。", table: "Logs")
             case "[TCP] SSH channel rejected":
+                reportLabel = "ssh_channel_rejected"
                 message = String(localized: "SSH 转发请求被拒绝。请检查转发权限和目标是否可达。", table: "Logs")
-            default: message = text
+            default:
+                message = text
+                reportLabel = nil
             }
             return LogEvent(id: id, date: date, source: .core, level: level, category: category,
-                            message: message, operation: nil, link: nil, detail: nil, session: session, isMihomo: true)
+                            message: message, operation: nil, link: nil, detail: nil, session: session, isMihomo: true, reportLabel: reportLabel)
         case .application(let event):
             let message = Bundle.main.localizedLabel(event.message.description, table: "Logs") + (reason.map { " · " + $0.title } ?? "")
             return LogEvent(id: id, date: date, source: .app, level: event.level, category: event.category,
                             message: message, operation: operation, link: link ?? event.destination, detail: nil,
-                            session: session, resource: resource)
+                            session: session, resource: resource, reportLabel: event.rawValue + (reason.map { " · " + $0.reportCode } ?? ""))
         }
     }
 }

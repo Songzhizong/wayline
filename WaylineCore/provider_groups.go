@@ -47,6 +47,9 @@ func prepareProviders(root *yaml.Node, raw *config.RawConfig, plan *runtimePlan,
 			opts["interval"] = 0
 		}
 		vehicle.events = events
+		if events != nil && !preview && plan != nil {
+			vehicle.alias = events.alias("P")
+		}
 		if plan != nil {
 			if plan.external == nil {
 				plan.external = make(map[string]*scopedVehicle)
@@ -182,8 +185,10 @@ func (cfg *runtimePlan) startProviders() string {
 			pool.WaylineRefreshCache = func(cache os.FileInfo) bool {
 				ready()
 				if cache == nil {
+					v.observeProvider("cache_unusable")
 					return false // Initial already fetches a missing or invalid cache.
 				}
+				v.observeProvider("cache_hit")
 				if cache.ModTime().Before(v.refresh) {
 					return true
 				}
@@ -406,7 +411,30 @@ func (cfg *runtimePlan) verifyChoices() string {
 	if len(cfg.external) == 0 && len(cfg.choices) == 0 && len(cfg.requiredExits) == 0 {
 		return ""
 	}
-	return cfg.checkExits(cfg.exitStates(), "", "")
+	states := cfg.exitStates()
+	// Reuse the snapshot already required for exit validation. No additional route selection.
+	for name, state := range states {
+		group := cfg.Proxies[name].Adapter().(outboundgroup.ProxyGroup)
+		id := ""
+		for _, pool := range group.Providers() {
+			v := cfg.external[pool.Name()]
+			if v == nil || v.alias == "" {
+				continue
+			}
+			if id == "" {
+				id = v.events.alias("G")
+			}
+			fallback := "custom"
+			if f, ok := group.(interface{ EmptyFallback() C.Proxy }); ok && f.EmptyFallback() != nil {
+				switch kind := f.EmptyFallback().Type(); kind {
+				case C.Direct, C.Reject, C.RejectDrop, C.Compatible:
+					fallback = kind.String()
+				}
+			}
+			v.observeProvider(fmt.Sprintf("members %d group %s %s members %d fallback %s", len(pool.Proxies()), id, group.Type().String(), len(state.Members), fallback))
+		}
+	}
+	return cfg.checkExits(states, "", "")
 }
 
 type unavailableChoice struct{ C.Proxy }

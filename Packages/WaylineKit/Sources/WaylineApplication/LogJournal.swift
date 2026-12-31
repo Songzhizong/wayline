@@ -10,7 +10,7 @@ public enum LogCategory: String, CaseIterable, Sendable {
 }
 public enum LogLevel: Int, CaseIterable, Sendable {
     case debug, info, warning, error, fatal
-    public var title: String { NSLocalizedString(["调试", "信息", "警告", "错误", "致命错误"][rawValue], comment: "") }
+    public var title: String { NSLocalizedString(["调试", "信息", "警告", "错误", "致命错误"][rawValue], tableName: "Logs", comment: "") }
 
     public func allowed(by threshold: AdvancedSettings.Level) -> Bool {
         switch threshold {
@@ -57,6 +57,10 @@ public struct LogEvent: Identifiable, Sendable {
     public internal(set) var resource: UUID?
 
     public internal(set) var isMihomo = false
+    // Only closed application events and opted-in static lifecycle labels.
+    var reportLabel: String? = nil
+    var reportState: DiagnosticState?
+    var steps: [String] = []
 
     func repeats(_ other: Self) -> Bool {
         // Legacy records have neither operation nor resource identity.
@@ -167,10 +171,15 @@ public final class LogJournal {
     // StaticString deliberately prevents interpolating URLs, server names or arbitrary failures.
     public func append(_ message: StaticString, _ category: LogCategory, source: LogSource = .app,
                        level: LogLevel = .info, operation: UUID? = nil, link: LogLink? = nil,
-                       detail: MockLogDetail? = nil, date: Date = .now, preferences: AdvancedSettings) {
+                       detail: MockLogDetail? = nil, date: Date = .now, report: StaticString? = nil,
+                       code: StaticString? = nil, state: DiagnosticState? = nil,
+                       trace: RuntimeTrace? = nil, preferences: AdvancedSettings) {
         guard level.allowed(by: source == .core ? preferences.kernelLevel : preferences.appLevel) else { return }
+        let suffix = code.map { " · " + $0.description } ?? ""
+        let label = Bundle.main.localizedLabel(message.description, table: "Logs") + suffix
         insert(LogEvent(id: revision + 1, date: date, source: source, level: level, category: category,
-                               message: Bundle.main.localizedLabel(message.description, table: "Logs"), operation: operation, link: link, detail: detail))
+                        message: label, operation: operation, link: link, detail: detail, reportLabel: report.map { $0.description + suffix },
+                        reportState: state, steps: trace?.steps ?? []))
     }
 
     private func insert(_ event: LogEvent) {

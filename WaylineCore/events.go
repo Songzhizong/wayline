@@ -23,9 +23,69 @@ type eventLog struct {
 	// Verbose traffic must not evict warnings or lifecycle markers.
 	entries     [3][64]coreEvent
 	next        [3]int
+	providers   [3][]coreEvent
+	resources   int
 	secrets     map[string]bool
 	mask        *strings.Replacer
 	secretBytes int
+}
+
+// Aliases are local to this process, including across configuration reloads.
+func (l *eventLog) alias(prefix string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.resources++
+	return fmt.Sprintf("%s%d", prefix, l.resources)
+}
+
+// Reserve separate slots so high fan-out groups cannot evict the failure
+// or the preceding cache and download observations before the first poll.
+func (l *eventLog) provider(alias, detail string) {
+	const (
+		failure = iota
+		context
+		summary
+	)
+	bucket, level := context, "info"
+	switch {
+	case strings.HasPrefix(detail, "failed "):
+		bucket, level = failure, "warning"
+	case strings.HasPrefix(detail, "members "):
+		bucket = summary
+	}
+	limit := [...]int{failure: 16, context: 24, summary: 24}[bucket]
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sequence++
+	rows := l.providers[bucket]
+	if len(rows) == limit {
+		rows = slices.Delete(rows, 0, 1)
+	}
+	l.providers[bucket] = append(rows, coreEvent{l.sequence, level, "[Provider] " + alias + " " + detail})
+}
+
+// Only generated ASCII provider labels can enter the 4096-byte failure frame.
+// Spend the budget in priority order, then restore chronological order.
+func (l *eventLog) startupEvidence() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var selected []coreEvent
+	budget := 3000
+	for _, rows := range l.providers {
+		for i := len(rows) - 1; i >= 0; i-- {
+			cost := len(rows[i].Message) + 3
+			if cost <= budget {
+				selected = append(selected, rows[i])
+				budget -= cost
+			}
+		}
+	}
+	slices.SortFunc(selected, func(a, b coreEvent) int { return int(a.ID - b.ID) })
+	lines := make([]string, len(selected))
+	for i, e := range selected {
+		lines[i] = e.Message
+	}
+	return lines
 }
 
 func (l *eventLog) record(code string) { l.append(0, code, "") }
@@ -48,6 +108,13 @@ func (l *eventLog) snapshot(after uint64) []coreEvent {
 	}
 	for i := range l.entries {
 		for _, e := range l.entries[i] {
+			if e.ID > after {
+				result = append(result, e)
+			}
+		}
+	}
+	for _, rows := range l.providers {
+		for _, e := range rows {
 			if e.ID > after {
 				result = append(result, e)
 			}

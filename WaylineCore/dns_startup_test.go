@@ -136,7 +136,7 @@ rules: ['MATCH,REJECT']
 	}
 	ready, out := io.Pipe()
 	done := make(chan string, 1)
-	go func() { done <- serveCore(json.NewEncoder(out), false); out.Close() }()
+	go func() { done <- new(localRuntime).serveCore(json.NewEncoder(out), false); out.Close() }()
 	var event map[string]string
 	if json.NewDecoder(ready).Decode(&event) != nil || event["event"] != "ready" {
 		t.Fatal("not ready", <-done)

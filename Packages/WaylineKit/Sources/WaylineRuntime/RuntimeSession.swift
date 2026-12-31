@@ -67,6 +67,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                 try Task.checkCancellation()
             }
             guard !input.settings.proxy.allowLan else { throw RuntimeFailure.scope }
+            RuntimeTrace.current?.record("prepareConfiguration")
             let result = try await bridge.prepare(input, profile: profile, labels: labels,
                                                   reusing: restart ? nil : active)
             try Task.checkCancellation()
@@ -74,6 +75,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
             try Task.checkCancellation()
             switch result {
             case .verified(let state):
+                RuntimeTrace.current?.record("existingRuntimeVerified")
                 guard bridge.tunGrant == nil else {
                     await bridge.stop()
                     throw RuntimeFailure.mismatch
@@ -81,6 +83,7 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                 activate(state)
                 return state.status
             case .ready(let candidate):
+                RuntimeTrace.current?.record("installConfiguration")
                 return try await install(candidate, restart: restart, token: token, isCurrent: isCurrent)
             }
         }
@@ -128,12 +131,15 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
                 throw RuntimeFailure.failed
             }
             do {
+                RuntimeTrace.current?.record("restorePreviousConfiguration")
                 let restored = try await bridge.restore(old, after: next, isCurrent: isCurrent)
                 guard await isCurrent(), !Task.isCancelled, operation == token, draining == nil else {
                     throw CancellationError()
                 }
                 activate(restored)
+                RuntimeTrace.current?.record("previousConfigurationRestored")
             } catch let recovery {
+                RuntimeTrace.current?.record("restoreFailed")
                 await bridge.stop()
                 let candidate = error as? CompilationDiagnostic
                 let previous = recovery as? CompilationDiagnostic

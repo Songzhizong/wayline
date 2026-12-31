@@ -72,10 +72,10 @@ extension AppSession {
         let p = preferences
         if overview.local != nil {
             switch phase {
-            case .starting: logs.append("正在准备本地代理", .system, preferences: p)
-            case .failed: logs.append("本地代理启动失败或异常退出", .system, source: .core, level: .error, preferences: p)
-            case .stopped: logs.append("本地代理已停止", .system, source: .core, preferences: p)
-            case .localOnly: logs.append("本地代理运行中", .system, source: .core, preferences: p)
+            case .starting: logs.append("正在准备本地代理", .system, report: "proxyStarting", preferences: p)
+            case .failed: logs.append("本地代理启动失败或异常退出", .system, source: .core, level: .error, report: "proxyFailed", preferences: p)
+            case .stopped: logs.append("本地代理已停止", .system, source: .core, report: "proxyStopped", preferences: p)
+            case .localOnly: logs.append("本地代理运行中", .system, source: .core, report: "proxyRunning", preferences: p)
             case .running: break
             }
             return
@@ -108,24 +108,24 @@ extension AppSession {
         let base = Date.now.addingTimeInterval(-9)
         var offset = 0.0
         func add(_ text: StaticString, _ category: LogCategory, _ source: LogSource,
-                 _ level: LogLevel = .info, detail: MockLogDetail? = nil) {
+                 _ level: LogLevel = .info, report: StaticString? = nil, detail: MockLogDetail? = nil) {
             offset += 0.46
             logs.append(text, category, source: source, level: level, operation: op, detail: detail,
-                        date: base.addingTimeInterval(offset), preferences: p)
+                        date: base.addingTimeInterval(offset), report: report, preferences: p)
         }
-        add("已切换至配置「日常使用」", .configuration, .app)
-        add("有效配置检查完成", .configuration, .app)
-        add("已加载分流规则 12 条", .route, .core)
-        add("HTTP 代理监听已启动", .proxy, .core)
-        add("SOCKS5 代理监听已启动", .proxy, .core)
-        add("正在创建虚拟网络接口", .capture, .helper)
-        add("TUN 接口已就绪", .capture, .helper)
-        add("模拟引擎启动完成", .system, .app)
+        add("已切换至配置「日常使用」", .configuration, .app, report: "profileChanged")
+        add("有效配置检查完成", .configuration, .app, report: "configurationVerified")
+        add("已加载分流规则 12 条", .route, .core, report: "rulesLoaded")
+        add("HTTP 代理监听已启动", .proxy, .core, report: "httpListenerReady")
+        add("SOCKS5 代理监听已启动", .proxy, .core, report: "socksListenerReady")
+        add("正在创建虚拟网络接口", .capture, .helper, report: "tunPreparing")
+        add("TUN 接口已就绪", .capture, .helper, report: "tunReady")
+        add("模拟引擎启动完成", .system, .app, report: "simulationStarted")
         add("[UDP] time.example.org:123 → DIRECT", .connection, .core)
         add("[TCP] example.org:443 → DIRECT", .connection, .core)
-        add("[DNS] 上游解析超时，正在重试", .dns, .core, .warning)
-        add("[DNS] 重试成功，耗时 86 ms", .dns, .core)
-        add("代理服务器连接超时", .proxy, .core, .error, detail:
+        add("[DNS] 上游解析超时，正在重试", .dns, .core, .warning, report: "dnsTimeoutRetrying")
+        add("[DNS] 重试成功，耗时 86 ms", .dns, .core, report: "dnsRetrySucceeded")
+        add("代理服务器连接超时", .proxy, .core, .error, report: "proxyConnectionTimeout", detail:
             .init(app: "Safari", target: "example.com:443", entry: "TUN", transport: "TCP",
                   rule: "分流规则 · 开发网站", exit: "香港 01", raw: "dial tcp 192.0.2.1:443: i/o timeout"))
         add("[TCP] example.net:443 → 东京 02", .connection, .core)

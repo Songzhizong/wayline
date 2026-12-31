@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter/provider"
@@ -31,6 +32,7 @@ type scopedVehicle struct {
 	P.Vehicle
 	owner          context.Context
 	events         *eventLog
+	alias          string
 	rule           *ruleObservation
 	source         string
 	firstRead      atomic.Bool
@@ -149,6 +151,49 @@ func (v *scopedVehicle) readFile() (io.ReadCloser, error) {
 	return os.NewFile(uintptr(fd), v.source), nil
 }
 
+// Keep raw errors, response text and subscription URLs out of the event stream.
+func (v *scopedVehicle) observeProvider(detail string) {
+	if v.alias == "" {
+		return
+	}
+	v.events.provider(v.alias, detail)
+}
+
+func (v *scopedVehicle) reportFailure(reason string) {
+	v.observeProvider("failed " + reason)
+}
+
+func providerReason(err error) string {
+	var dns *net.DNSError
+	switch {
+	case err == nil:
+		return "size_limit"
+	case errors.Is(err, context.DeadlineExceeded), os.IsTimeout(err):
+		return "timeout"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "EOF"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection_refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "connection_reset"
+	case errors.Is(err, syscall.ENETUNREACH):
+		return "network_unreachable"
+	case errors.Is(err, syscall.EHOSTUNREACH):
+		return "host_unreachable"
+	case errors.As(err, &dns):
+		return "dns"
+	}
+	// HTTPVehicle returns errors.New(resp.Status) on HTTP failure. Its single
+	// SetInRead hook belongs to Mihomo's subscription-userinfo processing.
+	code, _, _ := strings.Cut(err.Error(), " ")
+	if len(code) == 3 {
+		if status, parseErr := strconv.Atoi(code); parseErr == nil && status >= 300 && status <= 599 {
+			return "HTTP " + strconv.Itoa(status)
+		}
+	}
+	return "download"
+}
+
 func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, utils.HashType, error) {
 	if v.source == "" {
 		// With no attributable validator, request the full response. Fetcher
@@ -161,6 +206,16 @@ func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, u
 		if v.rule != nil {
 			v.rule.status.Store(0)
 		}
+		if v.alias != "" {
+			route := "named"
+			switch v.Vehicle.Proxy() {
+			case "":
+				route = "default"
+			case "DIRECT":
+				route = "direct"
+			}
+			v.observeProvider("download_started configured_proxy " + route)
+		}
 		buf, hash, err := v.Vehicle.Read(ctx, previous)
 		if err != nil || len(buf) > v.limit {
 			if v.rule != nil {
@@ -169,22 +224,28 @@ func (v *scopedVehicle) Read(ctx context.Context, old utils.HashType) ([]byte, u
 				}
 				return nil, old, v.rule.failure(ruleIssue(strconv.Itoa(int(v.rule.status.Load()))))
 			}
+			v.reportFailure(providerReason(err))
 			return nil, old, errProvider
 		}
+		v.observeProvider("download_ok")
 		if old.Equal(hash) {
 			v.cache.touch(v.limit)
 		}
 		return buf, hash, nil
 	}
+	v.observeProvider("file_read_started")
 	body, err := v.readFile()
 	if err != nil {
+		v.reportFailure("file_read")
 		return nil, old, v.rule.failure("0")
 	}
 	defer body.Close()
 	buf, err := io.ReadAll(io.LimitReader(body, int64(v.limit)+1))
 	if err != nil || len(buf) > v.limit {
+		v.reportFailure("file_read")
 		return nil, old, v.rule.failure("0")
 	}
+	v.observeProvider("file_read_ok")
 	return buf, utils.MakeHash(buf), nil
 }
 
@@ -196,6 +257,7 @@ func (v *scopedVehicle) Write(buf []byte) error {
 		return errProvider
 	}
 	if err := v.cache.write(buf); err != nil {
+		v.reportFailure("cache_write")
 		if v.rule != nil {
 			return v.rule.failure("0")
 		}
@@ -289,7 +351,9 @@ func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 		if v.owner != nil {
 			context.AfterFunc(v.owner, func() { _ = p.Close() })
 		}
-		v.cache.stage(v.Path(), v.limit)
+		if v.cache.stage(v.Path(), v.limit) {
+			v.observeProvider("cache_missing")
+		}
 	}
 	p.WaylineBind(v, func(parse resource.Parser[T]) resource.Parser[T] {
 		return func(buf []byte) (out T, err error) {
@@ -297,6 +361,11 @@ func bindVehicle[T any](v *scopedVehicle, p *resource.Fetcher[T]) {
 			defer func() {
 				if recover() != nil || err != nil {
 					var empty T
+					if v.source == "" && !v.firstRead.Load() {
+						v.reportFailure("cache_content")
+					} else {
+						v.reportFailure("content")
+					}
 					out, err = empty, v.rule.failure("content")
 				}
 			}()

@@ -458,7 +458,7 @@ func orphanCleanup(dir string, info os.FileInfo, parent int) func() {
 	}
 }
 
-func serveCore(out *json.Encoder, delayOnly bool) string {
+func (rt *localRuntime) serveCore(out *json.Encoder, delayOnly bool) string {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "workspace_failed"
@@ -533,8 +533,8 @@ func serveCore(out *json.Encoder, delayOnly bool) string {
 			os.Exit(1)
 		}
 	}()
-	rt := &localRuntime{Tunnel: tunnel.Tunnel, delayOnly: delayOnly, managed: managed,
-		delays: make(chan struct{}, 64), services: make(chan struct{}, serviceCapacity)}
+	rt.Tunnel, rt.delayOnly, rt.managed = tunnel.Tunnel, delayOnly, managed
+	rt.delays, rt.services = make(chan struct{}, 64), make(chan struct{}, serviceCapacity)
 	cfg, p, code := runtimeConfigWithLogs(buf, &rt.events)
 	if code != "" {
 		return code

@@ -1,3 +1,4 @@
+import WaylineApplication
 import WaylineRuntimeAPI
 import WaylineDomain
 import CryptoKit
@@ -133,6 +134,7 @@ actor CoreProcess {
                                         measureDNS: measureDNS, protectedCore: protectedCore)
         }
         child = instance
+        RuntimeTrace.current?.record("coreProcessLaunched")
         do {
             var length = UInt32(yaml.count).bigEndian
             var data = Data((tunGrant?.id.uuidString ?? "").utf8)
@@ -161,6 +163,12 @@ actor CoreProcess {
                         struct Event: Decodable { let event: String; let version, code, countrySHA256, tunSession: String? }
                         guard offset == data.count,
                               let event = try? JSONDecoder().decode(Event.self, from: response) else { throw CoreProcessError.failed }
+                        if event.event == "failed", let trace = RuntimeTrace.current {
+                            // Optional diagnostics must never affect handshake decoding or the failure itself.
+                            struct Evidence: Decodable { let providers: [String] }
+                            let lines = try? JSONDecoder().decode(Evidence.self, from: response).providers
+                            trace.startupFailure(code: event.code, providers: lines ?? [])
+                        }
                         if event.event == "failed", let code = event.code, code.hasPrefix("port_occupied:"),
                            let port = UInt16(code.dropFirst("port_occupied:".count)), port > 0 {
                             throw ListenerConflict(port: Int(port))
@@ -177,6 +185,7 @@ actor CoreProcess {
                         guard event.event == "ready", event.version == Self.expectedVersion,
                               event.tunSession == tunGrant?.id.uuidString, event.countrySHA256 == country?.hex else { throw CoreProcessError.failed }
                         // Only one startup frame is allowed. No log stream shares this pipe.
+                        RuntimeTrace.current?.record("coreReady")
                         try? instance.output.close()
                         return MihomoController(socketPath: instance.socketPath, pid: instance.pid, managed: isManaged)
                     }
@@ -184,6 +193,9 @@ actor CoreProcess {
                 try await Task.sleep(for: .milliseconds(5))
             }
         } catch {
+            if let trace = RuntimeTrace.current, let local = instance as? Child, !local.process.isRunning {
+                trace.exit(signal: local.process.terminationReason == .uncaughtSignal, status: local.process.terminationStatus)
+            }
             if child === instance { await stop() }
             throw error
         }

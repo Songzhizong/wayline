@@ -893,6 +893,21 @@ import WaylineRuntime
             precondition(missingState?.providerFailure == true && missingState?.members.isEmpty == true)
             await session.stop()
             print("PASS missing provider reported without stopping ordinary rules")
+            let trace = RuntimeTrace()
+            let required = try input(port, .global, source: missingSource)
+            do {
+                _ = try await RuntimeTrace.$current.withValue(trace) { try await session.apply(required) }
+                fatalError("accepted missing required provider")
+            } catch RuntimeFailure.providerFailed {}
+            let journal = LogJournal()
+            journal.append("运行配置未能应用", .configuration, level: .error, report: "configurationApplyFailed",
+                           trace: trace, preferences: .init())
+            let diagnostics = DiagnosticReport(events: journal.events, source: missingCatalog, groups: [:], settings: .init(),
+                                          selected: .global, running: nil, systemProxy: false, tun: false, dns: false,
+                                          coreVersion: MihomoBridge.descriptor.version).text
+            precondition(diagnostics.contains("failed file_read") && diagnostics.contains("coreRejected · provider_failed"))
+            precondition(!diagnostics.contains("missing.yaml") && !diagnostics.contains(missingSource.id.uuidString))
+            print("PASS failed startup retains anonymous provider evidence before controller readiness")
             let spare = try SourceOverrides().merge(SourceYAML.document("""
             proxy-providers: {Pool: {type: file, path: sample.yaml}}
             proxy-groups:

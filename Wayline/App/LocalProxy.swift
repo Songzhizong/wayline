@@ -124,7 +124,13 @@ final class LocalProxy {
                 try await attachTUN()
                 message = nil
             } catch {
-                if !Task.isCancelled { message = reason(error) }
+                if !Task.isCancelled {
+                    message = reason(error)
+                    if status != nil, let model {
+                        logs.append("TUN 接管失败", .capture, source: .core, level: .error, report: "tunActivationFailed",
+                                    code: Self.failureCode(error), state: diagnosticState(model), preferences: model.settings.settings.advanced)
+                    }
+                }
                 throw error
             }
         }
@@ -412,12 +418,63 @@ final class LocalProxy {
             monitor = Task { [weak self] in await self?.watch() }
         } catch {
             await stop()
-            if !Task.isCancelled { message = reason(error) }
+            if !Task.isCancelled {
+                message = reason(error)
+                if let model {
+                    logs.append("本地代理启动失败", .system, source: .core, level: .error, report: "proxyStartFailed",
+                                code: Self.failureCode(error), preferences: model.settings.settings.advanced)
+                }
+            }
             throw error
         }
     }
 
     private enum ResourceFailure: Error { case unavailable }
+
+    // Never use localized descriptions, resource names or wire strings as report fields.
+    private static func failureCode(_ error: Error) -> StaticString {
+        switch error {
+        case is ListenerConflict: return "port_occupied"
+        case is DNSIssue: return "dns"
+        case is HelperFailure: return "helper"
+        case is TUNProbeDiagnostic: return "tun_probe"
+        case is TUNRouteDiagnostic: return "tun_route"
+        case is TUNStartupFailure: return "tun_start"
+        case ResourceFailure.unavailable: return "resource_unavailable"
+        case is ConfigurationComposer.Issue: return "composition"
+        case let issue as CompilationDiagnostic:
+            switch issue.code {
+            case "invalid_rule": return "invalid_rule"
+            case "invalid_proxy": return "invalid_proxy"
+            case "invalid_group": return "invalid_group"
+            case "invalid_provider": return "invalid_provider"
+            case "invalid_selection": return "invalid_selection"
+            case "rule_provider": return "rule_provider"
+            case "provider_content": return "provider_content"
+            case "offline_unsupported": return "offline_unsupported"
+            default: return "compilation"
+            }
+        case let failure as RuntimeFailure:
+            switch failure {
+            case .scope: return "scope"
+            case .invalid: return "invalid_configuration"
+            case .mismatch: return "mismatch"
+            case .unavailable: return "unavailable"
+            case .restored: return "restored"
+            case .failed: return "runtime_failed"
+            case .alreadyRunning: return "already_running"
+            case .untrustedCore: return "untrusted_core"
+            case .environmentUnavailable: return "environment_unavailable"
+            case .startupTimeout: return "startup_timeout"
+            case .providerSelection: return "provider_selection"
+            case .providerFailed: return "provider_failed"
+            case .startupFailed: return "startup_failed"
+            case .controllerUnavailable: return "controller_unavailable"
+            case .communication: return "communication"
+            }
+        default: return "unknown"
+        }
+    }
 
     private func reason(_ error: Error) -> String {
         switch error {
@@ -526,8 +583,10 @@ final class LocalProxy {
                 if let current, current.revision == status?.revision {
                     model.reconcileChoices(current)
                 }
-                logs.append("运行配置未能应用", .configuration, source: .core, level: .error,
-                            preferences: model.settings.settings.advanced)
+                if status != nil {
+                    logs.append("继续使用上次生效的配置", .configuration, source: .core, report: "previousConfigurationActive",
+                                state: diagnosticState(model), preferences: model.settings.settings.advanced)
+                }
             }
         }
         return update
@@ -637,7 +696,40 @@ final class LocalProxy {
         model.reconcileChoices(result)
     }
 
+    private func diagnosticState(_ model: OverviewModel) -> DiagnosticState {
+        DiagnosticState(selected: UUID(uuidString: model.profile), verified: status.flatMap { UUID(uuidString: $0.profile) },
+                        mode: model.mode, lastMode: status?.mode, system: model.power.usingSystem,
+                        tun: usingTUN, dns: dns?.running == true)
+    }
+
     private func apply(restart: Bool, generation stamp: UUID) async throws {
+        guard let model else { throw CancellationError() }
+        let trace = RuntimeTrace()
+        let operation = UUID()
+        logs.append("正在应用运行配置", .configuration, source: .core, operation: operation,
+                    report: restart ? "restartRequested" : "configurationApplyStarted",
+                    state: diagnosticState(model), preferences: model.settings.settings.advanced)
+        do {
+            try await RuntimeTrace.$current.withValue(trace) {
+                try await applyConfiguration(restart: restart, generation: stamp)
+            }
+            logs.append("运行配置应用完成", .configuration, source: .core, operation: operation,
+                        report: "configurationApplied", state: diagnosticState(model), trace: trace,
+                        preferences: model.settings.settings.advanced)
+        } catch {
+            if Task.isCancelled || error is CancellationError || stamp != model.generation {
+                logs.append("运行配置应用已取消", .configuration, source: .core, operation: operation,
+                            report: "configurationApplyCancelled", trace: trace, preferences: model.settings.settings.advanced)
+            } else {
+                logs.append("运行配置未能应用", .configuration, source: .core, level: .error, operation: operation,
+                            report: "configurationApplyFailed", code: Self.failureCode(error),
+                            state: diagnosticState(model), trace: trace, preferences: model.settings.settings.advanced)
+            }
+            throw error
+        }
+    }
+
+    private func applyConfiguration(restart: Bool, generation stamp: UUID) async throws {
         guard let model else { throw CancellationError() }
         try await waitForConfiguration(stamp)
         try Task.checkCancellation()
@@ -693,7 +785,7 @@ final class LocalProxy {
         status = result
         await refreshChoices(result, generation: stamp, includeRequested: true)
         model.settings.runningListeners = ListenerPorts(result.listeners)
-        logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core,
+        logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core, report: "configurationVerified",
                     preferences: saved.advanced)
         if model.power.usingSystem { await capture?.reconcile(result.listeners) }
         if reattach, !usingTUN, !model.power.waitingForTUN, capture?.tunActive != true {
@@ -856,12 +948,12 @@ final class LocalProxy {
                 }
                 for event in sample.events where event.id > eventID {
                     eventID = event.id
-                    let text: StaticString
+                    let text, report: StaticString
                     switch event.kind {
-                    case .listenersReady: text = "监听端口握手通过"
-                    case .configurationReloaded: text = "内核已重载配置"
-                    case .selectionChanged: text = "内核已切换策略组成员"
-                    case .connectionClosed: text = "内核已处理断开请求"
+                    case .listenersReady: (text, report) = ("监听端口握手通过", "listenersReady")
+                    case .configurationReloaded: (text, report) = ("内核已重载配置", "configurationReloaded")
+                    case .selectionChanged: (text, report) = ("内核已切换策略组成员", "selectionChanged")
+                    case .connectionClosed: (text, report) = ("内核已处理断开请求", "connectionClosed")
                     case .debug, .info, .warning, .error:
                         let level: LogLevel = switch event.kind {
                         case .debug: .debug
@@ -873,7 +965,7 @@ final class LocalProxy {
                                           preferences: model.settings.settings.advanced)
                         continue
                     }
-                    logs.append(text, .system, source: .core, preferences: model.settings.settings.advanced)
+                    logs.append(text, .system, source: .core, report: report, preferences: model.settings.settings.advanced)
                 }
                 verification?.receive(sample.rows, model: model, revision: sample.status.revision)
                 if !paused { model.connections.publish(sample.rows) }
@@ -899,6 +991,8 @@ final class LocalProxy {
                 }
                 message = String(localized: "内核状态暂时不可用，正在复查。", table: "Runtime")
                 if failures.needsRecovery(error, usingTUN: usingTUN) {
+                    logs.append("内核状态复查失败", .system, source: .core, level: .error, report: "coreStatusCheckFailed",
+                                code: Self.failureCode(error), state: diagnosticState(model), preferences: model.settings.settings.advanced)
                     if usingTUN {
                         dns?.finishTUN(resume: false)
                         await stop()
@@ -927,6 +1021,10 @@ final class LocalProxy {
     }
 
     func stop() async {
+        if let model, !tearingDown {
+            logs.append("正在停止本地代理", .system, source: .core, report: "proxyStopRequested",
+                        state: diagnosticState(model), preferences: model.settings.settings.advanced)
+        }
         model?.checks.invalidate()
         model?.finishChoices(verified: false)
         appliedGeneration = nil
@@ -958,6 +1056,10 @@ final class LocalProxy {
         chainHops = [:]
         outletRegions = [:]
         status = nil
+        if let model {
+            logs.append("本地代理已停止", .system, source: .core, report: "proxyStopCompleted",
+                        state: diagnosticState(model), preferences: model.settings.settings.advanced)
+        }
         configurationFailure = nil
         message = nil
     }

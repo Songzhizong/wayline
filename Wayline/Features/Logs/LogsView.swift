@@ -29,6 +29,8 @@ struct LogsView: View {
     @ViewState private var pages = [LogCursor]()
     @ViewState private var archiveVersion = 0
     @ViewState private var loading = false
+    @ViewState private var report: DiagnosticReport?
+    @ViewState private var generatingReport = false
     @ViewState private var archiveNotice: String?
     @ViewState private var archiveFailure: String?
     @ViewState private var loadedArchive: ArchiveRequest?
@@ -95,6 +97,9 @@ struct LogsView: View {
                         paused.toggle()
                     }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新，后台继续接收", table: "Logs"))
                 }
+                Button(String(localized: "导出诊断报告", table: "Logs"), systemImage: "doc.text.magnifyingglass", action: previewReport)
+                    .help(String(localized: "预览并导出本次会话的诊断报告", table: "Logs"))
+                    .disabled(generatingReport)
                 Button(String(localized: "导出脱敏日志", table: "Logs"), systemImage: "square.and.arrow.up", action: export)
                     .disabled(rows.isEmpty || loading).help(archived ? String(localized: "导出当前页筛选后的脱敏日志", table: "Logs") : String(localized: "导出筛选后的脱敏日志", table: "Logs"))
                 Menu("更多操作", systemImage: "ellipsis.circle") {
@@ -121,6 +126,9 @@ struct LogsView: View {
                     }
                 }.menuIndicator(.hidden).help("更多操作")
             }
+        }
+        .sheet(item: $report) { snapshot in
+            DiagnosticReportDialog(report: snapshot, session: session)
         }
         .onChange(of: session.panel.activity.suspended) { _, suspended in
             if suspended { releasePage() }
@@ -550,6 +558,22 @@ struct LogsView: View {
                 }.joined(separator: "\n")
             }.value
             notify.copy(text)
+        }
+    }
+
+    private func previewReport() {
+        generatingReport = true
+        let model = session.overview
+        let events = journal.events, source = model.current, groups = model.providerGroups
+        let settings = model.settings.settings, selected = model.mode, running = model.local?.status?.mode
+        let system = model.power.usingSystem, tun = model.power.usingTUN, dns = session.dns.running
+        let version = model.local == nil ? nil : model.core.descriptor.version
+        Task {
+            report = await Task.detached(priority: .userInitiated) {
+                DiagnosticReport(events: events, source: source, groups: groups, settings: settings, selected: selected,
+                                 running: running, systemProxy: system, tun: tun, dns: dns, coreVersion: version)
+            }.value
+            generatingReport = false
         }
     }
 

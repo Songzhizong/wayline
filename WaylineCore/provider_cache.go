@@ -77,6 +77,9 @@ func (c providerCache) open(limit int) (*os.File, os.FileInfo, error) {
 	}
 	defer unix.Close(dir)
 	fd, err := unix.Openat(dir, c.name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err == unix.ENOENT {
+		return nil, nil, os.ErrNotExist
+	}
 	if err != nil {
 		return nil, nil, errProvider
 	}
@@ -116,10 +119,10 @@ func (c providerCache) saveETag(fd int) {
 
 // Fetcher opens Path directly. Give it only a private, bounded copy with
 // the original timestamp, never a path a supervised user's process can swap.
-func (c *providerCache) stage(path string, limit int) {
+func (c *providerCache) stage(path string, limit int) (missing bool) {
 	f, info, err := c.open(limit)
 	if err != nil {
-		return
+		return err == os.ErrNotExist
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
@@ -137,6 +140,7 @@ func (c *providerCache) stage(path string, limit int) {
 			}
 		}
 	}
+	return false
 }
 
 func (c providerCache) touch(limit int) {

@@ -269,8 +269,10 @@ public struct MihomoBridge: CoreBridge {
                         guard selection.base == old.candidate.output.revision.contentDigest else {
                             throw RuntimeFailure.mismatch
                         }
+                        RuntimeTrace.current?.record("selectionRequested")
                         try await old.controller.select(group: selection.group, member: selection.member)
                     } else {
+                        RuntimeTrace.current?.record("reloadRequested")
                         try await old.controller.reload(yaml: next.output.yaml)
                     }
                     api = old.controller
@@ -299,6 +301,7 @@ public struct MihomoBridge: CoreBridge {
                 session = tunGrant?.id ?? UUID()
                 generation = 1
             }
+            RuntimeTrace.current?.record("verifyControllerAndListeners")
             let verified = try await verify(next, api, session, generation, previous: old,
                                             changedGroup: next.output.selection?.group)
             if let daily = await process.daily {
@@ -318,6 +321,16 @@ public struct MihomoBridge: CoreBridge {
             }
             return verified
         } catch {
+            switch error {
+            case ControllerError.unavailable: RuntimeTrace.current?.record("controllerUnavailable")
+            case ControllerError.invalidResponse: RuntimeTrace.current?.record("invalidResponse")
+            case ControllerError.invalidRequest: RuntimeTrace.current?.record("invalidRequest")
+            case ControllerError.descriptorLimit: RuntimeTrace.current?.record("descriptorLimit")
+            case ControllerError.rejected(409): RuntimeTrace.current?.record("controllerRejected HTTP 409")
+            case ControllerError.rejected(400): RuntimeTrace.current?.record("controllerRejected HTTP 400")
+            case CoreProcessError.timeout: RuntimeTrace.current?.record("coreStartupTimeout")
+            default: break
+            }
             if let old, case ControllerError.rejected(let code) = error,
                [400, 409].contains(code),
                (try? await verify(old.candidate, old.controller, old.status.session, old.generation, previous: old)) != nil {

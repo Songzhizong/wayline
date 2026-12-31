@@ -106,7 +106,7 @@ def check_failed_exit(proc, timeout):
 
 
 @contextmanager
-def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0, country=None):
+def core(payload, failure=False, program=None, command="run", links=None, timeout=12, *, expected_exit=0, country=None, failure_evidence=None):
     global uds
     with tempfile.TemporaryDirectory(dir='/tmp') as work:
         uds = Path(work) / 'core.sock'
@@ -133,6 +133,8 @@ def core(payload, failure=False, program=None, command="run", links=None, timeou
                     if not failure:
                         raise StartupFailure(event['code'])
                     assert event['code'] == failure, event.get('code')
+                    if failure_evidence is not None:
+                        failure_evidence.extend(event.get('providers', []))
                 else:
                     assert not failure, ('expected startup failure', failure)
                     assert event['event'] == 'ready' and event['version'] == 'v1.19.36', event.get('code')
@@ -1068,7 +1070,7 @@ def provider_http_cache():
     first = f"socks5://{HOST}:{lab.a}#A".encode()
     second = base64.b64encode(f"socks5://{HOST}:{lab.b}#A".encode())
     responses = [(200, first), (304, b""), (503, second), (200, b"broken"),
-                 (200, second), (200, second), (200, first)]
+                 (200, second), (200, second), (200, first), (503, b"private-body")]
 
     class Feed(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -1111,10 +1113,29 @@ def provider_http_cache():
                     options["wayline-refresh"] = str(time.time_ns() // 1_000_000)
                 with core(cfg):
                     assert api("/wayline/groups")["Pick"]["Current"] == member["ID"]
+                    events = api("/wayline/events?after=0")["events"]
+                    if count == 1:
+                        assert any(e.get("message") == "[Provider] P1 cache_hit" for e in events)
+                        assert not any("download_started" in e.get("message", "") for e in events)
+                    if count in (3, 4, 5):
+                        reason = {3: "HTTP 503", 4: "content", 5: "EOF"}[count]
+                        assert any(e["code"] == "warning" and e.get("message") == "[Provider] P1 failed " + reason
+                                   for e in events), count
                     probe("B" if count == 6 else "A", DOMAIN)
                 assert len(hits) == count, hits
                 assert cached.read_bytes() == (second if count == 6 else first)
             assert hits == [None] + ['"v1"'] * 5 + [None], hits
+            # A required choice on a cold cache fails before the controller can be sampled.
+            options["url"] += "?token=private"
+            evidence = []
+            with core(cfg, failure="provider_failed", failure_evidence=evidence):
+                assert evidence == [
+                    "[Provider] P1 cache_missing", "[Provider] P1 cache_unusable",
+                    "[Provider] P1 download_started configured_proxy direct",
+                    "[Provider] P1 failed HTTP 503",
+                    "[Provider] P1 members 0 group G2 Selector members 0 fallback Reject",
+                ]
+            assert len(hits) == 8
         finally:
             server.shutdown()
     print("PASS HTTP validator across restarts, damaged response, interrupted read and recovery", flush=True)

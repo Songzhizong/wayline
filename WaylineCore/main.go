@@ -106,8 +106,13 @@ func main() {
 	}
 
 	if len(os.Args) == 2 && (os.Args[1] == "run" || os.Args[1] == managedCommand || isTUNCommand(os.Args[1]) || os.Args[1] == "measure") {
-		if code := serveCore(json.NewEncoder(out), os.Args[1] == "measure"); code != "" {
-			_ = json.NewEncoder(out).Encode(map[string]string{"event": "failed", "code": code})
+		rt := new(localRuntime)
+		if code := rt.serveCore(json.NewEncoder(out), os.Args[1] == "measure"); code != "" {
+			failure := map[string]any{"event": "failed", "code": code}
+			if evidence := rt.events.startupEvidence(); len(evidence) > 0 {
+				failure["providers"] = evidence
+			}
+			_ = json.NewEncoder(out).Encode(failure)
 			os.Exit(1)
 		}
 		return
