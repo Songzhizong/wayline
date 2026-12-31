@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Wayline</string>
 <key>CFBundleIdentifier</key><string>local.wayline.app</string>
 <key>CFBundleIconFile</key><string>WaylineCat.icns</string>
-<key>CFBundleVersion</key><string>21</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>CFBundleName</key><string>Wayline</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
