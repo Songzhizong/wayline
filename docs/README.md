@@ -10,12 +10,12 @@
 | 查看需求和版本进度 | [需求总目录](requirements/README.md) | [版本规划](requirements/README.md#版本规划) · [需求池](requirements/README.md#需求池) · [历史归档](requirements/README.md#历史归档) |
 | 独立指定出口、转发服务或并行运行多套分流 | [独立代理端口](requirements/independent-proxy-ports.md) | [通用端口转发](requirements/port-forwarding.md) · [多 Profile 并行运行](requirements/multi-profile.md) |
 | 订阅、本地配置、个人代理和规则 | [配置与代理](configuration-and-proxies.md) | [资源编辑](configuration-and-proxies.md#资源编辑与更新) · [连接诊断](configuration-and-proxies.md#连接诊断) |
-| 从应用追踪流量、网站、服务与出口 | [网络分析中心](requirements/network-analysis.md) | [记录与清理](settings-center.md#网络分析记录) · [统计口径](requirements/network-analysis.md#统计口径) · [开发与验收状态](requirements/README.md#040-发布前验收) |
+| 从应用追踪流量、网站、服务与出口 | [网络分析中心](requirements/network-analysis.md) | [记录与清理](settings-center.md#网络分析记录) · [统计口径](requirements/network-analysis.md#统计口径) · [0.4.0 验收范围](requirements/archive/0.4.0/README.md) |
 | 核对原应用新连接命中的规则和实际出口 | [分流验证](configuration-and-proxies.md#分流验证) | [判断依据](requirements/routing-verification.md#三类证据) · [版本集成验收](requirements/routing-verification.md#版本集成验收) |
 | 0.3.0 分流规则存储与升级 | [分流规则配置文件设计](requirements/routing-rules.md)（v3 存储与迁移已实现） | [目标地址与服务](requirements/routing-rules.md#目标地址与服务) · [备份与恢复](requirements/routing-rules.md#备份与恢复) |
 | 按服务分流、浏览地址和独立更新服务数据 | [服务库需求与设计](requirements/service-library.md) · [首包发布与验收](research/service-library-validation.md) | [服务库弹窗](design/rules-service-library.jpg) · [多服务规则编辑器](design/rules-service-editor.jpg) |
 | 比较同一服务在不同订阅中的出口，选择分流范围 | [服务选线需求与验收](requirements/archive/0.3.0/service-selection.md) | [临时出口回环原型](research/service-selection-prototype.md) · [分流验证](requirements/routing-verification.md) |
-| 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) · [第二轮集成精简计划与三个批次](requirements/mihomo-integration-simplification-plan.md#三个执行批次) · [第一轮集成计划](requirements/mihomo-integration-plan.md) |
+| 内核启停、端口、配置应用和测速 | [本地代理](local-runtime.md) | [内核集成与适配依据](mihomo-native-integration.md) · [第二轮集成精简计划与三个批次](requirements/archive/0.4.0/mihomo-integration-simplification-plan.md#三个执行批次) · [第一轮集成计划](requirements/mihomo-integration-plan.md) |
 | 系统代理、授权、卸载与恢复 | [系统代理与 Helper](system-proxy.md) | [独立应急恢复](system-proxy.md#独立应急恢复) |
 | TUN 开发阶段与验收条件 | [TUN 模式开发计划](tun-plan.md) | [网络实验](research/macos-network.md) |
 | 解析策略、分域和查询记录 | [DNS 管理](dns.md) | [DNS 保护与 TUN 统一方案](dns.md#dns-保护与-tun-统一方案) · [诊断详情](dns.md#诊断详情) |
@@ -57,7 +57,7 @@
 - [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
 - [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
 - 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态（接入方式与电源光晕）](design/overview-status.jpg)、[服务可用性与选线](design/overview-services.jpg)、[检测服务图标选择](design/overview-service-icons.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
-- [网络分析中心](requirements/network-analysis.md)的[隔离回归记录](acceptance.md#031-整体回归记录)与[发布前验收](requirements/README.md#040-发布前验收)分开维护。查看[关闭状态介绍页](design/network-analysis-welcome.jpg)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[应用网络档案](design/network-analysis-apps.jpg)、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。总览采用卡片布局，应用、网站、服务和出口采用通栏列表与详情分栏布局。五页的流量趋势统一以[双向曲线与柱状图](design/network-analysis-trend.jpg)为准。
+- [网络分析中心](requirements/network-analysis.md)的[隔离回归记录](acceptance.md#031-整体回归记录)与[发布验收记录](requirements/archive/0.4.0/README.md)分开维护。查看[关闭状态介绍页](design/network-analysis-welcome.jpg)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[应用网络档案](design/network-analysis-apps.jpg)、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。总览采用卡片布局，应用、网站、服务和出口采用通栏列表与详情分栏布局。五页的流量趋势统一以[双向曲线与柱状图](design/network-analysis-trend.jpg)为准。
 - [连接列表详细模式](design/connections.jpg)展示应用名旁的连接数、无常驻底色的分组行和缩进的双行明细。另见[规则操作入口](design/connections-rule-menu.jpg)、[从连接创建规则](design/connections-create-rule.jpg)、[加入已有规则](design/connections-add-to-rule.jpg)和[拦截目标](design/connections-block-target.jpg)。
 - 旧版配置来源包括[顶栏操作](design/subscriptions-toolbar.jpg)、[单配置通栏](design/subscriptions-single.jpg)、[多配置网格与当前配置高亮](design/subscriptions.jpg)、[配置资源页](design/subscription-resources.jpg)、[空状态](design/subscriptions-empty.jpg)和[订阅编辑](design/subscription-editor.jpg)。
 - 新版[订阅管理](requirements/subscriptions.md)已实现主页面、五类原始资源的只读详情与引用跳转、旧数据管理、更新差异、个人影响分析、本地导入预览、删除影响预览、替换预览、版本恢复、节点健康度、完整检测快照和用量与到期提醒。下列设计稿同时包含仍待实现的场景。
@@ -94,5 +94,5 @@
     - 分别展示[未观察到连接](design/rules-verify-empty.jpg)、[无法确认命中规则](design/rules-verify-unknown.jpg)和[运行配置变化导致验证中断](design/rules-verify-interrupted.jpg)。
 - DNS 页面和编辑器
   - 从侧边栏「管理」进入 [DNS 概览](design/dns-overview.jpg)，查看保护范围、查询趋势与最近异常。可切换至[服务器](design/dns-servers.jpg)（[首次测速与异常状态](design/dns-servers-status.jpg)）、[分域规则](design/dns-rules.jpg)（[首次添加](design/dns-rules-empty.jpg)）、[Hosts](design/dns-hosts.jpg)（[仅系统 Hosts](design/dns-hosts-system.jpg)）和[查询记录](design/dns-queries.jpg)，从顶栏打开 [DNS 诊断弹窗](design/dns-diagnostics.jpg)，按来源对比解析结果和耗时，按唯一 IP 查看可选的 HTTPS 验证结果。
-  - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口（来源与类型组合筛选）](design/dns-outlet-picker.jpg)。查询出口第二版已采纳，见[需求 38](requirements/README.md#040-发布前验收)。
+  - 编辑器分别用于[解析策略](design/dns-policy-editor.jpg)、[服务器](design/dns-server-editor.jpg)、[分域规则](design/dns-rule-editor.jpg)、[Hosts 映射](design/dns-hosts-editor.jpg)和[查询出口（来源与类型组合筛选）](design/dns-outlet-picker.jpg)。查询出口第二版已采纳，见[需求 38](requirements/archive/0.4.0/README.md)。
   - 高级设置包含[保护与解析](design/dns-advanced-protection.jpg)、[VPN 与局域网](design/dns-advanced-vpn.jpg)、[缓存与记录](design/dns-advanced-cache.jpg)和 [TUN 与 Fake-IP](design/dns-advanced-tun.jpg)。

@@ -23,7 +23,7 @@
 
 ### 查询出口测速
 
-以下描述当前版本。[新版选择器与个人资源直接引用](requirements/dns-outlet-picker.md)的进度见[需求 38](requirements/README.md#040-发布前验收)。
+以下描述当前版本。[新版选择器与个人资源直接引用](requirements/archive/0.4.0/dns-outlet-picker.md)已随 0.4.0 交付，见[需求 38](requirements/archive/0.4.0/README.md)。
 
 在「服务器 → 编辑」点击「查询出口」，同一弹窗切换到分栏选择器。顶部显示草稿中的当前出口。点出口行回填草稿，保存服务器后生效。左上角「返回」或 Esc 不改出口。UDP、DoQ 与用于解析代理节点域名的服务器仅能直连。
 

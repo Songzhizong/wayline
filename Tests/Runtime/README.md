@@ -1,6 +1,6 @@
 # WaylineCore 回环验收
 
-运行 [`./Scripts/test-mihomo-baseline.sh`](../../Scripts/test-mihomo-baseline.sh) 可独立对照未应用 Wayline 补丁的 Mihomo 模块与当前工作区。默认要求全部 20 项和 HTTP 附加检查通过。`--require T01 T02` 会单独报告指定编号的覆盖缺失，仍执行完整矩阵，不按编号筛选。T04、T08 分项核对，HTTP 包含 6 个离线样例和 7 个下载路由样例。T09 的静态和 503 对照不能代替主用例。历史预期见[第一轮实测](../../docs/research/mihomo-baseline.md)，当前取舍见[第二轮](../../docs/requirements/mihomo-integration-simplification-plan.md#已确定的取舍)。
+运行 [`./Scripts/test-mihomo-baseline.sh`](../../Scripts/test-mihomo-baseline.sh) 可独立对照未应用 Wayline 补丁的 Mihomo 模块与当前工作区。默认要求全部 20 项和 HTTP 附加检查通过。`--require T01 T02` 会单独报告指定编号的覆盖缺失，仍执行完整矩阵，不按编号筛选。T04、T08 分项核对，HTTP 包含 6 个离线样例和 7 个下载路由样例。T09 的静态和 503 对照不能代替主用例。历史预期见[第一轮实测](../../docs/research/mihomo-baseline.md)，当前取舍见[第二轮](../../docs/requirements/archive/0.4.0/mihomo-integration-simplification-plan.md#已确定的取舍)。
 
 T18 同时要求 Go 契约与 Swift 编译后的 `external_provider` 回环。T19 另按静态、内联、文件三种来源分别核对 `server`、`SERVER`、混合大小写、精确键优先。每项都要求经来源 DNS 解析并由 A 接收。指定前置代理时验证 A→B 且不查询来源 DNS。仅 Go 用例通过不能补齐这些路径。
 

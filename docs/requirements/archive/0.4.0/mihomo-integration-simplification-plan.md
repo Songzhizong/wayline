@@ -1,8 +1,8 @@
 # Wayline 与 Mihomo 第二轮集成精简计划
 
-**状态**　阶段 0～7 已按三批验收，独立综合评审及修复复查通过。各批交接按当时版本保留，最终结果见[第三批](#第三批-回归与最终验收)。[版本发布前验收](README.md#040-发布前验收)单独进行。
+**状态**　阶段 0～7 已按三批验收，独立综合评审及修复复查通过。各批交接按当时版本保留，最终结果见[第三批](#第三批-回归与最终验收)。版本交付范围见 [0.4.0 归档](README.md)。
 
-**基线**　第一轮从 `278c17c` 开始，含综合评审后的两项修正，共 16 个提交。第二轮从 `main` 的 `33ec7ec540abfab24c8850115457caa23df7cb32` 出发，锁定 [Mihomo v1.19.36](../../WaylineCore/go.mod)。[第一轮计划](mihomo-integration-plan.md)和[实测记录](../research/mihomo-baseline.md#最终综合评审结论)保留历史口径。第二轮只替换下列明确变更的要求。
+**基线**　第一轮从 `278c17c` 开始，含综合评审后的两项修正，共 16 个提交。第二轮从 `main` 的 `33ec7ec540abfab24c8850115457caa23df7cb32` 出发，锁定 [Mihomo v1.19.36](../../../../WaylineCore/go.mod)。[第一轮计划](../../mihomo-integration-plan.md)和[实测记录](../../../research/mihomo-baseline.md#最终综合评审结论)保留历史口径。第二轮只替换下列明确变更的要求。
 
 **目标**　让用户能应用原生支持的配置，减少因无关条件、备用内容和过期选择造成的阻断。规则匹配、资源解析和网络执行沿用 Mihomo。Wayline 继续负责用户选择、来源隔离、配置编译、自有数据完整性、系统接入和恢复。
 
@@ -67,14 +67,14 @@
 
 **第二批开发交接（初验）**
 
-从干净的 `main@09ca3a5` 接续第一批，仅阶段 5。交付范围为相对该起点的未暂存差异，含新文件 [mihomo-required-exit.patch](../../WaylineCore/mihomo-required-exit.patch)。未提交，未开展第三批。Darwin 24.6、x86_64、Swift 6.2.4、Go 1.27.5、Mihomo v1.19.36，普通用户，隔离合成数据和回环。
+从干净的 `main@09ca3a5` 接续第一批，仅阶段 5。交付范围为相对该起点的未暂存差异，含新文件 [mihomo-required-exit.patch](../../../../WaylineCore/mihomo-required-exit.patch)。未提交，未开展第三批。Darwin 24.6、x86_64、Swift 6.2.4、Go 1.27.5、Mihomo v1.19.36，普通用户，隔离合成数据和回环。
 
-- [删除依据与限制](../mihomo-native-integration.md#最终成员与依赖)。静态按有效来源内的定义核对，内联核对原集合筛选前的原名摘要。外部集合按原集合与覆写后名称区分，新 ID 带集合标识。只消费成功发布，组筛选前仍存在、集合级筛选、仅备用、缓存、304、未变化、失败及歧义均不据此清除。旧 ID 仍可用，冷启动未见原身份时无法确认所属集合，保留手选。无需批量迁移。降级到旧版后，带集合后缀的新手选需要重新选择。
-- [定向对照](../../Tests/Runtime/mihomo_baseline.py)使用锁定原生内核和本地 Core，调用 `download_routes()` 和 `selections()`。首次附加对照的回环端口已占用，换端口后 7 个下载路由对照通过。基线 T09 实收 A，T10 为 `provider_selection`，本版均实收 A。保留 T10 的空组拨号依赖、拒绝切入与修复。T18 以 `go test -mod=vendor -count=1 -v` 定向命中 `TestServiceProviderSelectedExit`、`TestProviderFileRefresh`、`TestProviderAmbiguousChoice`，另命中 `TestProviderHTTPChoicePublication` 和 `TestProviderRequiredParent`。离线 `source.py` 重放补丁，65 份 Go 文件逐字节一致，`compile.sh x86_64` 成功。
-- [回环接收端](../../Tests/Runtime/run.py)的 `external_provider` 指定独立回环下载出口，避免下载自身依赖尚未恢复的 B。若下载仍依赖这个失效出口，沿用原生下载失败，不改道。旧缓存 A、C 缺 B，最新 A、B，重新请求一次后实收 B。跨集合同名未抢占，原集合删除后普通路径直连，重现不自动恢复。`provider_pins` 验证同名换端口、两级筛选、改名碰撞、备用、64 层空组拨号链实收 A→B。插入 1、3、5、7 次查询不改变轮询顺序。相同子组刷新为具名直连后，普通 TCP、UDP 能到达，必要代理父组均未到达。必要路径冷启动拒绝直连，失败热替换仍实收 A，成功后实收 B。
-- [签名应用](../../Tests/LocalAppTests.swift)与[接收端](../../Tests/LocalApp.py)单验手选。英文、简中各自实收 A→B→A→A→A→B，对应默认、菜单选 B、删除后恢复、B 重现后重启、写失败回滚、用户重选。按 `SettingsFiles.loadState()` 重读隔离文件，核对近期记录、提示与菜单勾选。以备份目标为目录触发写失败。另验旧菜单切换目标消失后报告失败、未知身份保留并通过菜单重选、备用组可修复。核对浅色 1060 和深色 900 窗口。第一批已复现的成员滚动断言未改，未将整套滚动验收计为通过。
+- [删除依据与限制](../../../mihomo-native-integration.md#最终成员与依赖)。静态按有效来源内的定义核对，内联核对原集合筛选前的原名摘要。外部集合按原集合与覆写后名称区分，新 ID 带集合标识。只消费成功发布，组筛选前仍存在、集合级筛选、仅备用、缓存、304、未变化、失败及歧义均不据此清除。旧 ID 仍可用，冷启动未见原身份时无法确认所属集合，保留手选。无需批量迁移。降级到旧版后，带集合后缀的新手选需要重新选择。
+- [定向对照](../../../../Tests/Runtime/mihomo_baseline.py)使用锁定原生内核和本地 Core，调用 `download_routes()` 和 `selections()`。首次附加对照的回环端口已占用，换端口后 7 个下载路由对照通过。基线 T09 实收 A，T10 为 `provider_selection`，本版均实收 A。保留 T10 的空组拨号依赖、拒绝切入与修复。T18 以 `go test -mod=vendor -count=1 -v` 定向命中 `TestServiceProviderSelectedExit`、`TestProviderFileRefresh`、`TestProviderAmbiguousChoice`，另命中 `TestProviderHTTPChoicePublication` 和 `TestProviderRequiredParent`。离线 `source.py` 重放补丁，65 份 Go 文件逐字节一致，`compile.sh x86_64` 成功。
+- [回环接收端](../../../../Tests/Runtime/run.py)的 `external_provider` 指定独立回环下载出口，避免下载自身依赖尚未恢复的 B。若下载仍依赖这个失效出口，沿用原生下载失败，不改道。旧缓存 A、C 缺 B，最新 A、B，重新请求一次后实收 B。跨集合同名未抢占，原集合删除后普通路径直连，重现不自动恢复。`provider_pins` 验证同名换端口、两级筛选、改名碰撞、备用、64 层空组拨号链实收 A→B。插入 1、3、5、7 次查询不改变轮询顺序。相同子组刷新为具名直连后，普通 TCP、UDP 能到达，必要代理父组均未到达。必要路径冷启动拒绝直连，失败热替换仍实收 A，成功后实收 B。
+- [签名应用](../../../../Tests/LocalAppTests.swift)与[接收端](../../../../Tests/LocalApp.py)单验手选。英文、简中各自实收 A→B→A→A→A→B，对应默认、菜单选 B、删除后恢复、B 重现后重启、写失败回滚、用户重选。按 `SettingsFiles.loadState()` 重读隔离文件，核对近期记录、提示与菜单勾选。以备份目标为目录触发写失败。另验旧菜单切换目标消失后报告失败、未知身份保留并通过菜单重选、备用组可修复。核对浅色 1060 和深色 900 窗口。第一批已复现的成员滚动断言未改，未将整套滚动验收计为通过。
 - `./Scripts/test-configuration.sh` 回环与禁网两组 Go 及完整 Swift 通过。Swift Testing 报告 769 项、13 个套件，按条件跳过 `trafficDiskReplay` 和 `serviceLibraryReleaseBundle`。修正 `providerMixedIdentityAndRecovery` 旧拒绝断言后整套重跑，检查删除记录、实际默认和重新手选。`providerIntegrationVersionedOriginsAndPins` 覆盖混合显式节点和内联集合，删除后默认指向第二个显式成员。`deletedStaticChoiceRespectsDefaultAndRequiredParent` 与 `retiredChoicePreservesNewerSelectionAndHistory` 核对静态默认、必要出口、迟到清除及记录隔离。
-- `./Scripts/test-runtime.sh --stress` 已含普通运行。9 组原生对照、进程、30 次启动、100 次重载、1,000 次请求和快照通过。[Swift 会话](../../Tests/RuntimeSessionTests.swift)验证运行刷新、删除后冷启、B 重现、全局与个人规则拒绝具名直连、备用组重用、409 转重启时目标消失、旧图恢复以及候选和恢复均失败。首次定向会话发现 Yams 普通节点下标赋空未删除键，改为删除映射键，另核对恢复后的完整 YAML 与摘要。
+- `./Scripts/test-runtime.sh --stress` 已含普通运行。9 组原生对照、进程、30 次启动、100 次重载、1,000 次请求和快照通过。[Swift 会话](../../../../Tests/RuntimeSessionTests.swift)验证运行刷新、删除后冷启、B 重现、全局与个人规则拒绝具名直连、备用组重用、409 转重启时目标消失、旧图恢复以及候选和恢复均失败。首次定向会话发现 Yams 普通节点下标赋空未删除键，改为删除映射键，另核对恢复后的完整 YAML 与摘要。
 - `GOFLAGS=-v ./Scripts/test-runtime.sh --race` 通过。上述四项 Provider 用例各执行三次，竞态版回环覆盖手选与同时换图，未发生意外直连。
 - `./Scripts/build.sh` 与 `codesign --verify --deep --strict --all-architectures .build/Wayline.app` 通过。签名界面沿用 `Scripts/test-menu-session.sh` 的本地测试入口，复用未改动的界面对象，重编受影响文件并只运行 `--rule-diagnostic` 与 `--local-runtime --choice-recovery`。未运行整套菜单测试。
 
@@ -84,10 +84,10 @@
 
 首次评审暂不通过。仍基于 `09ca3a5` 的同一份未暂存差异，保留前述初验记录。以下修复只涉及阶段 5。
 
-- **共享入口。** 初版给 Outer 本身加约束，导致同指 Outer 的普通规则也被拦。[规则编译](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)现仅将必要代理的个人规则和全局兜底指向专用入口，入口只引用原组，保留原组身份、手选及健康状态。用 [Swift Fixture](../../Tests/RuntimeFixture.swift) 和 [external_provider](../../Tests/Runtime/run.py) 构造 Outer → Mid → Pick，两个端口先均实收 B。删除后，普通规则无论指向 Outer 还是单独指向 Pick，TCP、UDP 均实收直连。必要个人入口与全局入口均无直连送达，冷启亦拒绝。原始规则匹配按入口区分，界面和统计归属原组。
-- **恢复与持久化。** [签名应用](../../Tests/LocalAppTests.swift)用两次停机回调令候选无可用文件，仅旧图恢复时看到 A。修复前 Core 已报告移除 B、回环实收 A，应用仍保存 B。[LocalProxy](../../Wayline/App/LocalProxy.swift)在代次检查后撤销失败的待选操作，只按仍在运行的已核验版本、配置和原选择核销。不依赖后续采样再次变化。旧菜单动作失败、写失败回滚、状态文件重读及 B 重现后冷启都包含在 `--choice-recovery`。
+- **共享入口。** 初版给 Outer 本身加约束，导致同指 Outer 的普通规则也被拦。[规则编译](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)现仅将必要代理的个人规则和全局兜底指向专用入口，入口只引用原组，保留原组身份、手选及健康状态。用 [Swift Fixture](../../../../Tests/RuntimeFixture.swift) 和 [external_provider](../../../../Tests/Runtime/run.py) 构造 Outer → Mid → Pick，两个端口先均实收 B。删除后，普通规则无论指向 Outer 还是单独指向 Pick，TCP、UDP 均实收直连。必要个人入口与全局入口均无直连送达，冷启亦拒绝。原始规则匹配按入口区分，界面和统计归属原组。
+- **恢复与持久化。** [签名应用](../../../../Tests/LocalAppTests.swift)用两次停机回调令候选无可用文件，仅旧图恢复时看到 A。修复前 Core 已报告移除 B、回环实收 A，应用仍保存 B。[LocalProxy](../../../../Wayline/App/LocalProxy.swift)在代次检查后撤销失败的待选操作，只按仍在运行的已核验版本、配置和原选择核销。不依赖后续采样再次变化。旧菜单动作失败、写失败回滚、状态文件重读及 B 重现后冷启都包含在 `--choice-recovery`。
 - **必要代理拒绝。** 拨号遇到禁止的直连时交给 Mihomo 原生 REJECT。轮询父组、嵌套手选子组、间隔 600 秒、阈值 2。独立回环接收端记录 4 次状态读取均无 HEAD，3 次 TCP 拒绝从额外 6 次 HEAD 降至 0 次。`provider_pins` 同时验证真实 SOCKS 失败仍会触发原生 HEAD。
-- **旧 ID 缓存。** 初版旧摘要额外访问无关集合一次。[初次加载](../../WaylineCore/provider_groups.go)先让各来源暴露已加载成员，再从原组所属集合核对旧摘要。双 HTTP 集合均有新鲜缓存且原集合已有 B，反转顺序后旧、新 ID 均无额外下载，实收 B。单集合缓存 A、C，远程 A、B，两种 ID 各补取一次并实收 B。
+- **旧 ID 缓存。** 初版旧摘要额外访问无关集合一次。[初次加载](../../../../WaylineCore/provider_groups.go)先让各来源暴露已加载成员，再从原组所属集合核对旧摘要。双 HTTP 集合均有新鲜缓存且原集合已有 B，反转顺序后旧、新 ID 均无额外下载，实收 B。单集合缓存 A、C，远程 A、B，两种 ID 各补取一次并实收 B。
 
 **修复后验证**　沿用初验的环境、隔离和未验边界，串行执行。相对 `09ca3a5` 核对全部工作区差异，含未跟踪补丁。未暂存或提交。
 
@@ -103,9 +103,9 @@
 
 基于 `main@4a042c9` 及第三批未暂存差异。只修复阶段 5 的两个启动问题，保留原生超时和更新调度。第三批另行收口测试进程退出判断、矩阵与最终集成。
 
-- **同次初始化重复下载。** 零间隔缓存 A、C 缺 B，手动刷新时间新于缓存。补取失败后缓存时间未变，外层又请求一次，备用组也会使主路径 A 超过 35 秒。[Fetcher 接入](../../WaylineCore/mihomo-fetcher-vehicle.patch)与[集合启动](../../WaylineCore/provider_groups.go)在同一处决定是否刷新。手选缺项与手动刷新重合时只做一次原生更新。无可用缓存仍走原生首次下载。
+- **同次初始化重复下载。** 零间隔缓存 A、C 缺 B，手动刷新时间新于缓存。补取失败后缓存时间未变，外层又请求一次，备用组也会使主路径 A 超过 35 秒。[Fetcher 接入](../../../../WaylineCore/mihomo-fetcher-vehicle.patch)与[集合启动](../../../../WaylineCore/provider_groups.go)在同一处决定是否刷新。手选缺项与手动刷新重合时只做一次原生更新。无可用缓存仍走原生首次下载。
 - **无关来源串行化。** 任一旧 ID 曾让所有缓存判断等待全部远端完成。现仅按旧摘要所在组协调本地结果，无可用缓存也在远程请求前通知。同一来源先通知所有相关组，再等待本地结果。启动仍会核验全部来源及必要出口。
-- [TestProviderHTTPInitialRefresh](../../WaylineCore/provider_test.go)在修复前复现新旧 ID 各两次请求，主补取被阻塞到备用请求释放。修复后手动刷新、缺项及两者重合均只请求一次。独立备用、同组无缓存和混合新旧 ID 均在释放前收到主请求。失败未核销手选。
+- [TestProviderHTTPInitialRefresh](../../../../WaylineCore/provider_test.go)在修复前复现新旧 ID 各两次请求，主补取被阻塞到备用请求释放。修复后手动刷新、缺项及两者重合均只请求一次。独立备用、同组无缓存和混合新旧 ID 均在释放前收到主请求。失败未核销手选。
 - x86_64 签名应用内 Core 的回环实收，手动刷新开关与新旧 ID 四种 503 各请求一次。备用无响应时仅一次请求，20.14 秒内实收 A，沿用 35 秒启动预算。真实 Swift 编译夹具带手动刷新时间，备用 503 时主路径实收 A，无删除记录。
 - 备用 503、后续恢复、冷启实收 A→B→B，下载次数 1→1→0。损坏缓存重新下载一次后实收 B。三个交叠组混用新旧 ID，反转来源顺序前后均零下载、实收 B。
 - 串行重跑 `./Scripts/build.sh` 与严格验签、`GOFLAGS=-v ./Scripts/test-runtime.sh --race`（新增用例、零间隔刷新、HTTP 手选发布各三轮）、`./Scripts/test-runtime.sh --stress`（含普通、双集合两种顺序、进程及完整 Swift 会话）、`./Scripts/test-configuration.sh`（回环、禁网、769 项 Swift，条件跳过同初验），均通过。离线源码重放 65 份 Go 文件及 Fetcher 一致，x86_64 编译通过。应用内 Core 与通用测试宿主的 x86_64 CDHash 均为 `736c8b7e09dd1a73d584272d5e26336a12e8d450`，文件摘要分别记录，不按同一文件复用。仅在本机架构实跑，未跑性能、严格矩阵或界面。
@@ -124,39 +124,39 @@
 
 起点为干净的 `main@4a042c9`。评审范围为本批未暂存的测试和文档，以及从 `33ec7ec` 开始的累计差异。计划文档为 `607f168`，第一批至 `09ca3a5`，第二批 `24430c4`、`4a042c9`。未改生产实现、依赖或构建选项。Darwin 24.6、x86_64、Swift 6.2.4、Go 模块工具链 1.27.5、Mihomo v1.19.36，普通用户，隔离合成数据，禁网或仅回环。
 
-**阶段 6**　[入口与宿主](../../Tests/Runtime/README.md)保持原命令。配置集成含完整 Swift，压力含普通运行。保留签名 Debug 和无标签 Core 各自的 `external_provider`，竞态入口不带 Fixture。普通 YAML 与 T05 的健康检查声明和预览标签不同。保留 T08 覆写次序、T10 空组依赖、T18 同名与旧缓存、切换失败和旧图恢复失败的独立反例。第一轮记录仍按当时版本阅读，当前手选行为以[删除依据](../mihomo-native-integration.md#最终成员与依赖)为准。
+**阶段 6**　[入口与宿主](../../../../Tests/Runtime/README.md)保持原命令。配置集成含完整 Swift，压力含普通运行。保留签名 Debug 和无标签 Core 各自的 `external_provider`，竞态入口不带 Fixture。普通 YAML 与 T05 的健康检查声明和预览标签不同。保留 T08 覆写次序、T10 空组依赖、T18 同名与旧缓存、切换失败和旧图恢复失败的独立反例。第一轮记录仍按当时版本阅读，当前手选行为以[删除依据](../../../mihomo-native-integration.md#最终成员与依赖)为准。
 
-[严格矩阵](../../Tests/Runtime/mihomo_baseline.py)改为按完整用例名记通过。T09 静态和 503 对照不能填补 T09 主用例。T04、T08 各检查五项，HTTP 核对六项离线检查和七条路由。未增加筛选入口。`--require` 仍只突出指定缺项。临时反例验证 T21、空参数均退出 2，空命中、漏 T09、HTTP/node、T04/test.local、T08/clear 或 T20、Go 未命中或退出 1 均拒绝。模拟启动核对预期失败代码，错误事件码、意外成功和竞态报告均未通过。
+[严格矩阵](../../../../Tests/Runtime/mihomo_baseline.py)改为按完整用例名记通过。T09 静态和 503 对照不能填补 T09 主用例。T04、T08 各检查五项，HTTP 核对六项离线检查和七条路由。未增加筛选入口。`--require` 仍只突出指定缺项。临时反例验证 T21、空参数均退出 2，空命中、漏 T09、HTTP/node、T04/test.local、T08/clear 或 T20、Go 未命中或退出 1 均拒绝。模拟启动核对预期失败代码，错误事件码、意外成功和竞态报告均未通过。
 
 **阶段 7 实测**　串行执行 `./Scripts/test-mihomo-baseline.sh --require HTTP T{01..20}`、`./Scripts/test-analysis.sh`、`./Scripts/test-rule-applications.sh`，均退出 0。T01～T08 核对原生合法输入、URI、Base64、改名、筛选和出口。T09、T10 均实收 A，仍有 B 且已手选时实收 B。T11～T15 原生与 Core 均 AB、各一次请求，T16 为 AB→BA。HTTP 显式 DIRECT、节点 A、组 B、规则 B、自引用 B 按预期送达，不可用和移除两项无送达。204 空缓存重启零请求，过期缓存两次 503 保留 BA，第三次恢复 AB。原生与 Core 分别约 20 秒超时，撤销关闭在途请求。T17～T20 的 12 个竞态 Go 测试逐项命中，覆盖健康隔离、更新与身份、来源 DNS、ClientHello、选线取消及关闭补采。
 
-下列补验以临时夹具复用 [Swift 编译入口](../../Tests/RuntimeFixture.swift)、[回环接收端](../../Tests/Runtime/loopback.py)和应用包内签名 Core。AB 表示两个目标分别由 A、B 送达。
+下列补验以临时夹具复用 [Swift 编译入口](../../../../Tests/RuntimeFixture.swift)、[回环接收端](../../../../Tests/Runtime/loopback.py)和应用包内签名 Core。AB 表示两个目标分别由 A、B 送达。
 
 | 交叉路径 | 结果 |
 | --- | --- |
 | 应用和地理条件 | 同一规则顺序，进程名正则匹配非空值时走 A，否则用外部 classical，尾项 B。关闭识别时下载一条实收 AB，503 保持 AB，缺库 GEOIP 更新发布零条后 BB。恢复 strict 后零条仍在，实收 AA。离线检查禁网且未增加请求 |
 | 本地文件 | 加密备份连续合并两次，重读 Safari 设置及恢复的本地原文并编译。0600 空文本两次启动均 BB，备用未生效，写入有效规则后 AB，重启仍 AB。父目录存在而文件缺失时先用备用 BA，补入及连续原子替换十次均按 AB、BA 交替 |
-| 同名和手选 | 临时扩展 [choiceRecovery](../../Tests/LocalAppTests.swift)，把另一文件集合排在原集合之前。同名 B 指向 A 端口，原 B 指向 B 端口。签名测试应用英文、简中均实收 A→B→B→A→A→A→B→A→A，对应默认、手选、同名加入、原成员删除及旧菜单拒绝、重现冷启、保存失败回滚、重选、候选失败恢复时删除、再次冷启。核对磁盘重读、近期历史、提示与菜单勾选。另以 HTTP 集合核对旧缓存、失败与刷新 |
+| 同名和手选 | 临时扩展 [choiceRecovery](../../../../Tests/LocalAppTests.swift)，把另一文件集合排在原集合之前。同名 B 指向 A 端口，原 B 指向 B 端口。签名测试应用英文、简中均实收 A→B→B→A→A→A→B→A→A，对应默认、手选、同名加入、原成员删除及旧菜单拒绝、重现冷启、保存失败回滚、重选、候选失败恢复时删除、再次冷启。核对磁盘重读、近期历史、提示与菜单勾选。另以 HTTP 集合核对旧缓存、失败与刷新 |
 | 来源 DNS 和指纹 | T19 保留静态、内联、文件的服务器键别名和精确键优先。额外用域名 Trojan 链接，用户默认 Safari，显式 Chrome、Safari 剔除 GREASE 后分别为 15、20 个套件。缺省链接普通拨号和测速的完整序列均等于 Chrome，仅查来源 DNS。指定前置 A 后两者各由 A 收到一次原域名，来源 DNS 零查询，握手不变。采到 ClientHello 即断开，未宣称远端 TLS 成功 |
-| 未知应用和短连接 | 复用最终 [verifyShortFlow](../../Tests/RuntimeSessionTests.swift)，无 PID、目标端口及 DIRECT 保留，接收端实收 5 字节。重复采样无增量，SQLite 同一批写两次重开仍为一次、5 字节，停用后无批次。另验分析汇总、缺口、隐私及应用条件 |
+| 未知应用和短连接 | 复用最终 [verifyShortFlow](../../../../Tests/RuntimeSessionTests.swift)，无 PID、目标端口及 DIRECT 保留，接收端实收 5 字节。重复采样无增量，SQLite 同一批写两次重开仍为一次、5 字节，停用后无批次。另验分析汇总、缺口、隐私及应用条件 |
 | 恢复和选线 | 临时复用同一份配置、规则及个人库，仅改候选到占用端口。收到 restored，新会话恢复旧端口。随后并发检查已加载、未加载、双跳和普通请求，排队取消、128 路 CONNECT 全部断开且立即复用，原规则实际组出口及计数仍确认。此前夹具更换来源或重建规则版本时未恢复。另由 T17、T20 核对健康与惰性选择 |
 
 **复用与产物核对**
 
 - 复用第二批修复后 `test-configuration.sh` 的两组 Go 和 `test.sh` 重跑段。首次 Swift 有一条 Office 旧断言失败，最终配同一双架构签名 Core 和合成库，769 项、13 套件通过，条件跳过 `trafficDiskReplay`、`serviceLibraryReleaseBundle`。压力复用 9 组对照、签名回环、进程、30 次启停、100 次重载和 1,000 次请求，旧会话段出现未知归属，改用最终完整会话重跑通过的结果。保留两次分段验证的边界。
 - 复用 `GOFLAGS=-v ./Scripts/test-runtime.sh --race` 和竞态 Core 另跑的 `external_provider`。文件和 HTTP 规则发布、必要父组、HTTP 手选发布各三次。共享和独立普通路径允许 TCP、UDP 直连，必要入口无直连送达。旧摘要与新 ID 命中新鲜缓存均无额外下载，确缺 B 的单集合各补取一次。旧 ID 无从确定原集合时保留选择，降级后新 ID 可能需重选。清除后成员重现不会自动选回。
-- 复用 `./Scripts/build.sh`，本批重新严格验签工程应用和测试应用。x86_64 应用内 Core、签名测试应用、最终会话和下载对照使用同一摘要。配置集成与压力使用双架构签名 Debug Core，另核对其与最终 Swift 回归副本相同。无标签、测试标签与竞态构建分别取证。以实际 Git 清单在 WaylineCore 下离线执行 `python3 -IB source.py "$out"`，与第二批归档逐字节相同。解包核对 65 份 Go 源文件、模块清单、编译脚本、双语说明和 13 步补丁产物，`./compile.sh x86_64` 通过。保留适配及移除依据见[升级对照](../mihomo-native-integration.md#升级对照与移除条件)。
+- 复用 `./Scripts/build.sh`，本批重新严格验签工程应用和测试应用。x86_64 应用内 Core、签名测试应用、最终会话和下载对照使用同一摘要。配置集成与压力使用双架构签名 Debug Core，另核对其与最终 Swift 回归副本相同。无标签、测试标签与竞态构建分别取证。以实际 Git 清单在 WaylineCore 下离线执行 `python3 -IB source.py "$out"`，与第二批归档逐字节相同。解包核对 65 份 Go 源文件、模块清单、编译脚本、双语说明和 13 步补丁产物，`./compile.sh x86_64` 通过。保留适配及移除依据见[升级对照](../../../mihomo-native-integration.md#升级对照与移除条件)。
 - 工程签名应用在禁网环境以 `-RuntimePreview -OpenProxies` 双语启动，核对内嵌摘要和启动完成，未启用接管。启动后隔两秒各采样两次，英文 RSS 均为 104,912 KiB，简中均为 110,600 KiB。签名测试应用简中、英文 `--capture-controls` 通过，目视核对深浅色进程提示、指纹说明和分析设置，复核默认提示窗口。双语 `--analysis` 功能断言通过。整页附加截图均报窗口被遮挡，置前重试未消除。另用签名测试应用在独立窗口挂载原生 AnalysisDirectory，内存历史混排有标识和无标识的两条关闭连接。目视核对两种语言的「未识别」和示例应用各 15 字节。双语 `--server-checks` 通过关闭识别后的验证快捷键和选线检查，随后均在 `ServerSessionTests.swift` 第 1301 行复现基线成员滚动失败。后续断言未计通过。
 - 资源观察仅限短时样本。压力静置 0.5 秒的四次采样均为 22 FD、22 个 goroutine，RSS 24,644～32,228 KiB。缺文件到热更新四次静置一秒采样为 23→24→24→24 FD、21 个 goroutine，RSS 26,616～31,240 KiB。进程退出释放监听和套接字，撤销无缓存写入，未见持续新增任务或请求。编译、启停、切换及连接归属未见超时或稳定退化迹象，未另做两版性能计时，不能推断长期驻留或跨机性能。
 
-**初轮边界**　约 14 分钟。仅有 Command Line Tools，无共享 Scheme 实测。Helper 实现和安装链未改，未提权、真实接管或验证公网、其他架构运行、Darwin 27、正式分发与长期驻留。仍需单独完成[版本发布前验收](README.md#040-发布前验收)。
+**初轮边界**　约 14 分钟。仅有 Command Line Tools，无共享 Scheme 实测。Helper 实现和安装链未改，未提权、真实接管或验证公网、其他架构运行、Darwin 27、正式分发与长期驻留。当时另列的版本验收范围见 [0.4.0 归档](README.md)。
 
 **第三批综合评审后补修（原评审复查通过）**
 
 本次以 `4a042c9` 加已有 11 份未暂存差异为起点，包含[第二批](#第二批-手选失效与恢复)的两处 P1 启动修复。保留以上初轮记录。最终候选以本段和第二批补修证据为准。
 
-- **启动失败。** 初轮检查了错误事件码和意外成功，遗漏了正确事件后崩溃的反例。旧 [run.py](../../Tests/Runtime/run.py) 在收到 `provider_selection` 后接受退出 2 和 SIGTERM。现在预期失败、转成 `StartupFailure` 的分支和独立撤销检查共用 [main.go](../../WaylineCore/main.go) 的退出码 1 契约。两条启动分支和撤销断言均验证了 1、0、2 和 SIGTERM，只有 1 符合预期。保留事件、错误码、竞态报告及就绪后主动强杀的独立判断。
-- **矩阵缺项。** 初轮 T18、T19 的 Go 结果会掩盖回环调用缺失。[严格入口](../../Tests/Runtime/mihomo_baseline.py)现在分别要求 T18 的 Go 和 `external_provider` 完成记录，T19 的 Go、静态及两种集合各四个服务器键样例、前置 A→B 共 14 项。键样例只在 Swift 编译、A 实收和来源 DNS 核对后计入。临时移除任一回环调用并模拟其余项通过，旧入口仍报成功，修复后默认及 `--require T18 T19` 都拒绝，缺项按具体路径报告。
+- **启动失败。** 初轮检查了错误事件码和意外成功，遗漏了正确事件后崩溃的反例。旧 [run.py](../../../../Tests/Runtime/run.py) 在收到 `provider_selection` 后接受退出 2 和 SIGTERM。现在预期失败、转成 `StartupFailure` 的分支和独立撤销检查共用 [main.go](../../../../WaylineCore/main.go) 的退出码 1 契约。两条启动分支和撤销断言均验证了 1、0、2 和 SIGTERM，只有 1 符合预期。保留事件、错误码、竞态报告及就绪后主动强杀的独立判断。
+- **矩阵缺项。** 初轮 T18、T19 的 Go 结果会掩盖回环调用缺失。[严格入口](../../../../Tests/Runtime/mihomo_baseline.py)现在分别要求 T18 的 Go 和 `external_provider` 完成记录，T19 的 Go、静态及两种集合各四个服务器键样例、前置 A→B 共 14 项。键样例只在 Swift 编译、A 实收和来源 DNS 核对后计入。临时移除任一回环调用并模拟其余项通过，旧入口仍报成功，修复后默认及 `--require T18 T19` 都拒绝，缺项按具体路径报告。
 - **独立反例。** `python3 -B Tests/Runtime/test_gates.py -v` 在与评审版摘要相同的旧文件上失败，修复后 3 项通过。另验空命中、未知编号、Go 零命中和非零退出。负例不代替全量运行。
 
 **补修后集成**
@@ -168,7 +168,7 @@
 - 双语工程应用 `-RuntimePreview -OpenProxies` 禁网启动，校验内嵌摘要。沿用初轮未变的双集合测试程序，装入新工程应用副本并重新签名，核对其 Core 与工程应用逐字节相同。英文、简中均完成菜单操作、状态重读及实收 ABBAAABAA，顺序见初轮交叉表。复用未受本次修改影响的分析、应用条件、控件及混排列表检查。整页截图遮挡、基线成员滚动失败和初轮环境限制仍保留。
 - 严格验签应用和测试应用，两个应用内 Core 和通用宿主的 x86_64 CDHash 均与第二批补修记录一致，通用宿主的文件摘要不同。按实际 Git 清单重建源码归档，与第二批补修包逐字节相同。解包核对 65 份 Go 文件、模块清单、脚本、说明和 13 步补丁产物，离线 `./compile.sh x86_64` 通过。
 
-**最终独立复查通过**　第三批测试覆盖和全轮专项分别通过。原评审复验三组环形共享集合，全用旧身份，正反顺序各两次均无额外下载、实收 B。另验首次补取 503 后主路径实收 A，原生定时更新在同一会话恢复 B，重启无下载、实收 B。复验异常退出、撤销和移除两处回环调用的反例，含新增 [test_gates.py](../../Tests/Runtime/test_gates.py)。两项启动回归和两项测试缺口均已关闭，未发现新的阻断项。
+**最终独立复查通过**　第三批测试覆盖和全轮专项分别通过。原评审复验三组环形共享集合，全用旧身份，正反顺序各两次均无额外下载、实收 B。另验首次补取 503 后主路径实收 A，原生定时更新在同一会话恢复 B，重启无下载、实收 B。复验异常退出、撤销和移除两处回环调用的反例，含新增 [test_gates.py](../../../../Tests/Runtime/test_gates.py)。两项启动回归和两项测试缺口均已关闭，未发现新的阻断项。
 
 **本地交付**　从产品基线 `33ec7ec` 起，计划为 `607f168`，第一批为 `f4fbf4b` 至 `09ca3a5`，第二批为 `24430c4`、`4a042c9`。综合评审后的启动修复为 `12dd0d1`，第三批测试为 `9dc0d0b`，随后仅更新文档。以上验收对应合并前的专项版本。
 
@@ -176,7 +176,7 @@
 
 新对话只需给出本文件路径、批次号和任务类型。先读本节、指定批次、[已确定的取舍](#已确定的取舍)和[验证与复用](#验证与复用)，再按链接读本批详细阶段。前批结果从 Git 和专题交接读取，无需查找聊天记录、临时目录或前次原型。
 
-1. 先读 [AGENTS.md](../../AGENTS.md)、[项目上下文](../project-context.md)、[工程结构](../project-structure.md)和[文档分工](../README.md#维护分工)。按任务使用项目 Skill。以下 Swift 源码简称从 [WaylineKit/Sources](../../Packages/WaylineKit/Sources/) 定位，测试从 [WaylineKitTests](../../Packages/WaylineKit/Tests/WaylineKitTests/) 定位。路径和符号为第二轮基线入口，已删除的实现用 `git show 33ec7ec:相对路径` 核对。
+1. 先读 [AGENTS.md](../../../../AGENTS.md)、[项目上下文](../../../project-context.md)、[工程结构](../../../project-structure.md)和[文档分工](../../../README.md#维护分工)。按任务使用项目 Skill。以下 Swift 源码简称从 [WaylineKit/Sources](../../../../Packages/WaylineKit/Sources/) 定位，测试从 [WaylineKitTests](../../../../Packages/WaylineKit/Tests/WaylineKitTests/) 定位。路径和符号为第二轮基线入口，已删除的实现用 `git show 33ec7ec:相对路径` 核对。
 2. 在项目根执行下列只读检查。记录本批起点，区分已提交、暂存、未暂存和新文件。保留无关编辑，核对前批实际交付和证据，不回退到初始基线。
 
    ```sh
@@ -189,10 +189,10 @@
    ```
 
 3. 同一时间只有一个写入方。开发只做指定批次，按证据定位相关代码和旧断言。已有结论与现状相符时直接沿用。协调时只在交接、异常和提交时核对完整差异，日常只看任务状态和最新轮次。
-4. 每批完成后按 [code-review](../../.agents/skills/code-review/SKILL.md) 独立只读评审，含关联新文件。确认缺陷交原开发对话修复，更新受影响的证据，再由提出问题的原评审定向复查。没有新证据不重复开启整轮评审。第三批涉及生产修正时，由综合评审确认跨批次影响。
-5. 验收通过后由获授权的协调方按 [git-delivery](../../.agents/skills/git-delivery/SKILL.md) 按独立目的拆分本地提交，核对实际暂存内容、依赖顺序和验证覆盖。提交数量不决定对话或评审数量。开发和评审对话不自行提交或启动下一批。推送在整轮结束后另行决定。本文不启动自动化，也不授予 Git 写入、提权、真实网络接管或对外操作权限。
+4. 每批完成后按 [code-review](../../../../.agents/skills/code-review/SKILL.md) 独立只读评审，含关联新文件。确认缺陷交原开发对话修复，更新受影响的证据，再由提出问题的原评审定向复查。没有新证据不重复开启整轮评审。第三批涉及生产修正时，由综合评审确认跨批次影响。
+5. 验收通过后由获授权的协调方按 [git-delivery](../../../../.agents/skills/git-delivery/SKILL.md) 按独立目的拆分本地提交，核对实际暂存内容、依赖顺序和验证覆盖。提交数量不决定对话或评审数量。开发和评审对话不自行提交或启动下一批。推送在整轮结束后另行决定。本文不启动自动化，也不授予 Git 写入、提权、真实网络接管或对外操作权限。
 
-**交接办法**　批内保留简短的阶段结果，批末合并交接一次。更新[需求总目录第 51 项](README.md#系统集成与便捷操作)中的当前进度与下一批入口。在对应提交正文或本专题批次末尾记录下列信息，提交本身可定位版本。只把需要长期复现的新实验放入[研究记录](../research/README.md)，无需复制整段日志。
+**交接办法**　批内保留简短的阶段结果，批末合并交接一次。更新[归档第 51 项](README.md)中的当前进度与下一批入口。在对应提交正文或本专题批次末尾记录下列信息，提交本身可定位版本。只把需要长期复现的新实验放入[研究记录](../../../research/README.md)，无需复制整段日志。
 
 | 交接项 | 下一位执行者需要知道的内容 |
 | --- | --- |
@@ -203,9 +203,9 @@
 
 **可直接复用的任务说明**
 
-> 开发第二轮第 N 批。按 docs/requirements/mihomo-integration-simplification-plan.md 的新对话入口核对前批交付和实际 HEAD。在本对话完成该批全部详细阶段，先定向验证，再合并补齐批次验收，提交一份待评审的差异和证据摘要。不要执行 Git 提交。
+> 开发第二轮第 N 批。按 docs/requirements/archive/0.4.0/mihomo-integration-simplification-plan.md 的新对话入口核对前批交付和实际 HEAD。在本对话完成该批全部详细阶段，先定向验证，再合并补齐批次验收，提交一份待评审的差异和证据摘要。不要执行 Git 提交。
 
-> 独立只读评审第二轮第 N 批。按 docs/requirements/mihomo-integration-simplification-plan.md、AGENTS.md 和 code-review 核对本批起点至交付版本的差异，含未提交修改和新文件。检查指定反例与证据覆盖，按需补验，区分确认缺陷、已接受的行为变化和未验项。第三批同时评审全轮累计差异，给出最终交付判断。
+> 独立只读评审第二轮第 N 批。按 docs/requirements/archive/0.4.0/mihomo-integration-simplification-plan.md、AGENTS.md 和 code-review 核对本批起点至交付版本的差异，含未提交修改和新文件。检查指定反例与证据覆盖，按需补验，区分确认缺陷、已接受的行为变化和未验项。第三批同时评审全轮累计差异，给出最终交付判断。
 
 ## 阶段与依赖
 
@@ -239,11 +239,11 @@
 | TCP 转发是否改回 5 秒 | 保留现有 10 秒总预算 | 各跳与重试共享截止时间，服务请求自身时限与取消仍有效 |
 | 引用的本地规则文件为空 | 按原始字节备份并恢复，区分空文件和缺失文件 | 路径、链接、文件类型、容量、归属与恢复事务 |
 
-**范围限制**　不升级 Mihomo，不重写 DNS、TUN、Helper、健康检查或服务选线，不增加跨进程缓存排序和另一套下载调度，不引入新产品开关，不以补丁数量或行数验收。保留第一轮来源 DNS、下载出口、手选身份、系统恢复及并发修复。仍按[内核集成边界](../architecture.md#内核集成边界)判断每个适配的必要性。
+**范围限制**　不升级 Mihomo，不重写 DNS、TUN、Helper、健康检查或服务选线，不增加跨进程缓存排序和另一套下载调度，不引入新产品开关，不以补丁数量或行数验收。保留第一轮来源 DNS、下载出口、手选身份、系统恢复及并发修复。仍按[内核集成边界](../../../architecture.md#内核集成边界)判断每个适配的必要性。
 
 ## 验证与复用
 
-本节适用于三个批次。按 [AGENTS.md 分级验证](../../AGENTS.md#分级验证)选择命令，阶段内列出的反例说明要验证的结果。开发中用定向测试，批次候选稳定后合并运行必要套件。评审先核对版本、实际命中和退出状态，修复后按影响补验。只改文档时检查差异、链接和格式，免构建。
+本节适用于三个批次。按 [AGENTS.md 分级验证](../../../../AGENTS.md#分级验证)选择命令，阶段内列出的反例说明要验证的结果。开发中用定向测试，批次候选稳定后合并运行必要套件。评审先核对版本、实际命中和退出状态，修复后按影响补验。只改文档时检查差异、链接和格式，免构建。
 
 **重跑条件**　先确认已有结果是否覆盖同一输入、构建和行为。覆盖充分则注明来源。变更影响结果、用例未命中、证据无法核实或需要独立反例时，优先补对应路径。共享构建输入、核心执行路径或测试入口变化使原证据不再适用时，补跑受影响的完整套件。批次交接本身不触发重跑。
 
@@ -254,23 +254,23 @@
 | 配置集成 | `./Scripts/test-configuration.sh` | 回环与禁网两组 Go 测试，最后运行完整 Swift。留意条件跳过和可选外部输入 |
 | 运行与压力 | `./Scripts/test-runtime.sh` 或 `./Scripts/test-runtime.sh --stress` | 压力入口已含普通运行、签名 Core、进程生命周期和 Swift 会话，不再重复普通入口 |
 | 竞态 | `./Scripts/test-runtime.sh --race` | 独立竞态构建和并发路径，不替代普通签名构建。检查实际命中的 Go 测试，按需补未被筛选覆盖的并发用例 |
-| 原生对照 | `./Scripts/test-mihomo-baseline.sh` | 基线默认执行 HTTP 与 T01～T20 全矩阵。`--require` 只声明必达编号，不缩小范围。若阶段 6 调整入口，以更新后的 [Runtime 说明](../../Tests/Runtime/README.md) 为准 |
+| 原生对照 | `./Scripts/test-mihomo-baseline.sh` | 基线默认执行 HTTP 与 T01～T20 全矩阵。`--require` 只声明必达编号，不缩小范围。若阶段 6 调整入口，以更新后的 [Runtime 说明](../../../../Tests/Runtime/README.md) 为准 |
 | 关联模块 | `./Scripts/test-analysis.sh`、`./Scripts/test-rule-applications.sh`、`./Scripts/test-helper.sh` | 分别核对分析、应用条件与 Helper，按实际影响选用 |
 | 应用与签名 | `./Scripts/build.sh`、`codesign --verify --deep --strict --all-architectures .build/Wayline.app` | 界面或模块变更按约定构建。有完整 Xcode 时验证相关共享 Scheme。验签仅覆盖产物实际包含的架构 |
 | 文档 | `git diff --check HEAD`、`python3 -B Scripts/check-ai-rules.py` | 另查新文件、链接、表格、命令与现行脚本是否相符 |
 
 - **证据复用。** 同一任务内，代码、依赖、配置、构建标签、环境与覆盖目标一致时复用。无关文档改动不重跑代码验证。代码修正后补验受影响部分。多轮竞态、不同构建标签、签名应用内 Core、临时原型与原版 Mihomo 各自证明的范围不同。只有测试名相同不足以复用。
-- **实际路径。** 使用合成配置、临时目录和禁网或回环环境。通过 [Swift Fixture](../../Tests/RuntimeFixture.swift) → 编译结果 → 项目构建的 Core → [回环服务](../../Tests/Runtime/loopback.py) 观察命中、请求次数、接收端、选中身份和恢复后的状态。A、B 为独立回环代理，A→B 表示两跳均有收包，DIRECT 要确认目标收到、代理未收到。拒绝时核对错误和无错误交付。原生对照用同版未修改模块，保留运行与离线检查的差异。
-- **构建与界面。** 改动补丁时同步核对 [source.py](../../WaylineCore/source.py) 的输入、顺序和摘要、[对应源码说明](../../WaylineCore/SOURCE.txt) 的中英文内容、源码包和[移除条件](../mihomo-native-integration.md#升级对照与移除条件)。用项目流程重新生成依赖，不手改 vendor。界面变更同步中英文，按 [wayline-ui](../../.agents/skills/wayline-ui/SKILL.md) 在隔离数据中验证受影响状态。
+- **实际路径。** 使用合成配置、临时目录和禁网或回环环境。通过 [Swift Fixture](../../../../Tests/RuntimeFixture.swift) → 编译结果 → 项目构建的 Core → [回环服务](../../../../Tests/Runtime/loopback.py) 观察命中、请求次数、接收端、选中身份和恢复后的状态。A、B 为独立回环代理，A→B 表示两跳均有收包，DIRECT 要确认目标收到、代理未收到。拒绝时核对错误和无错误交付。原生对照用同版未修改模块，保留运行与离线检查的差异。
+- **构建与界面。** 改动补丁时同步核对 [source.py](../../../../WaylineCore/source.py) 的输入、顺序和摘要、[对应源码说明](../../../../WaylineCore/SOURCE.txt) 的中英文内容、源码包和[移除条件](../../../mihomo-native-integration.md#升级对照与移除条件)。用项目流程重新生成依赖，不手改 vendor。界面变更同步中英文，按 [wayline-ui](../../../../.agents/skills/wayline-ui/SKILL.md) 在隔离数据中验证受影响状态。
 - **投入边界。** 重负载验证串行。阶段 0～6 不重复跑性能计时。阶段 7 依据实际影响决定是否做同环境对照。FD、套接字、任务或内存持续增长是正确性线索，出现时及时定位。使用脱敏样例，不访问真实订阅、用户业务数据或钥匙串，不更改系统网络或已安装服务。特权实测和真实接管须另获授权，缺少时列为未覆盖。
 
 ## 阶段 0 基线与验收口径
 
 **起点与目标**　从第二轮基线核对编译、运行、备份和测试的现状。完成计划编写不等于完成本阶段。此阶段仅处理文档和证据，不预先修改生产代码、测试、脚本或补丁。
 
-1. 用 `git log --oneline 278c17c..33ec7ec` 和当前差异确认版本。阅读[第一轮矩阵](mihomo-integration-plan.md#核心回归矩阵)、[阶段 5C](../research/mihomo-baseline.md#阶段-5c-复验与交接)、[补丁对照](../research/mihomo-baseline.md#批次-19-mihomo-补丁逐项处置)和[最终两项修正](../research/mihomo-baseline.md#综合评审后修正-p1-空组回退的拨号依赖)。确认本地能定位锁定模块、构建入口和当前工具链，记录环境缺口。
+1. 用 `git log --oneline 278c17c..33ec7ec` 和当前差异确认版本。阅读[第一轮矩阵](../../mihomo-integration-plan.md#核心回归矩阵)、[阶段 5C](../../../research/mihomo-baseline.md#阶段-5c-复验与交接)、[补丁对照](../../../research/mihomo-baseline.md#批次-19-mihomo-补丁逐项处置)和[最终两项修正](../../../research/mihomo-baseline.md#综合评审后修正-p1-空组回退的拨号依赖)。确认本地能定位锁定模块、构建入口和当前工具链，记录环境缺口。
 2. 逐项核对下表中的断言还有哪些消费者。区分已证实的缺陷、决定放宽的行为和仍需保留的保护。若与当前仓库有差别，更新本计划相应定位和证据，已满足的要求不重复抄写。
-3. 核对[分流规则](routing-rules.md)、[分流验证](routing-verification.md)、[网络分析](network-analysis.md)、[服务选线](archive/0.3.0/service-selection.md)和[验收清单](../acceptance.md)中与本轮直接冲突的条款。已定需求可标明新目标与生效阶段，现状说明随实现更新。第一轮记录和已发布版本说明保持历史事实。
+3. 核对[分流规则](../../routing-rules.md)、[分流验证](../../routing-verification.md)、[网络分析](../../network-analysis.md)、[服务选线](../0.3.0/service-selection.md)和[验收清单](../../../acceptance.md)中与本轮直接冲突的条款。已定需求可标明新目标与生效阶段，现状说明随实现更新。第一轮记录和已发布版本说明保持历史事实。
 
 | 旧预期或缺口 | 核查入口 | 目标验收与负责阶段 |
 | --- | --- | --- |
@@ -280,23 +280,23 @@
 | 历史条数逐次严格对应 | `WaylinePublished`、`ruleObservation`、运行事件断言 | 3，保留低成本计数和发布状态，核对并发匹配 |
 | 转换器自动填充值必须让位于用户默认 | `TestServiceProviderClientHello`、`compiledDialerAndFingerprint` | 4，对照原生最终字段和真实握手 |
 | T10、T18 一律拒绝失效并等待原身份恢复 | `selections`、`empty_fallback_relay`、`provider_pins`、`external_provider`、`RuntimeSessionTests.swift` | 5，分别验证确定删除、暂时不可用、主动切换和必要代理 |
-| 重复完整回归及研究性实验 | [基线脚本](../../Tests/Runtime/mihomo_baseline.py)、[运行脚本](../../Tests/Runtime/run.py)及其上层调用 | 6，按独立风险划分覆盖，7 在最终版本汇总 |
+| 重复完整回归及研究性实验 | [基线脚本](../../../../Tests/Runtime/mihomo_baseline.py)、[运行脚本](../../../../Tests/Runtime/run.py)及其上层调用 | 6，按独立风险划分覆盖，7 在最终版本汇总 |
 
 **完成条件**　每个改变的旧预期都有归属阶段、正反例和证据来源。将基线差异和未验条件记入第一批摘要，检查文档链接后继续阶段 1。不要把此前临时实验当作第二轮实现通过的证据。
 
 ## 阶段 1 空文件备份与恢复
 
-**起点与目标**　完成阶段 0 后，独立解决可运行的本地空文本规则集导致资源备份失败的问题。范围是[配置与个人资源备份](../settings-center.md#存储迁移与恢复)，不改变内核是否接受某种资源。
+**起点与目标**　完成阶段 0 后，独立解决可运行的本地空文本规则集导致资源备份失败的问题。范围是[配置与个人资源备份](../../../settings-center.md#存储迁移与恢复)，不改变内核是否接受某种资源。
 
 **定位与取舍**
 
-- [文件收集](../../Packages/WaylineKit/Sources/WaylinePersistence/BackupResources.swift) 同时处理文件型代理集合与规则集。[备份与合并恢复](../../Packages/WaylineKit/Sources/WaylinePersistence/MaintenanceFiles.swift) 都可能调用 `capture`。[读取入口](../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 要求 `st_size > 0`，随后还要求 `read(upToCount:)` 解包成功。仅放宽长度判断可能仍在 EOF 处失败。
-- 删除把合法零长度当作读取失败的限制。按原始字节保留路径和空内容，核对 [SettingsArchive](../../Packages/WaylineKit/Sources/WaylinePersistence/SettingsArchive.swift)、ZIP、加密封装及恢复写回，区分字典中有空值和没有该路径。备份层不再解释集合语法。
+- [文件收集](../../../../Packages/WaylineKit/Sources/WaylinePersistence/BackupResources.swift) 同时处理文件型代理集合与规则集。[备份与合并恢复](../../../../Packages/WaylineKit/Sources/WaylinePersistence/MaintenanceFiles.swift) 都可能调用 `capture`。[读取入口](../../../../Packages/WaylineKit/Sources/WaylinePersistence/RuntimeProviders.swift) 要求 `st_size > 0`，随后还要求 `read(upToCount:)` 解包成功。仅放宽长度判断可能仍在 EOF 处失败。
+- 删除把合法零长度当作读取失败的限制。按原始字节保留路径和空内容，核对 [SettingsArchive](../../../../Packages/WaylineKit/Sources/WaylinePersistence/SettingsArchive.swift)、ZIP、加密封装及恢复写回，区分字典中有空值和没有该路径。备份层不再解释集合语法。
 - 保留受控目录、规范路径、普通文件、链接、容量、读取一致性、权限和恢复失败回滚。缺文件或非空文件读取不完整仍报错。不要将错误吞成空数据，不改变现有备份格式。
 
 **验证与交付**
 
-1. 在 [DataBackupTests](../../Packages/WaylineKit/Tests/WaylineKitTests/DataBackupTests.swift) 增补本地 `file`、`classical`、`text` 规则集，引用存在的零字节普通文件。先确认原失败，再验证备份、解码、合并和覆盖恢复后文件存在且长度为零。覆盖合并时已有来源也含空文件，核对现有非空文件和跨来源引用。普通 ZIP 和加密备份复用同一合成数据。
+1. 在 [DataBackupTests](../../../../Packages/WaylineKit/Tests/WaylineKitTests/DataBackupTests.swift) 增补本地 `file`、`classical`、`text` 规则集，引用存在的零字节普通文件。先确认原失败，再验证备份、解码、合并和覆盖恢复后文件存在且长度为零。覆盖合并时已有来源也含空文件，核对现有非空文件和跨来源引用。普通 ZIP 和加密备份复用同一合成数据。
 2. 对照文件缺失、非普通文件、链接和超限，核对拒绝与回滚。验证恢复后原生仍按空文本策略运行，不能因路径遗漏改走备用。另保留 HTTP 有效空缓存重启用例，二者属于不同存储路径。
 3. 从 `./Scripts/test.sh --filter 'migrateFileProviderAndCrossSourceLinks|portableBackupScopesAndRollback|providerBackupRoundTripWithSpecialCharacters'` 起步，加上实际新增测试名。完整 Swift 由第一批配置集成覆盖。交接写明原失败位置、往返结果和仍拒绝的错误输入。
 
@@ -306,10 +306,10 @@
 
 **删除与调整**
 
-- 从 [MihomoRules](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)、[MihomoProviders](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift) 移除 `process_disabled`。追踪 `RuleParser`、`ConfigurationComposer` 中的 `requiresProcess` 和目录缓存，删除无独立消费者的派生字段。保留进程规则本身的解析、名称改写和个人应用条件编译。
+- 从 [MihomoRules](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoRules.swift)、[MihomoProviders](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProviders.swift) 移除 `process_disabled`。追踪 `RuleParser`、`ConfigurationComposer` 中的 `requiresProcess` 和目录缓存，删除无独立消费者的派生字段。保留进程规则本身的解析、名称改写和个人应用条件编译。
 - 核对 Core 的 `check.go`、`provider_groups.go`、`run.go`、`reload.go`、`main.go`、`process.go` 和 `process_darwin.go`。移除启动探测 `process-probe`、`canIdentifyPeer`、`peerRule` 包装、额外 TCP 进程查找、`needsProcess`、`requireNoProcess` 及发布前能力阻断。清理对应的错误映射、422 专用分支、测试筛选和本地化条目，先确认没有其他用途。
 - 删除只服务于上述遍历的 `mihomo-logic-children.patch` 及 `mihomo-rule-resource.patch` 中的 `WaylineValidateRules`、`WaylineValidate` 和相关调用。保留阶段 3 之前仍用的地理检查、原子发布和来源观察。同步核对源码清单。
-- 在 [ConnectionProcesses](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/ConnectionProcesses.swift) 及 Bridge 调用方移除套接字所有者扫描和 PID 补查。沿用原生进程名、路径、应用包映射和现有统计归属。区分关闭、按需未查询、未知和内核内部连接。清理失效提示，在现有进程设置说明中说明关闭后应用匹配可能变化，不再为了提示扫描整份规则。
+- 在 [ConnectionProcesses](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/ConnectionProcesses.swift) 及 Bridge 调用方移除套接字所有者扫描和 PID 补查。沿用原生进程名、路径、应用包映射和现有统计归属。区分关闭、按需未查询、未知和内核内部连接。清理失效提示，在现有进程设置说明中说明关闭后应用匹配可能变化，不再为了提示扫描整份规则。
 
 **保留边界**　保留 `off`、`strict`、`always` 三种模式、内核原生匹配、应用选择和已知的应用归属。不得误删控制端 `peerPID`、签名与监听归属、Helper 身份、托管进程管理、进程退出及系统恢复核验。缺少进程信息时仍记录可确认的流量、目标和出口。
 
@@ -317,18 +317,18 @@
 
 - Swift 核对 `MihomoRuleCompilationTests`、`ConnectionProcessTests` 及应用分析。Go 核对 `run_test.go`、`rule_diagnostics_test.go`。更新 `classical_rows`、`routing_policy`、`rule_lifecycle` 的对应断言。正常主资源与含进程条件的备用内容并存时，不再因备用而使主资源零请求。
 - 在关闭模式对照正向条件、NOT、嵌套 AND/OR、匹配空值的正则、后续兜底和更新。用回环 A、B 确认实际命中与原生一致，不能统一假定条件都不匹配。开启模式覆盖路径、名称、应用包、错误名称、HTTP、SOCKS、Mixed 及热重载。
-- 核对连接页、分流验证、网络分析和 T20，未知应用不丢业务流量。配置集成、运行、关联分析和应用构建按影响验证。保留 [Darwin 启动链差异](../../Tests/Runtime/README.md) 的风险说明。此前普通和临时 root 托管入口在 Darwin 24 的回环对照未见开启识别时的出口差异，未覆盖 Darwin 27 的历史条件和正式 Helper 全链路。不得沿用此前一次性提权授权。
+- 核对连接页、分流验证、网络分析和 T20，未知应用不丢业务流量。配置集成、运行、关联分析和应用构建按影响验证。保留 [Darwin 启动链差异](../../../../Tests/Runtime/README.md) 的风险说明。此前普通和临时 root 托管入口在 Darwin 24 的回环对照未见开启识别时的出口差异，未覆盖 Darwin 27 的历史条件和正式 Helper 全链路。不得沿用此前一次性提权授权。
 - 记录删除的补查与仍存在的身份核验、已实测的运行身份和未覆盖环境，在同一开发对话继续阶段 3 的规则集补丁精简。
 
 ## 阶段 3 地理资源与规则发布
 
-**起点与目标**　确认阶段 2 已去掉规则发布前的进程验证，保留发布同步。接受 Mihomo 对地理条件的构造和更新结果。放弃历史条数逐次严格对应的要求。重点核对[第一轮规则集生命周期](../research/mihomo-baseline.md#阶段-5c-复验与交接)和[当前适配](../mihomo-native-integration.md#外部规则集)。
+**起点与目标**　确认阶段 2 已去掉规则发布前的进程验证，保留发布同步。接受 Mihomo 对地理条件的构造和更新结果。放弃历史条数逐次严格对应的要求。重点核对[第一轮规则集生命周期](../../../research/mihomo-baseline.md#阶段-5c-复验与交接)和[当前适配](../../../mihomo-native-integration.md#外部规则集)。
 
 **删除与调整**
 
-1. 核对 `RuleParser`、`MihomoRules`、`MihomoProviders`、[MihomoCompiler](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 和 [Core 检查](../../WaylineCore/check.go)。删除仅为预先阻断规则而维护的缺库判断、专用错误及无用字段。覆盖主表、子表、内联、外部 classical、备用和更新。保留独立的语法、资源归属、引用、内联条目完整性及出口检查。核对嗅探等非规则入口的独立限制，不按关键词整批删除。
-2. 分开处理**提供数据库**与**预测某条规则能否构造**。继续把可用的 `Country.mmdb` 经校验后交给实际使用的 Core。核对 `CountrySnapshot`、候选摘要、`WAYLINE_COUNTRY_SHA256`、[prepareCountry](../../WaylineCore/geoip.go)、冷启动及热替换的数据库变化。外部集合到首次读取或刷新才知道内容。避免删除扫描后有效库未传入，亦避免无关配置因缺库受阻。区分库缺失和已提供文件的完整性错误。
-3. 在 [provider_groups.go](../../WaylineCore/provider_groups.go) 收缩 `ruleResources`、`inspectRule` 等预先模拟解析顺序的逻辑。移除 `WaylineCheck` 及 [规则集补丁](../../WaylineCore/mihomo-rule-resource.patch) 中失去用途的插入前检查和解析包装。继续清空内核地理下载地址、关闭其自动更新，保留 Wayline 自身的地理资源管理。不得用关键字扫描、零条拦截或额外下载重建旧限制。
+1. 核对 `RuleParser`、`MihomoRules`、`MihomoProviders`、[MihomoCompiler](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoCompiler.swift) 和 [Core 检查](../../../../WaylineCore/check.go)。删除仅为预先阻断规则而维护的缺库判断、专用错误及无用字段。覆盖主表、子表、内联、外部 classical、备用和更新。保留独立的语法、资源归属、引用、内联条目完整性及出口检查。核对嗅探等非规则入口的独立限制，不按关键词整批删除。
+2. 分开处理**提供数据库**与**预测某条规则能否构造**。继续把可用的 `Country.mmdb` 经校验后交给实际使用的 Core。核对 `CountrySnapshot`、候选摘要、`WAYLINE_COUNTRY_SHA256`、[prepareCountry](../../../../WaylineCore/geoip.go)、冷启动及热替换的数据库变化。外部集合到首次读取或刷新才知道内容。避免删除扫描后有效库未传入，亦避免无关配置因缺库受阻。区分库缺失和已提供文件的完整性错误。
+3. 在 [provider_groups.go](../../../../WaylineCore/provider_groups.go) 收缩 `ruleResources`、`inspectRule` 等预先模拟解析顺序的逻辑。移除 `WaylineCheck` 及 [规则集补丁](../../../../WaylineCore/mihomo-rule-resource.patch) 中失去用途的插入前检查和解析包装。继续清空内核地理下载地址、关闭其自动更新，保留 Wayline 自身的地理资源管理。不得用关键字扫描、零条拦截或额外下载重建旧限制。
 4. 保留策略原子发布、实际加载来源、失败、备用和可确认的恢复状态。现有 `WaylinePublished` 若仍以低成本提供来源及 `Count()`，继续使用。保留备用判断、内联完整性及零条展示所需的计数。去掉仅保证每条历史事件精确计数的要求，不额外排队、复制策略或推测未发生的发布。内容未变时最近发布时刻不能代指最近刷新成功时刻。
 
 **对照与验收**
@@ -349,10 +349,10 @@
 
 ## 阶段 4 默认客户端指纹
 
-**起点与目标**　按顺序接续阶段 3，依据[节点与集合适配](../mihomo-native-integration.md#外部集合成员解析)和第一轮 [ClientHello 对照](../research/mihomo-baseline.md#原生对照与实际路径)。用户默认值只补充到支持指纹且经过原生转换和覆写后仍缺少指纹的 TLS 节点。
+**起点与目标**　按顺序接续阶段 3，依据[节点与集合适配](../../../mihomo-native-integration.md#外部集合成员解析)和第一轮 [ClientHello 对照](../../../research/mihomo-baseline.md#原生对照与实际路径)。用户默认值只补充到支持指纹且经过原生转换和覆写后仍缺少指纹的 TLS 节点。
 
 - **删除。** 移除 `mihomo-converter-fingerprint.patch`、`mihomo-v-fingerprint.patch` 和 `convert.DefaultFingerprint` 专用类型判断。核对 `source.py`、`SOURCE.txt` 和仍引用旧补丁的有效文档。不要自行解析分享链接猜测字段来源。
-- **调整。** 对照 [prepareMember](../../WaylineCore/provider.go)、[MihomoProxies](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift) 和 [内核设置](../../Wayline/Features/Settings/KernelSettingsView.swift)。让用户了解分享链接转换时由内核生成的值同样优先。已有非自动偏好保持原值，不批量修改订阅。
+- **调整。** 对照 [prepareMember](../../../../WaylineCore/provider.go)、[MihomoProxies](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoProxies.swift) 和 [内核设置](../../../../Wayline/Features/Settings/KernelSettingsView.swift)。让用户了解分享链接转换时由内核生成的值同样优先。已有非自动偏好保持原值，不批量修改订阅。
 - **保留。** 自动模式、原生结果中的显式值及覆写优先，普通 YAML 缺省时仍用用户默认值。保留 TLS 开关别名、整数语义、来源 DNS、拨号和脱敏逻辑。传统 VMess JSON 按实际转换结果判断，不从原链接还原被忽略的字段。
 
 | 用户设置与输入 | 预期 |
@@ -379,9 +379,9 @@
 
 **涉及的状态和实现**
 
-1. **选择来源。** 核对 [ProxySelection](../../Packages/WaylineKit/Sources/WaylineApplication/ProxySelection.swift)、`GlobalRoute`、`SubscriptionImpacts`、`ConfigurationComposer` 和 `MihomoCompiler`。区分订阅默认、历史手选和本次目标。检查静态、内联、文件和 HTTP 集合的身份来源、筛选及覆写。删除仅为已确认删除的普通手选永久阻断启动、复活旧选择而保留的处理。不能仅凭当前列表找不到名字决定删除。
-2. **实际出口。** 核对 `MihomoProxies` 的 `wayline-selected`、`default-selected`，Core 的 `bindChoices`、`resolveMember`、`readGroups`、`checkExits`、`requiredExits`、[控制器](../../WaylineCore/controller.go) 和 `mihomo-selector.patch`。采用原生默认、列表首项及空组回退规则。保留必要的身份解析、同步与比较请求隔离。不得额外测速、选择最快成员、推进负载均衡或唤醒健康检查。
-3. **更新与持久化。** 核对 [MihomoBridge](../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 的 `candidate.pins`、`GET /wayline/selections`、热替换及重启恢复，[RuntimeSession](../../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift)、`LocalProxy`、[OverviewModel](../../Wayline/Features/Overview/OverviewModel.swift) 的 `pendingChoices`、`SessionState.mockSelections` 和 `SettingsStore`。核实成功后同步实际选择、已保存状态与展示。迟到的刷新或失败候选不能覆盖较新的用户操作。写入失败不得报告已持久化，回滚后核对旧版实际出口。
+1. **选择来源。** 核对 [ProxySelection](../../../../Packages/WaylineKit/Sources/WaylineApplication/ProxySelection.swift)、`GlobalRoute`、`SubscriptionImpacts`、`ConfigurationComposer` 和 `MihomoCompiler`。区分订阅默认、历史手选和本次目标。检查静态、内联、文件和 HTTP 集合的身份来源、筛选及覆写。删除仅为已确认删除的普通手选永久阻断启动、复活旧选择而保留的处理。不能仅凭当前列表找不到名字决定删除。
+2. **实际出口。** 核对 `MihomoProxies` 的 `wayline-selected`、`default-selected`，Core 的 `bindChoices`、`resolveMember`、`readGroups`、`checkExits`、`requiredExits`、[控制器](../../../../WaylineCore/controller.go) 和 `mihomo-selector.patch`。采用原生默认、列表首项及空组回退规则。保留必要的身份解析、同步与比较请求隔离。不得额外测速、选择最快成员、推进负载均衡或唤醒健康检查。
+3. **更新与持久化。** 核对 [MihomoBridge](../../../../Packages/WaylineKit/Sources/WaylineBridgeMihomo/MihomoBridge.swift) 的 `candidate.pins`、`GET /wayline/selections`、热替换及重启恢复，[RuntimeSession](../../../../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift)、`LocalProxy`、[OverviewModel](../../../../Wayline/Features/Overview/OverviewModel.swift) 的 `pendingChoices`、`SessionState.mockSelections` 和 `SettingsStore`。核实成功后同步实际选择、已保存状态与展示。迟到的刷新或失败候选不能覆盖较新的用户操作。写入失败不得报告已持久化，回滚后核对旧版实际出口。
 4. **提示。** 核对概览、代理组、节点、菜单和受影响的配置提示。用现有反馈说明原手选失效以及正在使用的默认结果。区分恢复默认、暂未加载、名称歧义和主动切换失败，不能把默认成员伪装成用户手选。同步中英文和现状说明。
 
 **必须区分的场景**
@@ -398,7 +398,7 @@
 | 未使用的备用组失效、空组回退节点依赖另一个手选组 | 前者不影响当前可用路径。后者沿实际拨号链核验。允许按新语义恢复有效默认，实际依赖仍失效或循环时不能误报成功 |
 | 主动切换途中目标消失、更新与重选交错、切换转重启失败 | 失败时核对代次、旧选择和实收出口，恢复也失败时区分两次失败。新选择不被旧结果清除 |
 
-**验证与交付**　用 `ProxySelectionTests`、`ConfigurationComposerTests`、`ProviderIntegrationTests`、`TestProviderAmbiguousChoice`、[Swift 会话](../../Tests/RuntimeSessionTests.swift)、T09、T10、T18、`provider_pins` 和 `external_provider` 覆盖上表。保留 [P1 空组回退](../research/mihomo-baseline.md#综合评审后修正-p1-空组回退的拨号依赖) 的真实拨号、长链及不推进负载均衡的反例。用独立回环端口、真实重启和重新读取的隔离状态文件验证，不能只看 API 成功码。补齐配置、压力、竞态、本机构建和受影响界面验收。
+**验证与交付**　用 `ProxySelectionTests`、`ConfigurationComposerTests`、`ProviderIntegrationTests`、`TestProviderAmbiguousChoice`、[Swift 会话](../../../../Tests/RuntimeSessionTests.swift)、T09、T10、T18、`provider_pins` 和 `external_provider` 覆盖上表。保留 [P1 空组回退](../../../research/mihomo-baseline.md#综合评审后修正-p1-空组回退的拨号依赖) 的真实拨号、长链及不推进负载均衡的反例。用独立回环端口、真实重启和重新读取的隔离状态文件验证，不能只看 API 成功码。补齐配置、压力、竞态、本机构建和受影响界面验收。
 
 此前原型已经暴露旧缓存误清和运行时父组意外直连，未完成多组依赖与 Swift 持久化。独立评审必须复核这两个反例和重启结果。若无法可靠区分某种来源是否已确认删除，保留未确认状态，明确报告证据缺口，不擅自扩大永久清除范围。
 
@@ -418,11 +418,11 @@
 
 **三个具体边界**
 
-- **短连接。** 沿用[网络分析口径](network-analysis.md#统计口径)和[关闭补采](../mihomo-native-integration.md#连接关闭补采)。[原生回环样例](../research/network-analysis.md)中每组 800 KiB，三个时序的活跃快照只获得 0、40、400 KiB。保留首次关闭观察、4,096 条有界缓冲、游标、尾段增量、去重、停止记录和缺口标记。允许缓冲覆盖、强制断开迟到写入、未知应用及异常退出的有限损失。无需全量审计，也不把业务统计强制对齐内核全局总量。
+- **短连接。** 沿用[网络分析口径](../../network-analysis.md#统计口径)和[关闭补采](../../../mihomo-native-integration.md#连接关闭补采)。[原生回环样例](../../../research/network-analysis.md)中每组 800 KiB，三个时序的活跃快照只获得 0、40、400 KiB。保留首次关闭观察、4,096 条有界缓冲、游标、尾段增量、去重、停止记录和缺口标记。允许缓冲覆盖、强制断开迟到写入、未知应用及异常退出的有限损失。无需全量审计，也不把业务统计强制对齐内核全局总量。
 - **缓存。** 保留 HTTP 204、零字节规则缓存、零间隔重启、损坏恢复、同址不同来源或请求头、代理集合与规则集共用 URL、写入失败不发布。父目录存在时验证补文件热更新，父目录不存在时接受可能需重启。绕过会话锁的独立 Core 共写时，迟到且内容不同的 200 可能覆盖新缓存。仅在锁、预览与运行共享、验证器、写入归属变化或正常操作可复现时复验，不新增跨进程排序、目录轮询和自动重试。
-- **验证入口。** 对照 [配置集成](../../Scripts/test-configuration.sh)、[运行套件](../../Scripts/test-runtime.sh) 和 [原生基线](../../Scripts/test-mihomo-baseline.sh)。核对 `external_provider` 两处调用实际使用的宿主与编译选项，不能只按函数名去重。保留一个可明确执行全部覆盖并检查缺项的入口。若提供按需执行，区分筛选与 `--require` 的历史语义，验证未知编号、零命中、缺项、非零退出、预期失败和竞态报告都不会误报通过。保留普通构建与竞态构建的差别。
+- **验证入口。** 对照 [配置集成](../../../../Scripts/test-configuration.sh)、[运行套件](../../../../Scripts/test-runtime.sh) 和 [原生基线](../../../../Scripts/test-mihomo-baseline.sh)。核对 `external_provider` 两处调用实际使用的宿主与编译选项，不能只按函数名去重。保留一个可明确执行全部覆盖并检查缺项的入口。若提供按需执行，区分筛选与 `--require` 的历史语义，验证未知编号、零命中、缺项、非零退出、预期失败和竞态报告都不会误报通过。保留普通构建与竞态构建的差别。
 
-**文档和验收**　按[文档分工](../README.md#维护分工)更新受影响的开发命令、验收清单、原生集成、设置、配置与代理说明及有效需求。历史阶段报告、性能数据和旧断言保留当时语境，不逐条重写。清理当前文档指向已删除实现的链接，历史定位可改为基线版本与相对路径。核对实际测试名、条件跳过和失败退出码，交接给出新旧入口对应关系、独立反例去向和最终验收命令。仅调整说明时免构建，修改测试或脚本必须实际运行受影响的入口。
+**文档和验收**　按[文档分工](../../../README.md#维护分工)更新受影响的开发命令、验收清单、原生集成、设置、配置与代理说明及有效需求。历史阶段报告、性能数据和旧断言保留当时语境，不逐条重写。清理当前文档指向已删除实现的链接，历史定位可改为基线版本与相对路径。核对实际测试名、条件跳过和失败退出码，交接给出新旧入口对应关系、独立反例去向和最终验收命令。仅调整说明时免构建，修改测试或脚本必须实际运行受影响的入口。
 
 ## 阶段 7 整体验收与独立综合评审
 
@@ -432,15 +432,15 @@
 
 1. **完整覆盖。** 配置集成含完整 Swift，运行压力含普通运行，另验竞态、HTTP 和 T01～T20 对应的全量行为、受影响的网络分析与应用条件、本机应用构建和签名。按实际改动核对 Helper、共享 Scheme、对应源码和双架构影响。检查生产应用内 Core 与引用的验证产物是否一致。不能把带测试标签的结果当作签名应用实测。
 2. **端到端交叉场景。** 按下表将单模块结论串起来。使用脱敏样例，记录期望、实际出口、状态与重启结果。对涉及界面的行为覆盖中英文和受影响状态。
-3. **性能与资源。** 查看应用启动、配置编译、集合更新与切换、连接归属和取消后的资源释放。有合理影响或异常时才在低负载下以 `33ec7ec` 与第二轮最终版本做同环境、同架构、同输入的串行对照。按需选 `./Scripts/test-runtime.sh --benchmark-providers` 或 `./Scripts/test-runtime.sh --benchmark`，二者分别覆盖大组和 Pick，不代替连接归属专项验证。记录样本范围、波动和静置后资源，不用单次峰值作退化判断。[第一轮计时](../research/mihomo-baseline.md#两版性能和资源)截至 `fac999d`，不能冒充 `33ec7ec` 的性能基线。未计时则写明依据。
-4. **兼容与边界。** 用配套应用与 Core，从原始配置重新编译。验证旧选择、已有默认指纹、既有配置备份的读取和重新应用，说明已清除选择不能靠成员重现自动恢复。列出仍受环境限制的项目。已有[版本发布前验收](README.md#040-发布前验收)和未实测的真实接管、长期驻留、分发环境单列，本专项不替代发布验收。
+3. **性能与资源。** 查看应用启动、配置编译、集合更新与切换、连接归属和取消后的资源释放。有合理影响或异常时才在低负载下以 `33ec7ec` 与第二轮最终版本做同环境、同架构、同输入的串行对照。按需选 `./Scripts/test-runtime.sh --benchmark-providers` 或 `./Scripts/test-runtime.sh --benchmark`，二者分别覆盖大组和 Pick，不代替连接归属专项验证。记录样本范围、波动和静置后资源，不用单次峰值作退化判断。[第一轮计时](../../../research/mihomo-baseline.md#两版性能和资源)截至 `fac999d`，不能冒充 `33ec7ec` 的性能基线。未计时则写明依据。
+4. **兼容与边界。** 用配套应用与 Core，从原始配置重新编译。验证旧选择、已有默认指纹、既有配置备份的读取和重新应用，说明已清除选择不能靠成员重现自动恢复。列出仍受环境限制的项目。[版本验收](README.md)和未实测的真实接管、长期驻留、分发环境单列，本专项不替代发布验收。
 
 | 交叉路径 | 通过依据 |
 | --- | --- |
 | 关闭识别 → 含应用和地理条件的配置 → 外部规则集更新 → 恢复识别 | 允许原生匹配变化，离线无外部请求。规则集有效空内容与真正失败可区分，启用后应用规则按原生结果执行 |
 | 本地空规则文件 → 备份及合并恢复 → 重新启动 → 写入有效规则 | 文件保留，启动与后续有效更新的实际出口正确，不意外启用备用 |
 | 跨来源同名节点 → 订阅刷新 → 确认删除 → 重启 → 用户重选 | 不错绑、不误清，普通组恢复默认，必要代理不意外直连。手选、界面、持久化及实收一致 |
-| 来源 DNS 与分享链接指纹 → 普通拨号、测速和指定前置代理 | 域名查询来源和前置代理优先级不变，握手遵守新指纹语义。保留[服务器键回归](../research/mihomo-baseline.md#综合评审后修正-p2-来源节点服务器键与-dns) |
+| 来源 DNS 与分享链接指纹 → 普通拨号、测速和指定前置代理 | 域名查询来源和前置代理优先级不变，握手遵守新指纹语义。保留[服务器键回归](../../../research/mihomo-baseline.md#综合评审后修正-p2-来源节点服务器键与-dns) |
 | 未知进程 → 短连接关闭 → 网络分析读取、重放、停止记录 | 允许未知归属。流量、目标和实际出口不因缺 PID 丢失，正常重复读取不重计，停止后不再采集 |
 | 手选或重载失败 → 恢复旧会话 → 服务选线取消 | 原选择和出口能核实，失败及恢复分别可见。取消释放名额和请求，不改变普通流量与自动组健康状态 |
 
@@ -449,4 +449,4 @@
 - 由第三批独立评审对话同时核对本批改动和 `33ec7ec` 至最终候选的累计差异。检查删掉的判断是否在其他层重新出现、保留机制是否仍有用户或资源依据、失效断言是否掩盖实际错误。重点找编译成功却出口错误、状态与持久化不一致、无效数据覆盖有效数据、资源未释放的反例。
 - 确认缺陷按独立目的交原开发方修复，原评审定向复查并补齐受影响验证。最后核对实际交付版本、累计差异、补丁清单、源码说明、文档链接与工作区。有关联未提交修正时纳入最终核对，已有提交不重复创建。
 - 交付摘要应能回答五个问题。哪些旧阻断已消除？哪些匹配或出口变化由用户接受？哪些数据、身份和代理要求仍得到保护？还保留哪些适配、依据和移除条件？哪些结论来自实测、复用或未覆盖环境？
-- 以无未处理的确认阻断项、关键行为有证据且验证限制明确为完成条件。更新[需求总目录第 51 项](README.md#系统集成与便捷操作)中的专项状态，列出本地提交范围和仍需单独决定的事项。不要因计划已写好、阶段号已走完或测试命令退出成功就宣布整体验收通过。
+- 以无未处理的确认阻断项、关键行为有证据且验证限制明确为完成条件。更新[归档第 51 项](README.md)中的专项状态，列出本地提交范围和仍需单独决定的事项。不要因计划已写好、阶段号已走完或测试命令退出成功就宣布整体验收通过。

@@ -1,12 +1,12 @@
 # DNS 查询出口选择器
 
-[需求 38](README.md#040-发布前验收) · [已采纳的第二版设计稿](../design/dns-outlet-picker.jpg)。现行行为见[查询出口测速](../dns.md#查询出口测速)。
+[需求 38](README.md) · [已采纳的第二版设计稿](../../../design/dns-outlet-picker.jpg)。现行行为见[查询出口测速](../../../dns.md#查询出口测速)。
 
 ## 个人资源直接引用
 
 原先用户为 DNS 单独创建跨订阅的个人策略组后，即使成员能测速，若该组没有被当前运行配置引用，仍可能在查询出口中搜不到。个人服务器和代理链也受同一限制。
 
-旧版[候选列表](../../Packages/WaylineKit/Sources/WaylineApplication/DNSOutlets.swift)从配置目录收集独立节点，其余资源依赖[本地代理已加载的出口](../../Wayline/App/LocalProxy.swift)。[配置组合](../../Wayline/Features/Overview/OverviewModel.swift)为 DNS 额外纳入的也只有独立节点。仅在列表中补上组名，仍无法让测速和实际查询使用该组。
+旧版[候选列表](../../../../Packages/WaylineKit/Sources/WaylineApplication/DNSOutlets.swift)从配置目录收集独立节点，其余资源依赖[本地代理已加载的出口](../../../../Wayline/App/LocalProxy.swift)。[配置组合](../../../../Wayline/Features/Overview/OverviewModel.swift)为 DNS 额外纳入的也只有独立节点。仅在列表中补上组名，仍无法让测速和实际查询使用该组。
 
 - 从资源目录列出已保存的个人策略组、个人服务器和代理链。「我的代理」与订阅、本地配置在选择器中平级，沿用个人库的资源身份。
 - 测速时按需加载所测资源及其依赖，不修改已保存的出口。点行回填草稿，保存服务器后将 DNS 引用及其依赖纳入运行配置。无需额外创建分流规则、修改全局出口或切换订阅。
@@ -15,7 +15,7 @@
 
 ## 来源与类型组合筛选
 
-[旧版侧栏](../../Wayline/Features/DNS/DNSOutletPicker.swift)将来源和类型并列，点击任一项会重置另一项。先点「我的代理」再点「策略组」会丢失来源。右上角另有来源菜单，用户需要换入口才能组合筛选。
+[旧版侧栏](../../../../Wayline/Features/DNS/DNSOutletPicker.swift)将来源和类型并列，点击任一项会重置另一项。先点「我的代理」再点「策略组」会丢失来源。右上角另有来源菜单，用户需要换入口才能组合筛选。
 
 - 左侧将「我的收藏」独立置顶，去掉「常用」标题。分隔线下为「来源」，依次列出「全部来源」「我的代理」、各订阅和本地配置，显示数量。单击切换来源，⌘ 单击增减来源，Shift 单击按显示顺序连续选择。点击「全部来源」清除来源限制。
 - 右侧固定显示「全部类型」「策略组」「代理节点」「代理链」。默认选中「全部来源」和「全部类型」。可按任意顺序选择，切换时保留另一维度和搜索词。无匹配时保留四个标签，显示空状态和清除筛选入口。
@@ -30,7 +30,7 @@
 
 ## 隔离验证记录
 
-- [Swift 出口测试](../../Packages/WaylineKit/Tests/WaylineKitTests/DNSOutletTests.swift)覆盖两个来源的同名节点、自动组、手选嵌套组、代理链和个人服务器。核对临时出口的依赖范围、运行配置中的出口映射、手选切换、来源缺失与恢复、设置落盘重读及仅直连约束。
-- [回环测速](../../WaylineCore/dns_measurement_test.go)核对独立测速内核和临时策略组的 DoH 请求均经过指定 HTTP 代理。[TUN 控制器测试](../../WaylineCore/tun_dns_darwin_test.go)使用隔离会话验证代理链、策略组和缺失中转，未创建真实隧道。DoH 测试复现了私有拨号消息的换行被误判为取消，[读取端](../../WaylineCore/dns_link.go)现按发送端的换行边界读取。
+- [Swift 出口测试](../../../../Packages/WaylineKit/Tests/WaylineKitTests/DNSOutletTests.swift)覆盖两个来源的同名节点、自动组、手选嵌套组、代理链和个人服务器。核对临时出口的依赖范围、运行配置中的出口映射、手选切换、来源缺失与恢复、设置落盘重读及仅直连约束。
+- [回环测速](../../../../WaylineCore/dns_measurement_test.go)核对独立测速内核和临时策略组的 DoH 请求均经过指定 HTTP 代理。[TUN 控制器测试](../../../../WaylineCore/tun_dns_darwin_test.go)使用隔离会话验证代理链、策略组和缺失中转，未创建真实隧道。DoH 测试复现了私有拨号消息的换行被误判为取消，[读取端](../../../../WaylineCore/dns_link.go)现按发送端的换行边界读取。
 - 中英文通用窗口回归（`./Scripts/test-menu-session.sh --server-checks`）均通过，覆盖个人策略组滚动恢复、DNS 出口来源、个人组筛选和紧凑布局。单独使用本机构建的 DNS 组件，在隔离窗口核对中英文、浅色与深色、800 × 580 和 800 × 380 的全部、个人组、多来源、无匹配和重置状态。实际操作 DoH 编辑器确认点行回填，返回与 Esc 保持原值。
 - 维护者在本地构建的正式版上实测后确认验收通过。
