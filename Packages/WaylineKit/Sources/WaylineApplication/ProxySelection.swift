@@ -12,6 +12,9 @@ public struct ProxySelection: Sendable {
         self.groups = groups
         self.profile = profile
         var selection = state.mockSelections[profile] ?? [:]
+        for (owner, pins) in state.mockSelections where owner != profile && UUID(uuidString: owner) != nil {
+            for (id, pin) in pins where id.hasPrefix(owner + ":") { selection[id] = pin }
+        }
         for (id, member) in state.mockSelections["personal"] ?? [:] where id.hasPrefix("personal:") {
             selection[id] = member
         }

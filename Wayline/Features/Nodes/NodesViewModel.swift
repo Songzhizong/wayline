@@ -52,6 +52,7 @@ final class NodesViewModel {
     private(set) var total = 0
     private(set) var batchIDs = Set<String>()
     @ObservationIgnored var completedBatch: (([String: SubscriptionSnapshot.Outcome], Date) async -> Void)?
+    @ObservationIgnored var prepareChains: (([ProxyNode], KernelSettings.SpeedTest?, [PersonalLibrary.Chain]) async throws -> NodeMeasurement)?
     @ObservationIgnored var prepare: (([ProxyNode], KernelSettings.SpeedTest?) async throws -> NodeMeasurement)?
     @ObservationIgnored private var batch: Task<Int, Error>?
 

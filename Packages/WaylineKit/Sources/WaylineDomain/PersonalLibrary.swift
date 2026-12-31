@@ -45,6 +45,22 @@ public struct PersonalLibrary: Codable, Sendable {
     public enum Hop: Codable, Hashable, Sendable {
         case personal(UUID)
         case node(UUID, String)
+        case group(String)
+
+        public var groupID: String? {
+            if case .group(let id) = self { return id }
+            return nil
+        }
+
+        public var sourceID: UUID? {
+            switch self {
+            case .node(let id, _): id
+            case .group(let key): UUID(uuidString: String(key.prefix { $0 != ":" }))
+            case .personal: nil
+            }
+        }
+
+        private struct GroupReference: Codable { let group: String }
 
         private struct Reference: Codable {
             let source: UUID
@@ -55,6 +71,7 @@ public struct PersonalLibrary: Codable, Sendable {
         public init(from decoder: Decoder) throws {
             let value = try decoder.singleValueContainer()
             if let id = try? value.decode(UUID.self) { self = .personal(id) }
+            else if let ref = try? value.decode(GroupReference.self) { self = .group(ref.group) }
             else {
                 let ref = try value.decode(Reference.self)
                 self = .node(ref.source, ref.original)
@@ -65,6 +82,7 @@ public struct PersonalLibrary: Codable, Sendable {
             var value = encoder.singleValueContainer()
             switch self {
             case .personal(let id): try value.encode(id)
+            case .group(let id): try value.encode(GroupReference(group: id))
             case .node(let source, let name): try value.encode(Reference(source: source, original: name))
             }
         }

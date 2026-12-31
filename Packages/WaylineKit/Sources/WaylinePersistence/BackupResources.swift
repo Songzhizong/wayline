@@ -49,6 +49,7 @@ extension SettingsArchive {
         for link in personal.links { try check(link.source, link.original) }
         for node in personal.groupNodes { try check(node.source, node.original) }
         for hop in personal.chains.flatMap(\.hops) {
+            if let owner = hop.sourceID, !ids.contains(owner) { throw SourceIssue.stale }
             if case .node(let id, let name) = hop { try check(id, name) }
         }
         for rule in personal.rules {

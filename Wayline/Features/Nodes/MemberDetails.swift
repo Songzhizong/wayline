@@ -57,8 +57,12 @@ struct MemberDetails: View {
         WaylineInfoRow(label) {
             if let node = model.personal.catalog?.endpoint(hop),
                !model.personal.unresolved(node) {
-                MemberLabel(node.name, region: model.personal.region(node), size: 19)
-                    .help(node.name + " · " + node.source)
+                if hop.groupID != nil {
+                    Label(node.name, systemImage: "square.3.layers.3d").help(node.name + " · " + node.source)
+                } else {
+                    MemberLabel(node.name, region: model.personal.region(node), size: 19)
+                        .help(node.name + " · " + node.source)
+                }
             } else {
                 WaylineStatusBadge(.init(String(localized: "引用失效"), .warning), style: .text)
             }

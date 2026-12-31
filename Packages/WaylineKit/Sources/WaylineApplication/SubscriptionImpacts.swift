@@ -102,6 +102,7 @@ public struct SubscriptionImpactIndex: Sendable {
         func node(_ source: UUID, _ name: String) -> String? { nodes[source]?[Data(name.utf8)] }
         func hop(_ ref: PersonalLibrary.Hop) -> String? {
             switch ref {
+            case .group(let id): return "group:" + id
             case .node(let owner, let name): return node(owner, name)
             case .personal(let id):
                 if let link = library.links.first(where: { $0.id == id }), node(link.source, link.original) == nil { return nil }

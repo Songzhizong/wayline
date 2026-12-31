@@ -162,6 +162,15 @@ func allowedDelay(s string) bool {
 // A graph change cancels measurements before publishing new adapters.
 // Endpoint checks borrow only the generation, without an outbound proxy.
 func (rt *localRuntime) beginMeasurement(ctx context.Context, cancel context.CancelFunc, generation uint64, name string, path *measurementPath) (C.Proxy, int) {
+	proxy, status := rt.registerMeasurement(ctx, cancel, generation, name, path)
+	if status == http.StatusOK && !path.prepare(ctx) {
+		rt.endMeasurement(ctx, generation)
+		return nil, http.StatusServiceUnavailable
+	}
+	return proxy, status
+}
+
+func (rt *localRuntime) registerMeasurement(ctx context.Context, cancel context.CancelFunc, generation uint64, name string, path *measurementPath) (C.Proxy, int) {
 	rt.gate.Lock()
 	defer rt.gate.Unlock()
 	if generation != rt.generation || !rt.ready.Load() || ctx.Err() != nil {

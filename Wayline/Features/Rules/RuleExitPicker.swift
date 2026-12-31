@@ -455,11 +455,7 @@ struct RuleOutletCard: View {
         case .personal(let id):
             if model.personal.catalog?.byID[id] != nil {
                 if let chain = model.personal.value.chains.first(where: { $0.id == id }) {
-                    let target: String?
-                    switch chain.exit {
-                    case .personal(let id): target = model.personal.catalog?.byID[id]?.name
-                    case .node(_, let name): target = name
-                    }
+                    let target = model.personal.catalog?.endpoint(chain.exit)?.name
                     return (outlet.visibleRegion, String(localized: "我的代理 · 代理链", table: "Rules") + (target.map { " → " + $0 } ?? ""))
                 }
                 let detail = outlet.detail + String(localized: " · 代理服务器", table: "Rules")

@@ -259,7 +259,7 @@ final class SelectionSession {
                     }
                 }
                 let reason = personal.missing.contains(id) ? unavailable :
-                    (chain?.mode ?? .fixed) == .fixed ? nil : selectionText("动态路径可能改变选路，请选择固定成员")
+                    (chain?.mode ?? .fixed) == .fixed && chain?.relay.groupID == nil ? nil : selectionText("动态路径可能改变选路，请选择固定成员")
                 list.append(.init(member: .node(node), source: selectionText("我的代理"), owner: "personal", exit: .personal(id),
                                   alias: alias, dependencies: deps, reason: reason, tcpOnly: tcp))
             }

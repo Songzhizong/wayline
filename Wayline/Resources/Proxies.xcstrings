@@ -358,23 +358,6 @@
         }
       }
     },
-    "首选" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "首选"
-          }
-        }
-      }
-    },
     "请勾选至少两个中转节点" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -426,23 +409,6 @@
         }
       }
     },
-    "已选 %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selected: %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选 %lld"
-          }
-        }
-      }
-    },
     "中转优先级" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -490,23 +456,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 个节点"
-          }
-        }
-      }
-    },
-    "固定节点" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fixed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "固定节点"
           }
         }
       }
@@ -1240,40 +1189,6 @@
         }
       }
     },
-    "已作中转" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It has been transferred"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已作中转"
-          }
-        }
-      }
-    },
-    "已作出口" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used as Outbound"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已作出口"
-          }
-        }
-      }
-    },
     "已引用此节点。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1427,23 +1342,6 @@
         }
       }
     },
-    "我的代理服务器" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My servers"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我的代理服务器"
-          }
-        }
-      }
-    },
     "拒绝连接" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1558,23 +1456,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索策略组、节点或个人代理"
-          }
-        }
-      }
-    },
-    "搜索节点名称或地区" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Node name or region"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索节点名称或地区"
           }
         }
       }
@@ -3340,6 +3221,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快速选择"
+          }
+        }
+      }
+    },
+    "指定出口" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Outbound"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定出口"
+          }
+        }
+      }
+    },
+    "候选节点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Candidates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "候选节点"
+          }
+        }
+      }
+    },
+    "测速已选" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速已选"
+          }
+        }
+      }
+    },
+    "已选中转" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选中转"
+          }
+        }
+      }
+    },
+    "搜索节点名称、地区或来源" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search nodes, regions, or sources"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索节点名称、地区或来源"
+          }
+        }
+      }
+    },
+    "通过最终出口测试完整链路，请先选择最终出口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a final exit to test the complete chain."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过最终出口测试完整链路，请先选择最终出口。"
+          }
+        }
+      }
+    },
+    "策略组仍被代理链引用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A proxy chain still uses this group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略组仍被代理链引用。"
           }
         }
       }

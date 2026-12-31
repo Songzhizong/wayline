@@ -38,7 +38,7 @@ public struct PersonalCatalog: Sendable {
     let unverifiedGroups: Set<String>
 
     public init(_ value: PersonalLibrary, document: SourceDocument, sources: [UUID:String] = [:],
-                external: [UUID:[SourceRow]] = [:], unavailable: Set<UUID> = []) {
+                external: [UUID:[SourceRow]] = [:], externalGroups: [String:String]? = nil, unavailable: Set<UUID> = []) {
         revision = value.revision
         let linkIndex = Dictionary(uniqueKeysWithValues: value.links.map { ($0.id, $0) })
         let indexed = external.mapValues { Dictionary($0.map { ($0.title, $0) }, uniquingKeysWith: { first, _ in first }) }
@@ -50,11 +50,19 @@ public struct PersonalCatalog: Sendable {
                     values: ["name": link.name, "type": definition.type], yaml: "")
             } else { invalid.insert(link.id) }
         }
+        let groupNames = Dictionary(uniqueKeysWithValues: zip(value.groups, document[.groups]).map {
+            (PersonalLibrary.key($0.id), $1.title)
+        })
         var direct = [PersonalLibrary.Hop: ProxyNode]()
         for chain in value.chains {
             var missingHops = Set<PersonalLibrary.Hop>()
             for hop in chain.hops {
                 switch hop {
+                case .group(let id):
+                    let title = groupNames[id] ?? externalGroups?[id]
+                    if title == nil && externalGroups != nil { missingHops.insert(hop) }
+                    direct[hop] = ProxyNode(id: "group:" + id, name: title ?? "策略组", region: "",
+                        source: hop.sourceID.flatMap { sources[$0] } ?? "我的代理", transport: "策略组")
                 case .personal(let id):
                     if invalid.contains(id) { missingHops.insert(hop) }
                 case .node(let id, let name):

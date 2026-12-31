@@ -192,6 +192,23 @@ struct PersonalDialog: View {
     private func save(_ change: PersonalLibrary.Change) {
         Task {
             do {
+                if case .chain(let chain) = change, chain.relay.groupID != nil {
+                    // A group can already contain the chain being edited. Check the proposed
+                    // dependency graph before persisting, including cross-source overrides.
+                    let route = overview.global, catalog = model.catalog, active = overview.current
+                    let library = model.value
+                    do {
+                        try await Task.detached {
+                            var draft = library
+                            draft.chains.removeAll { $0.id == chain.id }
+                            draft.chains.append(chain)
+                            _ = try ConfigurationComposer.compose(route: route,
+                                preview: active?.preview(in: route.sources, personal: catalog), rules: nil,
+                                library: draft, personal: catalog, paused: true, mode: .direct,
+                                measurementNodes: [PersonalLibrary.key(chain.id)])
+                        }.value
+                    } catch let issue as ConfigurationComposer.Issue { throw SourceIssue.invalid(issue.message) }
+                }
                 try await model.save(change, revision: sheet.revision)
                 completed(sheet.action)
                 dismiss()

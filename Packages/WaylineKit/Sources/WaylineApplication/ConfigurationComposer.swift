@@ -294,10 +294,12 @@ public enum ConfigurationComposer {
                 let id = PersonalLibrary.key(chain.id)
                 func token(_ hop: PersonalLibrary.Hop) -> String? {
                     switch hop {
+                    case .group(let group): "group:" + group
                     case .personal(let endpoint): personal.missing.contains(endpoint) ? nil : PersonalLibrary.key(endpoint)
                     case .node(let source, let name): external(source, name)
                     }
                 }
+                if measurementNodes.contains(id) { available.insert(id) }
                 let relays = chain.relays.compactMap(token)
                 guard !relays.isEmpty, let exit = token(chain.exit) else {
                     invalid.insert(id)
@@ -320,7 +322,15 @@ public enum ConfigurationComposer {
                 edges[id] = membership[id]
             }
         }
-        if let active, let preview {
+        // Include only the dependency closures reached through a referenced group.
+        let ownersOfRelays = Set(library.chains.compactMap { $0.relay.groupID == nil ? nil : $0.relay.sourceID })
+        var groupSources = [(ConfigurationCatalog, ConfigurationCatalog.Preview)]()
+        if let active, let preview { groupSources.append((active, preview)) }
+        for source in route.sources where source.id != active?.id && ownersOfRelays.contains(source.id) {
+            groupSources.append((source, source.preview(in: route.sources, personal: personal)))
+        }
+        for (active, preview) in groupSources {
+            let groups = preview.groups
             let definitions = Dictionary(active.definitions.compactMap { row in
                 row.values["id"].map { ($0, row) }
             }, uniquingKeysWith: { a,_ in a })
@@ -345,7 +355,7 @@ public enum ConfigurationComposer {
                 if preview.unverified.contains(group.id) { unresolved.insert(id) }
                 if preview.invalid.contains(group.id) { invalid.insert(id) }
             }
-            if mode == .rule {
+            if mode == .rule && active.key == route.profile {
                 // Keep the owner's switchable groups and definitions without importing other profiles wholesale.
                 definitionsToKeep.formUnion(active.ownedNodes.map(\.id))
                 definitionsToKeep.formUnion(groups.map { "group:" + $0.id })
@@ -484,8 +494,8 @@ public enum ConfigurationComposer {
         // change the group, so its revision is part of this snapshot.
         var inputs = Set(selected.keys.compactMap { owners[$0] })
         if let bound { inputs.insert(bound.source) }
-        if let active {
-            for group in groups where selected["group:" + group.id] != nil {
+        for (active, preview) in groupSources {
+            for group in preview.groups where selected["group:" + group.id] != nil {
                 guard let options = active.links.groups[exact: group.name], options.keepOriginal else { continue }
                 let scope = options.followDefaults ? active.links.defaults : options.custom
                 if let scope { inputs.formUnion(scope.owners) }

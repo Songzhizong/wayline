@@ -91,6 +91,10 @@ final class AppSession {
                 }
             }
             let makeMeasurement = environment.makeMeasurement
+            overview.nodes.prepareChains = { [weak local] nodes, test, drafts in
+                guard let local else { throw CancellationError() }
+                return try await local.measurement(nodes, test: test, drafts: drafts, make: makeMeasurement)
+            }
             overview.nodes.prepare = { [weak local] nodes, test in
                 guard let local else { throw CancellationError() }
                 return try await local.measurement(nodes, test: test, make: makeMeasurement)

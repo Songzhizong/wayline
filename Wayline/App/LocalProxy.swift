@@ -323,7 +323,7 @@ final class LocalProxy {
         !tearingDown && !applying && (status == nil || appliedGeneration == model?.generation)
     }
 
-    func measurement(_ nodes: [ProxyNode], test: KernelSettings.SpeedTest?,
+    func measurement(_ nodes: [ProxyNode], test: KernelSettings.SpeedTest?, drafts: [PersonalLibrary.Chain] = [],
                      make: @Sendable (RuntimeConfiguration, [String: String]) async throws -> NodeMeasurement) async throws -> NodeMeasurement {
         // A rejected update can leave an older graph serving the same IDs.
         guard let model, measurementReady, !model.power.stopping else { throw RuntimeFailure.unavailable }
@@ -336,7 +336,7 @@ final class LocalProxy {
         let ids = Set(nodes.map { aliases[$0.id] ?? $0.id })
         guard let revision else {
             guard !usingTUN else { throw RuntimeFailure.unavailable }
-            let input = try await measurementInput(ids, test: test)
+            let input = try await measurementInput(ids, test: test, drafts: drafts)
             guard status == nil, measurementReady, !model.power.stopping else { throw CancellationError() }
             return try await make(input, aliases)
         }
@@ -344,7 +344,7 @@ final class LocalProxy {
         let missing = ids.subtracting(outlets.keys)
         if !missing.isEmpty {
             do {
-                let input = try await measurementInput(missing, test: test, usingTUN: usingTUN)
+                let input = try await measurementInput(missing, test: test, usingTUN: usingTUN, drafts: drafts)
                 return try await engine.measurement(extra: input, aliases: aliases, test: speed, revision: revision)
             } catch {
                 try Task.checkCancellation()
@@ -355,10 +355,13 @@ final class LocalProxy {
         return try await engine.measurement(extra: nil, aliases: aliases, test: speed, revision: revision)
     }
 
-    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil, usingTUN expectedTUN: Bool = false) async throws -> RuntimeConfiguration {
+    func measurementInput(_ ids: Set<String>, test: KernelSettings.SpeedTest? = nil, usingTUN expectedTUN: Bool = false,
+                          drafts: [PersonalLibrary.Chain] = []) async throws -> RuntimeConfiguration {
         guard let model, !tearingDown, usingTUN == expectedTUN else { throw RuntimeFailure.unavailable }
         let stamp = model.generation
-        let library = model.personal.value, personal = model.personal.catalog
+        var snapshot = model.personal.value
+        snapshot.chains.append(contentsOf: drafts)
+        let library = snapshot, personal = model.personal.catalog
         let route = model.global, active = model.current, sources = model.configurations
         var settings = AppSettings()
         settings.kernel = model.settings.settings.kernel

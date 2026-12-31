@@ -2178,6 +2178,7 @@ private extension MenuSessionTests {
                 entry.testAddress = [ServiceTarget.defaults[2].address, ServiceTarget.defaults[3].address, nil][i]
                 value.chains.append(entry)
             }
+            value.groups.append(.init(yaml: "{name: '示例策略组', type: select, proxies: ['东京示例节点']}"))
             return value
         }
         let session = AppSession(environment: environment)
@@ -2304,19 +2305,30 @@ private extension MenuSessionTests {
         }
         var draft = model.personal.value.chains[0]
         draft.testAddress = "https://service.example/health"
-        let request = PersonalSheet(action: .chain(draft), revision: model.personal.value.revision)
-        let editor = NSHostingView(rootView: PersonalDialog(overview: model, sheet: request, completed: { _ in })
-            .waylineTheme(.standard))
-        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
-                             styleMask: [.titled], backing: .buffered, defer: false)
-        sheet.isReleasedWhenClosed = false
-        sheet.contentView = editor
-        window.beginSheet(sheet, completionHandler: nil)
-        defer { window.endSheet(sheet) }
-        try await Task.sleep(for: .milliseconds(450))
-        editor.layoutSubtreeIfNeeded()
-        try capture(editor, "chain-editor")
-        guard window.attachedSheet === sheet else { throw Failure("未挂载代理链编辑器") }
+        let value = model.personal.value
+        let group = PersonalLibrary.Chain(name: "示例链路", relay: .group(PersonalLibrary.key(value.groups[0].id)),
+                                          exit: .personal(value.endpoints[3]))
+        var fallback = PersonalLibrary.Chain(name: "示例链路", relay: value.endpoints[0], exit: value.endpoints[3])
+        fallback.configure(.fallback, additional: [.personal(value.endpoints[1]), .personal(value.endpoints[2])])
+        var automatic = fallback
+        automatic.configure(.automatic, additional: Array(fallback.relays.dropFirst()))
+        for (name, chain) in [("editor", draft), ("group", group), ("fallback", fallback), ("automatic", automatic)] {
+            let request = PersonalSheet(action: .chain(chain), revision: value.revision)
+            let editor = NSHostingView(rootView: PersonalDialog(overview: model, sheet: request, completed: { _ in })
+                .waylineTheme(.standard))
+            let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+            sheet.isReleasedWhenClosed = false
+            sheet.contentView = editor
+            window.beginSheet(sheet, completionHandler: nil)
+            sheet.appearance = NSAppearance(named: name == "group" || name == "automatic" ? .darkAqua : .aqua)
+            try await Task.sleep(for: .milliseconds(450))
+            editor.layoutSubtreeIfNeeded()
+            try capture(editor, "chain-" + name)
+            guard window.attachedSheet === sheet, editor.bounds.width <= 801 else { throw Failure("代理链编辑器布局异常") }
+            window.endSheet(sheet)
+            try await Task.sleep(for: .milliseconds(240))
+        }
     }
 }
 

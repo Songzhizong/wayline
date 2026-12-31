@@ -219,7 +219,7 @@ final class PersonalModel {
         }
         var dependencies = Set(library.links.map(\.source) + library.groups.flatMap { $0.memberSources ?? [] })
         dependencies.formUnion(library.groupNodes.map(\.source))
-        for case .node(let source, _) in library.chains.flatMap(\.hops) { dependencies.insert(source) }
+        dependencies.formUnion(library.chains.flatMap(\.hops).compactMap(\.sourceID))
         let items = withObservationTracking {
             _ = sources.revisions
             _ = sources.loadFailed
@@ -242,11 +242,18 @@ final class PersonalModel {
         }
         refresh = Task { [weak self] in
             var external = [UUID:[SourceRow]]()
+            var groupNames = [String:String]()
             for item in items {
                 guard !Task.isCancelled else { return }
                 guard !sources.loadFailed, let source = try? await sources.catalog(for: item),
                       !source.blocked else { continue }
                 external[item.id] = source.personalEndpoints
+                if source.definitions.isEmpty && (!source.subscriptionNodes.isEmpty || !source.providers.isEmpty) {
+                    groupNames[source.key + ":auto"] = String(localized: "节点选择", table: "Subscriptions")
+                }
+                for row in source.definitions {
+                    if let id = row.values["id"] { groupNames[id] = row.title }
+                }
                 let links = library.links.filter { $0.source == item.id }
                 if !links.isEmpty, let doc = try? await sources.document(for: item, cacheForEditing: false) {
                     for link in links {
@@ -257,8 +264,8 @@ final class PersonalModel {
                     }
                 }
             }
-            let result = await Task.detached { [external] in
-                PersonalCatalog(library, document: document, sources: names, external: external)
+            let result = await Task.detached { [external, groupNames] in
+                PersonalCatalog(library, document: document, sources: names, external: external, externalGroups: groupNames)
             }.value
             guard let self, !Task.isCancelled, observer == token else { return }
             if !result.invalidGroups.isEmpty || !result.missing.isEmpty {

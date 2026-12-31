@@ -115,7 +115,10 @@ struct MihomoProxies {
             var compiled = RuntimeNames.Chain(mode: chain.mode)
             for token in hops.dropLast() {
                 let relay = try names.resolve(token)
-                guard relay != exit, let first = proxies[relay], first["dialer-proxy"] == nil,
+                let validRelay = chain.relay.groupID != nil
+                    ? chain.mode == .fixed && plan.members[token] != nil
+                    : proxies[relay].map { $0["dialer-proxy"] == nil } == true
+                guard relay != exit, validRelay,
                       var node = proxies[exit], node["dialer-proxy"] == nil else {
                     throw CompilationDiagnostic("invalid_chain", String(localized: "代理链需要两个不同且有效的独立服务器。", table: "Runtime"), resource: id)
                 }

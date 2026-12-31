@@ -46,9 +46,11 @@ struct MeasurementAdapters: Sendable {
     let names: RuntimeNames
     private var rows = [String: (yaml: String, via: String?)]()
 
-    private var groups = [String: (yaml: String, members: [String])]()
+    private var groups = [String: (yaml: String, members: [String], pools: [String])]()
+    private var providers = [String: (yaml: String, dependencies: [String])]()
+    private var installed = Set<String>()
 
-    init(_ output: MihomoCompilation, includeGroups: Bool = false) throws {
+    init(_ output: MihomoCompilation, includeGroups: Bool = false, live: RuntimeNames? = nil) throws {
         names = output.names
         let root = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
         for node in root["proxies"]?.sequence ?? [] {
@@ -57,17 +59,34 @@ struct MeasurementAdapters: Sendable {
             let row = try Yams.serialize(node: YAML.list([node]), width: -1, allowUnicode: true)
             rows[name] = (row, node["dialer-proxy"]?.string)
         }
-        guard includeGroups else { return }
+        guard includeGroups || names.chains.values.contains(where: { $0.paths.first?.relay.hasPrefix("group:") == true }) else { return }
+        if let live {
+            for (id, name) in names.forward where id.hasPrefix("group:") && live.forward[id] == name {
+                installed.insert(name)
+            }
+        }
+        for (key, pool) in root["proxy-providers"]?.mapping ?? [:] {
+            guard let name = key.string else { continue }
+            var dependencies = pool["wayline-payload-dialers"]?.array(of: String.self) ?? []
+            dependencies += [pool["dialer-proxy"], pool["override"]?["dialer-proxy"]].compactMap { $0?.string }
+            dependencies += pool["payload"]?.sequence?.compactMap { $0["dialer-proxy"]?.string } ?? []
+            let row = YAML.map(["wayline-provider": YAML.map([name: pool])])
+            providers[name] = (try Yams.serialize(node: YAML.list([row]), width: -1, allowUnicode: true), dependencies)
+        }
         for group in root["proxy-groups"]?.sequence ?? [] {
             try Task.checkCancellation()
-            guard let name = group["name"]?.string, let members = group["proxies"]?.sequence,
-                  group["use"] == nil else { continue }
+            guard let name = group["name"]?.string else { continue }
+            var members = group["proxies"]?.array(of: String.self) ?? []
+            if let fallback = group["empty-fallback"]?.string { members.append(fallback) }
             let row = try Yams.serialize(node: YAML.list([group]), width: -1, allowUnicode: true)
-            groups[name] = (row, members.compactMap { $0.string })
+            groups[name] = (row, members, group["use"]?.array(of: String.self) ?? [])
         }
     }
 
     func path(_ name: String) throws -> String {
+        if let via = rows[name]?.via, groups[via] != nil {
+            return try dependencyPath(name, chain: true)
+        }
         var next: String? = name
         var yaml = ""
         var visited = Set<String>()
@@ -89,7 +108,11 @@ struct MeasurementAdapters: Sendable {
     func dnsPath(_ id: String) throws -> String? {
         if let row = independent(id) { return row }
         guard let name = names.forward[id] else { return nil }
-        var emitted: Set<String> = ["DIRECT", "REJECT"]
+        return try dependencyPath(name)
+    }
+
+    private func dependencyPath(_ name: String, chain: Bool = false) throws -> String {
+        var emitted: Set<String> = ["DIRECT", "REJECT", "REJECT-DROP"]
         var yaml = ""
         func append(_ key: String) throws {
             try Task.checkCancellation()
@@ -98,11 +121,21 @@ struct MeasurementAdapters: Sendable {
                 if let via = row.via { try append(via) }
                 yaml += row.yaml
             } else if let group = groups[key] {
+                if chain && installed.contains(key) {
+                    yaml += "- {name: \(key), wayline-live-group: true}\n"
+                    return
+                }
+                guard chain || group.pools.isEmpty else { throw RuntimeFailure.unavailable }
                 for member in group.members { try append(member) }
+                for pool in group.pools where emitted.insert(pool).inserted {
+                    guard let provider = providers[pool] else { throw RuntimeFailure.unavailable }
+                    for dependency in provider.dependencies { try append(dependency) }
+                    yaml += provider.yaml
+                }
                 yaml += group.yaml
             } else { throw RuntimeFailure.unavailable }
         }
         try append(name)
-        return yaml.isEmpty ? nil : yaml
+        return yaml
     }
 }

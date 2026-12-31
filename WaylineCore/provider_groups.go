@@ -195,7 +195,13 @@ func (cfg *runtimePlan) startProviders() string {
 				}
 				return cfg.missingCachedChoice(pool)
 			}
-			_ = pool.Initial()
+			if cfg.preview {
+				// A one-shot read must not close connections belonging to an
+				// installed pool with the same name (ProxySetProvider.Initial).
+				_, _ = pool.Fetcher.Initial()
+			} else {
+				_ = pool.Initial()
+			}
 			_ = os.Remove(v.Path()) // Private staged copy only.
 		})
 	}

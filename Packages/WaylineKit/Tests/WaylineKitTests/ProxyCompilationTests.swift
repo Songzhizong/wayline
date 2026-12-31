@@ -569,3 +569,115 @@ func multiRelayCompilesFullPaths(_ mode: PersonalLibrary.Chain.Mode) async throw
     library = try PersonalEditor.applying(.resource(.fragment(.groups, 0, yaml)), to: library)
     #expect(try address(library, global) == global)
 }
+
+@Test(arguments: [true, false])
+func chainReferencesExistingGroup(_ personal: Bool) throws {
+    let source = try compilationDocument("""
+    proxies: [{name: Relay, type: http, server: relay.invalid, port: 8080}]
+    proxy-groups: [{name: Pick, type: select, proxies: [Relay]}, {name: Unused, type: select, proxies: [DIRECT]}]
+    """)
+    var library = PersonalLibrary()
+    let exit = PersonalLibrary.Entry(yaml: "{name: Exit, type: socks5, server: exit.invalid, port: 1080}")
+    library.servers = [exit]
+    let id: String
+    if personal {
+        let group = PersonalLibrary.Entry(yaml: "{name: Pick, type: select, proxies: [Relay]}")
+        library.groups = [group]
+        library.servers.append(.init(yaml: "{name: Relay, type: http, server: relay.invalid, port: 8080}"))
+        id = PersonalLibrary.key(group.id)
+    } else {
+        id = ConfigurationCatalog.identity(source, source[.groups][0], .groups)
+    }
+    let chain = PersonalLibrary.Chain(name: "Path", relay: .group(id), exit: .personal(exit.id))
+    library = try PersonalEditor.applying(.chain(chain), to: library)
+    let restored = try JSONDecoder().decode(PersonalLibrary.self, from: JSONEncoder().encode(library))
+    #expect(restored.chains.first?.relay == .group(id))
+    let key = PersonalLibrary.key(chain.id)
+    let input = try compilationInput(others: [source], library: restored, mode: .global, pin: key)
+    let output = try MihomoCompiler.compile(input)
+    let name = try output.names.resolve(key)
+    let groupName = try output.names.resolve("group:" + id)
+    let yaml = try YAML.parse(String(decoding: output.yaml, as: UTF8.self))
+    #expect(yaml["proxy-groups"]?.sequence?.count == 1)
+    #expect(yaml["proxies"]?.sequence?.first { $0["name"]?.string == name }?["dialer-proxy"]?.string == groupName)
+    let path = try MeasurementAdapters(output).path(name)
+    #expect(try YAML.parse(path).sequence?.last?["name"]?.string == name)
+    #expect(path.contains(groupName))
+    if personal {
+        library.groups[0].yaml = "{name: Pick, type: select, proxies: [Path]}"
+        #expect(throws: (any Error).self) { try compilationInput(library: library, mode: .global, pin: key) }
+    } else {
+        #expect(throws: (any Error).self) { try compilationInput(library: restored, mode: .global, pin: key) }
+        #expect(restored.references(to: source.id, document: nil).count == 1)
+    }
+}
+
+@Test func draftChainMeasurementsShareExitWithoutPublishingDrafts() throws {
+    var library = PersonalLibrary()
+    library.servers = ["A", "B", "Exit"].map {
+        .init(yaml: "{name: \($0), type: http, server: server.example.org, port: 8080}")
+    }
+    let group = PersonalLibrary.Entry(yaml: "{name: Pick, type: select, proxies: [A, B]}")
+    library.groups = [group]
+    let groupID = PersonalLibrary.key(group.id)
+    let catalog = try PersonalCatalog(library, document: PersonalEditor.document(library))
+    var state = SessionState()
+    state.mockSelections["personal"] = [groupID: PersonalLibrary.key(library.servers[1].id)]
+    let selection = ProxySelection(profile: "", groups: catalog.groups, state: state)
+    let route = GlobalRoute(selection: selection, sources: [], library: catalog, primary: nil, pin: nil)
+    let hops: [PersonalLibrary.Hop] = [.personal(library.endpoints[0]), .group(groupID)]
+    let exit = library.endpoints[2]
+    library.chains = hops.map { .init(name: "Draft", relay: $0, exit: .personal(exit)) }
+    let ids = library.chains.map { PersonalLibrary.key($0.id) }
+    let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil, library: library,
+        personal: catalog, paused: true, mode: .direct, measurementNodes: Set(ids))
+    let input = RuntimeConfiguration(configuration: plan, documents: [:], library: library, settings: .init(), target: .localOnly)
+    let adapters = try MeasurementAdapters(MihomoBridge.measurementPlan(input))
+    #expect(catalog.chains.isEmpty)
+    #expect(plan.selections["group:" + groupID] == PersonalLibrary.key(library.endpoints[1]))
+    let node = try YAML.parse(adapters.path(adapters.names.resolve(ids[0])))
+    #expect(node.sequence?.count == 2)
+    let grouped = try YAML.parse(adapters.path(adapters.names.resolve(ids[1])))
+    #expect(grouped.sequence?.count == 4)
+    #expect(grouped[2]?["default-selected"]?.string == (try adapters.names.resolve(PersonalLibrary.key(library.endpoints[1]))))
+    #expect(grouped[3]?["dialer-proxy"]?.string == grouped[2]?["name"]?.string)
+}
+
+@Test(arguments: ["file", "http", "inline"])
+func draftGroupPathBorrowsLiveOrIncludesOnlyItsPools(_ type: String) throws {
+    let fields = ["file": "path: pool.yaml", "http": "url: https://example.org/pool",
+                  "inline": "payload: [{name: Sample, type: http, server: relay.example.org, port: 8080}]"]
+    let source = try compilationDocument("""
+    proxy-providers:
+      Pool: {type: \(type), \(try #require(fields[type]))}
+    proxy-groups: [{name: Pick, type: select, use: [Pool]}]
+    """)
+    let group = ConfigurationCatalog.identity(source, source[.groups][0], .groups)
+    var library = PersonalLibrary()
+    let exit = PersonalLibrary.Entry(yaml: "{name: Exit, type: socks5, server: exit.example.org, port: 1080}")
+    library.servers = [exit]
+    let catalog = try PersonalCatalog(library, document: PersonalEditor.document(library))
+    let draft = PersonalLibrary.Chain(name: "Draft", relay: .group(group), exit: .personal(exit.id))
+    library.chains = [draft]
+    let id = PersonalLibrary.key(draft.id)
+    let route = GlobalRoute(selection: ProxySelection(profile: "", groups: [], state: .init()),
+        sources: [ConfigurationCatalog(source, label: "A")], library: catalog, primary: nil, pin: nil)
+    let plan = try ConfigurationComposer.compose(route: route, preview: nil, rules: nil, library: library,
+        personal: catalog, paused: true, mode: .direct, measurementNodes: [id])
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let staged = try RuntimeProviders.stage(source, plan: plan, root: folder)
+    let input = RuntimeConfiguration(configuration: plan, documents: [source.id: staged], library: library,
+                                     settings: .init(), target: .localOnly)
+    let output = try MihomoBridge.measurementPlan(input)
+    let name = try output.names.resolve(id)
+    let local = try YAML.parse(MeasurementAdapters(output).path(name))
+    #expect(local.sequence?.count == 3)
+    let pool = try #require(local[1]?["use"]?[0]?.string)
+    #expect(local[0]?["wayline-provider"]?[pool]?["type"]?.string == type)
+    let live = try YAML.parse(MeasurementAdapters(output, live: output.names).path(name))
+    #expect(live.sequence?.count == 2)
+    #expect(live[0]?["wayline-live-group"]?.bool == true)
+    #expect(live[0]?["name"]?.string == live[1]?["dialer-proxy"]?.string)
+}

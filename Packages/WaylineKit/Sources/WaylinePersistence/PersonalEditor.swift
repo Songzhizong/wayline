@@ -54,6 +54,9 @@ public enum PersonalEditor {
             }
             let valid = chain.hops.allSatisfy { hop in
                 switch hop {
+                case .group(let id):
+                    chain.mode == .fixed && hop == chain.relay &&
+                    (hop.sourceID != nil || value.groups.contains { PersonalLibrary.key($0.id) == id })
                 case .personal(let id): endpoints.contains(id)
                 case .node(_, let name): GroupSettings.validName(name) && !SourcePrivacy.sensitive(name)
                 }
@@ -143,6 +146,9 @@ public enum PersonalEditor {
         case .remove(let id):
             guard !value.rules.contains(where: { $0.exit == .personal(id) }) else {
                 throw SourceIssue.invalid(String(localized: "分流规则仍在使用此出口，请先更换规则出口或删除相关规则。", table: "Proxies"))
+            }
+            if value.chains.contains(where: { $0.relay == .group(PersonalLibrary.key(id)) }) {
+                throw SourceIssue.invalid(String(localized: "策略组仍被代理链引用。", table: "Proxies"))
             }
             if let chain = value.chains.first(where: { $0.hops.contains(.personal(id)) }) {
                 throw SourceIssue.invalid(String(localized: "代理链「\(chain.name)」仍在使用此服务器。", table: "Proxies"))

@@ -16,8 +16,7 @@ extension PersonalLibrary {
             }
         }
         for chain in chains where chain.hops.contains(where: {
-            if case .node(let owner, _) = $0 { return owner == source }
-            return false
+            $0.sourceID == source
         }) {
             rows.append(.init(Self.key(chain.id), chain.name, kind: .chain, owner: chain.id))
         }

@@ -549,7 +549,7 @@ public struct MihomoBridge: CoreBridge {
 
     public func measurement(extra: RuntimeConfiguration?, aliases: [String: String], test: KernelSettings.SpeedTest,
                             in live: Active) async throws -> NodeMeasurement {
-        let adapters = try extra.map { try MeasurementAdapters(Self.measurementPlan($0)) }
+        let adapters = try extra.map { try MeasurementAdapters(Self.measurementPlan($0), live: live.candidate.output.names) }
         return try Self.batch(live.controller, generation: live.generation, names: live.candidate.output.names,
                               aliases: aliases, test: test, extra: adapters)
     }
