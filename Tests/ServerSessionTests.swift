@@ -1295,10 +1295,16 @@ private extension MenuSessionTests {
                 guard let document = view.documentView, document.bounds.height - view.contentSize.height >= y else {
                     throw Failure("测试滚动距离超出视口，请检查样例高度")
                 }
-                view.contentView.scroll(to: NSPoint(x: 0, y: y))
-                view.reflectScrolledClipView(view.contentView)
+                // Direct clip-view changes can be undone by SwiftUI's bound ScrollPosition.
+                let delta = view.contentView.bounds.minY - y
+                guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                          wheel1: Int32(delta.rounded()), wheel2: 0, wheel3: 0),
+                      let event = NSEvent(cgEvent: wheel) else { throw Failure("无法创建策略组滚动事件") }
+                view.scrollWheel(with: event)
+                try await waitFor("策略组列表未滚动到 \(y) pt") { abs(view.contentView.bounds.minY - y) <= 1 }
                 try await Task.sleep(for: .milliseconds(180))
-                guard abs(view.contentView.bounds.minY - y) <= 1 else { throw Failure("策略组测试内容未滚动") }
+                let actual = view.contentView.bounds.minY
+                guard abs(actual - y) <= 1 else { throw Failure("策略组滚动位置未保持，预期 \(y) pt，实测 \(actual) pt") }
             }
             try await scroll(sidebar(), to: 320)
             try capture(host, "personal-groups-1040")
