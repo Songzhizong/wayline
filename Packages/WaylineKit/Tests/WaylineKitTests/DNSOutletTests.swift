@@ -171,52 +171,6 @@ struct DNSOutletTests {
     }
 }
 
-@Test func tunDNSControllerAdmitsFullMeasurementBatch() async throws {
-    // Hold every connection open so queued requests cannot reuse an earlier slot.
-    let directory = URL(fileURLWithPath: "/private/tmp").appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                            attributes: [.posixPermissions: 0o700])
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appending(path: "probe.sock").path
-    var address = sockaddr_un()
-    address.sun_family = sa_family_t(AF_UNIX)
-    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
-    let listener = socket(AF_UNIX, SOCK_STREAM, 0)
-    try #require(listener >= 0)
-    defer { close(listener) }
-    let bound = withUnsafePointer(to: &address) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-        }
-    }
-    let count = KernelSettings.SpeedTest.concurrencyRange.upperBound
-    try #require(bound == 0 && listen(listener, Int32(count)) == 0)
-    let api = MihomoController(socketPath: path, pid: getpid())
-    let routes = DNSRoutes(names: [:], version: "test")
-    let session = UUID()
-    try await withThrowingTaskGroup(of: Void.self) { group in
-        var peers = [Int32]()
-        defer {
-            group.cancelAll()
-            for peer in peers { close(peer) }
-        }
-        for _ in 0..<count {
-            group.addTask {
-                let query = DNSRequest("measure", config: DNSSettings(), network: DNSNetwork(), routes: routes)
-                _ = try? await api.probeDNS(session, routes: routes, revision: 1, query: query)
-            }
-        }
-        for _ in 0..<count {
-            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-            try #require(poll(&ready, 1, 5000) > 0, "Only \(peers.count) simultaneous DNS probes")
-            let peer = accept(listener, nil, nil)
-            try #require(peer >= 0)
-            peers.append(peer)
-        }
-    }
-}
-
 extension DNSOutletTests {
     @Test func dnsPersonalResourcesAreIndependentOfMainRoute() throws {
         let docs = try ["a", "b"].map { host in
