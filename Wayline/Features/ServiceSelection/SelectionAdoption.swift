@@ -55,7 +55,9 @@ extension SelectionSession {
                 match.applications.isEmpty && match.ports.isEmpty && match.transport == .any
             guard exact || (match.isSingleService && match.serviceIDs?.first == service),
                   model.personal.coverage[match.id] == nil else { return nil }
-            draft = match
+            guard let savedRule = rows.rule(id: match.id) else { return nil }
+            draft = savedRule
+            draft.hasCustomExit = rows.parent(of: match.id) != nil
             draft.exit = selection.exit
         } else {
             guard var new = try? ServiceSelection.draft(target, service: service, exit: selection.exit, tcpOnly: false)
@@ -65,7 +67,7 @@ extension SelectionSession {
         }
         guard draft.issue == nil, !draft.missingServiceData else { return nil }
         return RuleSheet(rule: draft, revision: library.ruleSet.revision,
-                         detachFrom: rows.parent(of: draft.id)?.id, checkSelection: selection.isCurrent)
+                         parent: rows.parent(of: draft.id), checkSelection: selection.isCurrent)
     }
 
     var destination: String { service.map(services.name) ?? ServiceSelection.host(target) ?? target.name }
@@ -81,12 +83,12 @@ extension SelectionSession {
                   applicableChoice?.id == item.id else { throw SourceIssue.stale }
             var updated = personal.value.editableRules
             var draft = change.rule
-            draft.enabled = true
+            if change.parent?.enabled != false { draft.enabled = true }
             try change.store(draft, in: &updated)
-            // Evaluate the proposed order (including enabled and detached rules) before writing.
+            // Evaluate the proposed order (including re-enabled rules) before writing.
             let proposed = updated
             let id = draft.id
-            let enabling = !change.rule.enabled
+            let enabling = !change.rule.enabled && draft.enabled
             let overlap = await Task.detached {
                 RuleCoverage.firstOverlap(for: id, in: proposed, includingLater: enabling)
             }.value
@@ -106,7 +108,7 @@ extension SelectionSession {
     }
 }
 
-struct SelectionDetach: View {
+struct SelectionMemberChange: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.wayline) private var theme
     let run: SelectionSession
@@ -115,7 +117,7 @@ struct SelectionDetach: View {
     var body: some View {
         let rows = run.model.personal.value.editableRules
         let group = rows.parent(of: change.rule.id)
-        let current = group?.id == change.detachFrom && change.revision == run.model.personal.value.ruleSet.revision &&
+        let current = group?.id == change.parent?.id && change.revision == run.model.personal.value.ruleSet.revision &&
             change.checkSelection?() == true
         FrostDialog(size: .standard, title: String(format: selectionText("为 %@ 更换出口"), run.destination),
             subtitle: "", symbol: "arrow.triangle.branch", tint: theme.colors.mint,
@@ -125,7 +127,7 @@ struct SelectionDetach: View {
             }.buttonStyle(.waylineGhost)),
             error: current ? run.message : selectionText("来源、依赖或运行环境已变化，请重新检测。"),
             busy: run.saving, enabled: current, cancel: { dismiss() },
-            primary: selectionText(change.rule.enabled ? "应用" : "启用并应用"), submit: {
+            primary: selectionText(group?.enabled == false ? "保存" : change.rule.enabled ? "应用" : "启用并应用"), submit: {
                 if let item = run.chosen?.choice { Task { await run.apply(change, to: item) } }
             }) {
             if let group, let chosen = run.chosen {
@@ -137,7 +139,7 @@ struct SelectionDetach: View {
                     Text(chosen.response).monospacedDigit().fixedSize()
                 }.padding(10).waylineCardSurface(.compact)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(String(format: selectionText("仅将 %@ 移出「%@」组并独立启用。"), run.destination, group.name))
+                    Text(String(format: selectionText("仅为 %@ 设置自定义出口，保留在「%@」组内。"), run.destination, group.name))
                     let others = group.members.filter { $0.id != change.rule.id }.map(\.name)
                     let names = (1...2).contains(others.count) ? ListFormatter.localizedString(byJoining: others) : selectionText("其他成员")
                     Text(String(format: selectionText(group.enabled ? "%@保持不变。" : "该组仍停用，%@保持不变。"), names))
@@ -216,19 +218,21 @@ struct SelectionApply: View {
                         : String(localized: "规则组已停用", table: "Rules")
                     Text(owner.name + " · " + status)
                     VStack(spacing: 0) {
-                        option(false, rule.isSingleService ? "仅为此服务设置出口" : "仅调整这条规则的全部条件", "移出规则组并放在原组之后，保留匹配条件和停用状态。")
+                        option(false, rule.isSingleService ? "仅为此服务设置出口" : "仅调整这条规则的全部条件", "保留组内位置、匹配条件和启停状态。")
                         Divider()
-                        option(true, "更换整个组的出口", "组内共享出口，停用成员恢复后也会使用新出口。")
+                        if !rule.hasCustomExit {
+                            option(true, "更换整个组的出口", "只影响跟随规则组的成员。")
+                        }
                     }.waylineCardSurface(.dialogList)
                 }
                 Text(selectionText("变更预览")).font(theme.fonts.section)
                 WaylineInfoRow(whole ? owner?.name ?? rule.name : rule.name, column: 106) {
-                    Text(model.outlet(rule.exit).selectionTitle)
+                    Text(model.outlet(whole ? owner?.exit : rule.exit).selectionTitle)
                     Image(systemName: "arrow.right")
                     Text(model.outlet(item.exit).selectionTitle).foregroundStyle(theme.colors.accent)
                 }
                 if let owner {
-                    let others = owner.members.filter { $0.id != rule.id }.map(\.name).joined(separator: " · ")
+                    let others = (whole ? owner.followingMembers : owner.members).filter { $0.id != rule.id }.map(\.name).joined(separator: " · ")
                     if !others.isEmpty {
                         WaylineInfoRow(others, value: whole ? model.outlet(item.exit).selectionTitle : selectionText("保持不变"), column: 230)
                     }
@@ -293,13 +297,13 @@ struct SelectionApply: View {
         let exit = selection.exit
         do {
             var draft: PersonalRule
-            var detach: UUID?
+            var parent: PersonalRule?
             if let rule {
                 if whole, let owner { draft = owner }
                 else {
                     draft = rule
-                    detach = owner?.id
-                    if owner?.enabled == false { draft.enabled = false }
+                    parent = owner
+                    draft.hasCustomExit = owner != nil
                 }
                 draft.exit = exit
             } else {
@@ -307,7 +311,7 @@ struct SelectionApply: View {
                 if let service = run.service { draft.name = run.services.name(service) }
                 draft = run.services.resolving(draft)
             }
-            editing = RuleSheet(rule: draft, revision: revision, detachFrom: detach, checkSelection: selection.isCurrent)
+            editing = RuleSheet(rule: draft, revision: revision, parent: parent, checkSelection: selection.isCurrent)
         } catch { self.error = sourceMessage(error) }
     }
 

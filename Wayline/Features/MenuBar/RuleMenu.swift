@@ -33,10 +33,13 @@ final class RuleMenu {
         observe()
     }
 
-    private func canToggle(_ rule: PersonalRule, outlet: RuleOutlet) -> Bool {
+    private func canToggle(_ rule: PersonalRule) -> Bool {
         let personal = model.personal
         return panel.canNavigateFromMenu && !personal.paused && !personal.busy && personal.failure == nil
-            && personal.document != nil && (rule.enabled || (!outlet.invalid && !outlet.checking))
+            && personal.document != nil && (rule.enabled || (rule.isGroup ? rule.members.filter(\.enabled) : [rule]).allSatisfy {
+                let outlet = model.outlet($0.exit)
+                return !outlet.invalid && !outlet.checking
+            })
     }
 
     // Keep the open submenu and its keyboard selection intact while a save completes.
@@ -58,7 +61,7 @@ final class RuleMenu {
                 let outlet = model.outlet(rule.exit)
                 if row.item.title != rule.name { row.item.title = rule.name }
                 row.item.state = rule.enabled ? .on : .off
-                row.item.isEnabled = canToggle(rule, outlet: outlet)
+                row.item.isEnabled = canToggle(rule)
                 row.item.toolTip = rule.name + " · " + outlet.title
                 (row.item.view as? MenuCommandView)?.syncRule(outlet)
             }
@@ -71,7 +74,7 @@ final class RuleMenu {
         let personal = model.personal
         var rules = personal.value.rules
         guard let index = rules.firstIndex(where: { $0.id == id }),
-              canToggle(rules[index], outlet: model.outlet(rules[index].exit)) else { return }
+              canToggle(rules[index]) else { return }
         rules[index].enabled.toggle()
         let revision = personal.value.ruleSet.revision
         Task {

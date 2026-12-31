@@ -117,10 +117,10 @@ private struct RuleApplicationsTests {
         second.members = []
         let rows = [first, second]
         let revision = UUID()
-        let separate = RuleTransfer(revision: revision, rule: one, exit: .reject)
+        let separate = RuleTransfer(revision: revision, rule: one)
         let moved = try separate.applying(to: rows)
         precondition(moved.map(\.id) == [first.id, one.id, second.id])
-        precondition(!moved[1].enabled && moved[1].exit == .reject)
+        precondition(!moved[1].enabled && moved[1].exit == .direct)
         precondition(moved[0].members == [first.members[1]] && rows[0] == first)
         let transfer = RuleTransfer(revision: revision, rule: one, destination: second.id)
         let switched = try transfer.applying(to: rows)

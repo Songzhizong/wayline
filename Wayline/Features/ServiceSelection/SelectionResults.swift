@@ -442,11 +442,11 @@ struct SelectionActions: View {
                     dismiss()
                 }.buttonStyle(.waylinePrimary)
             } else if let change = run.simpleChange(item) {
-                let title = change.detachFrom != nil ? String(format: selectionText("应用到 %@…"), run.destination) :
+                let title = change.parent != nil ? String(format: selectionText("应用到 %@…"), run.destination) :
                     change.rule.enabled ? String(format: selectionText("应用到 %@"), run.destination) : selectionText("启用并应用")
                 Button(title) {
                     run.message = nil
-                    if change.detachFrom != nil { run.confirming = change }
+                    if change.parent != nil { run.confirming = change }
                     else { Task { await run.apply(change, to: item) } }
                 }.buttonStyle(.waylinePrimary).waylineLoading(run.saving).help(title)
             } else {

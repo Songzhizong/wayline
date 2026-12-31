@@ -45,7 +45,12 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
     public var ports = ""
     public var transport = Transport.any
     public var exit: Exit?
-    // nil is a standalone rule, [] is an empty group. Only the parent stores an exit.
+    // Expanded members carry their effective exit. Preserve explicit intent even
+    // when it equals the group default. Legacy inline files always inherit.
+    public var hasCustomExit = false
+    public var followingMembers: [PersonalRule] { members.filter { !$0.hasCustomExit } }
+
+    // nil is a standalone rule, [] is an empty group.
     package private(set) var groupedRules: [PersonalRule]?
     public var isGroup: Bool { groupedRules != nil }
     public var memberCount: Int { groupedRules?.count ?? 0 }
@@ -55,14 +60,14 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         get {
             (groupedRules ?? []).map { child in
                 var row = child
-                row.exit = exit
+                if !row.hasCustomExit { row.exit = exit }
                 return row
             }
         }
         set {
             groupedRules = newValue.map { child in
                 var row = child
-                row.exit = nil
+                if !row.hasCustomExit { row.exit = nil }
                 return row
             }
         }
@@ -99,6 +104,7 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         copy.ports = ports
         copy.transport = transport
         copy.exit = exit
+        copy.hasCustomExit = hasCustomExit
         copy.enabled = enabled
         return copy
     }
@@ -155,8 +161,8 @@ public struct PersonalRule: Identifiable, Equatable, Codable, Sendable {
         }
         if let groupedRules {
             guard id != Self.blocklistID, !hasServices, excludedAddresses == nil, applications.isEmpty, addresses.isEmpty, ports.isEmpty, transport == .any,
-                  groupedRules.allSatisfy({ !$0.isGroup && $0.id != Self.blocklistID && $0.exit == nil }) else {
-                return String(localized: "规则组只能包含普通规则，成员共用组出口。", table: "Rules")
+                  groupedRules.allSatisfy({ !$0.isGroup && $0.id != Self.blocklistID && $0.hasCustomExit == ($0.exit != nil) }) else {
+                return String(localized: "规则组只能包含普通规则。", table: "Rules")
             }
             return members.lazy.compactMap(\.issue).first
         }

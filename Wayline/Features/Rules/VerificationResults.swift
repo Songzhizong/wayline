@@ -92,7 +92,7 @@ struct VerificationResults: View {
                     DialogDivider()
                 }
                 VerificationField(String(localized: "预期出口", table: "Rules"), outlet.symbol, outlet.displayTitle, outletDetail)
-                if evidence.target.hasPrefix("group:") && run.current(model) {
+                if !rule.isGroup && evidence.target.hasPrefix("group:") && run.current(model) {
                     Button(String(localized: "查看策略组", table: "Rules")) { open(.proxy(String(evidence.target.dropFirst(6)))) }.buttonStyle(.link)
                 }
             }
@@ -218,11 +218,12 @@ struct VerificationResults: View {
 
     private func exitName(_ row: Connection, uncertain: Bool = false) -> String {
         if uncertain { return String(localized: "无法确认", table: "Rules") }
+        let target = evidence.expectedTarget(for: row.ruleID)
         return switch row.exit.result {
         case .direct: String(localized: "直连")
         case .reject: String(localized: "拒绝连接", table: "Rules")
         case .unknown:
-            if row.outletIDs.contains(evidence.target), evidence.target.hasPrefix("group:") {
+            if row.outletIDs.contains(target), target.hasPrefix("group:") {
                 outlet.displayTitle + " · " + String(localized: "最终节点未知", table: "Rules")
             } else { String(localized: "未知") }
         case .proxy:
@@ -366,8 +367,8 @@ struct VerificationResults: View {
                 VerificationField(String(localized: "实际出口", table: "Rules"), unknown ? "questionmark.circle" : exitSymbol(shown),
                                   exitSummary(shown),
                                   warning: example.finding == .otherOutlet || example.finding == .protection ||
-                                      (pair != nil && evidence.target != EffectiveConfiguration.Personal.otherTraffic &&
-                                       shown.allSatisfy { !$0.row.outletIDs.isEmpty && !$0.row.outletIDs.contains(evidence.target) }))
+                                      (pair != nil && evidence.expectedTarget(for: example.member) != EffectiveConfiguration.Personal.otherTraffic &&
+                                       shown.allSatisfy { !$0.row.outletIDs.isEmpty && !$0.row.outletIDs.contains(evidence.expectedTarget(for: $0.member)) }))
                 if !run.uniformlyUnknownExit {
                     Text(example.finding.explanation).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 }

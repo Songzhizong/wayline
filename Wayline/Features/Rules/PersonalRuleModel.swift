@@ -32,7 +32,7 @@ final class PersonalRuleModel {
                 }
             }
         }
-        let next = Set(set.rules.compactMap { rule -> PersonalRule.Exit? in
+        let next = Set(set.rules.exitOwners.compactMap { rule -> PersonalRule.Exit? in
             if case .node = rule.exit { return rule.exit }
             return nil
         })
@@ -81,7 +81,7 @@ final class PersonalRuleModel {
         let existing = library.rules.filter(\.isGroup) + library.rules.resolvedRules
         let previous = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
         var required = [UUID:Set<String>]()
-        for row in rows {
+        for row in rows.exitOwners {
             let old = previous[row.id]
             guard row.exit != old?.exit || (row != old && row.usesRuleExit) else { continue }
             if case .node(let id, let name) = row.exit { required[id, default: []].insert(name) }

@@ -43,7 +43,7 @@ struct RuleDetail: View {
     let ports: () -> Void
     let change: (RuleCondition) -> Void
     let remove: (RuleCondition, String) -> Void
-    let separate: ((PersonalRule.Exit) -> Void)?
+    let follow: () -> Void
     let choose: (PersonalRule.Exit) -> Void
 
     var body: some View {
@@ -59,11 +59,18 @@ struct RuleDetail: View {
                         Text("流量出口", tableName: "Rules").font(theme.fonts.section)
                         RuleExitHelp()
                         Spacer(minLength: 0)
-                        if owner == nil {
+                        if let showOwner {
+                            if rule.hasCustomExit {
+                                Button(String(localized: "恢复跟随规则组", table: "Rules"), action: follow)
+                                    .buttonStyle(.waylineGhost).controlSize(.small)
+                            }
+                            Button(String(localized: "查看规则组", table: "Rules"), action: showOwner)
+                                .buttonStyle(.waylineGhost).controlSize(.small)
+                        } else {
                             RuleSelectionButton(model: model, rule: rule, choose: choose)
                         }
                     }
-                    RuleOutletCard(model: model, rule: rule, search: search, owner: owner, showOwner: showOwner, separate: separate, choose: choose)
+                    RuleOutletCard(model: model, rule: rule, search: search, owner: owner, choose: choose)
                     theme.listDivider.padding(.top, 4)
                     let match = RuleMatchSummary(rule)
                     VStack(alignment: .leading, spacing: theme.metrics.small) {

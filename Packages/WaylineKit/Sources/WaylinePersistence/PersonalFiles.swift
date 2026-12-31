@@ -190,7 +190,7 @@ public struct PersonalFiles: Sendable {
             storeID = id
             let ruleHeader = try decoder.decode(Header.self, from: data)
             guard ruleHeader.storeID == id else { throw SourceIssue.stale }
-            if ruleHeader.version == 3 {
+            if (3...4).contains(ruleHeader.version) {
                 do { return (try decode(snapshot).binding(catalog), snapshot.digest) }
                 catch { throw ReadFailure.incompatibleRules }
             }

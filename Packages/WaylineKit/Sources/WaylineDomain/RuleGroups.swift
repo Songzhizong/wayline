@@ -13,6 +13,17 @@ extension Array where Element == PersonalRule {
         }
     }
 
+    /// Each saved reference once, including inactive custom members.
+    public var exitOwners: [PersonalRule] {
+        flatMap { row -> [PersonalRule] in
+            [row] + (row.groupedRules ?? []).filter(\.hasCustomExit).map { member in
+                var result = member
+                result.enabled = row.enabled && member.enabled
+                return result
+            }
+        }
+    }
+
     public func topLevelIndex(of id: UUID) -> Int? {
         firstIndex { $0.id == id || $0.groupedRules?.contains { $0.id == id } == true }
     }
@@ -25,7 +36,7 @@ extension Array where Element == PersonalRule {
         guard let i = topLevelIndex(of: id) else { return nil }
         if self[i].id == id { return self[i] }
         var member = self[i].groupedRules?.first { $0.id == id }
-        member?.exit = self[i].exit
+        if member?.hasCustomExit == false { member?.exit = self[i].exit }
         return member
     }
 
@@ -63,6 +74,7 @@ extension Array where Element == PersonalRule {
             try storeRule(row, in: group)
         } else if let owner = parent(of: id) {
             var detached = row
+            detached.hasCustomExit = false
             detached.enabled = owner.enabled && row.enabled
             try removeRule(id)
             try storeRule(detached, after: owner.id)
@@ -71,6 +83,8 @@ extension Array where Element == PersonalRule {
 
     public mutating func dissolveGroup(_ id: UUID) throws {
         guard let i = firstIndex(where: { $0.id == id && $0.isGroup }) else { throw SourceIssue.stale }
-        replaceSubrange(i...i, with: [self[i]].resolvedRules)
+        var detached = [self[i]].resolvedRules
+        for index in detached.indices { detached[index].hasCustomExit = false }
+        replaceSubrange(i...i, with: detached)
     }
 }

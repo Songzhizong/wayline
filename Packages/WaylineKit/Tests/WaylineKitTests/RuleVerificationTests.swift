@@ -33,6 +33,19 @@ import WaylineApplication
               scope: scope, existing: existing)
     }
 
+    @Test func mixedGroupUsesTheMatchedMembersTarget() {
+        var custom = rule.copy()
+        custom.hasCustomExit = true
+        custom.exit = .direct
+        var group = PersonalRule()
+        group.exit = rule.exit
+        group.members = [rule, custom]
+        var test = RuleVerification(rule: group, target: target, memberTargets: [rule.id: target, custom.id: "DIRECT"],
+                                    revision: revision, session: session, start: start)
+        test.observe([row(rule.id), row(custom.id, outlet: "DIRECT"), row(custom.id)])
+        #expect(test.records.map(\.finding) == [.confirmed, .confirmed, .otherOutlet])
+    }
+
     @Test func observationWindowAndFrozenIdentity() {
         let baseline = row(rule.id, age: 0)
         let next = row(rule.id, node: "示例节点 02")

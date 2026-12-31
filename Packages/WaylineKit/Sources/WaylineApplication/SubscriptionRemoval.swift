@@ -5,7 +5,7 @@ extension PersonalLibrary {
     // Inspect saved definitions, including disabled rules and nodes that no longer resolve.
     public func references(to source: UUID, document: SourceDocument?) -> [SubscriptionImpact.Step] {
         var rows = [SubscriptionImpact.Step]()
-        for rule in rules {
+        for rule in rules.exitOwners {
             switch rule.exit {
             case .node(let owner, _), .configurationGroup(let owner, _):
                 if owner == source {

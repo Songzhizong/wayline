@@ -343,9 +343,9 @@ struct SubscriptionReferenceAction: View {
                     }
                 }
             case .rule, .ruleGroup:
-                if let row = library.rules.first(where: { $0.id == id }) {
+                if let id, let row = library.editableRules.rule(id: id) {
                     Button(String(localized: "更换出口", table: "Subscriptions")) {
-                        rule = RuleSheet(rule: row, revision: library.ruleSet.revision)
+                        rule = RuleSheet(rule: row, revision: library.ruleSet.revision, parent: library.rules.parent(of: id))
                     }
                 }
             case .global:

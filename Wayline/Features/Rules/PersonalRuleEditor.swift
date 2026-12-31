@@ -10,36 +10,17 @@ struct RuleSheet: Identifiable {
     var ranges: [RuleAddressRange] = []
     var editingPorts = false
     var parent: PersonalRule?
-    var detachFrom: UUID?
     var checkSelection: (@MainActor () -> Bool)?
-    private(set) var enabledBeforeDetach: Bool?
 
-    mutating func changeExit(_ exit: PersonalRule.Exit?, for draft: inout PersonalRule, detach: Bool) {
-        if let parent {
-            if detach && detachFrom == nil && !parent.enabled {
-                enabledBeforeDetach = draft.enabled
-                draft.enabled = false
-            } else if !detach, let enabledBeforeDetach {
-                draft.enabled = enabledBeforeDetach
-                self.enabledBeforeDetach = nil
-            }
-            detachFrom = detach ? parent.id : nil
-        }
+    mutating func changeExit(_ exit: PersonalRule.Exit?, for draft: inout PersonalRule) {
         checkSelection = nil
-        draft.exit = exit
+        draft.hasCustomExit = parent != nil && exit != nil
+        draft.exit = exit ?? parent?.exit
     }
 
     @MainActor func store(_ rule: PersonalRule, in rows: inout [PersonalRule]) throws {
         guard checkSelection?() != false else { throw SourceIssue.stale }
-        if let group = detachFrom {
-            guard rows.parent(of: rule.id)?.id == group else { throw SourceIssue.stale }
-            try rows.moveRule(rule.id, to: nil)
-        }
-        try rows.storeRule(rule, in: detachFrom == nil ? parent?.id : nil, after: after)
-        if detachFrom == nil, let parent, rule.exit != parent.exit,
-           let i = rows.firstIndex(where: { $0.id == parent.id }) {
-            rows[i].exit = rule.exit
-        }
+        try rows.storeRule(rule, in: parent?.id, after: after)
     }
 }
 
@@ -59,7 +40,6 @@ struct PersonalRuleEditor: View {
     @ViewState private var exitPage: RuleExitRequest?
     @ViewState private var picking = false
     @ViewState private var inspecting: ServiceInspection?
-    @ViewState private var viewingGroup = false
     @ViewState private var removedService = false
     @ViewState private var error: String?
     @ViewState private var saving = false
@@ -412,57 +392,24 @@ struct PersonalRuleEditor: View {
         }
     }
 
-    private var separating: Bool { request.parent != nil && request.detachFrom != nil }
-
-    private var separateExit: ((PersonalRule.Exit) -> Void)? {
-        guard let owner = request.parent, owner.members.contains(where: { $0.id == draft.id }) else { return nil }
-        return { exit in request.changeExit(exit, for: &draft, detach: true) }
-    }
-
-    private var editedGroup: PersonalRule? {
-        guard var group = request.parent else { return nil }
-        var member = draft
-        if draft.name.isEmpty { member.name = request.rule.name }
-        if let i = group.members.firstIndex(where: { $0.id == member.id }) { group.members[i] = member }
-        else { group.members.append(member) }
-        group.exit = draft.exit
-        return group
-    }
-
     private var exitField: some View {
         VStack(alignment: .leading, spacing: theme.metrics.small) {
             HStack {
                 Text("流量出口", tableName: "Rules").font(theme.fonts.cardTitle)
                 RuleExitHelp()
                 Spacer()
-                CompareRuleButton(model: model, rule: $draft, group: !separating && request.parent != nil) { request.checkSelection = $0.isCurrent }
-            }
-            RuleOutletCard(model: model, rule: draft, page: $exitPage, owner: separating ? nil : request.parent,
-                           showOwner: request.parent.map { _ in { viewingGroup = true } },
-                           separate: separateExit) { exit in
-                request.changeExit(exit, for: &draft, detach: separating)
-            }
-            .popover(isPresented: $viewingGroup) {
-                if let group = editedGroup {
-                    WaylineHelpPopover(title: group.name, width: 420) {
-                        GroupExitImpact(model: model, group: group, previous: request.parent?.exit)
-                    }
+                if draft.hasCustomExit {
+                    Button(String(localized: "恢复跟随规则组", table: "Rules")) {
+                        request.changeExit(nil, for: &draft)
+                    }.buttonStyle(.waylineGhost).controlSize(.small)
+                }
+                CompareRuleButton(model: model, rule: $draft) { selection in
+                    draft.hasCustomExit = request.parent != nil
+                    request.checkSelection = selection.isCurrent
                 }
             }
-            if let group = request.parent {
-                if separating {
-                    HStack {
-                        Text("保存后移出「\(group.name)」，作为独立规则排在原组之后。", tableName: "Rules")
-                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.warning)
-                        Spacer()
-                        Button(String(localized: "继续跟随规则组", table: "Rules")) {
-                            request.changeExit(group.exit, for: &draft, detach: false)
-                        }
-                            .buttonStyle(.waylineGhost).controlSize(.small).fixedSize()
-                    }
-                } else if draft.exit != group.exit, let updated = editedGroup {
-                    GroupExitSummary(model: model, group: updated, previous: group.exit)
-                }
+            RuleOutletCard(model: model, rule: draft, page: $exitPage, owner: request.parent) { exit in
+                request.changeExit(exit, for: &draft)
             }
             Divider()
             previewButton
@@ -519,7 +466,6 @@ struct PersonalRuleEditor: View {
 
     private struct Proposal: Equatable {
         let rule: PersonalRule
-        let detach: UUID?
         let services: UUID?
     }
 
@@ -531,7 +477,7 @@ struct PersonalRuleEditor: View {
         guard (try? input.apply(to: &row, using: model.ruleApplications)) != nil, input.pending.isEmpty else { return nil }
         let rule = resolved(row)
         guard !rule.missingServiceData else { return nil }
-        return Proposal(rule: rule, detach: request.detachFrom, services: personal.value.services.revision)
+        return Proposal(rule: rule, services: personal.value.services.revision)
     }
 
     private func checkCoverage(_ candidate: Proposal?) async {
@@ -641,9 +587,7 @@ struct PersonalRuleEditor: View {
             else { error = issue }
             return
         }
-        let owner = separating ? nil : request.parent
-        let changingGroup = owner.map { $0.enabled && $0.exit != rule.exit } == true
-        if (rule.participates(in: owner) || changingGroup) && model.outlet(rule.exit).invalid {
+        if rule.participates(in: request.parent) && model.outlet(rule.exit).invalid {
             error = String(localized: "出口不可用，请更换出口或停用此规则。", table: "Rules")
             return
         }

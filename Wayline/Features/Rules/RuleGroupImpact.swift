@@ -9,13 +9,13 @@ struct GroupExitSummary: View {
     var previous: PersonalRule.Exit?
 
     var body: some View {
-        let count = group.memberCount
-        let active = group.enabled ? group.members.count(where: \.enabled) : 0
+        let count = group.followingMembers.count
+        let active = group.enabled ? group.followingMembers.count(where: \.enabled) : 0
         let changed = previous != nil && previous != group.exit
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 if changed {
-                    Text("保存时将同时更改整个规则组的出口。", tableName: "Rules").foregroundStyle(theme.colors.warning)
+                    Text("仅更改跟随规则组的成员出口。", tableName: "Rules").foregroundStyle(theme.colors.warning)
                 }
                 Text("\(count) 条规则共用此出口，当前启用 \(active) 条。", tableName: "Rules").foregroundStyle(theme.colors.muted)
             }.font(theme.fonts.compactBody).fixedSize(horizontal: false, vertical: true)
@@ -48,7 +48,7 @@ struct GroupExitImpact: View {
         }
         Divider()
         if !group.enabled { Text("整组已停用，成员均不参与分流。", tableName: "Rules").foregroundStyle(theme.colors.warning) }
-        ForEach(group.members) { member in
+        ForEach(group.followingMembers) { member in
             HStack {
                 RuleIdentityIcon(rule: member, library: model.personal.value.services, size: 20)
                 Text(verbatim: member.name).lineLimit(2).help(member.name)
@@ -56,8 +56,8 @@ struct GroupExitImpact: View {
                 Text(member.memberStatus(in: group)).foregroundStyle(theme.colors.muted)
             }
         }
-        if !group.enabled || group.members.contains(where: { !$0.enabled }) {
-            Text("已停用成员重新启用后也将使用此出口。", tableName: "Rules")
+        if !group.enabled || group.followingMembers.contains(where: { !$0.enabled }) {
+            Text("已停用的跟随成员重新启用后也将使用此出口。", tableName: "Rules")
                 .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
         }
     }

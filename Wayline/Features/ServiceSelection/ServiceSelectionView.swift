@@ -62,7 +62,7 @@ struct ServiceSelectionView: View {
         .dialogSurface()
         .disabled(run.saving)
         .interactiveDismissDisabled(run.saving)
-        .sheet(item: $run.confirming) { change in SelectionDetach(run: run, change: change) }
+        .sheet(item: $run.confirming) { change in SelectionMemberChange(run: run, change: change) }
         .sheet(isPresented: $run.inspecting) { ServiceLibrary(model: run.model, inspect: run.service) }
         .sheet(isPresented: $run.editingTarget, onDismiss: { settingsExpanded = false }) {
             SelectionTarget(run: run, expanded: settingsExpanded)
@@ -155,12 +155,11 @@ extension ServiceTarget {
 struct CompareRuleButton: View {
     let model: OverviewModel
     @Binding var rule: PersonalRule
-    var group = false
     let changed: (SelectionExit) -> Void
     @ViewState private var comparing = false
 
     var body: some View {
-        Button(group || rule.isGroup ? String(localized: "比较组出口…", table: "Rules") : selectionText("比较出口…")) { comparing = true }
+        Button(rule.isGroup ? String(localized: "比较组出口…", table: "Rules") : selectionText("比较出口…")) { comparing = true }
             .buttonStyle(.waylineGhost).controlSize(.small)
             .sheet(isPresented: $comparing) {
                 ServiceSelectionView(model: model, request: .init(draft: rule, fill: { value in

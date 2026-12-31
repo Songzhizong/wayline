@@ -15,7 +15,7 @@ public enum ServiceSelection {
             let target = saved.first { $0.address == preset.address && $0.valid } ?? preset
             return (target, name)
         }
-        for member in rule.isGroup ? rule.members.filter(\.enabled) : [rule] {
+        for member in rule.isGroup ? rule.followingMembers.filter(\.enabled) : [rule] {
             for id in member.serviceIDs ?? [] {
                 if let match = targets.first(where: {
                     service(for: $0.target, in: services) == id &&

@@ -115,7 +115,7 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     let initial = try store.object()
     let item = try #require((initial["items"] as? [[String: Any]])?.first)
     for bad in [
-        ["version": 4], ["storeID": UUID().uuidString], ["items": [item, item]],
+        ["version": 5], ["storeID": UUID().uuidString], ["items": [item, item]],
         ["items": [item.merging(["outbound": ["type": "unknown"]]) { $1 }]],
         ["items": [item.merging(["match": ["network": "udp", "destination": ["excludedAddresses": []]]]) { $1 }]],
         ["items": [item.merging(["match": ["network": "tcp", "futureCondition": true]]) { $1 }]],
@@ -348,4 +348,27 @@ private func serviceRule(_ ids: [String] = ["alpha"]) -> PersonalRule {
     try StorageMigration.prepare(root: store.root) { _, _ in throw CredentialFailure.unavailable }
     let cleared = try store.files.load()
     #expect(!cleared.0.isInitialRuleSet && cleared.1 == digest && cleared.0.rules.isEmpty)
+}
+
+@Test func customMemberExitRoundTrip() throws {
+    let store = RuleStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    var member = PersonalRule()
+    member.name = "示例规则"
+    member.addresses = ["login.example.org"]
+    member.hasCustomExit = true
+    member.exit = .direct
+    var group = PersonalRule()
+    group.name = "示例规则组"
+    group.exit = .direct
+    group.members = [member]
+    _ = try store.files.save(PersonalLibrary().replacingRules([group]), expected: nil)
+    #expect(try store.object()["version"] as? Int == 4)
+    #expect(try store.files.load().0.rules == [group])
+    let archive = try SettingsArchive.readBackup(store.archive().backup(password: nil))
+    #expect(archive.personal?.rules == [group])
+    var legacy = try store.object()
+    legacy["version"] = 3
+    try JSONSerialization.data(withJSONObject: legacy).write(to: store.file)
+    #expect(throws: (any Error).self) { try store.files.load() }
 }

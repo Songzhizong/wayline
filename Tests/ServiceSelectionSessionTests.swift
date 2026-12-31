@@ -184,10 +184,11 @@ private extension MenuSessionTests {
         var draft = member
         guard let selection = run.adoption(choices[1]) else { throw Failure("selection unavailable for draft") }
         draft.exit = selection.exit
-        let request = RuleSheet(rule: draft, revision: before, detachFrom: group.id, checkSelection: selection.isCurrent)
+        draft.hasCustomExit = true
+        let request = RuleSheet(rule: draft, revision: before, parent: group, checkSelection: selection.isCurrent)
         var rows = model.personal.value.editableRules
         try request.store(draft, in: &rows)
-        guard rows.rule(id: member.id) == draft, rows.parent(of: member.id) == nil,
+        guard rows.rule(id: member.id) == draft, rows.parent(of: member.id)?.id == group.id,
               rows.rule(id: group.members[1].id)?.exit == .direct,
               model.personal.value.editableRules.parent(of: member.id)?.id == group.id else {
             throw Failure("selection atomic draft")
@@ -244,7 +245,7 @@ private extension MenuSessionTests {
         comparison.requestRun(comparison.items.map(\.id))
         try await waitFor("selection first five") { !comparison.running }
         guard let best = comparison.fastest, comparison.chosen?.id == best.id,
-              let change = comparison.simpleChange(best.choice), change.detachFrom == group.id else {
+              let change = comparison.simpleChange(best.choice), change.parent?.id == group.id else {
             throw Failure("selection default recommendation or group action")
         }
         try await selectionPreview(comparison, change)
@@ -281,21 +282,22 @@ private extension MenuSessionTests {
         comparison.selection = [best.id]
         await comparison.apply(change, to: best.choice)
         let stored = model.personal.value.editableRules
-        guard comparison.saved == change.rule.id, stored.parent(of: change.rule.id) == nil,
-              stored.rule(id: change.rule.id)?.enabled == true, stored.rule(id: change.rule.id)?.exit == best.choice.exit,
+        guard comparison.saved == change.rule.id, stored.parent(of: change.rule.id)?.id == group.id,
+              stored.rule(id: change.rule.id)?.hasCustomExit == true, stored.rule(id: change.rule.id)?.exit == best.choice.exit,
               let remaining = stored.first(where: { $0.id == group.id }), !remaining.enabled,
-              remaining.members == [group.members[0]] else { throw Failure("selection independent activation") }
+              remaining.members.map(\.enabled) == group.members.map(\.enabled),
+              remaining.followingMembers == [group.members[0]] else { throw Failure("selection preserved disabled group") }
         let update = SelectionSession(model, .init(target: chat))
         update.requestRun(update.items.map(\.id))
         try await waitFor("selection standalone") { !update.running }
         guard let item = update.chosen?.choice, let edit = update.simpleChange(item),
-              edit.detachFrom == nil, edit.rule.id == change.rule.id else { throw Failure("selection standalone action") }
+              edit.parent?.id == group.id, edit.rule.id == change.rule.id else { throw Failure("selection standalone action") }
         let customTarget = ServiceTarget("Sample", "https://login.example.org/")
         let create = SelectionSession(model, .init(target: customTarget))
         create.requestRun(create.items.map(\.id))
         try await waitFor("selection new host") { !create.running }
         guard let hostItem = create.chosen?.choice, let host = create.simpleChange(hostItem),
-              host.rule.addresses == ["login.example.org"], host.detachFrom == nil else { throw Failure("selection host scope") }
+              host.rule.addresses == ["login.example.org"], host.parent == nil else { throw Failure("selection host scope") }
         await create.apply(host, to: hostItem)
         guard create.saved == host.rule.id, model.personal.value.editableRules.rule(id: change.rule.id)?.exit == best.choice.exit
         else { throw Failure("selection host save") }
@@ -309,7 +311,7 @@ private extension MenuSessionTests {
             throw Failure("selection must not replace a constrained rule directly")
         }
         try await selectionBoundaryChecks(model, chat, group, choices)
-        print("PASS service selection queue, cancellation, retest, stale rejection and atomic detach")
+        print("PASS service selection queue, cancellation, retest, stale rejection and member overrides")
     }
 
     static func selectionBoundaryChecks(_ model: OverviewModel, _ chat: ServiceTarget,
@@ -335,7 +337,8 @@ private extension MenuSessionTests {
         guard explicit.group?.id == key, explicit.selected.isEmpty, fallback.scope == "personal",
               fallback.selected.count == 5 else { throw Failure("selection group fallback or explicit group boundary") }
         var ai = group
-        ai.enabled = false
+        ai.enabled = true
+        ai.members[1].enabled = false
         try ai.appendServices(["google-ai"], from: model.personal.value.services)
         var api = PersonalRule()
         api.name = "API"
@@ -353,7 +356,7 @@ private extension MenuSessionTests {
         guard conflict.applying?.id == item.id, conflict.message?.contains(api.name) == true, conflict.saved == nil,
               model.personal.value.ruleSet.revision == before else { throw Failure("selection shadowed later API rule") }
 
-        ai.enabled = true
+        ai.members[1].enabled = true
         try await model.personal.saveRules([ai], revision: before)
         var pinned = chat
         pinned.outlet = choices[0].id
@@ -361,16 +364,16 @@ private extension MenuSessionTests {
         let active = SelectionSession(model, .init(target: pinned))
         active.requestRun(active.items.map(\.id))
         try await waitFor("selection active group") { !active.running }
-        guard let winner = active.applicableChoice, let detach = active.simpleChange(winner),
-              detach.detachFrom == ai.id else { throw Failure("selection enabled group proposal") }
-        await active.apply(detach, to: winner)
+        guard let winner = active.applicableChoice, let override = active.simpleChange(winner),
+              override.parent?.id == ai.id else { throw Failure("selection enabled group proposal") }
+        await active.apply(override, to: winner)
         let stored = model.personal.value.editableRules
-        guard active.saved == detach.rule.id, active.monitoredTarget == pinned, model.targets == [pinned],
-              stored.rule(id: ai.id)?.enabled == true, stored.rule(id: ai.id)?.members == [ai.members[0], ai.members[2]],
-              stored.parent(of: detach.rule.id) == nil, stored.rule(id: detach.rule.id)?.exit == winner.exit else {
+        guard active.saved == override.rule.id, active.monitoredTarget == pinned, model.targets == [pinned],
+              stored.rule(id: ai.id)?.enabled == true, stored.rule(id: ai.id)?.followingMembers == [ai.members[0], ai.members[2]],
+              stored.parent(of: override.rule.id)?.id == ai.id, stored.rule(id: override.rule.id)?.exit == winner.exit else {
             throw Failure("selection changed sibling or pinned monitor")
         }
-        try await selectionCapture(SelectionSaved(run: active, id: detach.rule.id).padding(),
+        try await selectionCapture(SelectionSaved(run: active, id: override.rule.id).padding(),
                                    "saved", 600, 340, dark: false)
         guard model.saveTargets([chat]), active.monitoredTarget == nil else { throw Failure("selection stale pinned notice") }
     }
@@ -416,7 +419,7 @@ private extension MenuSessionTests {
                 SelectionActions(run: run, narrow: narrow)
             }.padding()
             try await selectionCapture(results, "results", width, height - 100, dark: narrow)
-            try await selectionCapture(SelectionDetach(run: run, change: change), "detach", narrow ? 470 : 480, 300, dark: narrow)
+            try await selectionCapture(SelectionMemberChange(run: run, change: change), "member-exit", narrow ? 470 : 480, 300, dark: narrow)
         }
     }
 

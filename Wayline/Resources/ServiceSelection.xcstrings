@@ -2670,23 +2670,6 @@
         }
       }
     },
-    "移出规则组并放在原组之后，保留匹配条件和停用状态。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move it immediately after the group, preserving its conditions and disabled state."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出规则组并放在原组之后，保留匹配条件和停用状态。"
-          }
-        }
-      }
-    },
     "移除" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2785,23 +2768,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "筛选"
-          }
-        }
-      }
-    },
-    "组内共享出口，停用成员恢复后也会使用新出口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All members share this route, including disabled members when re-enabled."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "组内共享出口，停用成员恢复后也会使用新出口。"
           }
         }
       }
@@ -3486,23 +3452,6 @@
         }
       }
     },
-    "仅将 %@ 移出「%@」组并独立启用。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move only %@ out of “%@” and enable it separately."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅将 %@ 移出「%@」组并独立启用。"
-          }
-        }
-      }
-    },
     "其他成员" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3635,6 +3584,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑检测设置"
+          }
+        }
+      }
+    },
+    "保存" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存"
+          }
+        }
+      }
+    },
+    "仅为 %@ 设置自定义出口，保留在「%@」组内。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a custom exit for %@ and keep it in “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅为 %@ 设置自定义出口，保留在「%@」组内。"
+          }
+        }
+      }
+    },
+    "保留组内位置、匹配条件和启停状态。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the position, conditions and enabled state in the group."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留组内位置、匹配条件和启停状态。"
+          }
+        }
+      }
+    },
+    "只影响跟随规则组的成员。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only affects rules using the group exit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只影响跟随规则组的成员。"
           }
         }
       }
