@@ -2,6 +2,7 @@
 from pathlib import Path
 import io
 import json
+import os
 import plistlib
 import runpy
 import subprocess
@@ -37,6 +38,24 @@ class SourceArchiveTests(unittest.TestCase):
 class ReleasePlanTests(unittest.TestCase):
     def setUp(self):
         self.plan = runpy.run_path(str(Path(signing.__file__).with_name("release-plan.py")))["plan"]
+
+    def test_token_only_sent_to_latest_release_via_stdin(self):
+        release = runpy.run_path(str(Path(signing.__file__).with_name("release-baseline.py")))
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "example-token"}), patch("subprocess.check_output") as run:
+            run.return_value = b'{"tag_name":"v0.3.0","draft":false,"prerelease":false}'
+            release["latest_release"]()
+            command = run.call_args.args[0]
+            self.assertEqual(command[-3:], ["--header", "@-", release["LATEST_RELEASE"]])
+            self.assertNotIn("example-token", str(command))
+            self.assertEqual(run.call_args.kwargs["input"], b"Authorization: Bearer example-token\n")
+            self.assertNotIn("GITHUB_TOKEN", run.call_args.kwargs["env"])
+            release["curl"]("--output", "baseline.dmg", "https://example.org/baseline.dmg")
+            self.assertIsNone(run.call_args.kwargs["input"])
+            self.assertNotIn("GITHUB_TOKEN", run.call_args.kwargs["env"])
+            del os.environ["GITHUB_TOKEN"]
+            release["latest_release"]()
+            self.assertIsNone(run.call_args.kwargs["input"])
+            self.assertNotIn("--header", run.call_args.args[0])
 
     def test_prepare_uses_public_build_and_is_idempotent(self):
         script = Path(signing.__file__).with_name("release-baseline.py")
