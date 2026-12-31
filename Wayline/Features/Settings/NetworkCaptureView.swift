@@ -13,7 +13,15 @@ struct NetworkCaptureView: View {
 
     private func sectionHeader(_ mode: CaptureMode) -> some View {
         WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
-            if model.waitingForNetwork(mode) {
+            if mode == .system, model.local?.capture?.proxyUncertain == true {
+                WaylineTag(String(localized: "系统代理待核实", table: "Runtime"))
+            } else if mode == .tun, model.local?.capture?.tunUncertain == true {
+                WaylineTag(String(localized: "恢复待核实", table: "Settings"))
+            } else if mode == .system, model.acquiringProxy {
+                WaylineTag(String(localized: "正在接管", table: "Runtime"))
+            } else if mode == .system, model.waitingForProxy {
+                WaylineTag(String(localized: "等待恢复接管", table: "Runtime"))
+            } else if model.waitingForNetwork(mode) {
                 WaylineTag(String(localized: "等待网络连接", table: "Runtime"))
             } else if model.settings.isActive(mode) {
                 WaylineTag(String(localized: "使用中"), kind: .highlighted)
@@ -72,7 +80,7 @@ struct NetworkCaptureView: View {
                     }
                     BypassCard(editor: editor)
                     sectionHeader(.system)
-                    SystemProxySettingsView(editor: system, openPorts: openPorts)
+                    SystemProxySettingsView(editor: system, installation: model.installation, openPorts: openPorts)
                     sectionHeader(.tun)
                     TUNSettingsView(editor: tun)
                 }.padding(theme.metrics.large)

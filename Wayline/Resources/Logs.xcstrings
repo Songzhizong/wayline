@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "无法读取系统代理设置，将自动重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read system proxy settings. Wayline will retry automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取系统代理设置，将自动重试。"
+          }
+        }
+      }
+    },
     "正在应用运行配置" : {
       "extractionState" : "manual",
       "localizations" : {

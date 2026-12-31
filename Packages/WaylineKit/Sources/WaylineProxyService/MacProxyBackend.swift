@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SystemConfiguration
 
 /// Used only by the serialized transaction executor. Each lock owns a fresh
@@ -11,15 +12,23 @@ public final class MacProxyBackend: ProxyBackend {
 
     public init() {}
 
+    // Capture the thread-local SystemConfiguration status before cleanup can replace it.
+    private static func failed(_ operation: StaticString, _ failure: ProxyTransactionError = .unavailable) -> ProxyTransactionError {
+        let code = SCError()
+        let reason = String(cString: SCErrorString(code))
+        proxyTransactionLog.error("SystemConfiguration \(operation, privacy: .public) failed code=\(code, privacy: .public) reason=\(reason, privacy: .public)")
+        return failure
+    }
+
     private static func open() throws -> SCPreferences {
-        guard let value = SCPreferencesCreate(nil, "Wayline" as CFString, nil) else { throw unavailable }
+        guard let value = SCPreferencesCreate(nil, "Wayline" as CFString, nil) else { throw failed("SCPreferencesCreate") }
         return value
     }
 
     public func lock() throws {
         guard preferences == nil else { throw ProxyTransactionError.busy }
         let value = try Self.open()
-        guard SCPreferencesLock(value, false) else { throw ProxyTransactionError.busy }
+        guard SCPreferencesLock(value, false) else { throw Self.failed("SCPreferencesLock", .busy) }
         stagingFailed = false
         preferences = value
     }
@@ -31,8 +40,10 @@ public final class MacProxyBackend: ProxyBackend {
     }
 
     private static func candidates(_ preferences: SCPreferences) throws -> [(id: String, name: String)] {
-        guard let location = SCNetworkSetCopyCurrent(preferences),
-              let services = SCNetworkSetCopyServices(location) as? [SCNetworkService] else { throw unavailable }
+        guard let location = SCNetworkSetCopyCurrent(preferences) else { throw failed("SCNetworkSetCopyCurrent") }
+        guard let services = SCNetworkSetCopyServices(location) as? [SCNetworkService] else {
+            throw failed("SCNetworkSetCopyServices")
+        }
         return services.compactMap { service in
             guard SCNetworkServiceGetEnabled(service),
                   let id = SCNetworkServiceGetServiceID(service) as String?,
@@ -63,34 +74,37 @@ public final class MacProxyBackend: ProxyBackend {
 
     private func primaryServices() throws -> [String] {
         guard let store = SCDynamicStoreCreate(nil, "Wayline" as CFString, nil, nil)
-        else { throw Self.unavailable }
+        else { throw Self.failed("SCDynamicStoreCreate") }
         let keys = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"]
         guard let states = SCDynamicStoreCopyMultiple(store, keys as CFArray, nil) as? [String: [String: Any]]
-        else { throw Self.unavailable }
+        else { throw Self.failed("SCDynamicStoreCopyMultiple") }
         return keys.compactMap { states[$0]?["PrimaryService"] as? String }
     }
 
     public struct Environment: Sendable {
+        public let primary: String?
         public let services: Int
         public let selected: Int
         public let conflict: Bool
     }
 
-    /// First-run diagnostics only. No preference lock, writes, or endpoint disclosure.
+    /// Read-only inspection for diagnostics and conflict recovery. No preference lock, writes, or endpoint disclosure.
     public static func inspect(manual: [String]?) throws -> Environment {
         let preferences = try open()
         let candidates = try candidates(preferences)
         let backend = MacProxyBackend()
-        let ids = selection(available: Set(candidates.map(\.id)),
-                            primary: try backend.primaryServices(), manual: manual)
-        guard let state = SCDynamicStoreCopyProxies(nil) as? [String: Any] else { throw unavailable }
+        let available = Set(candidates.map(\.id))
+        let primary = try backend.primaryServices()
+        let ids = selection(available: available, primary: primary, manual: manual)
+        guard let state = SCDynamicStoreCopyProxies(nil) as? [String: Any] else { throw failed("SCDynamicStoreCopyProxies") }
         backend.preferences = preferences
         var conflict = ProxySnapshot.hasConflict(state)
         for id in ids {
             guard let snapshot = try backend.read(id) else { throw unavailable }
             if ProxySnapshot.hasConflict(snapshot.configuration ?? [:]) { conflict = true }
         }
-        return Environment(services: candidates.count, selected: ids.count, conflict: conflict)
+        return Environment(primary: primary.first(where: available.contains) ?? primary.first,
+                           services: candidates.count, selected: ids.count, conflict: conflict)
     }
 
     public func preflight() throws -> [String: Any] {
@@ -108,7 +122,14 @@ public final class MacProxyBackend: ProxyBackend {
         guard let preferences else { throw Self.unavailable }
         let candidates = try Self.candidates(preferences)
         let primary = try primaryServices()
-        let ids = Self.selection(available: Set(candidates.map(\.id)), primary: primary, manual: plan.services)
+        return try Self.targets(available: Set(candidates.map(\.id)), primary: primary, plan: plan)
+    }
+
+    static func targets(available: Set<String>, primary: [String], plan: ProxyPlan) throws -> [String] {
+        if let required = plan.requiredPrimary, primary.first(where: available.contains) != required {
+            throw ProxyTransactionError.targetsChanged
+        }
+        let ids = Self.selection(available: available, primary: primary, manual: plan.services)
         // A primary outside the selected scope is not a disconnected network.
         guard !ids.isEmpty || primary.isEmpty else { throw Self.unavailable }
         return ids
@@ -118,14 +139,14 @@ public final class MacProxyBackend: ProxyBackend {
     // BSD interface, which can be reused by an unrelated service.
     private func service(_ id: String) throws -> SCNetworkService? {
         guard let preferences, let services = SCNetworkServiceCopyAll(preferences) as? [SCNetworkService]
-        else { throw Self.unavailable }
+        else { throw Self.failed("SCNetworkServiceCopyAll") }
         return services.first { SCNetworkServiceGetServiceID($0) as String? == id }
     }
 
     public func read(_ service: String) throws -> ProxySnapshot? {
         guard let network = try self.service(service) else { return nil }
         guard let protocols = SCNetworkServiceCopyProtocols(network) as? [SCNetworkProtocol]
-        else { throw Self.unavailable }
+        else { throw Self.failed("SCNetworkServiceCopyProtocols") }
         guard let proxy = protocols.first(where: { SCNetworkProtocolGetProtocolType($0) == type }) else {
             return ProxySnapshot(present: false, enabled: false, configuration: nil)
         }
@@ -141,58 +162,39 @@ public final class MacProxyBackend: ProxyBackend {
         guard let network = try self.service(service) else { throw Self.unavailable }
         let existing = SCNetworkServiceCopyProtocol(network, type)
         if !snapshot.present {
-            guard existing == nil || SCNetworkServiceRemoveProtocolType(network, type) else { throw Self.unavailable }
+            guard existing == nil || SCNetworkServiceRemoveProtocolType(network, type) else { throw Self.failed("SCNetworkServiceRemoveProtocolType") }
             return
         }
         // A failed update after adding the protocol or setting its dictionary
         // must not be committed alongside a successful change on another service.
         guard !stagingFailed else { throw Self.unavailable }
         stagingFailed = true
-        guard existing != nil || SCNetworkServiceAddProtocolType(network, type),
-              let proxy = SCNetworkServiceCopyProtocol(network, type),
-              SCNetworkProtocolSetConfiguration(proxy, snapshot.configuration.map { $0 as CFDictionary }),
-              SCNetworkProtocolSetEnabled(proxy, snapshot.enabled) else { throw Self.unavailable }
+        guard existing != nil || SCNetworkServiceAddProtocolType(network, type) else {
+            throw Self.failed("SCNetworkServiceAddProtocolType")
+        }
+        guard let proxy = SCNetworkServiceCopyProtocol(network, type) else { throw Self.failed("SCNetworkServiceCopyProtocol") }
+        guard SCNetworkProtocolSetConfiguration(proxy, snapshot.configuration.map { $0 as CFDictionary }) else {
+            throw Self.failed("SCNetworkProtocolSetConfiguration")
+        }
+        guard SCNetworkProtocolSetEnabled(proxy, snapshot.enabled) else { throw Self.failed("SCNetworkProtocolSetEnabled") }
         stagingFailed = false
     }
 
     public func commit() throws {
-        guard !stagingFailed, let preferences, SCPreferencesCommitChanges(preferences),
-              SCPreferencesApplyChanges(preferences) else { throw Self.unavailable }
+        guard !stagingFailed, let preferences else { throw Self.unavailable }
+        guard SCPreferencesCommitChanges(preferences) else { throw Self.failed("SCPreferencesCommitChanges") }
+        guard SCPreferencesApplyChanges(preferences) else { throw Self.failed("SCPreferencesApplyChanges") }
         SCPreferencesSynchronize(preferences)
-    }
-
-    static func matches(_ state: [String: Any], plan: ProxyPlan) -> Bool {
-        guard (state["ProxyAutoConfigEnable"] as? NSNumber)?.boolValue != true,
-              (state["ProxyAutoDiscoveryEnable"] as? NSNumber)?.boolValue != true,
-              ((state["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false) == plan.simple,
-              Set(state["ExceptionsList"] as? [String] ?? []) == Set(plan.exceptions) else { return false }
-        for (key, port) in [("HTTP", plan.http), ("HTTPS", plan.https), ("SOCKS", plan.socks)] {
-            guard let port else { continue }
-            guard (state[key + "Enable"] as? NSNumber)?.boolValue == true,
-                  state[key + "Proxy"] as? String == "127.0.0.1",
-                  state[key + "Port"] as? Int == port else { return false }
-        }
-        return true
-    }
-
-    static func referencesEndpoint(_ state: [String: Any], plan: ProxyPlan) -> Bool {
-        for (key, port) in [("HTTP", plan.http), ("HTTPS", plan.https), ("SOCKS", plan.socks)] {
-            if let port, (state[key + "Enable"] as? NSNumber)?.boolValue == true,
-               state[key + "Proxy"] as? String == "127.0.0.1", state[key + "Port"] as? Int == port {
-                return true
-            }
-        }
-        return false
     }
 
     public func restored(_ plan: ProxyPlan, services: [String]) throws -> Bool {
         // If the location changed, the new primary may belong to another tool.
         guard !Set(try primaryServices()).isDisjoint(with: services) else { return true }
-        return published { !Self.referencesEndpoint($0, plan: plan) }
+        return published { !plan.referencesEndpoint(in: $0) }
     }
 
     public func effective(_ plan: ProxyPlan) throws -> Bool {
-        published { Self.matches($0, plan: plan) }
+        published { plan.matches($0) }
     }
 
     private func published(_ accepts: ([String: Any]) -> Bool) -> Bool {

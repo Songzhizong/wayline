@@ -33,12 +33,12 @@ import os
         state[key + "Proxy"] = "127.0.0.1"
         state[key + "Port"] = key == "SOCKS" ? 8101 : 8100
     }
-    #expect(MacProxyBackend.matches(state, plan: plan))
-    #expect(!MacProxyBackend.matches(["__SCOPED__": ["en0": state]], plan: plan))
+    #expect(plan.matches(state))
+    #expect(!plan.matches(["__SCOPED__": ["en0": state]]))
     for key in state.keys {
         var incomplete = state
         incomplete[key] = nil
-        #expect(!MacProxyBackend.matches(incomplete, plan: plan))
+        #expect(!plan.matches(incomplete))
     }
     let overrides: [String: Any] = [
         "ProxyAutoConfigEnable": 1, "ProxyAutoDiscoveryEnable": 1,
@@ -47,19 +47,19 @@ import os
     for (key, value) in overrides {
         var conflict = state
         conflict[key] = value
-        #expect(!MacProxyBackend.matches(conflict, plan: plan))
+        #expect(!plan.matches(conflict))
     }
 }
 
 @Test func macProxyRestorationDetectsEvenOneRemainingEndpoint() {
     let plan = ProxyPlan(http: 8100, https: 8100, socks: nil, services: nil, exceptions: [], simple: false)
     var state: [String: Any] = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 8100]
-    #expect(MacProxyBackend.referencesEndpoint(state, plan: plan))
+    #expect(plan.referencesEndpoint(in: state))
     state["HTTPSEnable"] = 0
-    #expect(!MacProxyBackend.referencesEndpoint(state, plan: plan))
+    #expect(!plan.referencesEndpoint(in: state))
     state["HTTPSEnable"] = 1
     state["HTTPSPort"] = 8101
-    #expect(!MacProxyBackend.referencesEndpoint(state, plan: plan))
+    #expect(!plan.referencesEndpoint(in: state))
 }
 
 @Test func macProxyRejectsAnAlreadyPublishedProxy() {
@@ -116,4 +116,22 @@ import os
     #expect(published(after: 2))
     #expect(published(after: 3))
     #expect(!ProxyPublication.wait { false })
+}
+
+@Test(arguments: [true, false])
+func recoveryRechecksPrimaryUnderLock(_ manual: Bool) throws {
+    let first = UUID().uuidString, second = UUID().uuidString
+    let available: Set<String> = [first, second]
+    var plan = ProxyPlan(http: 1234, https: nil, socks: nil, services: manual ? [first, second] : nil,
+                         exceptions: [], simple: false, reapply: false)
+    let legacy = try JSONEncoder().encode(plan)
+    #expect(try JSONDecoder().decode(ProxyPlan.self, from: legacy).requiredPrimary == nil)
+    plan.requiredPrimary = first
+    let wire = try JSONDecoder().decode(ProxyPlan.self, from: JSONEncoder().encode(plan))
+    #expect(try MacProxyBackend.targets(available: available, primary: [first], plan: wire) == (manual ? available.sorted() : [first]))
+    for primary in [[], [second], [second, first]] {
+        #expect(throws: ProxyTransactionError.targetsChanged) {
+            try MacProxyBackend.targets(available: available, primary: primary, plan: wire)
+        }
+    }
 }

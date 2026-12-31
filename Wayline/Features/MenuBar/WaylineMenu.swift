@@ -210,7 +210,6 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
         }
         refreshSubscription?()
         let state = menu.note("")
-        state.isHidden = model.local != nil && model.power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
         if let capture = model.local?.capture, let warning = capture.warning {
             menu.note(warning)
             if let item = capture.replacement, !capture.uncertain {
@@ -303,7 +302,8 @@ final class WaylineMenu: NSObject, NSMenuDelegate {
             let starting: Bool
             if case .starting = power.phase { starting = true } else { starting = false }
             let busy = starting || store.checkingPorts
-            state.isHidden = model.local != nil && power.phase != .failed && !model.tunEnabled && !model.waitingForNetwork
+            state.isHidden = model.local != nil && power.phase != .failed && !model.tunEnabled &&
+                !model.waitingForNetwork && !model.waitingForProxy && !model.acquiringProxy
             if !state.isHidden { state.title = model.statusTitle + " · " + model.runtimeNotice }
             cancel.isHidden = !busy
             cancel.title = store.checkingPorts ? String(localized: "取消检测") : String(localized: "取消启动")

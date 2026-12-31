@@ -40,11 +40,12 @@ private final class Endpoint: NSObject, WaylineHelperProtocol {
     }
 
     func start(_ session: String, plan: Data, reply: @escaping @Sendable (Int) -> Void) {
+        let validUntil = ContinuousClock.now + .seconds(5)
         guard consume(), let id = UUID(uuidString: session), plan.count <= 256 * 1024,
               let decoded = try? JSONDecoder().decode(ProxyPlan.self, from: plan) else {
             return reply(HelperFailure.invalid.rawValue)
         }
-        reply(supervisor.whenIdle(proxyOwner: pid) { lease.start(id, plan: decoded, pid: pid) })
+        reply(supervisor.whenIdle(proxyOwner: pid) { lease.start(id, plan: decoded, pid: pid, validUntil: validUntil) })
     }
 
     func verify(_ session: String, reply: @escaping @Sendable (Int) -> Void) {

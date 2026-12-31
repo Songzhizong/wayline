@@ -6,6 +6,7 @@ struct SystemProxySettingsView: View {
     @Environment(\.settingLocation) private var location
     @Environment(\.wayline) private var theme
     @Bindable var editor: SystemProxyEditor
+    let installation: AppInstallation?
     let openPorts: () -> Void
     @ViewState private var expanded = false
 
@@ -117,9 +118,23 @@ struct SystemProxySettingsView: View {
         WaylineSettingsSection(String(localized: "网络变化", table: "Settings"), icon: SettingsIcon.networkChange) {
             WaylineSettingsRow(title: String(localized: "系统代理被其他应用修改时", table: "Settings"), width: .standard) {
                 WaylinePicker(title: String(localized: "冲突处理", table: "Settings"), selection: $editor.draft.conflictPolicy,
-                              choices: [(.notify, String(localized: "提醒我", table: "Settings")), (.relinquish, String(localized: "停止接管", table: "Settings"))], style: .compact)
+                              choices: [(.resume, String(localized: "释放后自动恢复", table: "Settings")),
+                                        (.maintain, String(localized: "始终保持接管", table: "Settings")),
+                                        (.relinquish, String(localized: "停止接管", table: "Settings"))], style: .compact)
             }.setting(.conflict)
-            note(String(localized: "发现外部修改会停止本次接管并保留变更。选择提醒时会额外显示提示。", table: "Settings"))
+            switch editor.draft.conflictPolicy {
+            case .resume:
+                note(String(localized: "系统代理释放后自动恢复。在 Wayline 中关闭系统代理可取消等待。", table: "Settings"))
+            case .maintain:
+                note(String(localized: "尝试替换可核验的本机代理。持续冲突或无法替换时等待释放。", table: "Settings"))
+            case .relinquish:
+                note(String(localized: "保留外部修改，直到你再次开启系统代理。", table: "Settings"))
+            }
+            if let installation {
+                WaylineSettingsRow(title: String(localized: "代理出现故障时通知我", table: "Settings")) {
+                    NetworkAlertsToggle(installation: installation)
+                }
+            }
         }
     }
 }

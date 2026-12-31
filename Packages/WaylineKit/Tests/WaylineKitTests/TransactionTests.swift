@@ -152,7 +152,7 @@ func transactionPreservesChangedEndpoint(_ key: String) throws {
         #expect(throws: ProxyTransactionError.targetsChanged) { try transaction.verify(session: session) }
         backend.values["b"]?.configuration?["ExceptionsList"] = ["external.test"]
         #expect(throws: ProxyTransactionError.changed) { try transaction.verify(session: session) }
-        #expect(throws: ProxyTransactionError.changed) { try transaction.recover() }
+        #expect(throws: ProxyTransactionError.bypassChanged) { try transaction.recover() }
         #expect(backend.values["b"]?.configuration?["ExceptionsList"] as? [String] == ["external.test"])
         #expect(backend.values["b"]?.configuration?["HTTPEnable"] as? Int == 0)
     }
@@ -190,5 +190,54 @@ func transactionPreservesChangedEndpoint(_ key: String) throws {
         try transaction.recover()
         #expect(backend.values["a"]?.configuration == nil)
         #expect(backend.values["b"]?.configuration?.isEmpty == true)
+    }
+}
+
+@Test(arguments: ["endpoint", "bypass"])
+func externalEditSurvivesPartialRecoveryAndReopen(_ change: String) throws {
+    try withPreferences { backend, transaction, directory in
+        try transaction.start(webPlan, session: UUID())
+        if change == "bypass" { backend.values["a"]?.configuration?["ExceptionsList"] = ["external.test"] }
+        else { backend.values["a"]?.configuration?["HTTPPort"] = 1234 }
+        backend.failWrite = "b"
+        backend.publishedRestore = false
+        #expect(throws: ProxyTransactionError.recovery) { try transaction.recover() }
+        #expect(try TransactionJournal(directory: directory).load().services.count == 2)
+        backend.publishedRestore = true
+        #expect(throws: ProxyTransactionError.recovery) { try transaction.recover() }
+        #expect(try TransactionJournal(directory: directory).load().services.keys.sorted() == ["b"])
+        backend.failWrite = nil
+        let reopened = ProxyTransaction(backend: backend, directory: directory)
+        let expected: ProxyTransactionError = change == "bypass" ? .bypassChanged : .changed
+        #expect(throws: expected) { try reopened.recover() }
+        #expect(!reopened.pending)
+        if change == "bypass" {
+            #expect(backend.values["a"]?.configuration?["ExceptionsList"] as? [String] == ["external.test"])
+        } else {
+            #expect(backend.values["a"]?.configuration?["HTTPPort"] as? Int == 1234)
+        }
+    }
+}
+
+@Test func restoreRepublishesMergedValuesAfterApplyFailure() throws {
+    try withPreferences { backend, transaction, directory in
+        backend.selected = ["b"]
+        try transaction.start(webPlan, session: UUID())
+        backend.values["b"]?.configuration?["ExceptionsList"] = ["external.test"]
+        backend.partial = true
+        backend.publishedRestore = false
+        #expect(throws: ProxyTransactionError.recovery) { try transaction.recover() }
+        #expect(backend.values["b"]?.configuration?["HTTPEnable"] as? Int == 0)
+        // The next publisher edited the bypass list again before retry.
+        backend.values["b"]?.configuration?["ExceptionsList"] = ["later.test"]
+        // Saved values survived. Publication only advances on another apply.
+        backend.beforeCommit = { [unowned backend] in
+            #expect(backend.staged.isEmpty)
+            backend.publishedRestore = true
+        }
+        let reopened = ProxyTransaction(backend: backend, directory: directory)
+        #expect(throws: ProxyTransactionError.bypassChanged) { try reopened.recover() }
+        #expect(!reopened.pending && backend.publishedRestore)
+        #expect(backend.values["b"]?.configuration?["ExceptionsList"] as? [String] == ["later.test"])
     }
 }

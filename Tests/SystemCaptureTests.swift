@@ -9,15 +9,31 @@ private actor IsolatedCaptureClient: CaptureClient {
     var operations: [Int] = []
     nonisolated let network = OSAllocatedUnfairLock(initialState: 0)
     var changed = false
+    var recovering = false
+    func setRecovering(_ value: Bool) { recovering = value }
+    var verifyFailure: HelperFailure?
+    var stopFailure: HelperFailure?
+    var tunStopFailure = false
+    var tunStartFailure: HelperFailure?
+    func failTUNStart(_ failure: HelperFailure?) { tunStartFailure = failure }
+    func failTUNStop(_ enabled: Bool) { tunStopFailure = enabled }
+    func interrupt(_ failure: HelperFailure?) { verifyFailure = failure }
+    func failStop(_ failure: HelperFailure?) { stopFailure = failure }
     var healthFailure: HelperFailure?
     var tunOperations: [(UUID, TUNOperation)] = []
-    func verifyTUNInstallation() {}
+    func verifyTUNInstallation(proxy: UUID?) {}
     func tun(_ id: UUID, operation: TUNOperation) throws {
         tunOperations.append((id, operation))
-        if operation == .stop, changed { throw HelperFailure.tunRecovery }
+        if operation == .start, let tunStartFailure { throw tunStartFailure }
+        if operation == .stop, changed || tunStopFailure { throw HelperFailure.tunRecovery }
     }
     func failHealth(_ failure: HelperFailure?) { healthFailure = failure }
-    func health() throws { if let healthFailure { throw healthFailure } }
+    func health() throws {
+        if let healthFailure {
+            if healthFailure == .changed { self.healthFailure = nil }
+            throw healthFailure
+        }
+    }
     var maintenance: [String] = []
     var removalFailure: HelperFailure?
     var cancelInstall = false
@@ -26,33 +42,83 @@ private actor IsolatedCaptureClient: CaptureClient {
     func register() throws {
         maintenance.append("install")
         if cancelInstall { cancelInstall = false; throw CancellationError() }
+        if healthFailure == .changed { try health() }
         healthFailure = nil
         if registration == .absent { registration = .eligible(UUID()) }
     }
-    func activate() { maintenance.append("activate"); healthFailure = nil }
+    func activate() throws {
+        maintenance.append("activate")
+        if healthFailure == .changed { try health() }
+        healthFailure = nil
+    }
     func unregister() throws {
         maintenance.append("remove")
         if let removalFailure { throw removalFailure }
         healthFailure = .installation
     }
     var conflict: HelperFailure?
+    private var confirmationFailure: HelperFailure?
+    private var lostReply = false
+    func rejectConfirmation(_ reason: HelperFailure?) { confirmationFailure = reason }
+    func loseNextReply() { lostReply = true }
     var attempts: [(UUID, UUID?)] = []
     func simulateConflict(_ error: HelperFailure?) { conflict = error }
-    func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) throws {
+    private var current: UUID?
+    private var paused = false
+    private var reply: CheckedContinuation<Void, Never>?
+    func pauseNextStart() { paused = true }
+    func waitForReply() async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while reply == nil {
+            guard ContinuousClock.now < deadline else { throw HelperFailure.timeout }
+            await Task.yield()
+        }
+    }
+    func resumeStart() { reply?.resume(); reply = nil }
+
+    func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) async throws {
         try plan.validate()
         attempts.append((session, confirming))
-        if let conflict { throw conflict }
+        if paused {
+            paused = false
+            await withCheckedContinuation { reply = $0 }
+        }
+        if let conflict, confirming == nil { throw conflict }
+        if let confirmationFailure, confirming != nil { throw confirmationFailure }
+        guard current == nil else { throw HelperFailure.busy }
+        current = session
+        changed = false
         operations.append(plan.http ?? -1)
         network.withLock { $0 = 1 }
+        if lostReply { lostReply = false; throw HelperFailure.unavailable }
     }
-    func stop() {
+    func stop(session: UUID) throws -> ProxyRecoveryOutcome {
+        guard current == nil || current == session else { throw HelperFailure.busy }
+        if let stopFailure, stopFailure != .expired { throw stopFailure }
+        if recovering || conflict == .recovery { throw HelperFailure.recovery }
+        current = nil
         operations.append(0)
         network.withLock { $0 = 0 }
+        if stopFailure == .expired { return .ended }
+        if changed { return .external }
+        return .retry
     }
     func externalEdit() { changed = true }
+    func releaseExternal(next: HelperFailure? = nil) { changed = false; conflict = next }
+    var primary = "one"
+    var inspectionFailed = false
+    func inspect(_ name: String, failed: Bool = false) { primary = name; inspectionFailed = failed }
+    func proxyAvailability(_ plan: ProxyPlan) throws -> ProxyAvailability {
+        if inspectionFailed { throw HelperFailure.service }
+        if offline { return .offline }
+        return primary.isEmpty ? .outsideScope : .online(primary: primary, occupied: changed)
+    }
     var offline = false
     func disconnect(_ value: Bool) { offline = value }
-    func verify() throws {
+    func verify(session: UUID) throws {
+        guard current == session else { throw HelperFailure.expired }
+        if let verifyFailure { throw verifyFailure }
+        if recovering { throw HelperFailure.recovery }
         if changed { throw HelperFailure.changed }
         if offline { throw HelperFailure.waitingForNetwork }
     }
@@ -65,6 +131,7 @@ private extension MenuSessionTests {
         let capture = SystemCapture(client: client)
         var env = AppEnvironment.isolatedRuntime(capture: capture)
         env.runtime = RuntimeSession(bridge: MockBridge())
+        env.portChecker = AppEnvironment.preview.portChecker
         let session = AppSession(environment: env)
         let model = session.overview, power = model.power
         let bar = WaylineMenu(session: session)
@@ -228,6 +295,42 @@ private extension MenuSessionTests {
     }
 
     static func networkRecovery() async throws {
+        try await recoveryBoundaries()
+        try await leaseRecovery()
+        try await pendingProxyChanges()
+        // On launch there is no grant or proxy session to poll. The daemon
+        // verifies TUN first and only then exposes pending proxy cleanup.
+        let idleClient = IsolatedCaptureClient()
+        let idle = SystemCapture(client: idleClient)
+        for action in [SystemCapture.Action.check, .register, .activate] {
+            await idleClient.failHealth(.changed)
+            await idle.manage(action)
+            guard idle.connected, idle.warning == nil, idle.lastFailure == nil else {
+                throw Failure("首次核验已保留外部修改却遗留错误")
+            }
+        }
+        guard await idleClient.maintenance == ["install", "activate"] else {
+            throw Failure("复核时重复执行服务管理操作")
+        }
+        let grant = UUID()
+        await idleClient.failTUNStart(.timeout)
+        do {
+            try await idle.prepareTUN(grant)
+            throw Failure("超时的 TUN 授权被视为成功")
+        } catch HelperFailure.timeout {}
+        let requests = await idleClient.tunOperations
+        guard requests.map({ $0.1 }) == [.start, .stop], requests.allSatisfy({ $0.0 == grant }),
+              !idle.tunUncertain, !idle.hasLease else { throw Failure("未核销超时的 TUN 申请") }
+        await idleClient.failHealth(.tunRecovery)
+        await idle.manage(.check)
+        guard idle.tunUncertain, !idle.proxyUncertain else { throw Failure("启动时误报代理残留") }
+        await idleClient.failHealth(.recovery)
+        try await waitFor("启动检查未转入代理恢复") { !idle.tunUncertain && idle.proxyUncertain }
+        await idleClient.failHealth(nil)
+        try await waitFor("启动检查遗留恢复警告") {
+            idle.connected && !idle.uncertain && idle.warning == nil && idle.lastFailure == nil
+        }
+
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
         var environment = AppEnvironment.isolatedRuntime(capture: capture)
@@ -288,6 +391,77 @@ private extension MenuSessionTests {
         guard local.status?.revision == revision, probe.stops == 0, model.power.bothActive,
               await client.operations.count == 1, grants.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
               grants[0].0 != grants[3].0 else { throw Failure("自动恢复替换了内核、重写了代理或复用了旧授权") }
+        let listeners = model.settings.settings.proxy
+        for failure in [HelperFailure.timeout, .unavailable] {
+            let count = await client.attempts.count
+            let writes = await client.operations.count
+            await client.interrupt(failure)
+            await capture.verify()
+            await capture.reconcile(listeners)
+            guard capture.proxyUncertain, capture.hasLease, model.power.bothActive else {
+                throw Failure("通信中断丢失原会话")
+            }
+            await client.interrupt(nil)
+            await capture.verify()
+            guard !capture.uncertain, capture.warning == nil, capture.hasLease,
+                  await client.operations.count == writes, await client.attempts.count == count else { throw Failure("通信恢复后重复接管或遗留错误") }
+        }
+        for failure in [HelperFailure.busy, .conflict] {
+            let starts = await client.attempts.count
+            if failure == .conflict { await client.externalEdit() }
+            await client.interrupt(failure)
+            await capture.verify()
+            await client.interrupt(nil)
+            if failure == .conflict {
+                let count = await client.attempts.count
+                await capture.reconcile(listeners)
+                guard capture.waitingForProxy, await client.attempts.count == count else {
+                    throw Failure("换网冲突时覆盖外部设置")
+                }
+                await client.releaseExternal()
+            }
+            await capture.reconcile(listeners)
+            guard await client.attempts.count == starts + 1, !capture.waitingForProxy, model.power.bothActive, capture.warning == nil else {
+                throw Failure("临时锁忙或换网冲突后未恢复")
+            }
+        }
+        // Reproduce a delayed recovery followed by a confirmed external edit.
+        await client.externalEdit()
+        await client.setRecovering(true)
+        await capture.verify()
+        let beforeRecovery = await client.attempts.count
+        await capture.reconcile(model.settings.settings.proxy)
+        guard capture.uncertain, capture.warning != nil, capture.lastFailure == .recovery,
+              model.power.bothActive, capture.tunActive, model.runtimeStatus.tone == .warning,
+              await client.attempts.count == beforeRecovery else { throw Failure("恢复未核实就重新接管或丢失双开意愿") }
+        await client.setRecovering(false)
+        try await waitFor("Helper 恢复后未自动清除错误") { capture.waitingForProxy && !capture.uncertain }
+        guard capture.warning == nil, capture.lastFailure == nil, await client.attempts.count == beforeRecovery,
+              capture.tunActive, model.power.bothActive else {
+            throw Failure("外部代理修改干扰了 TUN")
+        }
+        await client.releaseExternal()
+        await capture.reconcile(model.settings.settings.proxy)
+        guard !capture.waitingForProxy, capture.tunActive, await client.tunOperations.count == grants.count else {
+            throw Failure("恢复系统代理时重启了 TUN")
+        }
+        LocalProxy.testConnected = false
+        await client.setRecovering(true)
+        await capture.verify()
+        await client.failTUNStop(true)
+        await local.testInterruptNetwork()
+        guard capture.proxyUncertain, capture.tunUncertain, model.power.waitingForTUN,
+              model.power.bothActive else { throw Failure("并发恢复丢失接管意图") }
+        await client.setRecovering(false)
+        try await waitFor("代理恢复误清 TUN 错误或被阻塞") {
+            !capture.proxyUncertain && capture.tunUncertain && capture.waitingForProxy && capture.warning != nil
+        }
+        await client.failTUNStop(false)
+        LocalProxy.testConnected = true
+        try await waitFor("并发恢复未重新双开") {
+            capture.tunActive && !capture.waitingForProxy && !capture.acquiring && !capture.uncertain && model.power.bothActive
+                && !model.waitingForNetwork && model.canToggle(.tun) && capture.warning == nil
+        }
         LocalProxy.testConnected = false
         await local.testInterruptNetwork()
         try menu.pressCapture(String(localized: "TUN 模式"))
@@ -299,8 +473,203 @@ private extension MenuSessionTests {
         await capture.verify()
         await client.externalEdit()
         await capture.verify()
-        guard !model.systemProxyEnabled, !model.waitingForNetwork, capture.lastFailure == .changed else {
-            throw Failure("等待期间外部修改未结束接管")
+        guard model.systemProxyEnabled, !model.waitingForNetwork, capture.waitingForProxy,
+              capture.connected, !capture.hasLease, capture.warning == nil, capture.lastFailure == nil,
+              model.settings.errorMessage == nil else { throw Failure("外部修改被误报为服务故障") }
+        await client.disconnect(false)
+        guard let live = local.status?.listeners else { throw Failure("本地监听已丢失") }
+        await client.inspect("one", failed: true)
+        await capture.reconcile(live)
+        guard capture.waitingForProxy, capture.waitingMessage == String(localized: "无法读取系统代理设置，将自动重试。", table: "Runtime") else {
+            throw Failure("检查失败仍显示普通等待")
+        }
+        await client.inspect("one")
+        await client.simulateConflict(.conflict)
+        await capture.reclaim()
+        guard capture.waitingForProxy, capture.waitingMessage == String(localized: "无法替换当前代理，请先关闭其他代理。", table: "Runtime") else {
+            throw Failure("手动接管失败缺少反馈")
+        }
+        let attemptsBefore = await client.attempts.count
+        await capture.reconcile(live)
+        guard await client.attempts.count == attemptsBefore else { throw Failure("默认策略争抢代理") }
+        await client.releaseExternal()
+        try await waitFor("代理释放后未自动恢复") { capture.hasLease && !capture.waitingForProxy }
+        guard capture.warning == nil, local.status?.session == original else { throw Failure("恢复留下警告或重启内核") }
+
+        model.settings.update { $0.systemProxy.conflictPolicy = .maintain }
+        await client.externalEdit()
+        await client.simulateConflict(.otherProxy)
+        await capture.verify()
+        await capture.reconcile(live)
+        let retries = await client.attempts
+        guard capture.hasLease, retries.last?.1 == retries.dropLast().last?.0 else { throw Failure("未确认本次本机代理替换") }
+        await client.externalEdit()
+        await capture.verify()
+        await capture.reconcile(live)
+        guard capture.waitingForProxy, await client.attempts.count == retries.count else { throw Failure("持续争抢未暂停") }
+        try await waitFor("无法立即接管") { model.canToggle(.system) }
+        await capture.reclaim()
+        guard capture.hasLease, !capture.waitingForProxy else { throw Failure("手动接管无效") }
+        await client.externalEdit()
+        await capture.verify()
+        let manualAttempts = await client.attempts.count
+        try await waitFor("无法停止等待") { model.canToggle(.system) }
+        model.systemProxyEnabled = false
+        await model.power.waitUntilStopped()
+        await client.releaseExternal()
+        await capture.reconcile(live)
+        guard !capture.hasLease, !capture.waitingForProxy, !model.systemProxyEnabled,
+              await client.attempts.count == manualAttempts else { throw Failure("手动停止后仍恢复") }
+
+        for policy in [SystemProxySettings.ConflictPolicy.relinquish, .resume] {
+            model.settings.update { $0.systemProxy.conflictPolicy = policy }
+            try await waitFor("不能重新开启系统代理") { model.canToggle(.system) }
+            model.systemProxyEnabled = true
+            try await waitFor("重新开启失败") { capture.hasLease && model.power.usingSystem }
+            await client.externalEdit()
+            await capture.verify()
+            await client.releaseExternal(next: policy == .relinquish ? nil : .recovery)
+            if policy == .relinquish {
+                await capture.reconcile(live)
+                guard !capture.hasLease, !capture.waitingForProxy, capture.connected, capture.warning == nil,
+                      !model.systemProxyEnabled else { throw Failure("停止接管策略仍在等待或误报服务故障") }
+            } else {
+                await capture.reconcile(live)
+                guard capture.uncertain, capture.lastFailure == .recovery, capture.warning != nil,
+                      !capture.waitingForProxy else { throw Failure("真实恢复失败被当作普通冲突") }
+                await client.simulateConflict(nil)
+                try await waitFor("恢复成功后没有自动接管") { capture.hasLease && !capture.uncertain }
+                guard capture.warning == nil, capture.lastFailure == nil, model.systemProxyEnabled else {
+                    throw Failure("恢复后仍有错误")
+                }
+                await client.setRecovering(true)
+                await capture.verify()
+                let attempts = await client.attempts.count
+                try await waitFor("恢复期间无法手动关闭") { model.canToggle(.system) }
+                model.systemProxyEnabled = false
+                await model.power.waitUntilStopped()
+                await client.setRecovering(false)
+                try await waitFor("手动关闭后错误未清除") { !capture.uncertain && capture.warning == nil }
+                await capture.reconcile(live)
+                guard !model.systemProxyEnabled, !capture.hasLease, await client.attempts.count == attempts else {
+                    throw Failure("恢复成功覆盖了用户的停止操作")
+                }
+            }
+        }
+
+        for delayed in [false, true] {
+            try await waitFor("不能开启到期测试") { model.canToggle(.system) }
+            model.systemProxyEnabled = true
+            try await waitFor("到期测试未就绪") { capture.hasLease && model.power.usingSystem }
+            let count = await client.attempts.count
+            await client.interrupt(delayed ? .recovery : .expired)
+            await client.failStop(delayed ? .recovery : .expired)
+            await capture.verify()
+            await client.interrupt(nil)
+            if delayed {
+                guard capture.proxyUncertain, model.systemProxyEnabled else { throw Failure("心跳提前认定已恢复") }
+                await client.failStop(.expired)
+            }
+            try await waitFor("原租约到期后仍等待重试") { !capture.uncertain && !model.systemProxyEnabled }
+            await client.failStop(nil)
+            await capture.reconcile(live)
+            guard capture.warning == nil, !capture.hasLease, await client.attempts.count == count else {
+                throw Failure("原租约结束后错误重连")
+            }
+        }
+        try await waitFor("不能开启停止超时测试") { model.canToggle(.system) }
+        model.systemProxyEnabled = true
+        try await waitFor("停止超时测试未就绪") { capture.hasLease && model.canToggle(.system) }
+        await client.failStop(.timeout)
+        model.systemProxyEnabled = false
+        await model.power.waitUntilStopped()
+        guard capture.proxyUncertain else { throw Failure("停止超时误报恢复完成") }
+        await client.failStop(nil)
+        try await waitFor("停止确认后遗留错误") { !capture.uncertain && capture.warning == nil }
+        await capture.reconcile(live)
+        guard !model.systemProxyEnabled, !capture.hasLease else { throw Failure("停止超时后重启代理") }
+
+        model.settings.update { $0.systemProxy.reapplyOnChange = false }
+        for event in ["pause", "same", "expired", "delayed", "offline", "switch", "edit", "scope",
+                      "permission", "identity", "tun", "cancelTUN"] {
+            await client.inspect("one")
+            try await waitFor("组合场景无法启动 " + event) { model.canToggle(.system) }
+            model.systemProxyEnabled = true
+            try await waitFor("组合场景未就绪 " + event) { capture.hasLease && model.power.usingSystem && model.canToggle(.system) }
+            let count = await client.attempts.count
+            switch event {
+            case "pause", "same":
+                if event == "pause" {
+                    await client.failStop(.recovery)
+                    await capture.suspendForCoreStop()
+                    await client.failStop(nil)
+                    try await waitFor("主动暂停清理后没有继续") { !capture.uncertain }
+                } else {
+                    await client.interrupt(.busy)
+                    await capture.verify()
+                    await client.interrupt(nil)
+                }
+                await capture.reconcile(live)
+                guard capture.hasLease, await client.attempts.count == count + 1 else {
+                    throw Failure("未换网时错误取消接管 " + event)
+                }
+                model.systemProxyEnabled = false
+                await model.power.waitUntilStopped()
+                continue
+            case "expired", "delayed":
+                await client.failStop(event == "expired" ? .expired : .recovery)
+                await capture.suspendForCoreStop()
+                if event == "delayed" {
+                    guard capture.proxyUncertain else { throw Failure("清理未完成时提前重连") }
+                    await client.failStop(.expired)
+                }
+                try await waitFor("暂停丢失结束原因") { !capture.uncertain && !model.systemProxyEnabled }
+                await client.failStop(nil)
+            case "permission", "identity":
+                let rejection: HelperFailure = event == "permission" ? .approval : .identity
+                await client.failStop(rejection)
+                model.systemProxyEnabled = false
+                await model.power.waitUntilStopped()
+                guard capture.proxyUncertain, capture.needsApproval == (rejection == .approval), capture.lastFailure == rejection else {
+                    throw Failure("停止被拒绝后误报恢复完成")
+                }
+                await client.failStop(nil)
+                try await waitFor("授权恢复后未清除警告") { !capture.uncertain && !capture.needsApproval && capture.warning == nil }
+            case "tun", "cancelTUN":
+                await client.externalEdit()
+                await capture.verify()
+                await client.failHealth(.tunRecovery)
+                await client.releaseExternal(next: .tunRecovery)
+                await capture.reconcile(live)
+                guard capture.tunUncertain, model.systemProxyEnabled else { throw Failure("TUN 清理中丢失代理意愿") }
+                if event == "cancelTUN" {
+                    model.systemProxyEnabled = false
+                    await model.power.waitUntilStopped()
+                }
+                await client.simulateConflict(nil)
+                await client.failHealth(nil)
+                try await waitFor("TUN 清理后未重新核验") { !capture.uncertain && capture.warning == nil }
+                await capture.reconcile(live)
+                guard capture.hasLease == (event == "tun"), await client.attempts.count == count + (event == "tun" ? 2 : 1) else {
+                    throw Failure("TUN 清理结果覆盖用户选择")
+                }
+                model.systemProxyEnabled = false
+                await model.power.waitUntilStopped()
+                continue
+            default:
+                // The network must already have changed when the heartbeat
+                // retires the lease. Live Core samples can retry immediately.
+                if event == "offline" { await client.disconnect(true) }
+                else { await client.inspect(event == "scope" ? "" : "two") }
+                await client.interrupt(event == "edit" ? .changed : .busy)
+                await capture.verify()
+                await client.interrupt(nil)
+                await capture.reconcile(live)
+                await client.disconnect(false)
+            }
+            await capture.reconcile(live)
+            guard !model.systemProxyEnabled, !capture.hasLease, !capture.waitingForProxy,
+                  await client.attempts.count == count else { throw Failure("错误重连 " + event) }
         }
     }
 
@@ -361,6 +730,22 @@ private extension MenuSessionTests {
             throw Failure("内核重启未保留双开意图或复用了旧会话")
         }
 
+        // A delayed TUN stop blocks admission, not the remount intent. No
+        // uplink event is needed when replacing the Core on the same network.
+        await client.failTUNStop(true)
+        probe.boundary = .afterInstall
+        model.power.restart()
+        try await waitFor("未到达延迟撤销边界") { probe.release != nil }
+        await capture.suspendForCoreStop()
+        probe.resume()
+        try await waitFor("双开重启误丢 TUN 目标") {
+            capture.tunUncertain && model.power.tunWait == .remount && model.power.bothActive
+        }
+        await client.failTUNStop(false)
+        try await waitFor("延迟清理未恢复双开") {
+            !capture.uncertain && capture.tunActive && model.power.bothActive && !model.power.waitingForTUN && !capture.waitingForProxy
+        }
+
         // The new graph is already committed when a replacement listener
         // is mounted. A failed remount must not be reported as a rollback.
         let activate = model.power.launchTUN
@@ -389,7 +774,8 @@ private extension MenuSessionTests {
         probe.resume()
         await model.power.waitUntilStopped()
         guard !capture.hasLease, model.power.phase == .stopped,
-              await client.tunOperations.map({ $0.1 }) == Array(repeating: [TUNOperation.start, .renew, .stop], count: 3).flatMap({ $0 }) else {
+              await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew, .stop, .stop,
+                                                           .start, .renew, .stop, .start, .renew, .stop] else {
             throw Failure("停止后错误恢复了 TUN")
         }
     }
@@ -398,22 +784,24 @@ private extension MenuSessionTests {
         let client = IsolatedCaptureClient()
         let capture = SystemCapture(client: client)
         var environment = AppEnvironment.isolatedRuntime(capture: capture)
+        environment.runtime = RuntimeSession(bridge: MockBridge())
         environment.portChecker = AppEnvironment.preview.portChecker
         let session = AppSession(environment: environment)
         let model = session.overview
         let menu = WaylineMenu(session: session)
         model.settings.update { $0.proxy.keepRunningWhenDisabled = false }
         let proxy = model.settings.settings.proxy
-        model.power.acquire = { try await capture.start(proxy) }
         model.power.launchTUN = {
             let id = UUID()
             try await capture.prepareTUN(id)
             try await capture.verifyTUN(id)
         }
-        // TUN support changes the bypass input. Finish composition before mocking a running core.
+        // Both modes use a real RuntimeStatus from the isolated bridge.
         try await waitFor("TUN 菜单测试配置未就绪") {
             model.effective != nil && model.isCurrent(model.generation, store: session.subscriptions)
         }
+        model.settings.startLocal()
+        try await waitFor("隔离监听未就绪") { model.power.phase == .localOnly && model.local?.status != nil }
         try menu.pressCapture("TUN 模式")
         try await waitFor("菜单未独立启动 TUN") { model.power.usingTUN && model.tunEnabled }
         guard !model.systemProxyEnabled, model.canToggle(.system), model.canToggle(.tun),
@@ -422,6 +810,25 @@ private extension MenuSessionTests {
         }
         model.systemProxyEnabled = true
         try await waitFor("系统代理未与 TUN 同时开启") { model.systemProxyEnabled && model.tunEnabled }
+        // A TUN-only revoke can last longer than the proxy lease.
+        let release = model.power.releaseTUN
+        var renewed = false
+        model.power.releaseTUN = {
+            await client.disconnect(true)
+            await capture.verify()
+            renewed = capture.waitingForNetwork
+            await client.disconnect(false)
+            await capture.verify()
+            await release?()
+        }
+        model.tunEnabled = false
+        await model.power.waitUntilStopped()
+        guard renewed, model.systemProxyEnabled, !capture.waitingForNetwork else {
+            throw Failure("单独停止 TUN 阻塞了系统代理续租")
+        }
+        model.power.releaseTUN = release
+        model.tunEnabled = true
+        try await waitFor("菜单无法再次启动 TUN") { model.power.bothActive }
         model.systemProxyEnabled = false
         await model.power.waitUntilStopped()
         guard model.tunEnabled && !model.power.stopping else { throw Failure("系统代理开关干扰了 TUN") }
@@ -429,7 +836,8 @@ private extension MenuSessionTests {
         await model.power.waitUntilStopped()
         guard model.power.phase == .stopped, !model.tunEnabled, !model.systemProxyEnabled,
               model.canToggle(.system), model.canToggle(.tun), !capture.hasLease,
-              await client.operations == [proxy.mixedPort.port, 0], await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop] else {
+              await client.operations == [proxy.mixedPort.port, 0],
+              await client.tunOperations.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew, .stop] else {
             throw Failure("菜单关闭 TUN 未恢复或触发了系统代理")
         }
         model.power.launchTUN = { throw HelperFailure.tunConflict }
@@ -553,10 +961,11 @@ private extension MenuSessionTests {
         probe.invalidatePath(onlyIfChanged: true)
         try await waitFor("接管后真正换网未触发新查询") { kernel.addresses == 4 && !probe.loading }
         guard probe.network == captured + 1 else { throw Failure("同一网络变化重复检测") }
+        model.settings.update { $0.systemProxy.conflictPolicy = .relinquish }
         await client.externalEdit()
         await capture.verify()
         try menu.verifyCaptureNotice(warning: capture.warning)
-        guard model.power.phase == .localOnly, capture.warning != nil,
+        guard model.power.phase == .localOnly, capture.warning == nil, !capture.waitingForProxy, capture.connected,
               await client.operations == [port, 0, port, 0, second, 0, second, 0] else {
             throw Failure("恢复顺序或外部冲突状态不正确")
         }
@@ -684,5 +1093,411 @@ private extension MenuSessionTests {
             }
             capture.dismiss(item)
         }
+        await client.releaseExternal()
+        model.systemProxyEnabled = true
+        try await waitFor("未进入模拟接管") { capture.hasLease && model.canToggle(.system) }
+        let service = NSHostingView(rootView: VStack {
+            Text(String(localized: "模拟 · 未接管网络", table: "Overview"))
+            SystemServiceCard(session: session, diagnose: {})
+        }.padding().waylineTheme(.standard).background(Color(nsColor: .windowBackgroundColor)))
+        service.sizingOptions = []
+        window.contentView = service
+        window.setContentSize(.init(width: 640, height: 240))
+        await client.setRecovering(true)
+        await capture.verify()
+        for state in ["pending", "resumed"] {
+            if state == "resumed" {
+                await client.setRecovering(false)
+                try await waitFor("系统服务卡片未恢复") { capture.hasLease && capture.warning == nil && !capture.uncertain }
+            } else if !capture.uncertain || capture.warning == nil { throw Failure("恢复期间缺少警告") }
+            window.appearance = NSAppearance(named: state == "pending" ? .aqua : .darkAqua)
+            try await Task.sleep(for: .milliseconds(200))
+            service.layoutSubtreeIfNeeded()
+            guard let image = service.bitmapImageRepForCachingDisplay(in: service.bounds) else { throw Failure("无法捕获恢复状态") }
+            service.cacheDisplay(in: service.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("service-\(state).png"))
+        }
+        await client.externalEdit()
+        await capture.verify()
+        guard capture.waitingForProxy else { throw Failure("缺少等待提示") }
+        await client.pauseNextStart()
+        await client.releaseExternal()
+        let acquiring = Task { await capture.reconcile(model.settings.settings.proxy) }
+        try await client.waitForReply()
+        let progress = NSHostingView(rootView: VStack {
+            Text(String(localized: "模拟 · 未接管网络", table: "Overview"))
+            NetworkCaptureView(model: model, editor: session.captureEditor, openPorts: {})
+        }.padding().environment(session.feedback).waylineTheme(.standard)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        progress.sizingOptions = []
+        window.contentView = progress
+        window.setContentSize(.init(width: 760, height: 960))
+        try await Task.sleep(for: .milliseconds(200))
+        progress.layoutSubtreeIfNeeded()
+        guard let shot = progress.bitmapImageRepForCachingDisplay(in: progress.bounds) else { throw Failure("无法捕获恢复进度") }
+        progress.cacheDisplay(in: progress.bounds, to: shot)
+        try shot.representation(using: .png, properties: [:])?.write(
+            to: URL(fileURLWithPath: folder).appendingPathComponent("acquiring.png"))
+        await client.resumeStart()
+        await acquiring.value
+        await client.externalEdit()
+        await capture.verify()
+        let editor = session.captureEditor.system
+        let installation = AppInstallation(preview: true)
+        let host = NSHostingView(rootView: VStack {
+            Text(String(localized: "模拟 · 未接管网络", table: "Overview"))
+            ProxyWaitingNotice(model: model, capture: capture)
+            SystemProxySettingsView(editor: editor, installation: installation, openPorts: {})
+        }.padding().environment(session.feedback).waylineTheme(.standard)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        host.sizingOptions = []
+        window.contentView = host
+        for policy in [SystemProxySettings.ConflictPolicy.resume, .maintain, .relinquish] {
+            if policy == .resume {
+                await client.inspect("one", failed: true)
+                await capture.reconcile(model.settings.settings.proxy)
+            } else if policy == .maintain {
+                await client.inspect("one")
+                await client.simulateConflict(.conflict)
+                await capture.reclaim()
+            }
+            editor.draft.conflictPolicy = policy
+            window.appearance = NSAppearance(named: policy == .maintain ? .darkAqua : .aqua)
+            window.setContentSize(.init(width: policy == .maintain ? 780 : 540, height: 680))
+            try await Task.sleep(for: .milliseconds(200))
+            window.selectNextKeyView(nil)
+            host.layoutSubtreeIfNeeded()
+            guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("无法捕获冲突策略") }
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: folder).appendingPathComponent("policy-\(policy.rawValue).png"))
+        }
+
+    }
+}
+
+// Use the production lease, transaction, journal and stop-code contract.
+// Only replace the OS preference store and XPC transport.
+private final class CapturePreferences: ProxyBackend {
+    var saved = ProxySnapshot(present: false, enabled: false, configuration: nil)
+    var visible = true
+    var released = true
+    var time = ContinuousClock.now
+    var owned = true
+    var readable = true
+    func lock() {}
+    func unlock() {}
+    func preflight() -> [String: Any] { [:] }
+    func targets(_ plan: ProxyPlan) throws -> [String] {
+        guard readable else { throw HelperFailure.service }
+        return ["test"]
+    }
+    func read(_ service: String) -> ProxySnapshot? { saved }
+    func write(_ snapshot: ProxySnapshot, service: String) { saved = snapshot }
+    func commit() {}
+    func effective(_ plan: ProxyPlan) -> Bool { visible }
+    func restored(_ plan: ProxyPlan, services: [String]) -> Bool { released }
+}
+
+private actor LeaseCaptureClient: CaptureClient {
+    let status = "隔离测试"
+    let registration = ServiceRegistration.eligible(UUID())
+    private let backend = CapturePreferences()
+    private let lease: HelperLease
+    private(set) var starts: [UUID] = []
+    private(set) var stops: [UUID] = []
+    init(_ directory: URL) {
+        lease = HelperLease(transaction: ProxyTransaction(backend: backend, directory: directory),
+                            now: { [backend] in backend.time }, owns: { [backend] _ in backend.owned })
+    }
+    func health() throws { try check(lease.health(drain: false)) }
+    func register() { preconditionFailure() }
+    func activate() { preconditionFailure() }
+    func unregister() { preconditionFailure() }
+    func verifyTUNInstallation(proxy: UUID?) { preconditionFailure() }
+    func tun(_ id: UUID, operation: TUNOperation) { preconditionFailure() }
+    func proxyAvailability(_ plan: ProxyPlan) -> ProxyAvailability { .online(primary: "test", occupied: !backend.visible) }
+    private func check(_ code: Int) throws {
+        if code != 0 { throw HelperFailure(rawValue: code) ?? .invalid }
+    }
+    func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) throws {
+        precondition(confirming == nil)
+        starts.append(session)
+        try check(lease.start(session, plan: plan))
+    }
+    func verify(session: UUID) throws { try check(lease.verify(session)) }
+    func stop(session: UUID) throws -> ProxyRecoveryOutcome {
+        stops.append(session)
+        let code = lease.stop(session)
+        if code == 0 { return .retry }
+        return try ProxyRecoveryOutcome(stopFailure: HelperFailure(rawValue: code) ?? .invalid)
+    }
+    func interrupt(_ event: String) {
+        backend.released = false
+        switch event {
+        case "dynamic": backend.visible = false
+        case "owner": backend.owned = false
+        case "service": backend.readable = false
+        default: backend.saved.configuration?["ExceptionsList"] = ["external.test"]
+        }
+        lease.tick(network: true)
+    }
+    func finish() {
+        backend.released = true
+        backend.readable = true
+        backend.owned = true
+        backend.time += .seconds(31)
+        lease.tick()
+    }
+    func free() { backend.visible = true }
+}
+
+private extension MenuSessionTests {
+    static func recoveryDecisions() throws {
+        for policy in [SystemProxySettings.ConflictPolicy.resume, .maintain, .relinquish] {
+            // An early stop, an immediate verify and a delayed journal cleanup
+            // must converge on the same policy for the same retired lease.
+            let external: ProxyDecision = policy == .relinquish ? .end : .wait
+            let cases: [(ProxyRecoveryOutcome, HelperFailure?, ProxyDecision)] = [
+                (.retry, nil, .acquire), (.retry, .busy, .acquire), (.retry, .recovery, .acquire),
+                (.external, nil, external), (.external, .changed, external), (.external, .recovery, external),
+                (.external, .conflict, external), (.retry, .changed, external),
+                (.ended, nil, .end), (.ended, .recovery, .end),
+                (.ownershipLost, .identity, .report(.ownershipLost)),
+                (.ownershipLost, .recovery, .report(.ownershipLost)),
+                (.bypassChanged, .changed, .report(.bypassChanged)),
+                (.bypassChanged, .recovery, .report(.bypassChanged)),
+                (.verificationFailed, .recovery, .report(.verificationFailed)),
+                (.verificationFailed, .service, .report(.verificationFailed)),
+                (.retry, .approval, .report(.approval))
+            ]
+            for (outcome, cause, expected) in cases {
+                guard ProxyDecision.released(outcome, cause: cause, wanted: true, policy: policy) == expected else {
+                    throw Failure("原会话结果与恢复策略不一致：\(outcome) / \(String(describing: cause)) / \(policy)")
+                }
+            }
+            for result in [ProxyRecoveryOutcome.retry, .ended, .external, .ownershipLost, .bypassChanged, .verificationFailed] {
+                guard ProxyDecision.released(result, cause: .busy, wanted: false, policy: policy) == .end,
+                      ProxyDecision.released(result, cause: .expired, wanted: true, policy: policy) == .end else {
+                    throw Failure("旧回调覆盖停止或过期")
+                }
+            }
+            guard ProxyDecision.available(nil, policy: policy, external: true, attempted: false,
+                manual: false, reapply: true, original: nil) == external else { throw Failure("读取失败时忽略冲突策略") }
+            for occupied in [true, false] {
+                for attempted in [true, false] {
+                    let state = ProxyAvailability.online(primary: "one", occupied: occupied)
+                    let expected: ProxyDecision = policy == .relinquish ? .end : !occupied ? .acquire :
+                        policy == .maintain && !attempted ? .replace : .wait
+                    guard ProxyDecision.available(state, policy: policy, external: true, attempted: attempted,
+                        manual: false, reapply: false, original: "one") == expected,
+                          ProxyDecision.available(state, policy: policy, external: true, attempted: attempted,
+                        manual: true, reapply: false, original: "two") == .end else { throw Failure("冲突决策表不一致") }
+                }
+            }
+        }
+        guard LocalProxy.tunWait(after: HelperFailure.approval, previous: .network, reapply: true) == nil,
+              LocalProxy.tunWait(after: DNSIssue("fixture"), previous: .network, reapply: true) == nil,
+              LocalProxy.tunWait(after: TUNStartupFailure.network, previous: .remount, reapply: false) == nil,
+              LocalProxy.tunWait(after: SystemCapture.PendingCleanup(), previous: .remount, reapply: false) == .remount,
+              LocalProxy.tunWait(after: TUNStartupFailure.network, previous: .remount, reapply: true) == .network else { throw Failure("TUN 原因分类错误") }
+    }
+
+    static func recoveryBoundaries() async throws {
+        var failures = [String]()
+        for event in ["timeout", "unavailable", "revoked", "busy", "tun", "confirmBusy", "confirmTUN",
+                      "same", "switch", "inspect", "notification", "expired", "manual", "remount", "remountSame"] {
+            let client = IsolatedCaptureClient()
+            let capture = SystemCapture(client: client)
+            var env = AppEnvironment.isolatedRuntime(capture: capture)
+            env.runtime = RuntimeSession(bridge: MockBridge())
+            env.portChecker = AppEnvironment.preview.portChecker
+            let session = AppSession(environment: env)
+            let model = session.overview
+            try await waitFor("恢复组合配置未就绪") { capture.connected && model.effective != nil }
+            var notifications = 0
+            capture.notify = { notifications += 1 }
+            let initial = ["timeout", "unavailable", "revoked"].contains(event)
+            if event == "revoked" {
+                await client.loseNextReply()
+                await client.failStop(.approval)
+            } else if initial {
+                await client.simulateConflict(event == "timeout" ? .timeout : .unavailable)
+                if event == "unavailable" { await client.failStop(.expired) }
+            }
+            model.settings.update {
+                $0.systemProxy.conflictPolicy = event == "notification" ? .relinquish : .maintain
+                $0.systemProxy.reapplyOnChange = !event.hasPrefix("remount")
+            }
+            model.settings.startCapture(.system)
+            try await waitFor("恢复组合监听未就绪") {
+                initial ? model.power.phase == .localOnly : model.power.usingSystem
+            }
+            let live = model.settings.settings.proxy
+            switch event {
+            case "timeout", "unavailable":
+                if capture.warning == nil || capture.uncertain || notifications != 1 { failures.append(event) }
+            case "revoked":
+                guard capture.proxyUncertain, capture.needsApproval, !session.networkReleased,
+                      await client.operations == [live.mixedPort.port] else { throw Failure("撤权后丢弃未确认的申请") }
+                await client.failStop(nil)
+                try await waitFor("授权恢复后未完成补偿") { !capture.proxyUncertain }
+                guard capture.warning != nil, capture.lastFailure == .unavailable, notifications == 1,
+                      await client.operations == [live.mixedPort.port, 0] else { throw Failure("补偿结果或提醒错误") }
+            case "busy", "tun", "confirmBusy", "confirmTUN":
+                await client.externalEdit()
+                await capture.verify()
+                let denial: HelperFailure = event.lowercased().contains("busy") ? .busy : .tunRecovery
+                if event.hasPrefix("confirm") {
+                    await client.simulateConflict(.otherProxy)
+                    await client.rejectConfirmation(denial)
+                } else { await client.simulateConflict(denial) }
+                await capture.reconcile(live)
+                await client.rejectConfirmation(nil)
+                await client.simulateConflict(.otherProxy)
+                try await waitFor("TUN 清理未完成") { !capture.uncertain }
+                await capture.reconcile(live)
+                let attempts = await client.attempts
+                if !capture.hasLease || attempts.last?.1 == nil { failures.append(event) }
+            case "same", "switch", "inspect":
+                await client.failStop(.recovery)
+                model.settings.update { $0.systemProxy.reapplyOnChange = false }
+                await capture.reconcile(live)
+                guard capture.proxyUncertain else { throw Failure("未进入延迟撤销") }
+                if event == "switch" { await client.inspect("two") }
+                if event == "inspect" { await client.inspect("one", failed: true) }
+                await client.failStop(nil)
+                try await waitFor("未完成延迟撤销") { !capture.proxyUncertain }
+                await capture.reconcile(live)
+                if event == "inspect" {
+                    guard capture.waitingForProxy && model.power.usingSystem else { throw Failure("读取失败丢失原服务") }
+                    await client.inspect("one")
+                    await capture.reconcile(live)
+                }
+                if capture.hasLease != (event != "switch") { failures.append(event) }
+            case "manual":
+                await capture.stopProxy()
+                if notifications != 0 || model.power.usingSystem { failures.append(event) }
+            case "expired":
+                await client.interrupt(.expired)
+                await capture.verify()
+                if notifications != 1 || model.power.usingSystem { failures.append(event) }
+            case "notification":
+                await client.externalEdit()
+                await capture.verify()
+                if notifications != 1 || model.power.usingSystem { failures.append(event) }
+            default:
+                guard let local = model.local else { throw Failure("缺少本地运行时") }
+                var old = DNSNetwork()
+                old.service = "en0"
+                DNSModel.fixtureNetwork = old
+                defer { DNSModel.fixtureNetwork = nil }
+                model.power.launchTUN = {
+                    guard let network = DNSModel.fixtureNetwork else { throw Failure("缺少测试网络") }
+                    try local.testRemount(network)
+                    let id = UUID()
+                    try await capture.prepareTUN(id)
+                    try await capture.verifyTUN(id)
+                    local.simulateTUN(.managedByTUN, network: network)
+                }
+                model.settings.startCapture(.tun)
+                try await waitFor("未能建立双开") { model.power.bothActive }
+                await capture.suspendForCoreStop()
+                model.power.waitForTUN(.remount)
+                if event == "remount" { DNSModel.fixtureNetwork?.service = "en1" }
+                DNSModel.fixtureNetwork?.tunnels = ["utun1"]
+                session.dns.observeNetwork(DNSModel.fixtureNetwork!)
+                try await waitFor("未处理重新挂载") { !model.power.waitingForTUN }
+                let same = event == "remountSame"
+                if model.power.usingTUN != same || capture.tunActive != same { failures.append(event) }
+            }
+            _ = await session.stopNetworking()
+        }
+        if !failures.isEmpty { throw Failure("恢复组合未通过 " + failures.joined(separator: ", ")) }
+        print("PASS initial compensation, transient admission, primary pin, notification and remount")
+    }
+
+    static func pendingProxyChanges() async throws {
+        let client = IsolatedCaptureClient()
+        let capture = SystemCapture(client: client)
+        var env = AppEnvironment.isolatedRuntime(capture: capture)
+        env.runtime = RuntimeSession(bridge: MockBridge())
+        env.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: env)
+        let model = session.overview
+        try await waitFor("等待异步测试配置") { capture.connected && model.effective != nil }
+        model.settings.update { $0.systemProxy.conflictPolicy = .maintain }
+        model.settings.startCapture(.system)
+        try await waitFor("等待异步接管") { capture.hasLease && model.power.usingSystem }
+        let live = model.settings.settings.proxy
+        await client.externalEdit()
+        await client.simulateConflict(.otherProxy)
+        await client.pauseNextStart()
+        await capture.verify()
+        let replace = Task { await capture.reconcile(live) }
+        try await client.waitForReply()
+        let showingProgress = model.runtimeStatus.tone == .progress && capture.acquiring
+        model.settings.update { $0.systemProxy.conflictPolicy = .resume }
+        await client.resumeStart()
+        await replace.value
+        guard showingProgress else { throw Failure("替换未核验就显示成功") }
+        guard capture.waitingForProxy, await client.attempts.count == 2 else { throw Failure("策略变更后仍确认替换") }
+        await client.releaseExternal()
+        await client.pauseNextStart()
+        let resume = Task { await capture.reconcile(live) }
+        try await client.waitForReply()
+        model.power.stop()
+        await client.resumeStart()
+        await resume.value
+        await model.power.waitUntilStopped()
+        guard session.networkReleased, !model.power.capturing, await client.attempts.count == 3,
+              await client.operations.suffix(2) == [live.mixedPort.port, 0] else { throw Failure("延迟启动覆盖主动停止") }
+        print("PASS changed policy during offer and stopped during delayed start")
+    }
+
+    static func leaseRecovery() async throws {
+        try recoveryDecisions()
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let client = LeaseCaptureClient(root)
+        let capture = SystemCapture(client: client)
+        var env = AppEnvironment.isolatedRuntime(capture: capture)
+        env.runtime = RuntimeSession(bridge: MockBridge())
+        env.portChecker = AppEnvironment.preview.portChecker
+        let session = AppSession(environment: env)
+        let model = session.overview
+        try await waitFor("跨层测试配置未就绪") { model.effective != nil && capture.connected }
+        for event in ["dynamic", "bypass", "owner", "service"] {
+            if !model.power.usingSystem { model.settings.startCapture(.system) }
+            try await waitFor("跨层接管未开始 " + event) { capture.hasLease && model.power.usingSystem }
+            let attempts = await client.starts
+            await client.interrupt(event)
+            if event == "bypass" {
+                guard await !capture.suspendForCoreStop() else { throw Failure("发布未确认却允许关停监听") }
+            } else { await capture.verify() }
+            guard capture.proxyUncertain, model.power.usingSystem else { throw Failure("跨层过早结束恢复") }
+            await client.finish()
+            try await waitFor("跨层恢复未结束") { !capture.proxyUncertain }
+            let stopped = await client.stops
+            guard stopped.suffix(2).allSatisfy({ $0 == attempts.last }), stopped.count >= 2,
+                  let live = model.local?.status?.listeners else { throw Failure("核验未绑定原会话") }
+            await capture.reconcile(live)
+            if event == "dynamic" {
+                guard capture.waitingForProxy, await client.starts == attempts else { throw Failure("覆盖动态代理") }
+                await client.free()
+                await capture.reconcile(live)
+                guard capture.hasLease, await client.starts.count == attempts.count + 1 else { throw Failure("动态代理释放后未恢复") }
+            } else {
+                let failure: HelperFailure = event == "owner" ? .ownershipLost : event == "service" ? .verificationFailed : .bypassChanged
+                guard !model.power.usingSystem, !capture.hasLease, await client.starts == attempts,
+                      capture.lastFailure == failure, capture.warning != nil else {
+                    throw Failure("跨层恢复丢失终止原因 " + event)
+                }
+            }
+        }
+        _ = await session.stopNetworking()
+        guard session.networkReleased else { throw Failure("隔离会话未清理") }
+        print("PASS recovery decisions, real lease, journal, dynamic publication, bypass and ownership")
     }
 }

@@ -447,6 +447,20 @@ import WaylineRuntime
                 }
                 return
             }
+            // A controlled replacement must retain the verified listener while
+            // release is unconfirmed. Full shutdown must still be possible.
+            var guarded = MihomoBridge(executable: core, expectedSHA256: digest, lockDirectory: locks)
+            guarded.beforeListenerStop = { throw CancellationError() }
+            let retained = RuntimeSession(bridge: guarded)
+            let retainedStatus = try await retained.apply(input(port, .direct))
+            do {
+                _ = try await retained.apply(input(port, .rule), restart: true)
+                preconditionFailure("replacement ignored outstanding release")
+            } catch RuntimeFailure.releasePending {}
+            let survivor = try await retained.sample(eventsAfter: 0, session: retainedStatus.session)
+            precondition(survivor.status.revision == retainedStatus.revision)
+            await retained.stop()
+            print("PASS retained previous listener until release, explicit shutdown")
             // Include an otherwise unused node in direct mode, with an occupied listener.
             let probeSource = ConfigurationCatalog(chained, label: "Probe")
             let probeSelection = ProxySelection(profile: probeSource.key, groups: [], state: SessionState())

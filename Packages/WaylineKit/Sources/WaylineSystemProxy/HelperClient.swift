@@ -90,7 +90,6 @@ private final class Exchange: @unchecked Sendable {
 }
 
 public actor HelperClient {
-    private var session: UUID?
     // Proxy publication and DNS have independent leases in the daemon.
     // A proxy transition may span several DNS heartbeats.
     enum Transition {
@@ -134,22 +133,14 @@ public actor HelperClient {
         case .health:
             try ServiceFiles.verifyManagedInstallation()
         case .start, .dns:
-            #if !DEBUG
-            try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
-                                  bundled: Bundle.main.bundleURL.appending(path: "Contents/Helpers/WaylineHelper"),
-                                  requirement: HelperIdentity.requirement(client: false))
-            #endif
+            try ServiceFiles.verifyHelper(for: Bundle.main.bundleURL)
             if case .dns(_, _, let port) = command, port != 0 { try state.requirePermission() }
             if case .start = command { try state.requirePermission() }
         case .stop, .drain, .verify, .tun: break
         }
-        do {
-            try await Exchange().run(command, installation: target)
-        } catch HelperFailure.unavailable {
-            // A transition to disabled can invalidate an in-flight connection.
-            if case .pending = registration { throw HelperFailure.approval }
-            throw HelperFailure.unavailable
-        }
+        // A lost reply cannot establish that a grant was refused. The next
+        // request checks registration again, including a compensating stop.
+        try await Exchange().run(command, installation: target)
     }
 
     /// Only the newly installed, signed app supplies the bytes. No client paths
@@ -170,7 +161,7 @@ public actor HelperClient {
         try ServiceFiles.verifyManagedInstallation()
     }
 
-    public func verifyTUNInstallation() async throws {
+    public func verifyTUNInstallation(proxy session: UUID?) async throws {
         try requireInstalledApp()
         let state = registration
         try state.requirePermission()
@@ -221,7 +212,7 @@ public actor HelperClient {
     public func activate() async throws { try await install(activate: true) }
 
     private func install(activate: Bool) async throws {
-        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        guard transition == .idle else { throw HelperFailure.busy }
         try requireInstalledApp()
         transition = .maintenance
         defer { transition = .idle }
@@ -238,7 +229,7 @@ public actor HelperClient {
     }
 
     public func unregister() async throws {
-        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+        guard transition == .idle else { throw HelperFailure.busy }
         let state = registration
         if state == .absent { return }
         try requireInstalledApp()
@@ -270,35 +261,27 @@ public actor HelperClient {
         guard ServiceFiles.absent else { throw HelperFailure.service }
     }
 
-    public func start(_ plan: ProxyPlan, session id: UUID = UUID(), confirming: UUID? = nil) async throws {
-        guard transition == .idle, session == nil else { throw HelperFailure.busy }
+    public func start(_ plan: ProxyPlan, session id: UUID, confirming: UUID? = nil) async throws {
+        guard transition == .idle else { throw HelperFailure.busy }
         try plan.validate()
         transition = .proxy
         defer { transition = .idle }
         var plan = plan
         plan.confirmation = confirming
-        do {
-            try await request(.start(id, JSONEncoder().encode(plan)))
-            session = id
-        } catch {
-            if let failure = error as? HelperFailure, [.timeout, .unavailable].contains(failure) {
-                try? await request(.stop(id))
-            }
-            throw error
-        }
+        try await request(.start(id, JSONEncoder().encode(plan)))
     }
 
-    public func verify() async throws {
-        guard let session else { throw HelperFailure.expired }
+    public func verify(session: UUID) async throws {
         do { try await request(.verify(session)) }
         catch HelperFailure.unavailable { try await request(.verify(session)) }
     }
 
-    public func stop() async throws {
+    @discardableResult
+    public func stop(session id: UUID) async throws -> ProxyRecoveryOutcome {
         guard transition == .idle else { throw HelperFailure.busy }
-        guard let id = session else { return }
         transition = .proxy
-        defer { transition = .idle; session = nil }
-        try await request(.stop(id))
+        defer { transition = .idle }
+        do { try await request(.stop(id)); return .retry }
+        catch let failure as HelperFailure { return try ProxyRecoveryOutcome(stopFailure: failure) }
     }
 }

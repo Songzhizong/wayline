@@ -54,6 +54,9 @@ struct ServiceCardStatus {
         case .eligible, .unconfirmed: break
         }
         if capture.connected {
+            if capture.waitingForProxy {
+                return Self(String(localized: "等待恢复接管", table: "Runtime"), capture.waitingMessage, .warning)
+            }
             if capture.waitingForNetwork {
                 return Self(String(localized: "等待网络连接", table: "Runtime"), capture.activeNotice, .warning)
             }

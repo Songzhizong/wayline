@@ -44,6 +44,28 @@ final class AppSession {
     private var wakeTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
 
+    // Quit, update and removal must withdraw both recovery requests before
+    // waiting on DNS, updates or any in-flight launch.
+    func stopNetworking() async -> SessionState.ProxyState {
+        overview.serviceAccess?.cancel()
+        overview.settings.cancelPortCheck()
+        dns.suspendRecovery()
+        let power = overview.power
+        await power.waitUntilStopped()
+        let previous = overview.settings.proxyStateAtExit
+        overview.settings.cancelDeferredStartup()
+        if power.localRuntime { power.stop() }
+        await dns.stop()
+        await power.waitUntilStopped()
+        await overview.local?.capture?.stop()
+        return previous
+    }
+
+    var networkReleased: Bool {
+        !dns.releaseUnconfirmed && overview.local?.capture?.uncertain != true &&
+            overview.local?.capture?.hasLease != true && (!overview.power.localRuntime || overview.power.phase == .stopped)
+    }
+
     init(environment: AppEnvironment) {
         language = environment.makeLanguage()
         installation = environment.installation
@@ -252,20 +274,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         confirming = true
         // Do not let a pending setup completion start the proxy while quitting.
         session.installation?.presenting = false
-        session.overview.serviceAccess?.cancel()
-        session.overview.settings.cancelPortCheck()
         Task {
-            await session.dns.stop()
+            let previous = await session.stopNetworking()
             await session.softwareUpdate.stop()
-            let power = session.overview.power
-            await power.waitUntilStopped()
-            let previous = session.installation?.proxyStateBeforeUpdate ?? session.overview.settings.proxyStateAtExit
-            if power.localRuntime {
-                power.stop()
-                await power.waitUntilStopped()
-            }
-            if session.overview.local?.capture?.uncertain != true {
-                session.overview.settings.recordNormalExit(previous)
+            if session.networkReleased {
+                session.overview.settings.recordNormalExit(session.installation?.proxyStateBeforeUpdate ?? previous)
             }
             await session.traffic.stop()
             session.log(.terminated)

@@ -48,10 +48,9 @@ public enum MacDNS {
               registration == nil || registration == key else { return nil }
         var remaining = data
         remaining.removeValue(forKey: key)
-        var current = snapshot(remaining)
-        current.tunnels = baseline.tunnels
+        let current = snapshot(remaining)
         guard !current.conflict else { return nil }
-        guard current == baseline else { throw UpstreamChanged() }
+        guard current.sameUpstream(as: baseline) else { throw UpstreamChanged() }
         return key
     }
 

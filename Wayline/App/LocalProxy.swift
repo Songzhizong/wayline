@@ -125,7 +125,7 @@ final class LocalProxy {
                 message = nil
             } catch {
                 if !Task.isCancelled {
-                    message = reason(error)
+                    message = (error is HelperFailure || error is SystemCapture.PendingCleanup) && capture?.warning != nil ? nil : reason(error)
                     if status != nil, let model {
                         logs.append("TUN 接管失败", .capture, source: .core, level: .error, report: "tunActivationFailed",
                                     code: Self.failureCode(error), state: diagnosticState(model), preferences: model.settings.settings.advanced)
@@ -136,10 +136,14 @@ final class LocalProxy {
         }
     }
 
+    private func verifyRemount(_ network: DNSNetwork) throws {
+        guard let model, model.power.usingTUN, !model.settings.settings.systemProxy.reapplyOnChange else { return }
+        guard let tunNetwork, network.sameUpstream(as: tunNetwork) else { throw TUNStartupFailure.network }
+    }
+
     private func attachTUN() async throws {
-        guard let tunBridge, let dns, let capture, let model, tunID == nil, !capture.uncertain else {
-            throw HelperFailure.tunRecovery
-        }
+        guard let tunBridge, let dns, let capture, let model, tunID == nil else { throw HelperFailure.tunRecovery }
+        guard !capture.uncertain else { throw SystemCapture.PendingCleanup() }
         let alreadyManaged = await tunBridge.isManaged
         if !alreadyManaged { _ = try dns.tunSnapshot() }
         if !alreadyManaged || dns.running {
@@ -170,6 +174,7 @@ final class LocalProxy {
         let (settings, network) = try await dns.prepareForTUN()
         try Task.checkCancellation()
         guard !tearingDown, !model.power.stopping, appliedGeneration == model.generation else { throw CancellationError() }
+        try verifyRemount(network)
         let grant = TUNGrant(id: UUID(), scope: .dailyTUN)
         tunID = grant.id
         tunNetwork = network
@@ -218,8 +223,12 @@ final class LocalProxy {
 
     private func rollbackTUNStartup(_ id: UUID, error: Error) async -> Error {
         // Preserve a network change before detach clears the snapshot.
-        let failure = tunID == id ? tunInvalidation ?? (error as? TUNStartupFailure) : nil
-        let retrying = model?.power.waitingForTUN == true && failure == .network
+        // An upstream notification cannot downgrade an explicit authorization
+        // or route failure into a retryable network change.
+        let failure = tunID == id ? (error as? TUNStartupFailure) ??
+            (error is HelperFailure || error is TUNRouteDiagnostic ? nil : tunInvalidation) : nil
+        let retrying = model?.power.usingTUN == true && failure == .network &&
+            model?.settings.settings.systemProxy.reapplyOnChange == true
         if !retrying && (error is HelperFailure || error is TUNRouteDiagnostic || error is DNSIssue ||
             failure.map({ [.network, .verify, .conflict, .leaseLost, .identity, .exitChanged, .guardExit].contains($0) }) == true) {
             dns?.finishTUN(resume: false)
@@ -246,11 +255,11 @@ final class LocalProxy {
 
     private func interruptTUN(_ error: Error) async {
         guard let model, retiringTUN == nil else { return }
-        let recover = error as? TUNStartupFailure == .network && model.settings.settings.systemProxy.reapplyOnChange
-        if recover { model.power.waitForTUNNetwork() }
+        let wait = Self.tunWait(after: error, previous: nil, reapply: model.settings.settings.systemProxy.reapplyOnChange)
+        if let wait { model.power.waitForTUN(wait) }
         await detachTUN()
         guard !tearingDown, model.power.usingTUN else { return }
-        if recover && capture?.uncertain == false { return }
+        if wait != nil { return }
         model.power.lostTUN()
         message = String(localized: "TUN 已中断，请检查网络和系统服务后重新开启。", table: "Runtime")
         model.installation?.notifyFailure()
@@ -276,7 +285,8 @@ final class LocalProxy {
         retiringTUN = retirement
         await retirement.value
         retiringTUN = nil
-        tunNetwork = nil
+        // A controlled Core restart retains the original upstream until reattachment.
+        if model?.power.usingTUN != true { tunNetwork = nil }
         tunDNSRegistration = nil
         tunInvalidation = nil
         tunID = nil
@@ -450,6 +460,7 @@ final class LocalProxy {
             case .invalid: return "invalid_configuration"
             case .mismatch: return "mismatch"
             case .unavailable: return "unavailable"
+            case .releasePending: return "release_pending"
             case .restored: return "restored"
             case .failed: return "runtime_failed"
             case .alreadyRunning: return "already_running"
@@ -551,6 +562,12 @@ final class LocalProxy {
                 guard !Task.isCancelled, generation == model.generation else { return }
                 let current = await engine.status
                 guard !Task.isCancelled, token == next, model.isCurrent(generation, store: sources) else { return }
+                if error as? RuntimeFailure == .releasePending, current != nil {
+                    message = reason(error)
+                    configurationFailure = message
+                    resumeReplacement(next, restart: restart, generation: generation)
+                    return
+                }
                 // Only a failure of the latest update can retire the requested capture.
                 if !usingTUN && !model.power.waitingForTUN && !model.power.stopping { model.power.lostTUN() }
                 if let current, current.listeners.credentialID == model.settings.settings.proxy.credentialID {
@@ -580,6 +597,23 @@ final class LocalProxy {
             }
         }
         return update
+    }
+
+    // A veto leaves the previous graph intact. Reuse the update token to
+    // discard an obsolete restart if a newer edit or shutdown arrived.
+    private func resumeReplacement(_ id: UUID, restart: Bool, generation: UUID) {
+        guard id == token, model?.generation == generation, !tearingDown else { return }
+        let blocked = withObservationTracking {
+            capture?.proxyUncertain == true
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.resumeReplacement(id, restart: restart, generation: generation) }
+        }
+        if !blocked {
+            Task { [weak self] in
+                guard let self, token == id, model?.generation == generation else { return }
+                schedule(restart: restart)
+            }
+        }
     }
 
     private func waitForConfiguration(_ stamp: UUID, allowRepair: Bool = false) async throws {
@@ -783,12 +817,21 @@ final class LocalProxy {
             guard !tearingDown, model.power.usingTUN, !model.power.stopping,
                   model.isCurrent(stamp, store: sources) else { throw CancellationError() }
             do {
+                if capture?.uncertain == true {
+                    model.power.waitForTUN(.remount)
+                    return
+                }
                 guard let launch = model.power.launchTUN else { throw RuntimeFailure.unavailable }
                 try await launch()
             } catch {
                 try Task.checkCancellation()
                 guard !tearingDown, !model.power.stopping, model.isCurrent(stamp, store: sources) else {
                     throw CancellationError()
+                }
+                if let wait = Self.tunWait(after: error, previous: .remount, reapply: model.settings.settings.systemProxy.reapplyOnChange) {
+                    model.power.waitForTUN(wait)
+                    message = nil
+                    return
                 }
                 // The new graph and selection have already been verified.
                 // Losing only capture must not roll back a committed choice.
@@ -811,7 +854,7 @@ final class LocalProxy {
     // resolver bindings against the mounted profile, even during a settings edit.
     func verifyTUNNetwork() throws {
         if let tunInvalidation { throw tunInvalidation }
-        guard let tunNetwork else { throw TUNStartupFailure.verify }
+        guard tunID != nil, let tunNetwork else { throw TUNStartupFailure.verify }
         do {
             guard let key = try MacDNS.verifyTUN(tunNetwork, registration: tunDNSRegistration, ipv6: tunIPv6)
             else { throw TUNStartupFailure.verify }
@@ -823,15 +866,25 @@ final class LocalProxy {
 
     // Reuse the normal listener/lease/DNS startup path, only after a
     // successful Core sample and complete retirement of the previous grant.
+    static func tunWait(after error: Error, previous: PowerSession.TUNWait?, reapply: Bool) -> PowerSession.TUNWait? {
+        if error is SystemCapture.PendingCleanup { return previous }
+        guard reapply, let failure = error as? TUNStartupFailure else { return nil }
+        if failure == .network || (failure == .defaultExit && (try? MacDNS.hasTUNUplink()) == false) { return .network }
+        return nil
+    }
+
     private func restoreTUNIfReady(_ model: OverviewModel) {
         guard model.power.waitingForTUN, !usingTUN, !applying, !tearingDown,
               appliedGeneration == model.generation, !model.power.stopping else { return }
-        guard model.settings.settings.systemProxy.reapplyOnChange, capture?.uncertain == false else {
+        guard model.power.tunWait == .remount || model.settings.settings.systemProxy.reapplyOnChange else {
             model.power.lostTUN()
             return
         }
+        // A pending cleanup only postpones a new grant. It does not cancel
+        // the user's request to restore TUN after the network returns.
+        guard capture?.uncertain == false else { return }
         do {
-            guard try MacDNS.hasTUNUplink() else { return }
+            if model.power.tunWait == .network, try !MacDNS.hasTUNUplink() { return }
         } catch {
             message = reason(error)
             model.power.lostTUN()
@@ -841,8 +894,8 @@ final class LocalProxy {
             guard let self else { return false }
             // Disabling only the system proxy can interrupt TUN preflight.
             if error is CancellationError && model.power.stopping { return true }
-            if capture?.uncertain == false && (error as? TUNStartupFailure == .network ||
-                (error as? TUNStartupFailure == .defaultExit && (try? MacDNS.hasTUNUplink()) == false)) {
+            if let wait = Self.tunWait(after: error, previous: model.power.tunWait, reapply: model.settings.settings.systemProxy.reapplyOnChange) {
+                model.power.waitForTUN(wait)
                 message = nil
                 return true
             }
@@ -919,7 +972,9 @@ final class LocalProxy {
                 }
                 if model.power.capturing, !applying, ContinuousClock.now >= nextCheck {
                     nextCheck = .now.advanced(by: .seconds(3))
-                    if model.power.usingSystem { await capture?.reconcile(sample.status.listeners) }
+                    if model.power.usingSystem, sample.status.revision == status?.revision {
+                        await capture?.reconcile(sample.status.listeners)
+                    }
                     guard !Task.isCancelled else { return }
                     restoreTUNIfReady(model)
                 }

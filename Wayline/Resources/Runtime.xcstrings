@@ -1,6 +1,210 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "系统代理绕过规则已被修改。已保留外部规则，请核对后手动开启系统代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System proxy bypass rules changed. The external rules were preserved. Check them before turning the system proxy back on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理绕过规则已被修改。已保留外部规则，请核对后手动开启系统代理。"
+          }
+        }
+      }
+    },
+    "无法确认监听归属，系统代理已停止。请检查本地监听后重新开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline could not verify listener ownership and stopped the system proxy. Check the local listeners before turning it back on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认监听归属，系统代理已停止。请检查本地监听后重新开启。"
+          }
+        }
+      }
+    },
+    "系统代理核验失败，已停止接管。请检查网络设置后重新开启。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline could not verify the system proxy and stopped capture. Check your network settings before turning it back on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理核验失败，已停止接管。请检查网络设置后重新开启。"
+          }
+        }
+      }
+    },
+    "未能开启系统代理，已确认撤销本次申请。请重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system proxy could not start. Wayline confirmed that the request was canceled. Please try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能开启系统代理，已确认撤销本次申请。请重试。"
+          }
+        }
+      }
+    },
+    "正在重新接管系统代理" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restoring system proxy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新接管系统代理"
+          }
+        }
+      }
+    },
+    "正在确认系统代理已撤销，确认后将重新应用配置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline will reapply the configuration once it confirms that the system proxy has been released."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在确认系统代理已撤销，确认后将重新应用配置。"
+          }
+        }
+      }
+    },
+    "无法读取系统代理设置，将自动重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read system proxy settings. Wayline will retry automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取系统代理设置，将自动重试。"
+          }
+        }
+      }
+    },
+    "无法替换当前代理，请先关闭其他代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot replace the current proxy. Turn off the other proxy first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法替换当前代理，请先关闭其他代理。"
+          }
+        }
+      }
+    },
+    "停止等待" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop waiting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止等待"
+          }
+        }
+      }
+    },
+    "立即接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即接管"
+          }
+        }
+      }
+    },
+    "系统代理释放后将自动恢复。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wayline will resume when the system proxy is free."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理释放后将自动恢复。"
+          }
+        }
+      }
+    },
+    "等待恢复接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to resume"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待恢复接管"
+          }
+        }
+      }
+    },
     "新配置 · %@" : {
       "extractionState" : "manual",
       "localizations" : {

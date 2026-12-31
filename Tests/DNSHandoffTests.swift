@@ -165,6 +165,26 @@ private extension MenuSessionTests {
         state.lastProxyState = .tun
         state.cleanExit = true
         try files.saveState(state)
+        // A remembered system resolver must wait for the initial TUN check.
+        var cold = env
+        let client = IsolatedCaptureClient()
+        await client.failHealth(.tunRecovery)
+        let capture = SystemCapture(client: client)
+        cold.capture = capture
+        cold.runtime = RuntimeSession(bridge: MockBridge())
+        state.cleanExit = false
+        try files.saveState(state)
+        let interrupted = AppSession(environment: cold)
+        interrupted.dns.observeNetwork(online, pathChanged: true)
+        try await waitFor("未检查旧 TUN") { capture.tunUncertain }
+        guard DNSFixture.events.isEmpty, !interrupted.dns.busy else { throw Failure("冷启动时抢先发布系统 DNS") }
+        await client.failHealth(nil)
+        await capture.manage(.check)
+        try await waitFor("清理后未恢复系统 DNS") { interrupted.dns.running }
+        await interrupted.dns.stop()
+        DNSFixture.events = []
+        state.cleanExit = true
+        try files.saveState(state)
         env.makePowerSession = {
             let power = PowerSession(step: .zero) {}
             power.connectLocal(start: {}, stop: {})
@@ -241,6 +261,22 @@ private extension MenuSessionTests {
         dns.toggle()
         try await waitFor("系统 DNS 未关闭") { !dns.switchedOn && !dns.busy }
         guard access.target == nil else { throw Failure("关闭 DNS 时触发了授权") }
+        dns.enable()
+        try await waitFor("无法重启系统 DNS") { dns.running && !dns.busy }
+        _ = try await dns.prepareForTUN()
+        await client.failHealth(.recovery)
+        await access.capture.manage(.check)
+        guard access.capture.proxyUncertain, !access.capture.tunUncertain else { throw Failure("系统代理状态未隔离") }
+        dns.finishTUN(resume: true)
+        try await waitFor("无关的系统代理清理吞掉 DNS 恢复") { dns.running && !dns.busy }
+        await client.failHealth(nil)
+        await access.capture.manage(.check)
+        DNSFixture.failRelease = true
+        _ = await session.stopNetworking()
+        guard !session.networkReleased else { throw Failure("DNS 撤销超时却允许正常退出或维护") }
+        DNSFixture.failRelease = false
+        _ = await session.stopNetworking()
+        guard session.networkReleased else { throw Failure("未复核旧 DNS 登记") }
     }
 
     static func dnsAddressRepair() async throws {

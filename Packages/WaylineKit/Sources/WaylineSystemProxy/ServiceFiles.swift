@@ -30,11 +30,15 @@ extension ServiceFiles {
         if try needsCoreUpdate(for: Bundle.main.bundleURL) { throw HelperFailure.version }
     }
 
-    private static func needsCoreUpdate(for app: URL) throws -> Bool {
-        let helpers = app.appending(path: "Contents/Helpers")
+    static func verifyHelper(for app: URL) throws {
         try HelperCode.verify(installed: URL(fileURLWithPath: HelperIdentity.executable),
-                              bundled: helpers.appending(path: HelperIdentity.name),
+                              bundled: app.appending(path: "Contents/Helpers/" + HelperIdentity.name),
                               requirement: HelperIdentity.requirement(client: false))
+    }
+
+    private static func needsCoreUpdate(for app: URL) throws -> Bool {
+        try verifyHelper(for: app)
+        let helpers = app.appending(path: "Contents/Helpers")
         try requireInstalledCore()
         let pin = try HelperIdentity.requirement(client: false, core: true)
         let installed = try verifiedHashes(at: URL(fileURLWithPath: HelperIdentity.coreExecutable), requirement: pin)

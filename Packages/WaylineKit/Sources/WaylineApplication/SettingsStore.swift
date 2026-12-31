@@ -375,12 +375,11 @@ public final class SettingsStore {
 
     public var activeCapture: CaptureMode? {
         guard let power, power.capturing else { return nil }
-        if power.bothActive { return .system }
-        return power.usingTUN ? .tun : .system
+        return power.usingSystem ? .system : .tun
     }
 
     public func isActive(_ mode: CaptureMode) -> Bool {
-        power?.bothActive == true || activeCapture == mode
+        mode == .system ? power?.usingSystem == true : power?.usingTUN == true
     }
 
     /// Unlike selectCapture, this explicitly requests immediate capture from the menu.
@@ -534,9 +533,14 @@ public final class SettingsStore {
         }
         switch target {
         case .activate(let mode):
-            let restoreBoth = automaticStart && mode == .system && state.lastProxyState == .systemAndTUN
-            power?.activate(tun: mode == .tun, onConflict: onConflict, onStarted: { [weak self] in
-                if restoreBoth { self?.startCapture(.tun) }
+            let restoreBoth = automaticStart && state.lastProxyState == .systemAndTUN
+            power?.activate(tun: mode == .tun, onConflict: onConflict, onReady: { [weak self] in
+                guard let self, restoreBoth, mode == .system else { return }
+                // A proxy conflict can leave TUN as the only restored mode.
+                // Restoring the pair must still preserve the preferred mode.
+                automaticStart = true
+                defer { automaticStart = false }
+                startCapture(.tun)
             }) { [weak self] in
                 guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
                       permits(target), mode != .system || !settings.requiresMixedPort else { return false }

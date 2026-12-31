@@ -195,7 +195,7 @@ import WaylineSystemProxy
     power.launchTUN = { starts += 1 }
     power.activate(tun: true) { true }
     for _ in 0..<100 where !power.usingTUN { try await Task.sleep(for: .milliseconds(5)) }
-    power.waitForTUNNetwork()
+    power.waitForTUN(.network)
     #expect(power.waitingForTUN && store.isActive(.tun))
     power.launchTUN = { starts += 1; throw CancellationError() }
     power.restoreTUN { _ in true }
@@ -208,7 +208,7 @@ import WaylineSystemProxy
     #expect(starts == 3 && power.usingTUN && !power.waitingForTUN)
     power.activate { true }
     while power.addingCapture { await Task.yield() }
-    power.waitForTUNNetwork()
+    power.waitForTUN(.network)
     store.stopCapture(.system)
     await power.waitUntilStopped()
     #expect(!power.usingSystem && power.waitingForTUN)
@@ -237,7 +237,7 @@ import WaylineSystemProxy
         defer { events.append("rollback") }
         try await Task.sleep(for: .seconds(10))
     }
-    power.waitForTUNNetwork()
+    power.waitForTUN(.network)
     power.restoreTUN { _ in Issue.record("Cancellation is not a network failure"); return false }
     for _ in 0..<100 where events.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
     store.stopCapture(.tun)
@@ -419,5 +419,30 @@ import WaylineSystemProxy
         for _ in 0..<100 where !attempted { try await Task.sleep(for: .milliseconds(5)) }
         #expect(attempted && !power.usingTUN)
         #expect(store.proxyStateAtExit == (both ? .running : .stopped))
+    }
+}
+
+@Test @MainActor func restoreBothContinuesOnlyAfterIndependentProxyConflict() async {
+    for conflict in [true, false] {
+        let store = SettingsStore()
+        let power = PowerSession {}
+        var events = [String]()
+        power.connectLocal {} stop: {}
+        power.acquire = {
+            events.append("system")
+            if conflict { throw PowerSession.ProxyConflict() }
+            throw HelperFailure.approval
+        }
+        power.launchTUN = { events.append("tun") }
+        store.attach(power)
+        let preferred = store.settings.captureMode
+        store.recordNormalExit(.systemAndTUN)
+        store.beginSession()
+        while case .starting = power.phase { await Task.yield() }
+        #expect(events == (conflict ? ["system", "tun"] : ["system"]))
+        #expect(power.usingTUN == conflict && !power.usingSystem)
+        #expect(store.settings.captureMode == preferred)
+        power.stop()
+        await power.waitUntilStopped()
     }
 }

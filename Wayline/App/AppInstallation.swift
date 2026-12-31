@@ -124,7 +124,7 @@ final class AppInstallation {
                 // Do not remove any files at the original path.
                 busy = true
                 stopApprovalWatch()
-                _ = await stop(session)
+                _ = await session.stopNetworking()
                 // Moving the GUI does not confer permission to remove a system
                 // daemon. Its lease still protects a client that exits abruptly.
                 busy = false
@@ -238,18 +238,6 @@ final class AppInstallation {
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
-    private func stop(_ session: AppSession) async -> SessionState.ProxyState {
-        session.overview.settings.cancelPortCheck()
-        await session.dns.stop()
-        let power = session.overview.power
-        await power.waitUntilStopped()
-        let previous = session.overview.settings.proxyStateAtExit
-        power.stop()
-        await power.waitUntilStopped()
-        await session.overview.local?.capture?.stop()
-        return previous
-    }
-
     func maintain(_ session: AppSession, uninstall: Bool, deleteData: Bool, update: PreparedUpdate? = nil) async {
         guard !busy, !removed, !preview, let capture = session.overview.local?.capture, !capture.managing,
               let root else { return }
@@ -315,8 +303,8 @@ final class AppInstallation {
             let hadService = !ServiceFiles.absent
             var previous: SessionState.ProxyState = .stopped
             try await InstallationCleanup.perform {
-                previous = await self.stop(session)
-                guard !capture.uncertain, session.overview.power.phase == .stopped else { throw HelperFailure.recovery }
+                previous = await session.stopNetworking()
+                guard session.networkReleased else { throw HelperFailure.recovery }
             } unregister: {
                 guard reusableService == nil else { return }
                 stage = String(localized: "注销系统服务", table: "Settings")

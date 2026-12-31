@@ -78,6 +78,7 @@ public enum HelperFailure: Int, LocalizedError {
     case identity = 1, version, unavailable, timeout, installation, approval, conflict, busy, recovery, changed, invalid, expired, service
     case incomplete, publication, permissionUnknown, incompatibleProtocol, tunConflict, tunRecovery, waitingForNetwork
     case matchingProxy, unusedProxy, otherProxy
+    case bypassChanged, ownershipLost, verificationFailed
 
     public var errorDescription: String? {
         switch self {
@@ -104,9 +105,12 @@ public enum HelperFailure: Int, LocalizedError {
         case .conflict: String(localized: "网络服务已有代理或自动配置，请检查系统网络设置。", table: "Runtime")
         case .busy: String(localized: "已有其他会话或正在维护，请稍后再试。", table: "Runtime")
         case .recovery: String(localized: "可能残留系统代理，请检查网络设置并执行应急恢复。", table: "Runtime")
+        case .bypassChanged: String(localized: "系统代理绕过规则已被修改。已保留外部规则，请核对后手动开启系统代理。", table: "Runtime")
+        case .ownershipLost: String(localized: "无法确认监听归属，系统代理已停止。请检查本地监听后重新开启。", table: "Runtime")
         case .changed: String(localized: "网络或代理设置发生变化，已保留外部修改，请核对系统设置。", table: "Runtime")
         case .invalid: String(localized: "接管参数无效，请检查端口及目标网络服务。", table: "Runtime")
         case .expired: String(localized: "接管会话已结束，请重新确认网络状态。", table: "Runtime")
+        case .verificationFailed: String(localized: "系统代理核验失败，已停止接管。请检查网络设置后重新开启。", table: "Runtime")
         case .service: String(localized: "无法管理特权服务，请检查安装位置、签名和系统批准状态。", table: "Runtime")
         }
     }

@@ -60,6 +60,8 @@ final class OverviewModel {
 
     // A verified session keeps its switch while waiting for a network.
     // Effective capture is reported separately by the runtime.
+    var acquiringProxy: Bool { local?.capture?.acquiring == true }
+    var waitingForProxy: Bool { local?.capture?.waitingForProxy == true }
     var waitingForNetwork: Bool { local?.capture?.waitingForNetwork == true || power.waitingForTUN }
 
     func waitingForNetwork(_ mode: CaptureMode) -> Bool {
@@ -148,7 +150,7 @@ final class OverviewModel {
         guard let capture = local.capture else { return String(localized: "未接管系统网络") }
         if power.waitingForTUN && !capture.uncertain {
             if capture.waitingForNetwork { return String(localized: "系统代理和 TUN 等待网络", table: "Runtime") }
-            if power.restoringTUN { return String(localized: "正在恢复 TUN", table: "Runtime") }
+            if power.restoringTUN || power.tunWait == .remount { return String(localized: "正在恢复 TUN", table: "Runtime") }
             return String(localized: "TUN 等待网络", table: "Runtime")
         }
         return capture.activeNotice
@@ -569,8 +571,15 @@ final class OverviewModel {
 
     var runtimeStatus: WaylineStatus {
         if power.stopping { return .init(String(localized: "停止中"), .progress) }
-        if waitingForNetwork && local?.capture?.uncertain != true {
-            if power.restoringTUN { return .init(String(localized: "正在恢复 TUN", table: "Runtime"), .progress) }
+        if let capture = local?.capture, capture.uncertain {
+            return .init(capture.activeNotice, .warning)
+        }
+        if acquiringProxy { return .init(String(localized: "正在接管", table: "Runtime"), .progress) }
+        if waitingForProxy {
+            return .init(String(localized: "等待恢复接管", table: "Runtime"), .warning)
+        }
+        if waitingForNetwork {
+            if power.restoringTUN || power.tunWait == .remount { return .init(String(localized: "正在恢复 TUN", table: "Runtime"), .progress) }
             return .init(String(localized: "等待网络连接", table: "Runtime"), .warning)
         }
         if local?.applying == true { return .init(String(localized: "正在应用配置", table: "Overview"), .progress) }

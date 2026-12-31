@@ -27,6 +27,8 @@ final class DNSModel {
     private let process: DNSProcess
     private var task: Task<Bool,Never>?
     private var pausedScope: String?
+    private var pendingRelease: UUID?
+    var releaseUnconfirmed: Bool { pendingRelease != nil }
     private var restoring = false
     private var waitingForNetwork = false
     private var recoveryAllowed = true
@@ -64,7 +66,7 @@ final class DNSModel {
         if local?.verifiedTUNNetwork != nil || (local == nil && power?.usingTUN == true) {
             return .managedByTUN
         }
-        if power?.waitingForTUN == true && power?.restoringTUN == false { return .waitingForTUN }
+        if power?.tunWait == .network && power?.restoringTUN == false { return .waitingForTUN }
         if power?.usingTUN == true {
             return power?.stopping == true ? .stoppingTUN : .restoringTUN
         }
@@ -527,7 +529,7 @@ final class DNSModel {
     func finishTUN(resume: Bool) {
         guard let scope = pausedScope else { return }
         pausedScope = nil
-        guard resume, local?.capture?.uncertain != true, !tunMode, settings.scope == scope else {
+        guard resume, recoveryAllowed, !tunMode, settings.scope == scope else {
             protectionError = String(localized: "独立 DNS 保护已停止，请检查网络和系统服务后重新开启。", table: "DNS")
             return
         }
@@ -574,7 +576,8 @@ final class DNSModel {
         let power = overview.power
         var switching: Bool {
             if case .starting = power.phase { return true }
-            return overview.settings.checkingPorts || power.addingCapture || power.stopping
+            if settings.scope == "system", local?.capture?.management == .check { return true }
+            return overview.settings.checkingPorts || power.addingCapture || power.stopping || local?.capture?.tunUncertain == true
         }
         if switching {
             withObservationTracking {
@@ -584,7 +587,6 @@ final class DNSModel {
             }
             return
         }
-        guard local?.capture?.uncertain != true else { return }
         if power.usingTUN || power.waitingForTUN || local?.usingTUN == true {
             pausedScope = settings.scope
         } else if !tunMode {
@@ -603,13 +605,24 @@ final class DNSModel {
         task = Task { await self.run(helper) }
     }
 
-    func stop() async {
+    func suspendRecovery() {
         recoveryAllowed = false
         pausedScope = nil
-        guard let task else { return }
-        busy = true
-        task.cancel()
-        _ = await task.value
+    }
+
+    func stop() async {
+        suspendRecovery()
+        if let task {
+            busy = true
+            task.cancel()
+            _ = await task.value
+        } else if let id = pendingRelease, let helper {
+            // Retry only the old registration, never a later scope or owner.
+            do {
+                try await helper.dns(id, pid: 0, port: 0)
+                pendingRelease = nil
+            } catch { return }
+        }
     }
 
     func snapshot(resumed: Bool = false) throws -> DNSNetwork {
@@ -701,6 +714,7 @@ final class DNSModel {
                     do {
                         try await helper.dns(session, pid: pid, port: data.port)
                         published = true
+                        pendingRelease = nil
                     } catch {
                         if let reason = error as? HelperFailure, reason == .timeout || reason == .unavailable { published = true }
                         throw error
@@ -743,6 +757,7 @@ final class DNSModel {
         if published {
             do { try await helper.dns(session, pid: 0, port: 0) }
             catch {
+                pendingRelease = session
                 recoveryAllowed = false
                 protectionError = (protectionError ?? "") + String(localized: " 未确认系统服务已撤销配置，租约到期后会自动释放。", table: "DNS")
             }

@@ -19,6 +19,23 @@ struct ProxyRecoveryNotice: View {
     }
 }
 
+struct ProxyWaitingNotice: View {
+    let model: OverviewModel
+    let capture: SystemCapture
+
+    var body: some View {
+        WaylineNotice(capture.waitingMessage,
+                      title: String(localized: "等待恢复接管", table: "Runtime")) {
+            HStack {
+                Button(String(localized: "立即接管", table: "Runtime")) { Task { await capture.reclaim() } }
+                    .buttonStyle(.waylinePrimary)
+                Button(String(localized: "停止等待", table: "Runtime")) { model.systemProxyEnabled = false }
+                    .buttonStyle(.waylineGhost)
+            }.controlSize(.small).disabled(!model.canToggle(.system))
+        }
+    }
+}
+
 struct MainWindow: View {
     @Environment(\.wayline) private var theme
     private let subscriptions: SubscriptionStore
@@ -127,6 +144,9 @@ struct MainWindow: View {
                 Button("重新读取") { Task { await model.nodes.load() } }
                     .buttonStyle(.waylineGhost).controlSize(.small)
             }.padding(.horizontal, 20).padding(.top, 10)
+        }
+        if let capture = model.local?.capture, capture.waitingForProxy, !capture.uncertain {
+            ProxyWaitingNotice(model: model, capture: capture).padding(.horizontal, 20).padding(.top, 10)
         }
         if let capture = model.local?.capture,
            let warning = capture.warning ?? (capture.uncertain ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {

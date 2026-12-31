@@ -22,7 +22,7 @@ private extension CoreProcessError {
 
 public struct MihomoBridge: CoreBridge {
     /// Allow the host to detach consumers before a listener is replaced.
-    public var beforeListenerStop: (@Sendable () async -> Void)?
+    public var beforeListenerStop: (@Sendable () async throws -> Void)?
     public static let descriptor = CoreDescriptor(name: "mihomo", version: CoreProcess.expectedVersion)
 
     public static func preview(_ rule: PersonalRule, target: String) -> String? {
@@ -288,14 +288,14 @@ public struct MihomoBridge: CoreBridge {
                         }
                     }
                     try Task.checkCancellation()
-                    await stopForReplacement()
+                    try await stopForReplacement()
                     api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country, timeout: next.output.startupTimeout)
                     session = tunGrant?.id ?? UUID()
                     generation = 1
                 }
             } else {
                 if next.output.selection != nil { try await validate(next.output) }
-                if old != nil { await stopForReplacement() }
+                if old != nil { try await stopForReplacement() }
                 try Task.checkCancellation()
                 api = try await process.start(yaml: next.output.yaml, tunGrant: tunGrant, country: next.output.country, timeout: next.output.startupTimeout)
                 session = tunGrant?.id ?? UUID()
@@ -320,6 +320,8 @@ public struct MihomoBridge: CoreBridge {
                 guard response.ok, response.port > 0, await process.isRunning else { throw RuntimeFailure.failed }
             }
             return verified
+        } catch let rejection as CoreRejection {
+            throw rejection
         } catch {
             switch error {
             case ControllerError.unavailable: RuntimeTrace.current?.record("controllerUnavailable")
@@ -410,14 +412,25 @@ public struct MihomoBridge: CoreBridge {
     }
 
     public func stop() async {
-        await stopForReplacement()
+        // Explicit shutdown and revocation must still stop the child.
+        try? await beforeListenerStop?()
+        await stopListeners()
         DNSChannel.withdraw(owner: dnsOwner)
     }
 
     // During a replacement the old tag is invalid on disk. Keep the mapping
     // until verification so a smart policy cannot treat this gap as standalone.
-    private func stopForReplacement() async {
-        await beforeListenerStop?()
+    private func stopForReplacement() async throws {
+        do { try await beforeListenerStop?() }
+        catch {
+            guard await process.isRunning else { throw RuntimeFailure.unavailable }
+            // No write took effect. RuntimeSession retains the active graph.
+            throw CoreRejection(.releasePending)
+        }
+        await stopListeners()
+    }
+
+    private func stopListeners() async {
         await process.stop()
         await tunContext?.dns.stop()
     }

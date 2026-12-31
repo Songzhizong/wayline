@@ -94,7 +94,7 @@ public struct SettingItem: Identifiable, Sendable {
         .init(.systemSocks, .capture, "系统代理", "SOCKS5"),
         .init(.services, .capture, "系统代理", "网络服务", "自动选择"),
         .init(.manual, .capture, "系统代理", "手动选择网络服务", "刷新 移除不可用项"),
-        .init(.conflict, .capture, "系统代理", "系统代理被其他应用修改时", "冲突处理 提醒我 停止接管该服务"),
+        .init(.conflict, .capture, "系统代理", "系统代理被其他应用修改时", "冲突处理 释放后自动恢复 始终保持接管 停止接管"),
 
         .init(.tunDefaults, .capture, "TUN 模式", "恢复 TUN 默认设置", "恢复默认设置 重置TUN"),
         .init(.autoRoute, .capture, "TUN 模式 · 路由与网卡", "自动配置路由", "auto-route 自动路由"),

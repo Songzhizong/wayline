@@ -23,6 +23,7 @@ public enum RuntimeFailure: String, LocalizedError {
     case invalid = "内核拒绝了运行配置，请检查规则和出口。"
     case mismatch = "内核运行状态与候选配置不一致。"
     case unavailable = "内核未就绪或当前版本未加载此资源。"
+    case releasePending = "正在确认系统代理已撤销，确认后将重新应用配置。"
     case restored = "新配置应用失败，已重新启动上一份有效配置。"
     case failed = "无法确认本地代理状态，已停止服务。请检查端口和认证后重试。"
     case alreadyRunning = "已有本地代理实例正在运行。"

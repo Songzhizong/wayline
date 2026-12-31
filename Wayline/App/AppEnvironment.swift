@@ -80,7 +80,9 @@ struct AppEnvironment: Sendable {
         let capture = SystemCapture(client: helper)
         var bridge = bundledBridge(root: paths.root, managedLaunch: helper.launchCore,
                                    protectedCore: protectedCore, loadCountry: { country.snapshot() })
-        bridge.beforeListenerStop = { await capture.suspendForCoreStop() }
+        bridge.beforeListenerStop = {
+            guard await capture.suspendForCoreStop() else { throw HelperFailure.recovery }
+        }
         let runtime = RuntimeSession(bridge: bridge)
         var environment = Self(history: TrafficHistory(root: paths.root), dnsFiles: DNSFiles(root: paths.root), dnsHelper: helper, installation: AppInstallation.live(paths.root, helper: helper), capture: capture, runtime: runtime, inspectExit: exitFetch(runtime),
                     exitPath: MacLANAddresses.exitPath, service: NodeService(nodes: [],
@@ -283,7 +285,9 @@ struct AppEnvironment: Sendable {
 
     static func isolatedRuntime(capture: SystemCapture?) -> Self {
         var bridge = bundledBridge(root: nil)
-        bridge.beforeListenerStop = { await capture?.suspend() }
+        bridge.beforeListenerStop = {
+            if let capture, await !capture.suspendForCoreStop() { throw HelperFailure.recovery }
+        }
         let engine = RuntimeSession(bridge: bridge)
         var environment = Self(capture: capture, runtime: engine, service: NodeService(nodes: [], repository: MemoryFavorites(), engine: engine),
                                portChecker: MacPortAvailabilityChecker(), subscriptions: [])

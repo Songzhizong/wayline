@@ -7,6 +7,8 @@ public struct ProxyPlan: Codable, Equatable, Sendable {
     public let services: [String]?
     public let exceptions: [String]
     public let simple, reapply: Bool
+    /// Pin recovery to the original primary when network reapplication is disabled.
+    public var requiredPrimary: String?
     /// Request only. Consumed before the plan is persisted or reapplied.
     package var confirmation: UUID?
 

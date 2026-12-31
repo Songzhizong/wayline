@@ -20,7 +20,11 @@ private final class MemoryBackend: ProxyBackend {
     func unlock() {}
     func preflight() -> [String: Any] { current.configuration ?? [:] }
     var offline = false
-    func targets(_ plan: ProxyPlan) -> [String] { offline ? [] : ["test"] }
+    var readable = true
+    func targets(_ plan: ProxyPlan) throws -> [String] {
+        guard readable else { throw ProxyTransactionError.unavailable }
+        return offline ? [] : ["test"]
+    }
     func read(_ service: String) -> ProxySnapshot? { current }
     func write(_ snapshot: ProxySnapshot, service: String) { current = snapshot }
     func commit() {}
@@ -194,6 +198,17 @@ private final class MemoryBackend: ProxyBackend {
         try await request(.stop(takeover))
         precondition(store.current.configuration?["HTTPEnable"] as? Int == 0)
         store.current = ProxySnapshot(present: false, enabled: false, configuration: nil)
+        let interrupted = UUID()
+        try await request(.start(interrupted, planBytes))
+        store.readable = false
+        try await reject(.verify(interrupted), .service)
+        store.readable = true
+        // An accepted stop reports the retired session's failure. A second
+        // request with that ID must agree, even after a lost first reply.
+        try await reject(.stop(interrupted), .verificationFailed)
+        try await reject(.stop(interrupted), .verificationFailed)
+        try await reject(.stop(UUID()), .expired)
+        precondition(!store.current.enabled)
         try await request(.start(proxy, planBytes))
         precondition(store.current.enabled)
         try await request(.dns(UUID(), pipes.pid, 1053))

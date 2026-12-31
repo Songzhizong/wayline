@@ -1,6 +1,91 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "保留外部修改，直到你再次开启系统代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep external changes until you turn System Proxy on again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留外部修改，直到你再次开启系统代理。"
+          }
+        }
+      }
+    },
+    "尝试替换可核验的本机代理。持续冲突或无法替换时等待释放。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try to replace a verified local proxy. If it cannot be replaced or the conflict repeats, wait until it is free."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尝试替换可核验的本机代理。持续冲突或无法替换时等待释放。"
+          }
+        }
+      }
+    },
+    "系统代理释放后自动恢复。在 Wayline 中关闭系统代理可取消等待。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume when the system proxy is free. Turn it off in Wayline to stop waiting."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统代理释放后自动恢复。在 Wayline 中关闭系统代理可取消等待。"
+          }
+        }
+      }
+    },
+    "始终保持接管" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep control"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终保持接管"
+          }
+        }
+      }
+    },
+    "释放后自动恢复" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume when free"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "释放后自动恢复"
+          }
+        }
+      }
+    },
     "安装完成后，Wayline 将自动开启系统代理。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3691,7 +3776,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stop managing the system proxy"
+            "value" : "Stop managing"
           }
         },
         "zh-Hans" : {
@@ -4633,23 +4718,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发布页 ↗"
-          }
-        }
-      }
-    },
-    "发现外部修改会停止本次接管并保留变更。选择提醒时会额外显示提示。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is found that external modifications will stop this takeover and keep the changes. When you select a reminder, an additional prompt will be displayed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "发现外部修改会停止本次接管并保留变更。选择提醒时会额外显示提示。"
           }
         }
       }
@@ -8250,22 +8318,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接管期间保存后会重新核验并应用。已有手动代理、PAC 或自动发现时会暂停接管。"
-          }
-        }
-      }
-    },
-    "提醒我" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notify me"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提醒我"
           }
         }
       }
@@ -12007,7 +12059,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When the system proxy is modified by other applications"
+            "value" : "When another app changes the system proxy"
           }
         },
         "zh-Hans" : {

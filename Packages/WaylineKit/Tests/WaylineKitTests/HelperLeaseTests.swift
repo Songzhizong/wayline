@@ -6,11 +6,20 @@ private final class LeasePreferences: ProxyBackend {
     var selected = ["one"]
     var data = [String: ProxySnapshot]()
     var writes = 0
-    func lock() {}
+    var lockBusy = false
+    var busyOnce = false
+    var failCommit = false
+    func lock() throws {
+        if lockBusy || busyOnce { busyOnce = false; throw ProxyTransactionError.busy }
+    }
     func unlock() {}
     var published = [String: Any]()
     func preflight() -> [String: Any] { published }
-    func targets(_ plan: ProxyPlan) -> [String] { selected }
+    var unavailable = false
+    func targets(_ plan: ProxyPlan) throws -> [String] {
+        if unavailable { throw ProxyTransactionError.unavailable }
+        return selected
+    }
     func read(_ service: String) -> ProxySnapshot? {
         data[service] ?? ProxySnapshot(present: false, enabled: false, configuration: nil)
     }
@@ -18,9 +27,10 @@ private final class LeasePreferences: ProxyBackend {
         writes += 1
         data[service] = snapshot
     }
-    func commit() {}
+    func commit() throws { if failCommit { throw ProxyTransactionError.unavailable } }
     func effective(_ plan: ProxyPlan) -> Bool { true }
-    func restored(_ plan: ProxyPlan, services: [String]) -> Bool { true }
+    var restoredVisible = true
+    func restored(_ plan: ProxyPlan, services: [String]) -> Bool { restoredVisible }
 }
 
 @Test(arguments: ["timeout", "restart", "core", "network", "external", "terminate", "drain"])
@@ -96,6 +106,7 @@ func disconnectedProxyLease(_ result: String) {
     backend.selected = []
     lease.tick(network: true)
     if result == "disabled" {
+        #expect(lease.verify(id) == HelperFailure.expired.rawValue)
         #expect(!transaction.pending)
         backend.selected = ["one"]
         lease.tick(network: true)
@@ -319,5 +330,220 @@ func differentLocalProxyPort(_ state: String) throws {
         #expect(lease.stop(session) == 0)
         #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == port)
         #expect(backend.data["one"]?.configuration?["HTTPEnable"] as? Int == (state == "unused" ? 0 : 1))
+    }
+}
+
+@Test func releasedExternalProxyUsesFreshRestorePoint() {
+    replacementFixture { backend, lease, plan, _ in
+        backend.data = [:]
+        backend.published = [:]
+        let initial = UUID()
+        #expect(lease.start(initial, plan: plan) == 0)
+        var external = backend.data["one"]?.configuration ?? [:]
+        for name in ["HTTP", "HTTPS", "SOCKS"] { external[name + "Port"] = 9000 }
+        external["ExceptionsList"] = ["example.org"]
+        backend.data["one"]?.configuration = external
+        backend.published = external
+        lease.tick(network: true)
+        #expect(lease.verify(initial) == HelperFailure.changed.rawValue)
+        #expect(lease.stop(initial) == HelperFailure.changed.rawValue)
+        #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == 9000)
+
+        for name in ["HTTP", "HTTPS", "SOCKS"] { backend.data["one"]?.configuration?[name + "Enable"] = 0 }
+        backend.published = backend.data["one"]?.configuration ?? [:]
+        let resumed = UUID()
+        #expect(lease.start(resumed, plan: plan) == 0)
+        #expect(lease.verify(resumed) == 0)
+        #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == 7890)
+        #expect(lease.stop(resumed) == 0)
+        #expect(NSDictionary(dictionary: backend.published).isEqual(to: backend.data["one"]?.configuration ?? [:]))
+    }
+}
+
+@Test func helperRetriesExternalEditAfterLockContention() {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    let transaction = ProxyTransaction(backend: backend, directory: directory)
+    var now = ContinuousClock.Instant.now
+    let lease = HelperLease(transaction: transaction, now: { now }, owns: { _ in true })
+    let plan = ProxyPlan(http: 7890, https: nil, socks: nil, services: nil, exceptions: [], simple: false)
+    let id = UUID()
+    #expect(lease.start(id, plan: plan) == 0)
+    backend.data["one"]?.configuration?["HTTPPort"] = 9000
+    backend.lockBusy = true
+    lease.tick(network: true)
+    #expect(lease.verify(id) == HelperFailure.recovery.rawValue)
+    #expect(lease.stop(id) == HelperFailure.recovery.rawValue)
+    backend.lockBusy = false
+    now += .seconds(29)
+    #expect(lease.health(drain: false) == HelperFailure.recovery.rawValue)
+    lease.tick()
+    #expect(lease.verify(id) == HelperFailure.recovery.rawValue)
+    #expect(transaction.pending && backend.writes == 1)
+    now += .seconds(2)
+    lease.tick()
+    #expect(!transaction.pending)
+    #expect(lease.verify(id) == HelperFailure.changed.rawValue)
+    #expect(backend.data["one"]?.configuration?["HTTPPort"] as? Int == 9000)
+    backend.data["one"]?.configuration?["HTTPEnable"] = 0
+    let next = UUID()
+    #expect(lease.start(next, plan: plan) == 0)
+    #expect(lease.verify(next) == 0)
+    #expect(lease.stop(next) == 0)
+}
+
+@Test(arguments: ["busy", "edit", "expired", "disabled", "owner", "switchConflict"], [false, true])
+func retiredProxyCause(_ event: String, _ delayed: Bool) throws {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    let transaction = ProxyTransaction(backend: backend, directory: directory)
+    var now = ContinuousClock.Instant.now
+    var owned = true
+    let lease = HelperLease(transaction: transaction, now: { now }, owns: { _ in owned })
+    let id = UUID()
+    let plan = ProxyPlan(http: 1234, https: nil, socks: nil, services: nil, exceptions: [], simple: false,
+                         reapply: event != "disabled")
+    #expect(lease.start(id, plan: plan) == 0)
+    let expected: HelperFailure
+    switch event {
+    case "busy":
+        backend.busyOnce = true
+        expected = .busy
+    case "edit":
+        backend.data["one"]?.configuration?["HTTPPort"] = 9000
+        expected = .changed
+    case "expired":
+        now += .seconds(13)
+        expected = .expired
+    case "owner":
+        owned = false
+        expected = .identity
+    case "disabled":
+        backend.selected = ["two"]
+        expected = .expired
+    default:
+        backend.selected = ["two"]
+        backend.data["two"] = ProxySnapshot(present: true, enabled: true, configuration: ["ProxyAutoConfigEnable": 1])
+        expected = delayed ? .busy : .conflict
+    }
+    backend.failCommit = delayed
+    lease.tick(network: true)
+    if delayed {
+        // Stop can arrive before the GUI's next heartbeat.
+        #expect(lease.stop(id) == HelperFailure.recovery.rawValue)
+        #expect(lease.verify(id) == HelperFailure.recovery.rawValue)
+        #expect(transaction.pending)
+        backend.failCommit = false
+        now += .seconds(31)
+        lease.tick()
+    }
+    #expect(!transaction.pending)
+    #expect(lease.verify(id) == expected.rawValue)
+    let stopCode: Int = switch expected {
+    case .changed, .conflict: HelperFailure.changed.rawValue
+    case .busy: 0
+    case .identity: HelperFailure.ownershipLost.rawValue
+    default: HelperFailure.expired.rawValue
+    }
+    #expect(lease.stop(id) == stopCode)
+    #expect(lease.stop(id) == stopCode)
+    #expect(lease.verify(id) == expected.rawValue)
+    if expected == .identity {
+        #expect(throws: HelperFailure.identity) { try ProxyRecoveryOutcome(retired: expected) }
+    } else {
+        let outcome = try ProxyRecoveryOutcome(retired: expected)
+        #expect(outcome == (expected == .expired ? .ended : expected == .busy ? .retry : .external))
+    }
+}
+
+@Test(arguments: ["pause", "expired", "edit"], [false, true])
+func stopBeforeHeartbeat(_ event: String, _ delayed: Bool) {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    let transaction = ProxyTransaction(backend: backend, directory: directory)
+    var now = ContinuousClock.Instant.now
+    let lease = HelperLease(transaction: transaction, now: { now }, owns: { _ in true })
+    let id = UUID()
+    let plan = ProxyPlan(http: 1234, https: nil, socks: nil, services: nil, exceptions: [], simple: false)
+    #expect(lease.start(id, plan: plan) == 0)
+    if event == "expired" { now += .seconds(13) }
+    if event == "edit" { backend.data["one"]?.configuration?["HTTPPort"] = 9000 }
+    let expected = event == "expired" ? HelperFailure.expired.rawValue : event == "edit" ? HelperFailure.changed.rawValue : 0
+    backend.lockBusy = delayed
+    if delayed {
+        #expect(lease.stop(id) == HelperFailure.recovery.rawValue)
+        backend.lockBusy = false
+        #expect(lease.stop(id) == HelperFailure.recovery.rawValue)
+        now += .seconds(31)
+        lease.tick()
+    }
+    #expect(lease.stop(id) == expected)
+    #expect(!transaction.pending)
+    #expect(lease.stop(id) == expected)
+    #expect(lease.stop(UUID()) == HelperFailure.expired.rawValue)
+    let next = UUID()
+    if event != "edit" {
+        #expect(lease.start(next, plan: plan) == 0)
+        #expect(lease.stop(id) == HelperFailure.busy.rawValue)
+        #expect(lease.verify(next) == 0)
+        #expect(lease.stop(next) == 0)
+    }
+}
+
+@Test func stopOvertakingStartFencesOnlyTheCancelledID() throws {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let backend = LeasePreferences()
+    let lease = HelperLease(transaction: ProxyTransaction(backend: backend, directory: directory), owns: { _ in true })
+    let id = UUID(), next = UUID()
+    let plan = ProxyPlan(http: 7890, https: nil, socks: nil, services: nil, exceptions: [], simple: false)
+    #expect(lease.stop(id) == HelperFailure.expired.rawValue)
+    #expect(lease.start(id, plan: plan) == HelperFailure.busy.rawValue)
+    #expect(backend.writes == 0)
+    #expect(lease.start(next, plan: plan) == 0)
+    #expect(lease.stop(id) == HelperFailure.busy.rawValue)
+    #expect(lease.verify(next) == 0)
+    #expect(lease.stop(next) == 0)
+    for failure in [HelperFailure.busy, .timeout, .approval, .identity, .recovery, .service] {
+        #expect(throws: failure) { try ProxyRecoveryOutcome(stopFailure: failure) }
+    }
+}
+
+@Test(arguments: ["owner", "original", "service"], [false, true])
+func retirementEvidence(_ event: String, _ delayed: Bool) {
+    for checkFirst in [false, true] where event != "service" || checkFirst {
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let backend = LeasePreferences()
+        let txn = ProxyTransaction(backend: backend, directory: directory)
+        var now = ContinuousClock.Instant.now
+        var owned = true
+        let lease = HelperLease(transaction: txn, now: { now }, owns: { _ in owned })
+        let id = UUID()
+        let plan = ProxyPlan(http: 8080, https: nil, socks: nil, services: nil, exceptions: [], simple: false)
+        #expect(lease.start(id, plan: plan) == 0)
+        if event == "owner" { owned = false }
+        if event == "original" { backend.data.removeAll() }
+        backend.unavailable = event == "service"
+        // A complete external rollback requires no write. Delay its publication
+        // too, so both event orders actually exercise the follow-up stop.
+        backend.restoredVisible = !delayed
+        if checkFirst { lease.tick(network: true) }
+        var result = lease.stop(id)
+        #expect(txn.pending == delayed)
+        if delayed {
+            #expect(result == HelperFailure.recovery.rawValue)
+            backend.restoredVisible = true
+            now += .seconds(31)
+            lease.tick()
+            result = lease.stop(id)
+        }
+        let expected: HelperFailure = event == "owner" ? .ownershipLost : event == "original" ? .changed : .verificationFailed
+        #expect(result == expected.rawValue)
+        #expect(lease.stop(id) == result)
+        #expect(!txn.pending)
     }
 }

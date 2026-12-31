@@ -21,6 +21,7 @@ while IFS= read -r file; do
 extension LocalProxy {
     static var testConnected = false
     static func testUplink() throws -> Bool { testConnected }
+    func testRemount(_ network: DNSNetwork) throws { try verifyRemount(network) }
     func testInterruptNetwork() async { await interruptTUN(TUNStartupFailure.network) }
     func setTestRate(_ tick: Int, _ down: Double, _ up: Double) { rates[tick] = (down, up) }
     func setTestApplying(_ value: Bool) { applying = value }
@@ -70,7 +71,7 @@ SWIFT
 extension AppInstallation {
     func testPreparation(_ session: AppSession, hadService: Bool) async throws {
         guard preview else { throw CancellationError() }
-        let previous = await stop(session)
+        let previous = await session.stopNetworking()
         try finishUpdate(session, previous: previous, hadService: hadService, reusableService: nil, candidate: nil)
     }
 }

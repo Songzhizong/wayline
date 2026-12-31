@@ -121,6 +121,8 @@ private struct MenuSessionTests {
                 await local.testTUNStartupErrors()
                 _ = NSApplication.shared
                 try await networkRecovery()
+                try await tunMenuControls()
+                try await tunConfigurationBurst()
                 try await dnsProtectionChecks(session, local: local)
                 print("PASS TUN startup errors after rollback")
                 return

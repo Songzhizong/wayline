@@ -164,3 +164,14 @@ import WaylinePersistence
     #expect(system.serviceIDs == [])
     #expect(kernel.interfaceNames == nil)
 }
+
+@Test func proxyConflictPreferences() throws {
+    typealias Policy = SystemProxySettings.ConflictPolicy
+    #expect(SystemProxySettings().conflictPolicy == .resume)
+    #expect(try JSONDecoder().decode(Policy.self, from: Data(#""notify""#.utf8)) == .resume)
+    for policy in [Policy.resume, .maintain, .relinquish] {
+        var settings = SystemProxySettings()
+        settings.conflictPolicy = policy
+        #expect(try JSONDecoder().decode(SystemProxySettings.self, from: JSONEncoder().encode(settings)) == settings)
+    }
+}

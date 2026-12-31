@@ -1,14 +1,24 @@
 import Foundation
 
 public struct SystemProxySettings: Codable, Equatable, Sendable {
-    public enum ConflictPolicy: String, Codable, Sendable { case notify, relinquish }
+    public enum ConflictPolicy: String, Codable, Sendable {
+        case resume, maintain, relinquish
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            let value = try container.decode(String.self)
+            if value == "notify" { self = .resume }
+            else if let policy = Self(rawValue: value) { self = policy }
+            else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown proxy conflict policy") }
+        }
+    }
     public var http = true
     public var https = true
     public var socks = true
     public var automatic = true
     public var serviceIDs: [String] = []
     public var reapplyOnChange = true
-    public var conflictPolicy = ConflictPolicy.notify
+    public var conflictPolicy = ConflictPolicy.resume
 
     public init() {}
 

@@ -1,19 +1,48 @@
 import Foundation
 import OSLog
 
-private let events = Logger(subsystem: HelperIdentity.label, category: "proxy-transaction")
+let proxyTransactionLog = Logger(subsystem: HelperIdentity.label, category: "proxy-transaction")
+
+private let events = proxyTransactionLog
 
 private typealias Failure = ProxyTransactionError
+
+extension ProxyPlan {
+    private func published(_ key: String, port: Int, in state: [String: Any]) -> Bool {
+        (state[key + "Enable"] as? NSNumber)?.boolValue == true &&
+            state[key + "Proxy"] as? String == "127.0.0.1" && state[key + "Port"] as? Int == port
+    }
+
+    func matches(_ state: [String: Any], includingBypass: Bool = true) -> Bool {
+        guard (state["ProxyAutoConfigEnable"] as? NSNumber)?.boolValue != true,
+              (state["ProxyAutoDiscoveryEnable"] as? NSNumber)?.boolValue != true else { return false }
+        if includingBypass {
+            guard ((state["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false) == simple,
+                  Set(state["ExceptionsList"] as? [String] ?? []) == Set(exceptions) else { return false }
+        }
+        return ports.allSatisfy { key, port in
+            port.map { published(key, port: $0, in: state) } ?? true
+        }
+    }
+
+    func referencesEndpoint(in state: [String: Any]) -> Bool {
+        ports.contains { key, port in
+            port.map { published(key, port: $0, in: state) } ?? false
+        }
+    }
+}
 
 private extension ProxyPlan {
     var ports: [(String, Int?)] { [("HTTP", http), ("HTTPS", https), ("SOCKS", socks)] }
 
     // A host, port and enable flag identify one endpoint. Never combine fields from two owners.
-    var groups: [[String]] {
+    var endpointGroups: [[String]] {
         ports.compactMap { name, port in
             port == nil ? nil : [name + "Enable", name + "Proxy", name + "Port"]
-        } + [["ExceptionsList"], ["ExcludeSimpleHostnames"]]
+        }
     }
+
+    var groups: [[String]] { endpointGroups + [["ExceptionsList"], ["ExcludeSimpleHostnames"]] }
 
     func target(_ original: ProxySnapshot) throws -> ProxySnapshot {
         var values = original.configuration ?? [:]
@@ -175,7 +204,12 @@ public final class ProxyTransaction {
                 guard try backend.effective(record.plan) else {
                     // Publication can span the loss or switch of the primary service.
                     try checkTargets()
-                    throw Failure.unavailable
+                    // The saved settings still match but another publisher can
+                    // replace the effective proxy without writing preferences.
+                    let published = try backend.preflight()
+                    if record.plan.matches(published, includingBypass: false),
+                       !record.plan.matches(published) { throw Failure.bypassChanged }
+                    throw Failure.changed
                 }
             }
         }
@@ -191,44 +225,73 @@ public final class ProxyTransaction {
     private func restoreLocked() throws {
         events.notice("开始恢复系统代理")
         var record = try journal.load()
-        var conflict = false
         let retry = record.phase == .restoring
         record.phase = .restoring
         try journal.save(record)
         // A failed SC staging operation poisons that preferences session. Recover each
         // service under a fresh lock and retire confirmed entries before trying the next.
         for (id, entry) in record.services {
+            var step = "lock"
             do {
                 try locked {
+                    step = "read"
                     guard let current = try backend.read(id) else {
-                        conflict = true
+                        if record.change == nil { record.change = .proxy }
+                        guard try backend.restored(record.plan, services: [id]) else { throw Failure.recovery }
                         return
                     }
-                    var changed = false
+                    // A confirmed publication that returned to its original value
+                    // before our first write was changed by another publisher.
+                    var changed = entry.confirmed != nil && current.equals(entry.original)
                     let next = entry.restore(from: current, groups: record.plan.groups, conflict: &changed)
-                    if !current.equals(next) {
+                    let owned = entry.confirmed ?? entry.intent
+                    let bypassOnly = entry.confirmed != nil &&
+                        current.present && current.enabled == owned.enabled &&
+                        record.plan.endpointGroups.allSatisfy { current.matches(owned, keys: $0) } &&
+                        !current.matches(owned, keys: ["ExceptionsList", "ExcludeSimpleHostnames"])
+                    if changed || bypassOnly {
+                        if bypassOnly { record.change = .bypass }
+                        else if record.change == nil { record.change = .proxy }
+                    }
+                    let write = !current.equals(next)
+                    if write || changed || bypassOnly {
+                        // The readback matched intent exactly. Retire this evidence
+                        // before writing so our own rollback is never an external edit.
+                        record.services[id]?.confirmed = nil
+                        try journal.save(record)
+                    }
+                    if write {
+                        step = "write"
                         try backend.write(next, service: id)
+                        step = "commit"
                         try backend.commit()
+                        step = "readback"
                         guard try backend.read(id)?.equals(next) == true else { throw Failure.recovery }
-                    } else if retry && !changed {
-                        // A previous process may have died between CommitChanges and ApplyChanges.
+                    } else if retry {
+                        // Commit may have persisted a merge before Apply failed.
+                        // Re-publish the saved values without rewriting foreign fields.
+                        step = "reapply"
+                        if changed, try backend.restored(record.plan, services: [id]) { return }
                         try backend.commit()
                     }
-                    if changed {
-                        conflict = true
-                    } else if try !backend.restored(record.plan, services: [id]) {
+                    step = "publication"
+                    if try !backend.restored(record.plan, services: [id]) {
                         throw Failure.recovery
                     }
                 }
             } catch {
-                events.error("恢复服务失败，保留事务记录")
+                // Only publish a fixed stage and a known enum case. NSError text may contain network data.
+                let reason = (error as? Failure).map { String(describing: $0) } ?? "backend"
+                let code = (error as NSError).code
+                events.error("恢复服务失败，保留事务记录 step=\(step, privacy: .public) reason=\(reason, privacy: .public) code=\(code, privacy: .public)")
                 continue
             }
             record.services.removeValue(forKey: id)
             try journal.save(record.services.isEmpty ? nil : record)
         }
         guard record.services.isEmpty else { throw Failure.recovery }
-        if conflict {
+        if record.change == .bypass { throw Failure.bypassChanged }
+        if record.change == .proxy {
             events.notice("保留外部变更，请核对系统代理")
             throw Failure.changed
         }

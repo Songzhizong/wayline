@@ -16,6 +16,13 @@ public struct DNSNetwork: Codable, Equatable, Sendable {
         case zones, lan, lanZones, service, conflict, tunnels, protected
     }
     public init() {}
+
+    // Mounting or removing our own utun changes the interface list.
+    public func sameUpstream(as baseline: Self) -> Bool {
+        var current = self
+        current.tunnels = baseline.tunnels
+        return current == baseline
+    }
 }
 
 public struct DNSIssue: LocalizedError, Sendable {

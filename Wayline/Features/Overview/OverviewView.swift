@@ -82,7 +82,7 @@ struct OverviewView: View {
                         Button(String(localized: "本地代理设置", table: "Overview"), systemImage: "gearshape", action: openPorts)
                             .buttonStyle(.waylineIcon).help(String(localized: "本地代理设置", table: "Overview"))
                     }
-                    if compact || model.waitingForNetwork {
+                    if compact || model.waitingForNetwork || model.waitingForProxy {
                         Text(model.runtimeNotice).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                             .lineLimit(2)
                     }
