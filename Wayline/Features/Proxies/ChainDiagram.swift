@@ -76,7 +76,7 @@ struct ChainDiagram: View {
                 arrow(dotted: true).frame(width: gap)
                     .position(x: left + 2.5 * step, y: y)
                 Group {
-                    if let icon = ServiceIcon.brandImage(target.icon) {
+                    if let icon = BrandLogo(target.icon) {
                         icon
                     } else {
                         SpeedTestGauge(size: size)

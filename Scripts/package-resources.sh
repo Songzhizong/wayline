@@ -15,8 +15,8 @@ else
     done
 fi
 cp "$resources"/Flags/Flag-*.png "$resources"/Flags/CircleFlags-LICENSE.txt "$out/Resources/"
-cp "$resources"/PublicSuffixList.txt "$resources"/Service-*.svg "$resources"/SubscriptionFolder.png "$resources"/WaylineBrand.png "$out/Resources/"
-cp "$resources"/Websites/Website-* "$out/Resources/"
+cp "$resources"/PublicSuffixList.txt "$resources"/SubscriptionFolder.png "$resources"/WaylineBrand.png "$out/Resources/"
+cp "$resources"/Brands/Brand-* "$out/Resources/"
 cp "$resources"/Icons/Personal/*.svg "$out/Resources/"
 mkdir -p "$work/AppIcon.iconset"
 icon=AppIcon

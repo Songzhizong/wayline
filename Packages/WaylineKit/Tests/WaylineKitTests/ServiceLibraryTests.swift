@@ -91,7 +91,7 @@ func serviceLibraryReleaseBundle() async throws {
     #expect(RoutingService.Category.allCases.map { category in catalog.catalog.filter { $0.category == category }.count }
             == [7, 6, 8, 4, 4, 3])
     for item in catalog.catalog {
-        #expect(try !ServiceFixture.bytes("Routing-" + item.icon + ".svg").isEmpty)
+        #expect(try !ServiceFixture.bytes("../Brands/Brand-" + item.icon + ".svg").isEmpty)
         var rule = PersonalRule()
         rule.serviceIDs = [item.id]
         #expect(try !catalog.resolving(rule).expression(target: "REJECT").isEmpty)

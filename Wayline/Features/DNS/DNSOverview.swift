@@ -335,8 +335,8 @@ struct DNSServerIcon: View {
     var body: some View {
         Group {
             if let preset = DNSServer.presets.first(where: { $0.address == server.address && $0.transport == server.transport }),
-               let image = NSImage(named: "Service-" + preset.id) {
-                Image(nsImage: image).resizable().scaledToFit()
+               let logo = BrandLogo(preset.id) {
+                logo
                     .frame(width: preset.id == "google" ? 21 : 26, height: 21)
             } else {
                 Image(systemName: "server.rack").font(theme.fonts.fieldIcon).foregroundStyle(theme.colors.accent)

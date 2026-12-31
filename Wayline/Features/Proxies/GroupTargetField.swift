@@ -14,8 +14,8 @@ struct GroupTargetField: View {
         WaylineFormField(title: title) {
             WaylineField(focused: editing, issue: !address.isEmpty && !ServiceTarget(title, address).valid
                          ? String(localized: "请填写 HTTP 或 HTTPS 地址，不含账号、密码或片段。", table: "Proxies") : nil) {
-                if let preset {
-                    ServiceIcon(item: preset, size: 17)
+                if let logo = BrandLogo(BrandIcon.lookup(address: address)) {
+                    logo.frame(width: 17, height: 17).accessibilityHidden(true)
                 } else {
                     Image(systemName: address.isEmpty ? "globe" : "link").foregroundStyle(.secondary)
                 }

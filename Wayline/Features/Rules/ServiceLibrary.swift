@@ -18,19 +18,11 @@ extension RoutingService.Category {
 struct RoutingLogo: View {
     let service: RoutingService?
     var size: CGFloat = 24
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            if let service, let url = PersonalFiles.resource("Routing-" + service.icon, extension: "svg"),
-               let image = NSImage(contentsOf: url), let hex = UInt32(service.color, radix: 16) {
-                let red = Double(hex >> 16) / 255, green = Double(hex >> 8 & 255) / 255, blue = Double(hex & 255) / 255
-                let luminance = 0.213 * red + 0.715 * green + 0.072 * blue
-                let color = Color(red: red, green: green, blue: blue)
-                let tint = service.icon == "openai" ? Color.primary : scheme == .dark && luminance < 0.26 ? Color.white : color
-                let gemini = LinearGradient(colors: [.purple, color, .cyan], startPoint: .topTrailing, endPoint: .bottomLeading)
-                Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(service.icon == "google-ai" ? AnyShapeStyle(gemini) : AnyShapeStyle(tint))
+            if let logo = BrandLogo(service?.icon) {
+                logo
             } else {
                 Image(systemName: "square.stack.3d.up").resizable().scaledToFit().foregroundStyle(.secondary)
             }

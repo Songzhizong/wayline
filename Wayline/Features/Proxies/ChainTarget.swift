@@ -34,18 +34,7 @@ struct ChainTarget {
         let host = URLComponents(string: address)?.host
         var target = presets.first { $0.address == address }
             ?? ServiceTarget(host ?? String(localized: "自定义"), address)
-        target.icon = switch host?.lowercased() {
-        case "cp.cloudflare.com", "cloudflare.com", "www.cloudflare.com", "cloudflare-dns.com": "cloudflare"
-        case "www.gstatic.com", "gstatic.com", "google.com", "www.google.com", "dns.google": "google"
-        case "github.com", "www.github.com", "api.github.com": "github"
-        case "chatgpt.com", "chat.openai.com", "openai.com", "www.openai.com", "api.openai.com": "openai"
-        case "youtube.com", "www.youtube.com", "youtu.be": "youtube"
-        case "claude.ai", "www.claude.ai": "claude"
-        case "gitlab.com", "www.gitlab.com": "gitlab"
-        case "dns.alidns.com": "ali"
-        case "doh.pub": "tencent"
-        default: nil
-        }
+        target.icon = host.flatMap { BrandIcon.lookup($0) }
         return target
     }
 

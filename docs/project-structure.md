@@ -7,8 +7,8 @@ Wayline 使用单仓库、单 Xcode 工程、一个本地 Swift Package 和一�
 | 位置 | 职责 |
 | --- | --- |
 | Configuration/Services | [服务定义](../Configuration/Services/definitions.json)、按服务与上游分类保存的[审核记录](../Configuration/Services/review.json)。[生成脚本](../Scripts/service_library.py)与[独立工作流](../.github/workflows/service-library.yml)维护数据包 |
-| [Wayline/Resources/Websites](../Wayline/Resources/Websites/) | 网络分析补充的网站图标和来源声明。[域名映射](../Wayline/Features/Analysis/WebsiteIcon.swift)同时复用分流和服务检测图标 |
-| Wayline/Resources/Routing | 离线服务目录、预置规则组、服务图标、许可声明和服务更新信任公钥。客户端使用 [ServiceUpdates](../Packages/WaylineKit/Sources/WaylinePersistence/ServiceUpdates.swift) 验签并暂存候选 |
+| [Wayline/Resources/Brands](../Wayline/Resources/Brands/) | 本地品牌图标和来源声明。[共享组件](../Wayline/SharedUI/Network/BrandIcon.swift)负责域名匹配、加载和展示，供网站分析、检测、测速、DNS 和分流复用 |
+| Wayline/Resources/Routing | 离线服务目录、预置规则组、许可声明和服务更新信任公钥。客户端使用 [ServiceUpdates](../Packages/WaylineKit/Sources/WaylinePersistence/ServiceUpdates.swift) 验签并暂存候选 |
 | Configuration/GeoIP | 内置 DB-IP 国家数据库、固定摘要与署名，由 Scripts/embed-core.sh 校验后打包 |
 | Configuration/DiskImage | 拖拽安装镜像的双分辨率背景与 Finder 图标布局 |
 | Wayline.xcodeproj | macOS 应用 target、Wayline 共享 Scheme、本地包引用。Wayline 文件夹由 Xcode 同步 |

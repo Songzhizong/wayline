@@ -193,19 +193,17 @@ done < <(find Wayline -name '*.swift' | sort)
 xcrun swiftc -package-name waylinekit -j 4 "${flags[@]}" -D DEBUG -D COMMAND_LINE_BUILD -module-name Wayline \
     "${sources[@]}" "$work"/*.swift "${objects[@]}" -o "$work/MenuSessionTests"
 cp "$work"/Wayline/Resources/Flags/Flag-*.png "$work/"
-cp "$work"/Wayline/Resources/Service-*.svg "$work/"
+cp "$work"/Wayline/Resources/Brands/Brand-*.svg "$work/"
 cp -R "$work/Wayline/Resources/Routing" "$work/"
 cp "$work/Wayline/Resources/Icons/Personal/"*.svg "$work/"
 if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --dns-handoff || "${1:-}" == --software-update || "${1:-}" == --server-checks || -n "${WAYLINE_CAPTURE_PREVIEW:-}" ]]; then
     app="$work/UpdateTest.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     cp -R "$work/Routing" "$app/Resources/"
-    if [[ "${1:-}" == --analysis ]]; then cp "$work"/Wayline/Resources/Websites/Website-* "$app/Resources/"; fi
+    cp "$work"/Brand-*.svg "$app/Resources/"
     cp "$work/Wayline/Resources/PublicSuffixList.txt" "$app/Resources/"
     if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --server-checks ]]; then
-        cp "$work"/Service-*.svg "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"
-    elif [[ -n "${WAYLINE_SERVER_PREVIEW:-}" ]]; then
-        cp "$work"/Service-*.svg "$app/Resources/"
+        cp "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"
     fi
     cp "$work/MenuSessionTests" "$app/MacOS/Wayline"
     cp Configuration/CommandLineInfo.plist "$app/Info.plist"

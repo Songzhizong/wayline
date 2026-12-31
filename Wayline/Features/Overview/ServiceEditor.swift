@@ -22,16 +22,6 @@ struct ServiceEditor: View {
         return target
     }
 
-    private var iconOptions: some View {
-        Picker("图标", selection: $draft.icon) {
-            Text("自动").tag(String?.none)
-            ForEach(ServiceIcon.brands + ["globe", "server.rack", "network", "cloud", "building.2"], id: \.self) { icon in
-                var sample: ServiceTarget { var value = draft; value.icon = icon; return value }
-                ServiceIcon(item: sample).tag(Optional(icon))
-            }
-        }.pickerStyle(.inline).labelsHidden()
-    }
-
     private var outlets: [(String, String)] {
         var values = [("", String(localized: "跟随当前分流")), ("builtin:DIRECT", String(localized: "直连"))]
         let entries = model.local?.outlets ?? [:]
@@ -46,11 +36,15 @@ struct ServiceEditor: View {
     var body: some View {
         FrostDialog(size: .standard, title: adding ? String(localized: "添加检测服务", table: "Overview") : String(localized: "编辑检测服务", table: "Overview"),
                     subtitle: String(localized: "检测 HTTP 响应，不使用浏览器的登录信息。", table: "Overview"), symbol: "network",
-                    error: error, enabled: !testing, shortcut: .submitAndSave, cancel: { dismiss() },
+                    leadingAction: AnyView(
+                        Button("测试", action: test)
+                            .buttonStyle(.waylineSecondary).controlSize(.regular)
+                            .waylineLoading(testing).disabled(!model.canCheck)
+                    ), error: error, enabled: !testing, shortcut: .submitAndSave, cancel: { dismiss() },
                     primary: adding ? String(localized: "添加") : String(localized: "保存"), submit: save) {
             HStack {
                 ServiceIcon(item: draft)
-                WaylineFilterMenu(title: String(localized: "选择常用服务", table: "Overview")) {
+                WaylinePickerMenu(style: .standard, fillsWidth: true) {
                     ForEach(ServiceTarget.presets) { preset in
                         Button(preset.name) {
                             draft.name = preset.name
@@ -58,21 +52,32 @@ struct ServiceEditor: View {
                             draft.icon = nil
                         }
                     }
-                }.fixedSize()
-                Spacer()
-                WaylinePickerMenu(style: .standard) {
-                    iconOptions
                 } label: {
-                    Text("图标")
-                    if draft.icon == nil { Text("自动") } else { ServiceIcon(item: draft) }
-                }.accessibilityLabel("图标").accessibilityValue(draft.icon ?? String(localized: "自动"))
+                    Text("选择常用服务", tableName: "Overview")
+                }
+                ServiceIconPicker(target: $draft)
             }
-            DialogField(title: String(localized: "服务名称"), text: $draft.name, prompt: String(localized: "例如，公司 GitLab", table: "Overview"), autofocus: true)
-            DialogField(title: String(localized: "检测地址", table: "Overview"), text: $draft.address, prompt: "https://example.org/")
-            OutletPicker(title: String(localized: "检测路径", table: "Overview"), selection: $draft.outlet, choices: outlets, local: model.local, inline: true)
-            WaylineFormField(title: String(localized: "超时时间"), inline: true) {
-                Spacer()
-                WaylineNumberField(title: String(localized: "超时时间"), text: $draft.timeout.waylineDigits, bounds: 1...30, unit: String(localized: "秒"))
+            Grid(alignment: .leading, horizontalSpacing: theme.metrics.medium, verticalSpacing: 16) {
+                GridRow {
+                    Text("服务名称").font(theme.fonts.formLabel)
+                    WaylineTextField(title: String(localized: "服务名称"), text: $draft.name,
+                                     prompt: String(localized: "例如，公司 GitLab", table: "Overview"), autofocus: true)
+                }
+                GridRow {
+                    Text("检测地址", tableName: "Overview").font(theme.fonts.formLabel)
+                    WaylineTextField(title: String(localized: "检测地址", table: "Overview"), text: $draft.address,
+                                     prompt: "https://example.org/")
+                }
+                GridRow {
+                    Text("检测路径", tableName: "Overview").font(theme.fonts.formLabel)
+                    OutletPicker(title: String(localized: "检测路径", table: "Overview"), selection: $draft.outlet,
+                                 choices: outlets, local: model.local).menu
+                }
+                GridRow {
+                    Text("超时时间").font(theme.fonts.formLabel)
+                    WaylineNumberField(title: String(localized: "超时时间"), text: $draft.timeout.waylineDigits,
+                                       bounds: 1...30, unit: String(localized: "秒"))
+                }
             }
             DisclosureGroup(String(localized: "高级选项", table: "Overview"), isExpanded: $advanced) {
                 VStack(alignment: .leading, spacing: theme.metrics.formRowGap) {
@@ -85,10 +90,8 @@ struct ServiceEditor: View {
             }.disclosureGroupStyle(WaylineDisclosureStyle())
             Text("启动后可选择已加载的出口。网址保存在本地，请勿填写密码或令牌。", tableName: "Overview")
                 .font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
-            HStack {
-                Button("测试", action: test)
-                    .buttonStyle(.waylineSecondary).controlSize(.regular).waylineLoading(testing).disabled(!model.canCheck)
-                if let result {
+            if let result {
+                HStack {
                     WaylineStatusBadge(.init(result.accessTitle, result.state.accessTone), style: .text)
                     ServiceResponseTime(result: result)
                 }

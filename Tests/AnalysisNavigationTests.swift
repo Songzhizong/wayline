@@ -42,25 +42,37 @@ private extension MenuSessionTests {
         try await trafficBoundaryChecks()
         _ = NSApplication.shared
         let catalog = try PersonalFiles.bundledServices()
-        for (icon, hosts) in WebsiteIcon.brands {
-            let name: String
-            switch icon {
-            case .routing(let id):
-                guard let service = catalog.service(id) else { throw Failure("缺少服务图标 " + id) }
-                name = "Routing-" + service.icon
-            case .original(let asset), .tinted(let asset, _):
-                name = asset
-            }
-            guard let image = WebsiteIcon.image(name), image.isValid,
-                  hosts.allSatisfy({ WebsiteIcon.lookup($0) == icon }) else {
-                throw Failure("网站图标或域名映射无效 " + name)
+        for brand in BrandIcon.brands {
+            let name = brand.id
+            guard let image = BrandIcon.image(name), image.isValid,
+                  brand.hosts.allSatisfy({ BrandIcon.lookup($0) == name }) else {
+                throw Failure("品牌图标或域名映射无效 " + name)
             }
         }
-        guard WebsiteIcon.lookup("API.OpenAI.com.") == .routing("openai"),
-              WebsiteIcon.lookup("mail.google.com") != WebsiteIcon.lookup("google.com"),
-              WebsiteIcon.lookup("www.qq.com.cn") == WebsiteIcon.lookup("qq.com"),
-              WebsiteIcon.lookup("notapple.com") == nil, WebsiteIcon.lookup("apple.com.example.org") == nil,
-              WebsiteIcon.lookup("192.0.2.12") == nil else { throw Failure("网站图标匹配范围错误") }
+        for service in catalog.catalog {
+            guard BrandIcon.image(service.icon) != nil else { throw Failure("缺少分流服务图标 " + service.icon) }
+        }
+        for target in ServiceTarget.presets {
+            guard BrandLogo(BrandIcon.identifier(for: target)) != nil else { throw Failure("缺少检测服务图标 " + target.name) }
+        }
+        var draft = ServiceTarget("示例", " https://WWW.BAIDU.COM:443/check?q=1 ")
+        guard BrandIcon.identifier(for: draft) == "baidu" else { throw Failure("自定义检测地址未匹配") }
+        draft.icon = "globe"
+        draft.address = "https://github.com/"
+        guard BrandIcon.identifier(for: draft) == "globe" else { throw Failure("手选图标被覆盖") }
+        draft.icon = nil
+        guard BrandIcon.identifier(for: draft) == "github" else { throw Failure("恢复自动图标失败") }
+        for (query, id) in [("百度", "baidu"), ("BAIDU", "baidu"), ("baidu.com", "baidu"),
+                            ("推特", "x"), ("AWS", "amazonwebservices"), ("知乎", "zhihu")] {
+            guard BrandIcon.brands.contains(where: { $0.id == id && $0.matches(query) }) else {
+                throw Failure("品牌搜索未命中 " + id)
+            }
+        }
+        guard BrandIcon.lookup("API.OpenAI.com.") == "openai",
+              BrandIcon.lookup("mail.google.com") != BrandIcon.lookup("google.com"),
+              BrandIcon.lookup("www.qq.com.cn") == BrandIcon.lookup("qq.com"),
+              BrandIcon.lookup("notapple.com") == nil, BrandIcon.lookup("apple.com.example.org") == nil,
+              BrandIcon.lookup("192.0.2.12") == nil else { throw Failure("网站图标匹配范围错误") }
         let session = AppSession(environment: .subscriptionPreview(0))
         let history = session.traffic.history
         let state = session.analysis

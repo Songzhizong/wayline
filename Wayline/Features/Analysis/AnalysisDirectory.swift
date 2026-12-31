@@ -53,7 +53,10 @@ extension AnalysisLabels {
         case .path:
             ServerRegionIcon(region: region(key), size: size)
         case .site, .host, .subdomain, .target:
-            WebsiteLogo(host: key, services: model.personal.value.services, size: size)
+            Group {
+                if let logo = BrandLogo(BrandIcon.lookup(key)) { logo }
+                else { Image(systemName: "globe").font(.system(size: size * 0.8)).foregroundStyle(.secondary) }
+            }.frame(width: size, height: size).accessibilityHidden(true)
         default:
             Image(systemName: field == .owner ? "tray.full" : field == .ip ? "network" : "globe")
                 .font(.system(size: size * 0.8)).foregroundStyle(.secondary).frame(width: size, height: size)

@@ -2177,13 +2177,13 @@ private extension MenuSessionTests {
         for (address, brand) in targets {
             let target = ChainTarget.display(address)
             guard target.address == address, target.icon == brand,
-                  (ServiceIcon.brandImage(target.icon) != nil) == (brand != nil) else {
+                  (BrandLogo(target.icon) != nil) == (brand != nil) else {
                 throw Failure("代理链测速目标图标匹配错误或改变了测速地址")
             }
         }
         for preset in ChainTarget.presets {
             let target = ChainTarget.display(preset.address)
-            guard target.name == preset.name, ServiceIcon.brandImage(target.icon) != nil else {
+            guard target.name == preset.name, BrandLogo(target.icon) != nil else {
                 throw Failure("代理链预设测速目标缺少名称或品牌图标")
             }
         }

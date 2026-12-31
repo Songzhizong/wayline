@@ -18,18 +18,20 @@ struct OutletPicker: View {
     var inline = false
 
     var body: some View {
+        WaylineFormField(title: title, inline: inline) { menu }
+    }
+
+    var menu: some View {
         let current = choices.first { $0.0 == selection }?.1 ?? String(localized: "出口不可用")
-        WaylineFormField(title: title, inline: inline) {
-            WaylinePickerMenu(style: .standard, fillsWidth: true) {
-                Picker(title, selection: $selection) {
-                    ForEach(choices, id: \.0) { id, name in
-                        MemberLabel.loadedOutlet(id, name: name, local: local).menuItem.tag(id)
-                    }
-                }.pickerStyle(.inline).labelsHidden()
-            } label: {
-                MemberLabel.loadedOutlet(selection, name: current, local: local)
-            }
-            .accessibilityLabel(title).accessibilityValue(current).help(current)
+        return WaylinePickerMenu(style: .standard, fillsWidth: true) {
+            Picker(title, selection: $selection) {
+                ForEach(choices, id: \.0) { id, name in
+                    MemberLabel.loadedOutlet(id, name: name, local: local).menuItem.tag(id)
+                }
+            }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            MemberLabel.loadedOutlet(selection, name: current, local: local)
         }
+        .accessibilityLabel(title).accessibilityValue(current).help(current)
     }
 }
