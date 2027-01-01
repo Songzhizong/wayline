@@ -5,7 +5,7 @@ extension ProxyPlan {
     public init(settings: AppSettings, live: ProxySettings) throws {
         guard live.credentialID == nil, settings.proxy.credentialID == nil else { throw Issue.authentication }
         let policy = settings.systemProxy
-        guard !live.allowLan, !ListenerPorts(live).differsFrom(ListenerPorts(settings.proxy)),
+        guard !ListenerPorts(live).differsFrom(ListenerPorts(settings.proxy)),
               policy.issue(ports: live) == nil else { throw Issue.listeners }
         let web = live.listener(for: .http)?.port
         let socks = live.listener(for: .socks)?.port

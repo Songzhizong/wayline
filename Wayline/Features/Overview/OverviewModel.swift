@@ -302,7 +302,7 @@ final class OverviewModel {
         let dnsOutlets: Set<String>
         let proxy: ProxySettings
         let bypass: BypassSettings?
-        let credentialGeneration: UInt64
+        let listenerAccessGeneration: UInt64
         let kernel: KernelSettings
         let items: [Subscription]
         let revisions: [UUID: Int]
@@ -391,7 +391,7 @@ final class OverviewModel {
 
     private func compositionInput(_ store: SubscriptionStore) -> CompositionInput {
         let state = desiredState
-        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, bypass: power.supportsTUN ? settings.settings.bypass : nil, credentialGeneration: settings.credentialGeneration, kernel: settings.settings.kernel.runtimeSettings, items: store.items, revisions: store.revisions, profile: state.mockProfile,
+        return CompositionInput(dnsOutlets: dnsOutlets, proxy: settings.settings.proxy, bypass: power.supportsTUN ? settings.settings.bypass : nil, listenerAccessGeneration: settings.listenerAccessGeneration, kernel: settings.settings.kernel.runtimeSettings, items: store.items, revisions: store.revisions, profile: state.mockProfile,
                                 mode: state.mockMode, pin: state.globalExits?[profile],
                                 selections: state.mockSelections[profile], shared: state.mockSelections["personal"],
                                 personal: personal.catalog?.snapshotID, library: personal.value.revision,

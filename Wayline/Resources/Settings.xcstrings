@@ -7167,19 +7167,19 @@
         }
       }
     },
-    "开启本地认证时仅支持本地 TCP 代理，无法开启系统代理。" : {
+    "开启代理认证后仅转发 TCP，无法开启系统代理。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local authentication supports TCP only. Turn it off to use the system proxy."
+            "value" : "With proxy authentication enabled, only TCP is forwarded and the system proxy is unavailable."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启本地认证时仅支持本地 TCP 代理，无法开启系统代理。"
+            "value" : "开启代理认证后仅转发 TCP，无法开启系统代理。"
           }
         }
       }
@@ -10017,19 +10017,19 @@
         }
       }
     },
-    "本地代理仅支持回环监听，启动前请关闭局域网连接。" : {
+    "开启后，所有网络接口共用本机代理端口和认证设置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The local proxy listens on loopback only. Turn off LAN access before starting it."
+            "value" : "When enabled, all network interfaces share the local proxy ports and authentication settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本地代理仅支持回环监听，启动前请关闭局域网连接。"
+            "value" : "开启后，所有网络接口共用本机代理端口和认证设置。"
           }
         }
       }

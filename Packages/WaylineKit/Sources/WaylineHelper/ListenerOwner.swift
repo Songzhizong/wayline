@@ -89,8 +89,7 @@ struct ListenerOwner {
         var remaining = ports
         var datagram = !udp
         let found = sockets(pid) { socket in
-            guard socket.soi_family == AF_INET else { return false }
-            if udp && socket.soi_kind == SOCKINFO_IN && socket.soi_protocol == IPPROTO_UDP {
+            if udp && socket.soi_family == AF_INET && socket.soi_kind == SOCKINFO_IN && socket.soi_protocol == IPPROTO_UDP {
                 let info = socket.soi_proto.pri_in
                 if info.insi_laddr.ina_46.i46a_addr4.s_addr == INADDR_LOOPBACK.bigEndian,
                    ports.contains(Int(UInt16(truncatingIfNeeded: info.insi_lport).bigEndian)) {
@@ -99,8 +98,17 @@ struct ListenerOwner {
             }
             if socket.soi_kind == SOCKINFO_TCP {
                 let tcp = socket.soi_proto.pri_tcp
-                guard tcp.tcpsi_state == TSI_S_LISTEN,
-                      tcp.tcpsi_ini.insi_laddr.ina_46.i46a_addr4.s_addr == INADDR_LOOPBACK.bigEndian else { return false }
+                guard tcp.tcpsi_state == TSI_S_LISTEN else { return false }
+                let info = tcp.tcpsi_ini
+                let address = info.insi_laddr.ina_46.i46a_addr4.s_addr
+                if socket.soi_family == AF_INET {
+                    guard address == INADDR_LOOPBACK.bigEndian || (!udp && address == INADDR_ANY) else { return false }
+                } else {
+                    // Go's wildcard TCP listener is normally dual-stack on macOS.
+                    // Only accept it when it also serves the IPv4 loopback endpoint.
+                    guard !udp, socket.soi_family == AF_INET6, info.insi_vflag & UInt8(INI_IPV4) != 0,
+                          withUnsafeBytes(of: info.insi_laddr.ina_6, { $0.allSatisfy { $0 == 0 } }) else { return false }
+                }
                 remaining.remove(Int(UInt16(truncatingIfNeeded: tcp.tcpsi_ini.insi_lport).bigEndian))
             }
             return datagram && remaining.isEmpty

@@ -3721,19 +3721,19 @@
         }
       }
     },
-    "当前只支持本机回环代理，请关闭局域网访问及指定出站网卡。" : {
+    "当前内核会话不支持此运行方式。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "currently, only the local loopback proxy is supported. Please turn off LAN access and specify the outbound network interface."
+            "value" : "The current core session does not support this mode."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前只支持本机回环代理，请关闭局域网访问及指定出站网卡。"
+            "value" : "当前内核会话不支持此运行方式。"
           }
         }
       }

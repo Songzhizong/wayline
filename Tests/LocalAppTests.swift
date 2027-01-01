@@ -332,11 +332,26 @@ private extension MenuSessionTests {
             return try await serviceCandidate(port)
         }
         if CommandLine.arguments.contains("--check-bind") {
-            let session = AppSession(environment: .localTest)
+            let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            var environment = AppEnvironment.localTest
+            let sharing = CommandLine.arguments.contains("--share-lan")
+            if sharing {
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                environment.settingsRepository = SettingsFiles(directory: root, legacyRates: false)
+            }
+            defer { if sharing { try? FileManager.default.removeItem(at: root) } }
+            let session = AppSession(environment: environment)
             let model = session.overview
             try await waitFor("等待本地代理配置") { model.effective != nil }
             guard let port = Int(CommandLine.arguments[3]),
                   model.settings.update({ $0.proxy.mixedPort.port = port }) else { throw Failure("预览设置无效") }
+            if sharing {
+                let login = try ProxyLogin(username: "test", password: UUID().uuidString)
+                guard model.settings.saveProxy(model.settings.settings.proxy, newLogin: login) else {
+                    throw Failure("未保存临时认证")
+                }
+            }
             model.settings.startLocal()
             try await waitFor("本地启动超时") { model.power.phase == .localOnly || model.power.phase == .failed }
             if CommandLine.arguments.contains("--occupied") {
@@ -348,6 +363,30 @@ private extension MenuSessionTests {
             } else {
                 guard model.local?.status?.listeners.mixedPort.port == port,
                       model.settings.portBlock == nil else { throw Failure("立即重开失败") }
+            }
+            if sharing {
+                let editor = session.proxyEditor
+                let view = ProxySettingsView(editor: editor, networks: session.lanNetworks).environment(session.feedback)
+                let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+                window.isReleasedWhenClosed = false
+                window.setContentSize(NSSize(width: 720, height: 650))
+                window.orderBack(nil)
+                defer { window.close() }
+                for enabled in [true, false] {
+                    editor.allowLan = enabled
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    guard let plan = editor.listeners, await editor.saveWarnings(for: plan).isEmpty else {
+                        throw Failure("切换局域网共享时误报本机端口占用")
+                    }
+                    session.feedback.saveCurrent(.proxy)
+                    try await waitFor("局域网监听未按保存的范围生效") {
+                        model.local?.status?.listeners.allowLan == enabled && !editor.changed
+                    }
+                    guard let listeners = model.local?.status?.listeners, listeners.mixedPort.port == port,
+                          listeners.credentialID != nil, await model.settings.inspectPorts(plan)?.issues.isEmpty == true
+                    else { throw Failure("局域网共享改变端口、认证或误报冲突") }
+                }
+                print("PASS signed AppSession: save LAN on and off with an active Mixed listener")
             }
             model.settings.stopPower()
             await model.power.waitUntilStopped()

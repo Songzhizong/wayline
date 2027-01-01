@@ -19,7 +19,7 @@ public protocol CoreDefinition: Sendable {
 }
 
 public enum RuntimeFailure: String, LocalizedError {
-    case scope = "当前只支持本机回环代理，请关闭局域网访问及指定出站网卡。"
+    case scope = "当前内核会话不支持此运行方式。"
     case invalid = "内核拒绝了运行配置，请检查规则和出口。"
     case mismatch = "内核运行状态与候选配置不一致。"
     case unavailable = "内核未就绪或当前版本未加载此资源。"

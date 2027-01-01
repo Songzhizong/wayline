@@ -471,9 +471,9 @@ public struct MihomoBridge: CoreBridge {
         let config = try await api.configs()
         let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
         guard (!publishesDNS || config.dnsVersion?.isEmpty == false),
-              config.mode.lowercased() == "rule", !config.allowLan,
+              config.mode.lowercased() == "rule", config.allowLan == listener.allowLan,
               config.tun.enable == (expectedTUN != nil), (config.tun.session ?? "") == (expectedTUN?.uuidString ?? ""),
-              config.bindAddress == "127.0.0.1", config.generation == generation, config.udp == expectedUDP,
+              config.bindAddress == (listener.allowLan ? "*" : "127.0.0.1"), config.generation == generation, config.udp == expectedUDP,
               config.port == port(listener.httpPort), config.socksPort == port(listener.socksPort),
               config.mixedPort == port(listener.mixedPort), try await version == CoreProcess.expectedVersion
         else { throw RuntimeFailure.mismatch }

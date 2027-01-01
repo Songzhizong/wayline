@@ -436,6 +436,23 @@ private final class TestPorts: PortAvailabilityChecking {
     }
 }
 
+@Test @MainActor func lanSwitchReusesOwnPortButReportsOtherListeners() async throws {
+    let store = SettingsStore(checker: TestPorts())
+    var draft = store.settings.proxy
+    store.runningListeners = ListenerPorts(draft)
+    draft.allowLan = true
+    draft.httpPort.enabled = true
+    let report = try #require(await store.inspectPorts(ListenerPorts(draft), suggest: true))
+    #expect(report.results[.mixed] == .available && report.suggestions[.mixed] == nil)
+    #expect(report.results[.http] == .occupied)
+    store.runningListeners = ListenerPorts(draft)
+    #expect(await store.inspectPorts(ListenerPorts(draft))?.issues.isEmpty == true)
+    draft.allowLan = false
+    #expect(await store.inspectPorts(ListenerPorts(draft))?.issues.isEmpty == true)
+    store.runningListeners = nil
+    #expect(await store.inspectPorts(ListenerPorts(draft))?.results[.mixed] == .occupied)
+}
+
 @Test @MainActor func warmSystemCaptureReusesOnlyMatchingRunningListeners() async throws {
     let checker = TestPorts()
     checker.occupied.withLock { $0.removeAll() }

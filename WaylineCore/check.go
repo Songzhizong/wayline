@@ -25,7 +25,7 @@ var geo = regexp.MustCompile("(?i)(^|[(,])[[:space:]]*(SRC-)?(GEOIP|GEOSITE|IP-A
 func check(data []byte) *diagnostic { return checkedConfig(data, nil, nil) }
 
 // Both commands validate the exact graph returned by the upstream parser.
-// The caller must still enforce the stricter local-only runtime boundary.
+// The caller must still enforce the managed listener contract.
 func checkedConfig(data []byte, output, live *runtimePlan) (failure *diagnostic) {
 	return checkedConfigWithLogs(data, output, live, nil)
 }
@@ -70,7 +70,8 @@ func checkedConfigWithLogs(data []byte, output, live *runtimePlan, events *event
 	}
 	if output != nil {
 		output.country = country != ""
-		if bind := field(root, "bind-address"); bind.Kind != 0 && bind.Value != "127.0.0.1" {
+		if raw.AllowLan && raw.BindAddress != "*" ||
+			!raw.AllowLan && field(root, "bind-address").Kind != 0 && raw.BindAddress != loopback {
 			return &diagnostic{Code: "unsafe_listener"}
 		}
 		if auth := field(root, "authentication"); auth.Kind != 0 && (auth.Kind != yaml.SequenceNode || len(auth.Content) != 1 || !strings.Contains(auth.Content[0].Value, ":")) {

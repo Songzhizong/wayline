@@ -100,7 +100,7 @@ final class LocalProxy {
             model.power.release = { await capture.stopProxy() }
             model.power.releaseTUN = { [weak self] in await self?.detachTUN() }
         }
-        model.settings.credentialsChanged = { [weak self] in self?.revokeCredentials() }
+        model.settings.listenerAccessRevoked = { [weak self] in self?.revokeListenerAccess() }
         observePower(model)
         model.power.restartLocal = { [weak self] in self?.schedule(restart: true) }
         model.connections.requestClose = { [weak self] ids in
@@ -493,7 +493,7 @@ final class LocalProxy {
         }
     }
 
-    private func revokeCredentials() {
+    private func revokeListenerAccess() {
         guard let model, !tearingDown, model.power.started != nil || model.power.phase == .starting(1) else { return }
         applying = true
         // Revoke independently of a blocked composition or an in-flight install.

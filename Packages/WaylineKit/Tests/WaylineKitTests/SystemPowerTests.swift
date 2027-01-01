@@ -19,6 +19,9 @@ import WaylineSystemProxy
         #expect(plan.http == 7890 && plan.https == 7890 && plan.socks == 7890)
         #expect(plan.simple && plan.exceptions.contains("10.0.0.0/8"))
         let previous = settings.proxy
+        settings.proxy.allowLan = true
+        #expect(throws: ProxyPlan.Issue.self) { try ProxyPlan(settings: settings, live: previous) }
+        #expect(try ProxyPlan(settings: settings, live: settings.proxy) == plan)
         settings.proxy.httpPort.enabled = true
         settings.proxy.socksPort.enabled = true
         settings.bypass.bypassLAN = false

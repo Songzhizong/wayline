@@ -1,5 +1,6 @@
 """Read-only signed process ownership checks in the existing loopback fixture."""
 from pathlib import Path
+import secrets
 import subprocess
 import sys
 
@@ -15,3 +16,21 @@ with run.core(run.config()):
     subprocess.run(command, check=True)
 assert subprocess.run(command).returncode == 1
 print('PASS signed loopback listener ownership and closed-port rejection')
+
+# Permit wildcard binding only for this isolated child. Keep outbound traffic
+# confined to the fixture and require a fresh password for every test run.
+run.SANDBOX += '\n(allow network-bind (local ip "*:*"))'
+password = secrets.token_hex(16)
+shared = {**run.config(), 'allow-lan': True, 'bind-address': '*',
+          'authentication': ['test:' + password]}
+with run.Lab() as run.lab:
+    run.target = run.lab.target
+    with run.core(shared):
+        state = run.api('/configs')
+        assert state['allow-lan'] and state['bind-address'] == '*'
+        subprocess.run(command, check=True)
+        for number, http in ((run.http, True), (run.socks, False), (run.mixed, True), (run.mixed, False)):
+            run.probe('', listener=number, http_connect=http, authorized=False)
+            run.probe('', listener=number, http_connect=http, password=password.encode())
+assert subprocess.run(command).returncode == 1
+print('PASS signed wildcard listener ownership and authenticated HTTP/SOCKS/Mixed')

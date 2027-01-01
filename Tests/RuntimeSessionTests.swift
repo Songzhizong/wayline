@@ -667,12 +667,13 @@ import WaylineRuntime
             print("PASS same YAML and runtime identities, DNS authorization withdrawn")
             let direct = try await session.apply(input(port, .direct))
             precondition(initial.session == direct.session && direct.mode == .direct)
-            do {
-                _ = try await session.apply(input(port, .direct, lan: true))
-                fatalError("accepted LAN")
-            } catch RuntimeFailure.scope {}
-            let unchanged = try await session.sample()
-            precondition(unchanged.status.revision == direct.revision)
+            let secret = UUID().uuidString
+            let shared = try await session.apply(input(port, .rule, ProxyMember.reject.id, lan: true, password: secret))
+            precondition(shared.listeners.allowLan && !shared.udp && shared.session != direct.session)
+            let local = try await session.apply(input(port, .rule, password: secret))
+            precondition(!local.listeners.allowLan && local.session != shared.session)
+            _ = try await session.apply(input(port, .direct))
+            print("PASS shared Mixed listener and return to loopback on the same port")
             do {
                 _ = try await session.apply(input(unavailable, .direct))
                 fatalError("accepted occupied port")
@@ -1008,14 +1009,13 @@ import WaylineRuntime
             _ = await update.result
             let stopped = await session.status
             precondition(stopped == nil)
-            for invalid in [false, true] {
+            for lan in [false, true] {
                 let protected = try await session.apply(input(port, .direct, password: "dummy"))
                 precondition(!protected.udp)
                 do {
-                    _ = try await session.apply(input(unavailable, .direct, lan: invalid, password: "changed"))
+                    _ = try await session.apply(input(unavailable, .direct, lan: lan, password: "changed"))
                     fatalError("accepted invalid rotation")
-                } catch RuntimeFailure.scope where invalid {
-                } catch let conflict as ListenerConflict where !invalid && conflict.port == unavailable {}
+                } catch let conflict as ListenerConflict where conflict.port == unavailable {}
                 let revoked = await session.status
                 precondition(revoked == nil)
             }
@@ -1028,7 +1028,7 @@ import WaylineRuntime
             precondition(finalStatus == nil)
             precondition(DNSChannel.snapshot().names.isEmpty)
             print("PASS verified DNS route publication, refresh and withdrawal")
-            print("PASS Swift compiler, offline check, selection, reload, LAN rejection, rollback, stop during apply, restart")
+            print("PASS Swift compiler, offline check, selection, reload, LAN switching, rollback, stop during apply, restart")
         } catch {
             await session.stop()
             print("Runtime session failure", error)

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -91,7 +90,7 @@ func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, 
 		return nil, ports{}, d.Code
 	}
 	g := cfg.General
-	if g.AllowLan || g.Tun.Enable || g.Mode != tunnel.Rule || cfg.DNS.Enable || cfg.NTP.Enable || len(cfg.Listeners) != 0 || len(cfg.Tunnels) != 0 {
+	if g.Tun.Enable || g.Mode != tunnel.Rule || cfg.DNS.Enable || cfg.NTP.Enable || len(cfg.Listeners) != 0 || len(cfg.Tunnels) != 0 {
 		return nil, ports{}, "unsafe_runtime"
 	}
 	for _, user := range cfg.Users {
@@ -119,9 +118,9 @@ func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, 
 	// The host owns the three listener pairs. Apply the rest of the graph
 	// through the same official executor used by mihomo.
 	g.Port, g.SocksPort, g.MixedPort = 0, 0, 0
-	g.BindAddress = loopback
-	g.LanAllowedIPs = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
-	g.SkipAuthPrefixes = nil
+	if !g.AllowLan {
+		g.BindAddress = loopback
+	}
 	return cfg, p, ""
 }
 
@@ -268,11 +267,25 @@ func (rt *localRuntime) bind() string {
 	// Keep the authenticator immutable across reloads. The executor writes
 	// authStore.Default even if the users are unchanged.
 	store := authStore.NewAuthStore(auth.NewAuthenticator(rt.active.Users))
+	host := loopback
+	if rt.active.General.AllowLan {
+		host = "" // Mihomo's "*" uses a wildcard address for both TCP and UDP.
+	}
 	for _, port := range []int{rt.ports.HTTP, rt.ports.SOCKS, rt.ports.Mixed} {
 		if port == 0 {
 			continue
 		}
-		addr := fmt.Sprintf("%s:%d", loopback, port)
+		if rt.active.General.AllowLan {
+			// On macOS a wildcard TCP bind can coexist with a more specific
+			// listener. Check our local endpoint after retiring the old Core,
+			// before the readiness probe could reach another process.
+			local, err := net.Listen("tcp4", net.JoinHostPort(loopback, strconv.Itoa(port)))
+			if err != nil {
+				return listenerFailure(port, err)
+			}
+			_ = local.Close()
+		}
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
 		cfg := LC.AuthServer{Enable: true, Listen: addr, AuthStore: store}
 		var tcp, udp io.Closer
 		var err error
@@ -297,7 +310,7 @@ func (rt *localRuntime) bind() string {
 			// Upstream ASSOCIATE advertises the TCP listener's address but
 			// the UDP path does not check authentication. Reserve the port
 			// so no other process can receive those datagrams. Never forward.
-			udp, err = net.ListenPacket("udp4", addr)
+			udp, err = net.ListenPacket("udp", addr)
 		}
 		if err != nil {
 			return listenerFailure(port, err)

@@ -55,15 +55,15 @@ public final class SettingsStore {
     private let repository: (any SettingsRepository)?
     public private(set) var settings = AppSettings() {
         didSet {
-            if oldValue.proxy.credentialID != settings.proxy.credentialID {
-                credentialGeneration &+= 1
-                credentialsChanged?()
+            if oldValue.proxy.credentialID != settings.proxy.credentialID || (oldValue.proxy.allowLan && !settings.proxy.allowLan) {
+                listenerAccessGeneration &+= 1
+                listenerAccessRevoked?()
             }
             issues = settings.parameterIssues()
         }
     }
-    public private(set) var credentialGeneration: UInt64 = 0
-    @ObservationIgnored public var credentialsChanged: (() -> Void)?
+    public private(set) var listenerAccessGeneration: UInt64 = 0
+    @ObservationIgnored public var listenerAccessRevoked: (() -> Void)?
     public private(set) var issues: [ParameterIssue] = []
     @ObservationIgnored public var logEvent: ((ApplicationEvent) -> Void)?
     @ObservationIgnored public var stateChanged: ((SessionState, SessionState) -> Void)?
@@ -111,7 +111,7 @@ public final class SettingsStore {
         portRequestNumber += 1
         let request = portRequestNumber
         var report = await portInspector.inspect(plan, suggest: suggest)
-        if let owned = runningListeners, !plan.allowLan {
+        if let owned = runningListeners {
             var results = report.results
             var suggestions = report.suggestions
             for kind in plan.enabled where owned.enabled.contains(kind) && owned.ports[kind] == plan.ports[kind] && results[kind] == .occupied {
@@ -495,7 +495,7 @@ public final class SettingsStore {
         // signed listener owner are still checked before changing system settings.
         if power.supportsSystem, power.phase == .localOnly || power.capturing, !power.stopping,
            target == .activate(.system) || target == .activate(.tun) || target == .capture,
-           !listeners.allowLan, !listeners.enabled.isEmpty, runningListeners == listeners {
+           !listeners.enabled.isEmpty, runningListeners == listeners {
             performStart(target)
             return
         }

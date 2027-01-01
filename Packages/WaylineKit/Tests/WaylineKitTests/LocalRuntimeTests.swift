@@ -55,14 +55,12 @@ import WaylineRuntime
         #expect(store.recent.first?.id == item.id)
     }
 
-    @Test func localScopeRejectsSystemAndLANBeforeExec() async throws {
+    @Test func localScopeRejectsCaptureTargetsBeforeExec() async throws {
         let engine = RuntimeSession(bridge: MihomoBridge(executable: URL(fileURLWithPath: "/no-such-core"), expectedSHA256: Data()))
-        var settings = AppSettings()
-        settings.proxy.allowLan = true
-        for target in [CompilationTarget.localOnly, .capture(.system), .capture(.tun)] {
+        let settings = AppSettings()
+        for target in [CompilationTarget.capture(.system), .capture(.tun)] {
             let input = try compilationInput(mode: .direct, settings: settings, target: target)
             await #expect(throws: RuntimeFailure.scope) { try await engine.apply(input) }
-            settings.proxy.allowLan = false
         }
         let status = await engine.status
         #expect(status == nil)

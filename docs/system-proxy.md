@@ -122,7 +122,7 @@ Helper 暂时无法恢复时，应用按原会话核验进度。恢复记录优�
 
 ### 系统代理热切换
 
-内核处于「仅本地代理」且回环监听配置与运行中完全一致时，开启系统代理直接复用监听。冷启动、端口变化和局域网共享仍走原检查。接管前继续核对运行版本、签名和监听归属。关闭接管按原偏好决定是否保留本地代理。
+内核处于「仅本地代理」且监听配置与运行中完全一致时，开启系统代理直接复用监听。共享时系统代理仍使用 `127.0.0.1`，Helper 允许签名内核持有的 IPv4 通配监听或支持 IPv4 的双栈通配监听。DNS 仍单独核验回环端口。接管前继续核对运行版本、签名和监听归属。关闭接管按原偏好决定是否保留本地代理。
 
 菜单栏在鼠标松开时结束跟踪并执行命令，保留键盘和辅助功能操作。Helper 提交后立即读回，尚未生效时由全局代理变更通知唤醒并重新核验。注册后再读一次以覆盖注册前的变化，漏通知时每 75 毫秒复查，等待上限 900 毫秒。更新已安装的开发服务需按原流程移除并重装。
 
@@ -163,7 +163,7 @@ sudo /Library/Wayline/WaylineHelper --recover
 
 ## 验收入口
 
-普通回归用 `./Scripts/test.sh`、`./Scripts/test-configuration.sh`、`./Scripts/test-runtime.sh`、`./Scripts/build.sh`、`./Scripts/test-helper.sh` 和 `./Scripts/test-menu-session.sh --local-runtime`。隔离测试使用临时记录和模拟系统设置，监听归属测试使用真实签名回环内核。实机客户端可只编译 `./Scripts/verify-system-proxy.sh --compile-only`。
+普通回归用 `./Scripts/test.sh`、`./Scripts/test-configuration.sh`、`./Scripts/test-runtime.sh`、`./Scripts/build.sh`、`./Scripts/test-helper.sh` 和 `./Scripts/test-menu-session.sh --local-runtime`。隔离测试使用临时记录和模拟系统设置，监听归属测试覆盖签名内核的回环和通配监听。实机客户端可只编译 `./Scripts/verify-system-proxy.sh --compile-only`。
 
 以下步骤仅在分别获得安装注册、实际接管、目标访问及故障实验授权后执行。
 

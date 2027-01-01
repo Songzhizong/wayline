@@ -58,7 +58,7 @@ struct ProxySettingsView: View {
                             }.disclosureGroupStyle(WaylineDisclosureStyle()).padding(.vertical, theme.metrics.medium)
                             Divider()
                             WaylineSettingsRow(title: String(localized: "关闭接管后保留本地代理服务", table: "Settings"),
-                                               detail: String(localized: "开启本地认证时仅支持本地 TCP 代理，无法开启系统代理。", table: "Settings")) {
+                                               detail: String(localized: "开启代理认证后仅转发 TCP，无法开启系统代理。", table: "Settings")) {
                                 Toggle(String(localized: "关闭接管后保留本地代理服务", table: "Settings"), isOn: $editor.keepLocal).waylineSwitch()
                             }.setting(.keepLocal)
                             InlineCheck(.listeners, page: .proxy, link: .system)
@@ -189,7 +189,7 @@ struct ProxySettingsView: View {
 
     private var access: some View {
         WaylineSettingsSection("局域网访问", icon: SettingsIcon.localNetwork) {
-            Text("本地代理仅支持回环监听，启动前请关闭局域网连接。", tableName: "Settings").foregroundStyle(.secondary).font(theme.fonts.compactBody)
+            Text("开启后，所有网络接口共用本机代理端口和认证设置。", tableName: "Settings").foregroundStyle(.secondary).font(theme.fonts.compactBody)
                 .padding(.top, theme.metrics.small)
             WaylineSettingsRow(title: String(localized: "允许局域网连接", table: "Settings"), detail: String(localized: "为同一网络中的其他设备配置代理访问权限", table: "Settings")) {
                 Toggle(String(localized: "允许局域网连接", table: "Settings"), isOn: $editor.allowLan).waylineSwitch()

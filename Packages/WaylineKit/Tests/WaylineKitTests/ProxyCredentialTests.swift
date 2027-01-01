@@ -392,14 +392,14 @@ private struct CredentialFixture {
 
 @Test @MainActor func credentialRevocationSignalsEveryCommittedChange() throws {
     let store = SettingsStore()
-    let generation = store.credentialGeneration
+    let generation = store.listenerAccessGeneration
     var revoked = 0
-    store.credentialsChanged = { revoked += 1 }
+    store.listenerAccessRevoked = { revoked += 1 }
     let login = try ProxyLogin(username: UUID().uuidString, password: UUID().uuidString)
     #expect(store.saveProxy(store.settings.proxy, newLogin: login))
     var disabled = store.settings.proxy
     disabled.credentialID = nil
     #expect(store.saveProxy(disabled, newLogin: nil))
     #expect(store.settings.proxy.credentialID == nil)
-    #expect(revoked == 2 && store.credentialGeneration == generation + 2)
+    #expect(revoked == 2 && store.listenerAccessGeneration == generation + 2)
 }

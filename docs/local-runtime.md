@@ -2,13 +2,13 @@
 
 ## 运行范围
 
-桌面应用有匹配且已获准的[系统服务](architecture.md#tun-接管方向)时，优先由 Helper 托管一个 WaylineCore。无可用安装时按普通用户身份启动本地代理。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.36。只提供 127.0.0.1 上的 HTTP、SOCKS5 和 Mixed。IPv6 出站选项不会创建 ::1 监听。局域网访问需关闭。固定出站网卡由 Mihomo 应用，不改变入站监听范围。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
+桌面应用有匹配且已获准的[系统服务](architecture.md#tun-接管方向)时，优先由 Helper 托管一个 WaylineCore。无可用安装时按普通用户身份启动本地代理。内核使用 [go.mod](../WaylineCore/go.mod) 固定的 mihomo v1.19.36。HTTP、SOCKS5 和 Mixed 默认仅监听 `127.0.0.1`。开启「允许局域网连接」后，按 Mihomo 的 `allow-lan: true` 和 `bind-address: "*"` 语义在所有接口共用原端口、认证和分流。监听范围独立于 IPv6 出站设置。切换范围时受控重启主内核，现有连接会中断。关闭共享时先撤销旧监听，即使新配置失败也不恢复对外监听。固定出站网卡由 Mihomo 应用，不改变入站监听范围。仅本地模式不依赖系统代理、TUN 或 Helper，不写系统 DNS 和路由。应用必须主动指定本地端口才能使用代理。
 
 正式环境从概览本地代理开关、菜单栏或内核设置启停本地代理。概览电源控制[系统接管](system-proxy.md)。仅运行本地代理和恢复上次本地状态沿用保存的启动策略。调试参数 `-RuntimePreview` 使用真实内核及内存数据，初始停止。原模拟预览和样例仍使用 MockEngine。
 
 本地代理和 TUN 转发的 TCP 连接在 Mihomo 选定出站后，DIRECT、单跳和多跳统一使用 [10 秒拨号预算](../WaylineCore/mihomo-tcp-timeout.patch)。同一连接的各跳和重试共享截止时间。此调整不改变已建立连接的读写超时、UDP、DNS 上游、节点测速或健康检查的超时设置。
 
-认证保护 TCP。mihomo v1.19.36 的 SOCKS UDP 数据报路径不验证已经认证的 TCP 关联。启用本地认证时，WaylineCore 占有对应 UDP 端口但不转发数据报，即使客户端收到 ASSOCIATE 成功也不能使用 UDP。关闭认证后，其他本机进程同样能够使用这些回环端口。
+认证保护 TCP。mihomo v1.19.36 的 SOCKS UDP 数据报路径不验证已经认证的 TCP 关联。启用本地认证时，WaylineCore 占有对应 UDP 端口但不转发数据报，即使客户端收到 ASSOCIATE 成功也不能使用 UDP。关闭认证后，所有能连接到监听端口的设备都能使用代理。
 
 ## 配置兼容性
 

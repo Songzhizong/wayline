@@ -59,14 +59,13 @@ public actor RuntimeSession<Bridge: CoreBridge>: RuntimeService {
         let task = Task {
             _ = await previous?.result
             try Task.checkCancellation()
-            if let old = active, !old.sameAuthentication(input) {
-                // Revoke the old listener even if compilation or validation fails.
+            if let old = active, !old.sameAuthentication(input) || (old.status.listeners.allowLan && !input.settings.proxy.allowLan) {
+                // Never restore revoked access if preparation or installation fails.
                 active = nil
                 connections = LiveConnections()
                 await bridge.stop()
                 try Task.checkCancellation()
             }
-            guard !input.settings.proxy.allowLan else { throw RuntimeFailure.scope }
             RuntimeTrace.current?.record("prepareConfiguration")
             let result = try await bridge.prepare(input, profile: profile, labels: labels,
                                                   reusing: restart ? nil : active)

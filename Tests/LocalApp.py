@@ -26,8 +26,8 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
         if kind == socket.SOCK_STREAM:
             blocker.listen()
         subprocess.run(check + ['--occupied'], timeout=45, check=True)
-for _ in range(2):
-    subprocess.run(check, timeout=45, check=True)
+subprocess.run(check, timeout=45, check=True)
+subprocess.run(check + ['--share-lan'], timeout=45, check=True)
 print('PASS signed AppSession: external TCP and UDP conflicts, immediate relaunch on same port')
 
 def marker(name):
