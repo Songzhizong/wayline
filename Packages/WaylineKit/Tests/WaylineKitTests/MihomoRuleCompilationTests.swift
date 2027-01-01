@@ -300,8 +300,10 @@ private func observedRule(_ candidate: MihomoBridge.Candidate, type: String, pay
         #expect(try MihomoCompiler.compile(input).rules == [.fallback])
     }
     settings.proxy.credentialID = UUID()
+    settings.proxy.allowLan = true
     let missing = try compilationInput(mode: .direct, settings: settings)
     #expect(throws: CompilationDiagnostic.self) { try MihomoSettings.compile(missing) }
+    settings.proxy.allowLan = false
     settings.proxy.mixedPort.enabled = false
     settings.proxy.keepRunningWhenDisabled = false
     let noPorts = try compilationInput(mode: .direct, settings: settings, target: .capture(.tun))

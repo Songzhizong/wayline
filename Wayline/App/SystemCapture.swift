@@ -563,7 +563,7 @@ final class SystemCapture {
     }
 
     private func plan(_ saved: AppSettings, live: ProxySettings, rollback: Bool) throws -> ProxyPlan {
-        if let verified, live.credentialID == nil, saved.proxy.credentialID == nil,
+        if let verified,
            ListenerPorts(live).differsFrom(ListenerPorts(saved.proxy)), rollback || verified.rollback == live {
             var previous = saved
             previous.proxy = live
@@ -578,10 +578,10 @@ final class SystemCapture {
     private func apply(_ live: ProxySettings, initial: Bool = false, rollback: Bool = false,
                        manual: Bool = false, confirming: UUID? = nil) async {
         guard let model, !model.power.stopping else { return }
-        let saved = model.settings.settings
+        let saved = model.settings.runtimeSettings
         let revision = model.local?.status?.revision
         func current() -> Bool {
-            let now = model.settings.settings
+            let now = model.settings.runtimeSettings
             return !model.power.stopping && (initial || wantsProxy) && saved.systemProxy == now.systemProxy &&
                 saved.proxy == now.proxy && saved.bypass == now.bypass && model.local?.status?.revision == revision &&
                 model.local?.status?.listeners == live

@@ -21,9 +21,9 @@ struct ProxySettingsView: View {
     private var defaultsDetail: String {
         var detail = String(localized: "将恢复默认端口和关闭接管后的服务保留偏好，并关闭局域网访问。", table: "Settings")
         if editor.store.settings.proxy.credentialID != nil {
-            detail += String(localized: "保存后将关闭代理认证并移除原认证凭据。", table: "Settings")
+            detail += String(localized: "保存后将关闭局域网认证并移除原认证凭据。", table: "Settings")
         } else if editor.hasLogin {
-            detail += String(localized: "尚未保存的代理认证将被清除。", table: "Settings")
+            detail += String(localized: "尚未保存的局域网认证将被清除。", table: "Settings")
         }
         return detail
     }
@@ -58,7 +58,7 @@ struct ProxySettingsView: View {
                             }.disclosureGroupStyle(WaylineDisclosureStyle()).padding(.vertical, theme.metrics.medium)
                             Divider()
                             WaylineSettingsRow(title: String(localized: "关闭接管后保留本地代理服务", table: "Settings"),
-                                               detail: String(localized: "开启代理认证后仅转发 TCP，无法开启系统代理。", table: "Settings")) {
+                                               detail: String(localized: "启用局域网共享时，关闭系统代理或 TUN 仍会保留代理服务。", table: "Settings")) {
                                 Toggle(String(localized: "关闭接管后保留本地代理服务", table: "Settings"), isOn: $editor.keepLocal).waylineSwitch()
                             }.setting(.keepLocal)
                             InlineCheck(.listeners, page: .proxy, link: .system)
@@ -187,13 +187,31 @@ struct ProxySettingsView: View {
         }
     }
 
+    @ViewBuilder private var sharingStatus: some View {
+        switch editor.store.lanState {
+        case .off:
+            Text("局域网共享已关闭", tableName: "Settings").foregroundStyle(.secondary)
+        case .waiting:
+            Text("局域网共享等待启动", tableName: "Settings").foregroundStyle(.secondary)
+        case .paused:
+            Label(String(localized: "共享已暂停，请修复局域网认证。", table: "Settings"),
+                  systemImage: "exclamationmark.triangle").foregroundStyle(theme.colors.warning)
+        case .authenticated:
+            Label(String(localized: "共享中 · 已启用认证", table: "Settings"), systemImage: "lock.fill")
+        case .open:
+            Label(String(localized: "共享中 · 未启用认证", table: "Settings"),
+                  systemImage: "lock.open").foregroundStyle(theme.colors.warning)
+        }
+    }
+
     private var access: some View {
         WaylineSettingsSection("局域网访问", icon: SettingsIcon.localNetwork) {
-            Text("开启后，所有网络接口共用本机代理端口和认证设置。", tableName: "Settings").foregroundStyle(.secondary).font(theme.fonts.compactBody)
+            Text("本机通过回环地址连接时无需认证。开启局域网认证后，其他设备仅可使用 TCP。", tableName: "Settings").foregroundStyle(.secondary).font(theme.fonts.compactBody)
                 .padding(.top, theme.metrics.small)
             WaylineSettingsRow(title: String(localized: "允许局域网连接", table: "Settings"), detail: String(localized: "为同一网络中的其他设备配置代理访问权限", table: "Settings")) {
                 Toggle(String(localized: "允许局域网连接", table: "Settings"), isOn: $editor.allowLan).waylineSwitch()
             }.setting(.lan)
+            sharingStatus.font(theme.fonts.compactBody).padding(.bottom, theme.metrics.small)
             if editor.allowLan {
                 if !editor.hasLogin {
                     HStack {
@@ -208,39 +226,38 @@ struct ProxySettingsView: View {
                 }
                 Divider()
                 LANAddressView(networks: networks, editor: editor, report: currentReport).padding(.vertical, theme.metrics.medium).setting(.lanAddress)
-            }
-            Divider()
-            Button { loginAction = .edit } label: {
-                WaylineSettingsRow(title: String(localized: "代理认证", table: "Settings")) {
-                    if !editor.loginChanged, case .failed(let failure) = editor.store.credentialStatus {
-                        DiagnosticIcon(level: failure == .unavailable ? .warning : .error)
-                    }
-                    Text(editor.loginTitle).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).setting(.auth)
-            if let problem = editor.store.credentialStatus.problem {
-                VStack(alignment: .leading, spacing: 6) {
-                    if editor.loginChanged {
-                        Text("当前更改尚未保存，启动检查仍使用已保存的认证。", tableName: "Settings")
-                    } else if editor.store.credentialStatus == .unchecked {
-                        Text("正在验证本地代理凭据…", tableName: "Settings")
-                    } else {
-                        Text(problem)
-                        Text(editor.store.proxyRunning ? String(localized: "当前会话仍在运行，重启前请先处理认证。", table: "Settings") :
-                             String(localized: "凭据验证失败期间，无法启动本地监听。", table: "Settings"))
-                        HStack {
-                            Button(String(localized: "重试验证", table: "Settings")) { editor.store.retryCredentials() }
-                                .buttonStyle(.waylineSecondary).controlSize(.regular)
-                            Button(String(localized: "重新设置…", table: "Settings")) { loginAction = .replace }
-                                .buttonStyle(.waylineSecondary).controlSize(.regular)
+                Divider()
+                Button { loginAction = .edit } label: {
+                    WaylineSettingsRow(title: String(localized: "局域网认证", table: "Settings")) {
+                        if !editor.loginChanged, case .failed(let failure) = editor.store.credentialStatus {
+                            DiagnosticIcon(level: failure == .unavailable ? .warning : .error)
                         }
-                    }
-                }.font(theme.fonts.compactBody).fixedSize(horizontal: false, vertical: true)
-            } else if editor.allowLan && editor.hasLogin {
-                Text(editor.loginChanged ? String(localized: "保存后，其他设备连接时需填写用户名和密码。", table: "Settings") :
-                     String(localized: "其他设备连接时需填写代理用户名和密码。复制的地址不含认证信息。", table: "Settings"))
-                    .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                        Text(editor.loginTitle).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).setting(.auth)
+                if let problem = editor.store.credentialStatus.problem {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if editor.loginChanged {
+                            Text("当前更改尚未保存，启动检查仍使用已保存的认证。", tableName: "Settings")
+                        } else if editor.store.credentialStatus == .unchecked {
+                            Text("正在验证局域网认证凭据…", tableName: "Settings")
+                        } else {
+                            Text(problem)
+                            Text("修复后重试验证即可恢复共享。本机代理仍可使用。", tableName: "Settings")
+                            HStack {
+                                Button(String(localized: "重试验证", table: "Settings")) { editor.store.retryCredentials() }
+                                    .buttonStyle(.waylineSecondary).controlSize(.regular)
+                                Button(String(localized: "重新设置…", table: "Settings")) { loginAction = .replace }
+                                    .buttonStyle(.waylineSecondary).controlSize(.regular)
+                            }
+                        }
+                    }.font(theme.fonts.compactBody).fixedSize(horizontal: false, vertical: true)
+                } else if editor.hasLogin {
+                    Text(editor.loginChanged ? String(localized: "保存后，其他设备连接时需填写用户名和密码。", table: "Settings") :
+                         String(localized: "其他设备连接时需填写代理用户名和密码。复制的地址不含认证信息。", table: "Settings"))
+                        .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                }
             }
             if editor.store.needsCredentialCleanup {
                 HStack {
@@ -268,8 +285,9 @@ private struct LoginSheet: View {
     @Environment(\.wayline) private var theme
 
     var body: some View {
-        FrostDialog(size: .standard, title: String(localized: "代理认证", table: "Settings"), subtitle: "", symbol: "lock.shield",
-                    error: error, cancel: { dismiss() }, primary: failed ? nil : String(localized: "完成"), submit: finish) {
+        FrostDialog(size: .standard, title: String(localized: "局域网认证", table: "Settings"), subtitle: "", symbol: "lock.shield",
+                    error: enabled && ProxyLogin.exceedsLimit(username: username, password: password)
+                        ? ProxyError.loginTooLong.localizedDescription : error, cancel: { dismiss() }, primary: failed ? nil : String(localized: "完成"), submit: finish) {
             if failed {
                 WaylineNotice(editor.store.credentialStatus.problem ?? String(localized: "无法读取代理凭据。", table: "Settings"))
                 Text("原认证设置仍保留。重新设置或关闭认证后，需要保存本地代理设置。", tableName: "Settings")
@@ -295,7 +313,7 @@ private struct LoginSheet: View {
                             WaylineTextField(title: String(localized: "用户名"), text: $username)
                         }
                         WaylineFormField(title: String(localized: "密码")) {
-                            WaylineTextField(title: String(localized: "密码"), text: $password, kind: .secure(revealable: false))
+                            WaylineTextField(title: String(localized: "密码"), text: $password, kind: .secure(revealable: true))
                         }
                         Text("保存本地代理设置后，用户名和密码将以明文保存在本机。请勿分享数据目录。", tableName: "Settings")
                             .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)

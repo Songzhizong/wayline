@@ -1,6 +1,142 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "局域网共享已关闭" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LAN sharing is off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "局域网共享已关闭"
+          }
+        }
+      }
+    },
+    "局域网共享等待启动" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for LAN sharing to start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "局域网共享等待启动"
+          }
+        }
+      }
+    },
+    "共享已暂停，请修复局域网认证。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharing paused. Repair LAN authentication to resume."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享已暂停，请修复局域网认证。"
+          }
+        }
+      }
+    },
+    "共享中 · 已启用认证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharing · Authentication on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享中 · 已启用认证"
+          }
+        }
+      }
+    },
+    "共享中 · 未启用认证" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharing · Authentication off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享中 · 未启用认证"
+          }
+        }
+      }
+    },
+    "修复后重试验证即可恢复共享。本机代理仍可使用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry verification after repairing the credentials. The local proxy remains available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复后重试验证即可恢复共享。本机代理仍可使用。"
+          }
+        }
+      }
+    },
+    "用户名和密码各自不能超过 255 个 UTF-8 字节。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The username and password must each be 255 UTF-8 bytes or fewer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名和密码各自不能超过 255 个 UTF-8 字节。"
+          }
+        }
+      }
+    },
+    "启用局域网共享时，关闭系统代理或 TUN 仍会保留代理服务。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With LAN sharing enabled, the proxy stays running when you turn off System Proxy or TUN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用局域网共享时，关闭系统代理或 TUN 仍会保留代理服务。"
+          }
+        }
+      }
+    },
     "保留外部修改，直到你再次开启系统代理。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3331,19 +3467,19 @@
         }
       }
     },
-    "代理认证" : {
+    "局域网认证" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy Authentication"
+            "value" : "LAN Authentication"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理认证"
+            "value" : "局域网认证"
           }
         }
       }
@@ -3518,18 +3654,18 @@
         }
       }
     },
-    "保存后将关闭代理认证并移除原认证凭据。" : {
+    "保存后将关闭局域网认证并移除原认证凭据。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saving will turn off proxy authentication and remove the saved credentials."
+            "value" : "Saving will turn off LAN authentication and remove the saved credentials."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存后将关闭代理认证并移除原认证凭据。"
+            "value" : "保存后将关闭局域网认证并移除原认证凭据。"
           }
         }
       }
@@ -3737,19 +3873,19 @@
         }
       }
     },
-    "保留本机代理认证。" : {
+    "保留局域网认证。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retain the local proxy authentication."
+            "value" : "Retain the LAN authentication."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保留本机代理认证。"
+            "value" : "保留局域网认证。"
           }
         }
       }
@@ -3889,19 +4025,19 @@
         }
       }
     },
-    "全局设置、DNS、Hosts 和本地代理认证" : {
+    "全局设置、DNS、Hosts 和局域网认证" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Global settings, DNS, hosts and local proxy credentials"
+            "value" : "Global settings, DNS, hosts and LAN credentials"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全局设置、DNS、Hosts 和本地代理认证"
+            "value" : "全局设置、DNS、Hosts 和局域网认证"
           }
         }
       }
@@ -4297,23 +4433,6 @@
         }
       }
     },
-    "凭据验证失败期间，无法启动本地监听。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "During the failure of credential verification, local listening cannot be started."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "凭据验证失败期间，无法启动本地监听。"
-          }
-        }
-      }
-    },
     "切换到手动选择后可管理网络服务。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4637,19 +4756,19 @@
         }
       }
     },
-    "原文件已损坏，无法关联旧认证。恢复后请重新设置代理认证。" : {
+    "原文件已损坏，无法关联旧认证。恢复后请重新设置局域网认证。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The original file has been damaged and cannot be associated with the old authentication. After recovery, please reset the proxy authentication."
+            "value" : "The original file has been damaged and cannot be associated with the old authentication. After recovery, please reset the LAN authentication."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "原文件已损坏，无法关联旧认证。恢复后请重新设置代理认证。"
+            "value" : "原文件已损坏，无法关联旧认证。恢复后请重新设置局域网认证。"
           }
         }
       }
@@ -6217,19 +6336,19 @@
         }
       }
     },
-    "将单独保留损坏文件，并立即写入默认设置。原代理认证需要重新配置。登录项、运行选择、收藏、配置来源和「我的代理」数据保持不变。" : {
+    "将单独保留损坏文件，并立即写入默认设置。原局域网认证需要重新配置。登录项、运行选择、收藏、配置来源和「我的代理」数据保持不变。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The damaged file will be kept separately and the default settings will be written immediately. The original proxy authentication needs to be reconfigured. Login items, running selection, collection, configuration source and \"My proxy\" data remain unchanged."
+            "value" : "The damaged file will be kept separately and the default settings will be written immediately. The original LAN authentication needs to be reconfigured. Login items, running selection, collection, configuration source and \"My proxy\" data remain unchanged."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将单独保留损坏文件，并立即写入默认设置。原代理认证需要重新配置。登录项、运行选择、收藏、配置来源和「我的代理」数据保持不变。"
+            "value" : "将单独保留损坏文件，并立即写入默认设置。原局域网认证需要重新配置。登录项、运行选择、收藏、配置来源和「我的代理」数据保持不变。"
           }
         }
       }
@@ -6388,19 +6507,19 @@
         }
       }
     },
-    "将移除本机代理认证。" : {
+    "将移除局域网认证。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local proxy credentials will be removed."
+            "value" : "LAN credentials will be removed."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将移除本机代理认证。"
+            "value" : "将移除局域网认证。"
           }
         }
       }
@@ -6422,18 +6541,18 @@
         }
       }
     },
-    "尚未保存的代理认证将被清除。" : {
+    "尚未保存的局域网认证将被清除。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unsaved proxy credentials will be cleared."
+            "value" : "Unsaved LAN credentials will be cleared."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未保存的代理认证将被清除。"
+            "value" : "尚未保存的局域网认证将被清除。"
           }
         }
       }
@@ -7065,6 +7184,23 @@
         }
       }
     },
+    "开启「允许局域网连接」后可设置局域网认证。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable Allow LAN Connections to set up LAN authentication."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启「允许局域网连接」后可设置局域网认证。"
+          }
+        }
+      }
+    },
     "开启保存日志到磁盘后可设置%@。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7167,23 +7303,6 @@
         }
       }
     },
-    "开启代理认证后仅转发 TCP，无法开启系统代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "With proxy authentication enabled, only TCP is forwarded and the system proxy is unavailable."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启代理认证后仅转发 TCP，无法开启系统代理。"
-          }
-        }
-      }
-    },
     "开启自动清理后可设置保留时间。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7265,23 +7384,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前仅支持本地代理。"
-          }
-        }
-      }
-    },
-    "当前会话仍在运行，重启前请先处理认证。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The current session is still running. Please process the authentication before restarting."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前会话仍在运行，重启前请先处理认证。"
           }
         }
       }
@@ -8948,19 +9050,19 @@
         }
       }
     },
-    "无法访问代理认证信息，请检查凭据文件权限。" : {
+    "无法访问局域网认证信息，请检查凭据文件权限。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to access the proxy authentication information, please check the credentials and file permissions."
+            "value" : "Unable to access the LAN authentication information, please check the credentials and file permissions."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法访问代理认证信息，请检查凭据文件权限。"
+            "value" : "无法访问局域网认证信息，请检查凭据文件权限。"
           }
         }
       }
@@ -9524,19 +9626,19 @@
         }
       }
     },
-    "替换本机保存的代理认证。" : {
+    "替换本机保存的局域网认证。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Replace the proxy authentication saved by this machine."
+            "value" : "Replace the LAN authentication saved by this machine."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "替换本机保存的代理认证。"
+            "value" : "替换本机保存的局域网认证。"
           }
         }
       }
@@ -9779,19 +9881,19 @@
         }
       }
     },
-    "未写入备份。请修复本地代理认证或取消选择应用与网络设置。" : {
+    "未写入备份。请修复局域网认证或取消选择应用与网络设置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Backup not saved. Repair local proxy credentials or deselect App and Network Settings."
+            "value" : "Backup not saved. Repair LAN credentials or deselect App and Network Settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未写入备份。请修复本地代理认证或取消选择应用与网络设置。"
+            "value" : "未写入备份。请修复局域网认证或取消选择应用与网络设置。"
           }
         }
       }
@@ -9864,19 +9966,19 @@
         }
       }
     },
-    "未找到本地代理凭据，请重新设置认证或恢复含认证的备份。" : {
+    "未找到局域网认证凭据，请重新设置认证或恢复含认证的备份。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No local proxy credentials were found. Please reset the authentication or restore the backup with authentication."
+            "value" : "No LAN credentials were found. Please reset the authentication or restore the backup with authentication."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未找到本地代理凭据，请重新设置认证或恢复含认证的备份。"
+            "value" : "未找到局域网认证凭据，请重新设置认证或恢复含认证的备份。"
           }
         }
       }
@@ -9949,19 +10051,19 @@
         }
       }
     },
-    "未设置代理认证，请仅在可信网络中共享。" : {
+    "未设置局域网认证，请仅在可信网络中共享。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy authentication has not been set up. Please share it only in the trusted network."
+            "value" : "LAN authentication has not been set up. Please share it only in the trusted network."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未设置代理认证，请仅在可信网络中共享。"
+            "value" : "未设置局域网认证，请仅在可信网络中共享。"
           }
         }
       }
@@ -10017,19 +10119,19 @@
         }
       }
     },
-    "开启后，所有网络接口共用本机代理端口和认证设置。" : {
+    "本机通过回环地址连接时无需认证。开启局域网认证后，其他设备仅可使用 TCP。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When enabled, all network interfaces share the local proxy ports and authentication settings."
+            "value" : "Loopback connections require no authentication. With LAN authentication enabled, other devices can only use TCP."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，所有网络接口共用本机代理端口和认证设置。"
+            "value" : "本机通过回环地址连接时无需认证。开启局域网认证后，其他设备仅可使用 TCP。"
           }
         }
       }
@@ -10867,19 +10969,19 @@
         }
       }
     },
-    "正在验证本地代理凭据…" : {
+    "正在验证局域网认证凭据…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verifying the local proxy credentials…"
+            "value" : "Verifying the LAN credentials…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在验证本地代理凭据…"
+            "value" : "正在验证局域网认证凭据…"
           }
         }
       }
@@ -11931,23 +12033,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系统代理或本地监听未通过检查，请打开 Wayline 查看。"
-          }
-        }
-      }
-    },
-    "系统代理无法自动提供认证信息，请使用仅本地代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The system proxy cannot automatically provide authentication information. Please use the local proxy only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理无法自动提供认证信息，请使用仅本地代理。"
           }
         }
       }
@@ -13817,19 +13902,19 @@
         }
       }
     },
-    "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。" : {
+    "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、局域网认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "General, appearance, local proxy, network takeover, kernel, Speed & Checks, and advanced preferences will be restored to the default values. Retain login items, proxy authentication, running selection, collection, configuration source and \"My proxy\" data. Write the setting file immediately after confirmation."
+            "value" : "General, appearance, local proxy, network takeover, kernel, Speed & Checks, and advanced preferences will be restored to the default values. Retain login items, LAN authentication, running selection, collection, configuration source and \"My proxy\" data. Write the setting file immediately after confirmation."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、代理认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。"
+            "value" : "通用、外观、本地代理、网络接管、内核、测速与检测和高级偏好将恢复默认值。保留登录项、局域网认证、运行选择、收藏、配置来源和「我的代理」数据。确认后立即写入设置文件。"
           }
         }
       }

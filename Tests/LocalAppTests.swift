@@ -383,8 +383,27 @@ private extension MenuSessionTests {
                         model.local?.status?.listeners.allowLan == enabled && !editor.changed
                     }
                     guard let listeners = model.local?.status?.listeners, listeners.mixedPort.port == port,
-                          listeners.credentialID != nil, await model.settings.inspectPorts(plan)?.issues.isEmpty == true
+                          model.settings.settings.proxy.credentialID != nil,
+                          listeners.credentialID == model.settings.settings.proxy.lanCredentialID,
+                          model.local?.status?.udp == true, await model.settings.inspectPorts(plan)?.issues.isEmpty == true
                     else { throw Failure("局域网共享改变端口、认证或误报冲突") }
+                    if enabled, let id = listeners.credentialID {
+                        let file = root.appending(path: "Credentials/\(id.uuidString).json")
+                        let backup = root.appending(path: "saved-login")
+                        try FileManager.default.moveItem(at: file, to: backup)
+                        await model.settings.refreshCredentials()
+                        try await waitFor("认证异常时本机代理未恢复") {
+                            model.settings.lanState == .paused &&
+                            model.local?.status?.listeners.allowLan == false && model.local?.status?.udp == true
+                        }
+                        guard model.settings.settings.proxy.lanCredentialID == id else { throw Failure("共享设置丢失") }
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        try FileManager.default.moveItem(at: backup, to: file)
+                        model.settings.retryCredentials()
+                        try await waitFor("修复认证后未恢复共享") {
+                            model.settings.lanState == .authenticated && model.local?.status?.listeners.lanCredentialID == id
+                        }
+                    }
                 }
                 print("PASS signed AppSession: save LAN on and off with an active Mixed listener")
             }

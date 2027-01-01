@@ -91,7 +91,7 @@ final class LocalProxy {
             capture.connect(model, logs: logs)
             model.power.acquire = { [weak self, weak model] in
                 guard let self, let model, !tearingDown, let status,
-                      status.listeners.credentialID == model.settings.settings.proxy.credentialID,
+                      status.listeners.lanCredentialID == model.settings.runtimeSettings.proxy.lanCredentialID,
                       await engine.status?.revision == status.revision else {
                     throw RuntimeFailure.unavailable
                 }
@@ -505,7 +505,7 @@ final class LocalProxy {
             await engine.stop()
             appliedGeneration = nil
             status = nil
-            model.settings.runningListeners = nil
+            model.settings.publishListeners(nil)
         }
     }
 
@@ -570,12 +570,12 @@ final class LocalProxy {
                 }
                 // Only a failure of the latest update can retire the requested capture.
                 if !usingTUN && !model.power.waitingForTUN && !model.power.stopping { model.power.lostTUN() }
-                if let current, current.listeners.credentialID == model.settings.settings.proxy.credentialID {
+                if let current, current.listeners.lanCredentialID == model.settings.runtimeSettings.proxy.lanCredentialID {
                     managed = await tunBridge?.isManaged == true
                     status = current
                     await capture?.reconcile(current.listeners, rollback: true)
                     guard !Task.isCancelled, token == next, model.isCurrent(generation, store: sources) else { return }
-                    model.settings.runningListeners = ListenerPorts(current.listeners)
+                    model.settings.publishListeners(current.listeners)
                     message = reason(error) + String(localized: " 当前仍使用上次生效的配置（", table: "Runtime") + current.mode.localizedTitle + "）。"
                 } else {
                     await stop()
@@ -697,11 +697,12 @@ final class LocalProxy {
         guard model.generation == stamp, saved.proxy == model.settings.settings.proxy,
               (!usingTUN || saved.tun == model.settings.settings.tun),
               saved.kernel.runtimeSettings == model.settings.settings.kernel.runtimeSettings else { throw RuntimeFailure.invalid }
+        let effectiveSettings = model.settings.runtimeSettings
         let dynamicTUN = tunBridge != nil && capture != nil
         let requested = model.requestedGroups
         return ({ network in
             RuntimeConfiguration(configuration: plan, documents: docs, library: library,
-                settings: saved, target: .localOnly, login: login, outletRegions: outletRegions,
+                settings: effectiveSettings, target: .localOnly, login: login, outletRegions: outletRegions,
                 networkRevision: network, dnsPrimary: primary, dynamicTUN: dynamicTUN, requestedGroups: requested)
         }, labels)
     }
@@ -787,7 +788,7 @@ final class LocalProxy {
             }
             try Task.checkCancellation()
             guard !tearingDown, !model.power.stopping,
-                  saved.proxy.credentialID == model.settings.settings.proxy.credentialID else { throw CancellationError() }
+                  saved.proxy.lanCredentialID == model.settings.settings.proxy.lanCredentialID else { throw CancellationError() }
             if usingTUN || network == networkRevision || !model.isCurrent(stamp, store: sources) {
                 result = verified
                 outletRegions = input.outletRegions
@@ -808,7 +809,7 @@ final class LocalProxy {
         managed = await tunBridge?.isManaged == true
         status = result
         await refreshChoices(result, generation: stamp, includeRequested: true)
-        model.settings.runningListeners = ListenerPorts(result.listeners)
+        model.settings.publishListeners(result.listeners)
         logs.append("内核已核验监听端口、路由模式和选择", .configuration, source: .core, report: "configurationVerified",
                     preferences: saved.advanced)
         if model.power.usingSystem { await capture?.reconcile(result.listeners) }
@@ -1092,7 +1093,7 @@ final class LocalProxy {
         guard token == stopID else { return }
         tearingDown = false
         model?.connections.publish([])
-        model?.settings.runningListeners = nil
+        model?.settings.publishListeners(nil)
         model?.nodes.clearDelays()
         rates.removeAll()
         totals = (0, 0)

@@ -64,6 +64,8 @@ struct SettingLocation: Equatable {
         }
         if session.overview.settings.issues.contains(where: { $0.id == field }) { return self }
         switch field {
+        case .auth where !session.proxyEditor.allowLan:
+            return explain(.lan, String(localized: "开启「允许局域网连接」后可设置局域网认证。", table: "Settings"))
         case .lanAddress where !session.proxyEditor.allowLan:
             return explain(.lan, String(localized: "开启「允许局域网连接」后可查看局域网代理地址。", table: "Settings"))
         case .rateStyle, .refresh, .hideRates:

@@ -307,7 +307,7 @@ extension ApplicationLogTests {
         #expect(flock(fd, LOCK_UN) == 0)
         journal.record(.credentialsRestored, preferences: prefs)
         let result = try await disk.history()
-        #expect(result.events.map(\.message) == ["代理认证凭据验证已恢复"])
+        #expect(result.events.map(\.message) == ["局域网认证凭据验证已恢复"])
         #expect(journal.events.contains { $0.message == ApplicationEvent.logRecovered.message.description })
     }
 }

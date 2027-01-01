@@ -669,7 +669,7 @@ import WaylineRuntime
             precondition(initial.session == direct.session && direct.mode == .direct)
             let secret = UUID().uuidString
             let shared = try await session.apply(input(port, .rule, ProxyMember.reject.id, lan: true, password: secret))
-            precondition(shared.listeners.allowLan && !shared.udp && shared.session != direct.session)
+            precondition(shared.listeners.allowLan && shared.udp && shared.session != direct.session)
             let local = try await session.apply(input(port, .rule, password: secret))
             precondition(!local.listeners.allowLan && local.session != shared.session)
             _ = try await session.apply(input(port, .direct))
@@ -1010,8 +1010,8 @@ import WaylineRuntime
             let stopped = await session.status
             precondition(stopped == nil)
             for lan in [false, true] {
-                let protected = try await session.apply(input(port, .direct, password: "dummy"))
-                precondition(!protected.udp)
+                let protected = try await session.apply(input(port, .direct, lan: true, password: UUID().uuidString))
+                precondition(protected.udp)
                 do {
                     _ = try await session.apply(input(unavailable, .direct, lan: lan, password: "changed"))
                     fatalError("accepted invalid rotation")

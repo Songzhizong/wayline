@@ -1,5 +1,6 @@
 """Read-only signed process ownership checks in the existing loopback fixture."""
 from pathlib import Path
+import socket
 import secrets
 import subprocess
 import sys
@@ -30,7 +31,10 @@ with run.Lab() as run.lab:
         assert state['allow-lan'] and state['bind-address'] == '*'
         subprocess.run(command, check=True)
         for number, http in ((run.http, True), (run.socks, False), (run.mixed, True), (run.mixed, False)):
-            run.probe('', listener=number, http_connect=http, authorized=False)
-            run.probe('', listener=number, http_connect=http, password=password.encode())
+            run.probe('', listener=number, http_connect=http)
+        assert state['wayline-udp']
+        for number in (run.socks, run.mixed):
+            with run.bind(socket.SOCK_DGRAM) as client:
+                run.send_packet(client, number, run.target, True)
 assert subprocess.run(command).returncode == 1
-print('PASS signed wildcard listener ownership and authenticated HTTP/SOCKS/Mixed')
+print('PASS signed wildcard listener ownership and loopback TCP/UDP with LAN authentication')

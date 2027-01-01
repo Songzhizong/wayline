@@ -817,36 +817,36 @@
         }
       }
     },
-    "代理认证凭据校验未通过" : {
+    "局域网认证凭据校验未通过" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The proxy authentication credentials verification failed"
+            "value" : "LAN credential verification failed"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理认证凭据校验未通过"
+            "value" : "局域网认证凭据校验未通过"
           }
         }
       }
     },
-    "代理认证凭据验证已恢复" : {
+    "局域网认证凭据验证已恢复" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "proxy authentication credentials verification has been restored"
+            "value" : "LAN credential verification succeeded again"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理认证凭据验证已恢复"
+            "value" : "局域网认证凭据验证已恢复"
           }
         }
       }
@@ -1735,19 +1735,19 @@
         }
       }
     },
-    "已关闭代理认证" : {
+    "已关闭局域网认证" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy authentication has been closed"
+            "value" : "LAN authentication disabled"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已关闭代理认证"
+            "value" : "已关闭局域网认证"
           }
         }
       }
@@ -1820,19 +1820,19 @@
         }
       }
     },
-    "已启用代理认证" : {
+    "已启用局域网认证" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proxy authentication has been enabled"
+            "value" : "LAN authentication has been enabled"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已启用代理认证"
+            "value" : "已启用局域网认证"
           }
         }
       }
@@ -2194,19 +2194,19 @@
         }
       }
     },
-    "已更换代理认证凭据" : {
+    "已更换局域网认证凭据" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The proxy authentication credentials have been replaced"
+            "value" : "The LAN authentication credentials have been replaced"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已更换代理认证凭据"
+            "value" : "已更换局域网认证凭据"
           }
         }
       }

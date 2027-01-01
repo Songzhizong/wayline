@@ -5,7 +5,7 @@ public enum CredentialFailure: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .missing: String(localized: "未找到本地代理凭据，请重新设置认证或恢复含认证的备份。", table: "Settings")
+        case .missing: String(localized: "未找到局域网认证凭据，请重新设置认证或恢复含认证的备份。", table: "Settings")
         case .unavailable: String(localized: "无法验证代理凭据，请检查凭据文件权限后重试。", table: "Settings")
         case .corrupt: String(localized: "代理凭据损坏，请重新设置认证或恢复含认证的备份。", table: "Settings")
         }

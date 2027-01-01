@@ -609,16 +609,14 @@ def udp_cases():
             assert {r[0] for r in lab.attempts[start:]} == {'dead'}
     print('PASS UDP direct, rejection, A/B SOCKS relay, same source across targets and listeners, reload and selection', flush=True)
     with core(config(auth=True)):
-        assert api('/configs')['wayline-udp'] is False
+        assert api('/configs')['wayline-udp']
         for number in (socks, mixed):
             with bind(socket.SOCK_DGRAM) as u, connect(number) as c:
-                send_packet(u, number, target, False)
-                handshake(c, port(u), cmd=3, password=b'dummy')
-                send_packet(u, number, target, False)
+                handshake(c, port(u), cmd=3)
+                send_packet(u, number, target, True)
         for listener, is_http in ((http, True), (socks, False), (mixed, True), (mixed, False)):
-            for password in (None, b'wrong', b'dummy'):
-                probe('', listener=listener, http_connect=is_http, password=password, authorized=password == b'dummy')
-    print('PASS authenticated HTTP/SOCKS/Mixed and blocked UDP', flush=True)
+            probe('', listener=listener, http_connect=is_http)
+    print('PASS inactive LAN credentials leave loopback TCP and UDP available', flush=True)
 
 
 def fixtures(program):
@@ -800,7 +798,7 @@ def lifecycle():
             with core(cfg, failure=f'port_occupied:{number}'):
                 pass
             if kind == socket.SOCK_DGRAM:
-                # Authenticated listeners still reserve the datagram port.
+                # Dormant credentials do not change UDP binding.
                 with core(dict(config(auth=True), **{key: number}), failure=f'port_occupied:{number}'):
                     pass
         with core(cfg) as child:

@@ -51,12 +51,14 @@ public struct RuntimeConfiguration: Sendable, CustomStringConvertible {
         self.configuration = configuration
         self.documents = documents
         self.library = library
+        var settings = settings
+        settings.proxy.credentialID = settings.proxy.lanCredentialID
         self.settings = settings
         self.target = target
         self.networkRevision = networkRevision
         self.dnsPrimary = dnsPrimary
         self.outletRegions = outletRegions
-        self.login = login
+        self.login = settings.proxy.allowLan ? login : nil
     }
 
     package func matchesAuthentication(listeners: ProxySettings, login: ProxyLogin?) -> Bool {

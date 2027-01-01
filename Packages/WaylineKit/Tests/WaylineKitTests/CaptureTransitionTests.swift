@@ -159,6 +159,7 @@ struct CaptureTransitionTests {
 
     @Test func newLoginCancelsStartButUnrelatedEditDoesNot() async throws {
         let store = SettingsStore()
+        store.update { $0.proxy.allowLan = true }
         let power = PowerSession(step: .zero) {}
         store.attach(power)
         store.togglePower()

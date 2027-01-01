@@ -469,7 +469,7 @@ public struct MihomoBridge: CoreBridge {
         let daily = await process.daily
         let expectedTUN = tunGrant?.id ?? daily?.grant.id
         let config = try await api.configs()
-        let expectedUDP = (listener.mixedPort.enabled || listener.socksPort.enabled) && listener.credentialID == nil
+        let expectedUDP = listener.mixedPort.enabled || listener.socksPort.enabled
         guard (!publishesDNS || config.dnsVersion?.isEmpty == false),
               config.mode.lowercased() == "rule", config.allowLan == listener.allowLan,
               config.tun.enable == (expectedTUN != nil), (config.tun.session ?? "") == (expectedTUN?.uuidString ?? ""),

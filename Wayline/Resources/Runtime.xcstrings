@@ -4452,23 +4452,6 @@
         }
       }
     },
-    "系统代理无法自动提供本地认证信息。已保留认证，请使用仅本地代理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The system proxy cannot automatically provide local authentication information. The authentication has been retained. Please use the local proxy only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统代理无法自动提供本地认证信息。已保留认证，请使用仅本地代理。"
-          }
-        }
-      }
-    },
     "绕过列表包含无效地址。" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -152,6 +152,8 @@ public struct ProxySettings: Codable, Equatable, Sendable {
     public var socksPort = ProxyPort(enabled: false, port: 7892)
     public var allowLan = false
     public var keepRunningWhenDisabled = true
+    /// Retain the saved login across LAN toggles, but never require it for local use.
+    public var lanCredentialID: UUID? { allowLan ? credentialID : nil }
     public var hasListener: Bool { mixedPort.enabled || httpPort.enabled || socksPort.enabled }
     public var credentialID: UUID?
     public init() {}
@@ -176,15 +178,16 @@ public struct ProxySettings: Codable, Equatable, Sendable {
 }
 
 public enum ProxyError: LocalizedError {
-    case range, duplicate, noListener, noRetainedPort, invalidLogin, unavailable
+    case range, duplicate, noListener, noRetainedPort, invalidLogin, loginTooLong, unavailable
     public var errorDescription: String? {
         switch self {
         case .range: String(localized: "端口须为 1 至 65535 之间的整数。", table: "Settings")
         case .duplicate: String(localized: "已启用的端口不能重复。", table: "Settings")
         case .noRetainedPort: String(localized: "要在关闭后保留本地代理，请至少开启一个端口。", table: "Settings")
         case .noListener: String(localized: "允许局域网连接前，请先开启一个代理端口。", table: "Settings")
+        case .loginTooLong: String(localized: "用户名和密码各自不能超过 255 个 UTF-8 字节。", table: "Settings")
         case .invalidLogin: String(localized: "请输入用户名和密码，用户名不能含冒号，凭据不能含换行。", table: "Settings")
-        case .unavailable: String(localized: "无法访问代理认证信息，请检查凭据文件权限。", table: "Settings")
+        case .unavailable: String(localized: "无法访问局域网认证信息，请检查凭据文件权限。", table: "Settings")
         }
     }
 }
@@ -193,12 +196,17 @@ public struct ProxyLogin: Codable, Equatable, Sendable {
     public let username: String
     public let password: String
 
+    public static func exceedsLimit(username: String, password: String) -> Bool {
+        username.trimmingCharacters(in: .whitespaces).utf8.count > 255 || password.utf8.count > 255
+    }
+
     public init(username: String, password: String) throws {
         let name = username.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !name.contains(":"), !password.isEmpty,
               (name + password).rangeOfCharacter(from: .controlCharacters) == nil else {
             throw ProxyError.invalidLogin
         }
+        guard !Self.exceedsLimit(username: name, password: password) else { throw ProxyError.loginTooLong }
         self.username = name
         self.password = password
     }

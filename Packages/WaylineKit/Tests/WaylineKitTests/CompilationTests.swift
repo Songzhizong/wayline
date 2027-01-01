@@ -297,6 +297,7 @@ func checkCompiledFixturesInIsolatedCore() async throws {
     let library = PersonalLibrary()
     let reference = UUID()
     var settings = AppSettings()
+    settings.proxy.allowLan = true
     settings.proxy.credentialID = reference
     func input(_ member: ProxyMember, _ password: String) throws -> RuntimeConfiguration {
         let plan = try combine(doc, library: library, selections: [group: member.id])
@@ -333,15 +334,26 @@ func checkCompiledFixturesInIsolatedCore() async throws {
 @Test func credentialsFollowTheSavedReferenceAndStayPrivate() throws {
     var settings = AppSettings()
     let reference = UUID()
+    settings.proxy.allowLan = true
     settings.proxy.credentialID = reference
     let input = try compilationInput(mode: .direct, settings: settings)
     let ephemeral = UUID().uuidString
     let login = try ProxyLogin(username: "test", password: ephemeral)
-    func candidate(_ id: UUID) -> RuntimeConfiguration {
+    func candidate(_ id: UUID, target: CompilationTarget = .localOnly) -> RuntimeConfiguration {
         .init(configuration: input.configuration, documents: [:], library: input.library,
-              settings: settings, target: .localOnly, login: (id, login))
+              settings: settings, target: target, login: (id, login))
     }
+    settings.proxy.allowLan = false
+    let local = candidate(reference)
+    #expect(local.login == nil && local.settings.proxy.credentialID == nil)
+    #expect(try MihomoSettings.compile(local)["authentication"] == nil)
+    settings.proxy.allowLan = true
     #expect(throws: CompilationDiagnostic.self) { try MihomoCompiler.compile(candidate(UUID())) }
+    for mode in [CaptureMode.system, .tun] {
+        let fields = try MihomoSettings.compile(candidate(reference, target: .capture(mode)))
+        #expect(fields["authentication"]?.sequence?.count == 1)
+        #expect(fields["tun"]?["enable"]?.bool == (mode == .tun))
+    }
     let current = candidate(reference)
     let result = try MihomoCompiler.compile(current)
     let yaml = try YAML.parse(String(decoding: result.yaml, as: UTF8.self))

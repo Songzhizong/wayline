@@ -119,9 +119,9 @@ struct SettingsTransferView: View {
                     }
                     Text("将替换已保存的全局设置，保留当前系统登录项。", tableName: "Settings")
                     if pending.state != nil { Text(String(localized: "替换运行选择", table: "Settings") + (pending.containsFavorites ? String(localized: "和收藏。", table: "Settings") : "。")) }
-                    if pending.login != nil { Text("替换本机保存的代理认证。", tableName: "Settings") }
+                    if pending.login != nil { Text("替换本机保存的局域网认证。", tableName: "Settings") }
                     if pending.login == nil, !store.canRecover, store.settings.proxy.credentialID != nil {
-                        Text("保留本机代理认证。", tableName: "Settings")
+                        Text("保留局域网认证。", tableName: "Settings")
                         if store.credentialStatus.problem != nil {
                             Text("此文件不含认证，无法修复本机凭据问题。", tableName: "Settings").foregroundStyle(theme.colors.warning)
                         }
@@ -146,7 +146,7 @@ struct SettingsTransferView: View {
                         }
                     }
                     if store.canRecover && pending.login == nil {
-                        Text("原文件已损坏，无法关联旧认证。恢复后请重新设置代理认证。", tableName: "Settings")
+                        Text("原文件已损坏，无法关联旧认证。恢复后请重新设置局域网认证。", tableName: "Settings")
                             .foregroundStyle(theme.colors.warning)
                     }
                     if pending.settings.proxy.allowLan {
@@ -211,7 +211,7 @@ struct SettingsTransferView: View {
             }
             Divider()
             option(String(localized: "应用与网络设置", table: "Settings"),
-                   String(localized: "全局设置、DNS、Hosts 和本地代理认证", table: "Settings"), $includeSettings)
+                   String(localized: "全局设置、DNS、Hosts 和局域网认证", table: "Settings"), $includeSettings)
             option(String(localized: "配置与个人资源", table: "Settings"),
                    String(localized: "订阅、本地配置、个人代理、代理链、策略组和分流规则", table: "Settings"), $includeSources)
             option(String(localized: "运行选择与收藏", table: "Settings"),
@@ -295,10 +295,10 @@ struct SettingsTransferView: View {
                 category(String(localized: "应用与网络设置", table: "Settings"))
                 Text("全局设置、DNS 和 Hosts", tableName: "Settings")
                     .font(theme.fonts.compactBody).foregroundStyle(.secondary).padding(.leading, 22)
-                if archive.login != nil { Text("替换本机保存的代理认证。", tableName: "Settings") }
+                if archive.login != nil { Text("替换本机保存的局域网认证。", tableName: "Settings") }
                 else if store.settings.proxy.credentialID != nil {
-                    Text(replace ? String(localized: "将移除本机代理认证。", table: "Settings") :
-                            String(localized: "保留本机代理认证。", table: "Settings"))
+                    Text(replace ? String(localized: "将移除局域网认证。", table: "Settings") :
+                            String(localized: "保留局域网认证。", table: "Settings"))
                 }
                 if archive.settings.proxy.allowLan {
                     Text("导入的设置允许局域网连接。", tableName: "Settings").foregroundStyle(theme.colors.warning)
@@ -426,7 +426,7 @@ struct SettingsTransferView: View {
             } catch is SourceIssue where mode == .create {
                 self.error = String(localized: "未写入备份。请检查配置来源、节点引用和个人资源是否完整。", table: "Settings")
             } catch is CredentialFailure {
-                self.error = String(localized: "未写入备份。请修复本地代理认证或取消选择应用与网络设置。", table: "Settings")
+                self.error = String(localized: "未写入备份。请修复局域网认证或取消选择应用与网络设置。", table: "Settings")
             } catch CocoaError.fileWriteOutOfSpace {
                 self.error = String(localized: "备份超过 256 MB 或磁盘空间不足，请减少备份内容或检查可用空间。", table: "Settings")
             } catch {

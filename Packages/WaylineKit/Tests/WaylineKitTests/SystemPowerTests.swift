@@ -32,7 +32,7 @@ import WaylineSystemProxy
         #expect(plan.http == 7891 && plan.https == 7891 && plan.socks == 7892)
         #expect(plan.services == settings.systemProxy.serviceIDs && plan.exceptions == settings.bypass.bypassList)
         settings.proxy.credentialID = UUID()
-        #expect(throws: ProxyPlan.Issue.self) { try ProxyPlan(settings: settings, live: settings.proxy) }
+        #expect(try ProxyPlan(settings: settings, live: settings.proxy) == plan)
         settings.proxy.credentialID = nil
         settings.proxy.mixedPort.enabled = false
         settings.proxy.httpPort.enabled = false
@@ -447,5 +447,29 @@ import WaylineSystemProxy
         #expect(store.settings.captureMode == preferred)
         power.stop()
         await power.waitUntilStopped()
+    }
+}
+
+@Test @MainActor func sharingOutlivesLastCaptureUntilExplicitStop() async throws {
+    for mode in [CaptureMode.system, .tun] {
+        let store = SettingsStore()
+        let power = PowerSession {}
+        var stopped = false
+        power.connectLocal {} stop: { stopped = true }
+        power.acquire = {}
+        power.release = {}
+        power.launchTUN = {}
+        power.releaseTUN = {}
+        store.attach(power)
+        store.update { $0.proxy.allowLan = true; $0.proxy.keepRunningWhenDisabled = false }
+        store.startCapture(mode)
+        for _ in 0..<100 where !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.isActive(mode))
+        store.stopCapture(mode)
+        await power.waitUntilStopped()
+        #expect(power.phase == .localOnly && !stopped)
+        store.stopPower()
+        await power.waitUntilStopped()
+        #expect(power.phase == .stopped && stopped)
     }
 }

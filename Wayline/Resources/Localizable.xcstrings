@@ -1019,19 +1019,19 @@
         }
       }
     },
-    "代理认证凭据" : {
+    "局域网认证凭据" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "proxy authentication credentials"
+            "value" : "LAN authentication credentials"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理认证凭据"
+            "value" : "局域网认证凭据"
           }
         }
       }

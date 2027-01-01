@@ -23,10 +23,9 @@ public struct ProxyPlan: Codable, Equatable, Sendable {
     }
 
     public enum Issue: LocalizedError {
-        case authentication, listeners, invalid
+        case listeners, invalid
         public var errorDescription: String? {
             switch self {
-            case .authentication: String(localized: "系统代理无法自动提供本地认证信息。已保留认证，请使用仅本地代理。", table: "Runtime")
             case .listeners: String(localized: "实际监听端口与设置不符，请检查本地代理。", table: "Runtime")
             case .invalid: String(localized: "请检查系统代理协议、网络服务和绕过列表。", table: "Runtime")
             }

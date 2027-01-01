@@ -86,7 +86,7 @@
 | --- | --- | --- |
 | 固定目标转发 | [Tunnel 入站](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/inbound/tunnel.go#L80-L101)按网络类型建立监听，[TCP 监听器](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/listener/tunnel/tcp.go)将固定目标和指定出口交给内核 | 可复用原生监听。需分别核对目标域名的传递、出口协议支持和停止监听后的连接行为 |
 | 独立运行 | [运行配置检查](../../WaylineCore/run.go#L76-L118)拒绝额外的 `listeners` 和 `tunnels`，要求至少一个常规代理端口 | 仅创建一条固定映射的场景尚未打通。需要区分用户在 Wayline 创建的入口与订阅携带的监听配置，避免为了启动映射额外开放无关代理端口 |
-| UDP 与认证 | [当前本地代理](../local-runtime.md#运行范围)启用认证时只转发 TCP。SOCKS5 与 Mixed 对应的 UDP 端口仍被占用 | 可用性检查需分清端口占用和协议支持。新增入口不能把 TCP 认证成功当成 UDP 已获授权 |
+| UDP 与认证 | [当前本地代理](../local-runtime.md#运行范围)启用局域网认证时仅对外共享 TCP。SOCKS5 与 Mixed 的 UDP 仍在回环转发 | 可用性检查需分清端口占用和协议支持。新增入口不能把 TCP 认证成功当成 UDP 已获授权 |
 | 指定出口 | [Mihomo 的出口选择](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/tunnel/tunnel.go#L325-L334)在存在 `SpecialProxy` 时直接查找指定代理并返回，缺失时返回错误 | 独立代理端口和固定映射若采用该路径，都会跳过常规规则匹配，包括编译成规则的拦截名单 |
 
 ### 固定映射与分流规则冲突时怎么办

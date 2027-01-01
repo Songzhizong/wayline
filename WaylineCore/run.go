@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -93,6 +94,13 @@ func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, 
 	if g.Tun.Enable || g.Mode != tunnel.Rule || cfg.DNS.Enable || cfg.NTP.Enable || len(cfg.Listeners) != 0 || len(cfg.Tunnels) != 0 {
 		return nil, ports{}, "unsafe_runtime"
 	}
+	if !g.AllowLan {
+		g.BindAddress = loopback
+		cfg.Users = nil
+	} else if len(cfg.Users) != 0 {
+		// Mihomo applies these native skip-auth-prefixes to the peer address.
+		g.SkipAuthPrefixes = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+	}
 	for _, user := range cfg.Users {
 		if user.User == "" || user.Pass == "" || len(user.User) > 255 || len(user.Pass) > 255 {
 			return nil, ports{}, "invalid_authentication"
@@ -118,9 +126,6 @@ func runtimeConfigWithLogs(data []byte, events *eventLog) (*runtimePlan, ports, 
 	// The host owns the three listener pairs. Apply the rest of the graph
 	// through the same official executor used by mihomo.
 	g.Port, g.SocksPort, g.MixedPort = 0, 0, 0
-	if !g.AllowLan {
-		g.BindAddress = loopback
-	}
 	return cfg, p, ""
 }
 
@@ -269,7 +274,7 @@ func (rt *localRuntime) bind() string {
 	store := authStore.NewAuthStore(auth.NewAuthenticator(rt.active.Users))
 	host := loopback
 	if rt.active.General.AllowLan {
-		host = "" // Mihomo's "*" uses a wildcard address for both TCP and UDP.
+		host = "" // Mihomo wildcard listener.
 	}
 	for _, port := range []int{rt.ports.HTTP, rt.ports.SOCKS, rt.ports.Mixed} {
 		if port == 0 {
@@ -287,7 +292,7 @@ func (rt *localRuntime) bind() string {
 		}
 		addr := net.JoinHostPort(host, strconv.Itoa(port))
 		cfg := LC.AuthServer{Enable: true, Listen: addr, AuthStore: store}
-		var tcp, udp io.Closer
+		var tcp io.Closer
 		var err error
 		switch port {
 		case rt.ports.HTTP:
@@ -304,14 +309,13 @@ func (rt *localRuntime) bind() string {
 		if port == rt.ports.HTTP {
 			continue
 		}
-		if len(rt.active.Users) == 0 {
-			udp, err = socks.NewUDP(addr, rt)
-		} else {
-			// Upstream ASSOCIATE advertises the TCP listener's address but
-			// the UDP path does not check authentication. Reserve the port
-			// so no other process can receive those datagrams. Never forward.
-			udp, err = net.ListenPacket("udp", addr)
+		// SOCKS UDP has no credentials. Keep native UDP on loopback when
+		// the shared TCP listener requires a LAN login. TUN is independent.
+		udpAddr := addr
+		if len(rt.active.Users) != 0 {
+			udpAddr = net.JoinHostPort(loopback, strconv.Itoa(port))
 		}
+		udp, err := socks.NewUDP(udpAddr, rt)
 		if err != nil {
 			return listenerFailure(port, err)
 		}

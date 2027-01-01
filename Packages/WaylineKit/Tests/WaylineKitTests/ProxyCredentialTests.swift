@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 import WaylineApplication
 import WaylineDomain
+import WaylineSystemProxy
 @testable import WaylinePersistence
 
 private final class TestCredentials: ProxyCredentialStorage {
@@ -73,15 +74,28 @@ private struct CredentialFixture {
     #expect(!store.checkingPorts)
 }
 
-@Test @MainActor func missingCredentialsBlockBeforePortPrompt() async throws {
+@Test @MainActor func dormantLANLoginDoesNotBlockLocalOrSystemProxy() async throws {
+    let disk = try CredentialFixture()
+    defer { disk.remove() }
+    let store = SettingsStore(repository: disk.files)
+    let power = PowerSession {}
+    store.attach(power)
+    await store.refreshCredentials()
+    #expect(store.credentialStatus == .failed(.missing))
+    #expect(try await store.runtimeLogin() == nil)
+    #expect(store.settings.proxy.credentialID == disk.id)
+    store.startCapture(.system)
+    try await settle(store)
+    #expect(store.startBlock == nil && power.phase == .starting(1))
+    power.stop()
+}
+
+@Test @MainActor func missingLANCredentialsPreserveStartup() async throws {
     for policy in [AppSettings.General.ProxyStartup.automatic, .localOnly, .restorePrevious] {
         let disk = try CredentialFixture {
+            $0.proxy.allowLan = true
             $0.general.proxyStartup = policy
             $0.general.silentLaunch = true
-            if policy == .automatic {
-                $0.proxy.mixedPort.enabled = false
-                $0.proxy.keepRunningWhenDisabled = false
-            }
         }
         defer { disk.remove() }
         let store = SettingsStore(repository: disk.files)
@@ -89,45 +103,93 @@ private struct CredentialFixture {
         let power = PowerSession {}
         _ = StartupPreferences(store: store, service: CredentialStartup(), power: power)
         try await settle(store)
-        #expect(store.startBlock?.automatic == true)
-        #expect(store.startBlock?.issues.first?.id == .auth)
-        #expect(store.portRequest == nil && power.phase == .stopped)
+        #expect(store.startBlock == nil && power.phase == .starting(1))
+        #expect(store.settings.proxy.allowLan && store.settings.proxy.credentialID == disk.id)
+        #expect(!store.runtimeSettings.proxy.allowLan && store.runtimeSettings.proxy.credentialID == nil)
+        #expect(store.lanState == .paused)
         #expect(disk.keys.state.withLock { !$0.reads.contains(true) })
-        let replacement = try disk.login()
-        #expect(store.saveProxy(store.settings.proxy, newLogin: replacement))
-        #expect(store.startBlock?.issues.isEmpty == true && power.phase == .stopped)
-        store.retryStart()
-        try await settle(store)
-        if policy == .automatic { #expect(store.portRequest == .start) }
-        else { #expect(power.phase == .starting(1)) }
         power.stop()
     }
 }
 
-@Test @MainActor func credentialsGateOnlyListenersAndPreserveSession() async throws {
-    let disk = try CredentialFixture()
+@Test @MainActor func credentialFailureAndRepairOnlyChangeRuntimeSharing() async throws {
+    let disk = try CredentialFixture { $0.proxy.allowLan = true }
     defer { disk.remove() }
     let store = SettingsStore(repository: disk.files)
-    let power = PowerSession(started: .now) {}
-    store.attach(power)
+    try disk.keys.add(JSONEncoder().encode(disk.login()), id: disk.id)
+    await store.refreshCredentials()
+    #expect(store.lanState == .waiting)
+    store.publishListeners(store.runtimeSettings.proxy)
+    #expect(store.lanState == .authenticated)
+    let original = store.settings
+    var revoked = 0
+    store.listenerAccessRevoked = { revoked += 1 }
     disk.keys.state.withLock { $0.denied = true }
-    store.restartPower()
-    try await settle(store)
-    #expect(store.credentialStatus == .failed(.unavailable))
-    #expect(power.phase == .running && store.startBlock?.target == .restart)
-    store.selectCapture(.tun)
-    try await settle(store)
-    #expect(power.phase == .running && store.startBlock?.target == .switchTo(.tun))
-    store.stopPower()
-    store.update {
-        $0.captureMode = CaptureMode.tun.rawValue
-        $0.proxy.mixedPort.enabled = false
-        $0.proxy.keepRunningWhenDisabled = false
+    await store.refreshCredentials()
+    #expect(revoked == 1)
+    #expect(try await store.runtimeLogin() == nil)
+    store.publishListeners(store.runtimeSettings.proxy)
+    #expect(store.lanState == .paused && store.credentialStatus == .failed(.unavailable))
+    disk.keys.state.withLock { $0.denied = false; $0.corrupt = true }
+    #expect(try await store.runtimeLogin() == nil)
+    #expect(store.credentialStatus == .failed(.corrupt))
+    let generation = store.listenerAccessGeneration
+    disk.keys.state.withLock { $0.corrupt = false }
+    store.retryCredentials()
+    #expect(store.listenerAccessGeneration == generation + 1)
+    #expect(try await store.runtimeLogin()?.0 == disk.id)
+    #expect(store.runtimeSettings == original && store.settings == original)
+    store.publishListeners(store.runtimeSettings.proxy)
+    #expect(store.lanState == .authenticated)
+    var open = original.proxy
+    open.credentialID = nil
+    store.publishListeners(open)
+    #expect(store.lanState == .open)
+}
+
+@Test @MainActor func missingCredentialsAllowSystemAndTUNCaptureOnLoopback() async throws {
+    for mode in [CaptureMode.system, .tun] {
+        let disk = try CredentialFixture { $0.proxy.allowLan = true }
+        defer { disk.remove() }
+        let store = SettingsStore(repository: disk.files)
+        let power = PowerSession {}
+        power.connectLocal {
+            let login = try await store.runtimeLogin()
+            #expect(login == nil)
+            #expect(!store.runtimeSettings.proxy.allowLan)
+            store.publishListeners(store.runtimeSettings.proxy)
+        } stop: { store.publishListeners(nil) }
+        power.acquire = {
+            let value = store.runtimeSettings
+            let plan = try ProxyPlan(settings: value, live: value.proxy)
+            #expect(plan.http == value.proxy.mixedPort.port)
+        }
+        power.launchTUN = { #expect(store.lanState == .paused) }
+        power.release = {}
+        power.releaseTUN = {}
+        store.attach(power)
+        store.startCapture(mode)
+        try await settle(store)
+        for _ in 0..<200 where !power.capturing { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.isActive(mode) && store.lanState == .paused)
+        #expect(try disk.files.loadSettings().proxy.lanCredentialID == disk.id)
+        store.stopPower()
+        await power.waitUntilStopped()
     }
-    store.togglePower()
-    try await settle(store)
-    #expect(store.startBlock == nil && power.phase == .starting(1))
-    power.stop()
+}
+
+@Test func lanCredentialsUseUTF8ByteLimits() throws {
+    let limit = String(repeating: "测", count: 85)
+    _ = try ProxyLogin(username: limit, password: limit)
+    #expect(throws: ProxyError.loginTooLong) { try ProxyLogin(username: limit + "a", password: limit) }
+    #expect(throws: ProxyError.loginTooLong) { try ProxyLogin(username: limit, password: limit + "a") }
+
+    // The archive writer verifies its output through the same reader used on restore.
+    let data = try JSONEncoder().encode(["username": "test", "password": limit + "a"])
+    let legacy = try JSONDecoder().decode(ProxyLogin.self, from: data)
+    let password = UUID().uuidString
+    let archive = SettingsArchive(settings: AppSettings(), login: legacy)
+    #expect(throws: ProxyError.loginTooLong) { try archive.encrypted(password: password) }
 }
 
 @Test @MainActor func credentialDiagnosticsSeparateDraftAndLAN() async throws {
@@ -230,7 +292,7 @@ private struct CredentialFixture {
     #expect(try store.login() == login)
 }
 
-@Test @MainActor func mixedPortConfirmationRechecksAuthentication() async throws {
+@Test @MainActor func mixedPortConfirmationIgnoresDormantLANCredentials() async throws {
     let disk = try CredentialFixture {
         $0.proxy.mixedPort.enabled = false
         $0.proxy.keepRunningWhenDisabled = false
@@ -246,8 +308,9 @@ private struct CredentialFixture {
     try disk.keys.remove(disk.id)
     store.enableMixedPort(for: .start)
     try await settle(store)
-    #expect(store.startBlock?.issues.first?.id == .auth)
-    #expect(!store.settings.proxy.hasListener && power.phase == .stopped)
+    #expect(store.startBlock == nil)
+    #expect(store.settings.proxy.mixedPort.enabled && power.phase == .starting(1))
+    power.stop()
 }
 
 @Test @MainActor func explicitlyDisabledCredentialsAllowLANWithWarning() async throws {
@@ -271,7 +334,7 @@ private struct CredentialFixture {
     power.stop()
 }
 
-@Test @MainActor func menuPortConsentUpdatesEditorAfterCredentialCheck() async throws {
+@Test @MainActor func menuPortConsentUpdatesEditorWithDormantCredentials() async throws {
     let disk = try CredentialFixture {
         $0.proxy.mixedPort.enabled = false
         $0.proxy.keepRunningWhenDisabled = false
@@ -306,8 +369,8 @@ private struct CredentialFixture {
     let editor = ProxyEditor(store: store)
     store.startCapture(.system)
     try await settle(store)
-    store.enableMixedPort(for: .startSystem, editor: editor)
     editor.http.enabled = true
+    store.enableMixedPort(for: .startSystem, editor: editor)
     try await settle(store)
     #expect(editor.changed && editor.http.enabled)
     #expect(!store.settings.proxy.hasListener && power.phase == .stopped)
@@ -370,7 +433,7 @@ private struct CredentialFixture {
 }
 
 @Test @MainActor func searchReflectsCredentialChecksWithoutReadingKeychain() async throws {
-    let disk = try CredentialFixture()
+    let disk = try CredentialFixture { $0.proxy.allowLan = true }
     defer { disk.remove() }
     let store = SettingsStore(repository: disk.files)
     let drafts = SettingsDrafts(store: store, services: { [] }, interfaces: { [] })
@@ -387,11 +450,12 @@ private struct CredentialFixture {
     disk.keys.state.withLock { $0.denied = false }
     try disk.keys.add(JSONEncoder().encode(disk.login()), id: disk.id)
     await store.refreshCredentials()
-    #expect(display.results("代理认证").first?.level == nil)
+    #expect(display.results("局域网认证").first?.level == nil)
 }
 
 @Test @MainActor func credentialRevocationSignalsEveryCommittedChange() throws {
     let store = SettingsStore()
+    store.update { $0.proxy.allowLan = true }
     let generation = store.listenerAccessGeneration
     var revoked = 0
     store.listenerAccessRevoked = { revoked += 1 }

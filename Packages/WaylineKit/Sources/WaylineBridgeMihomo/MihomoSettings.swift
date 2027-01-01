@@ -30,7 +30,7 @@ enum MihomoSettings {
             "profile": YAML.map(["store-selected": boolean(false), "store-fake-ip": boolean(false)]),
             "tun": capture == .tun ? try tun(settings.tun, ipv6: kernel.ipv6) : YAML.map(["enable": boolean(false)])
         ]
-        if proxy.hasListener, let id = proxy.credentialID {
+        if proxy.hasListener, let id = proxy.lanCredentialID {
             guard let (reference, login) = input.login, reference == id,
                   (try? ProxyLogin(username: login.username, password: login.password)) == login else {
                 throw CompilationDiagnostic("authentication_required", String(localized: "无法验证本地监听凭据。", table: "Runtime"))

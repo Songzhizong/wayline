@@ -54,7 +54,7 @@ public struct SettingsDiagnostic: Identifiable, Equatable, Sendable {
 
     public enum Rule: String, Sendable {
         case storage = "设置文件", ports = "本地端口配置", binding = "TCP 端口占用", authentication = "局域网认证"
-        case credentials = "代理认证凭据"
+        case credentials = "局域网认证凭据"
         case protocols = "系统代理协议", listeners = "系统代理所需端口", services = "指定网络服务"
         case startup = "本地代理启动条件", bypass = "代理绕过列表", tun = "TUN 参数"
         case ipv6 = "IPv6 接管与内核", routes = "自动路由参数", ranges = "IPv6 接管网段"

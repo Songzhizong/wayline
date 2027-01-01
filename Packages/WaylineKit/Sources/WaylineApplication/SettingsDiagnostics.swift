@@ -81,9 +81,9 @@ public struct DiagnosticInput: Equatable, Sendable {
             check(.binding, [.ports, .system], ports.issues.isEmpty ? nil :
                     ports.issues.joined(separator: "、") + String(localized: "。处理后才能启动。", table: "Settings"))
         }
-        if pendingLogin {
+        if settings.proxy.allowLan && pendingLogin {
             check(.credentials, [.lan], String(localized: "草稿中的代理凭据尚未保存到本机，保存后才能验证。", table: "Settings"), .info)
-        } else if credentialStatus != .disabled {
+        } else if settings.proxy.allowLan && credentialStatus != .disabled {
             let level: Item.Level = switch credentialStatus {
             case .unchecked: .info
             case .failed(.unavailable): .warning
@@ -92,7 +92,7 @@ public struct DiagnosticInput: Equatable, Sendable {
             check(.credentials, [.lan], credentialStatus.problem, level)
         }
         if settings.proxy.allowLan && !pendingLogin && credentialStatus == .disabled {
-            check(.authentication, [.lan], String(localized: "未设置代理认证，请仅在可信网络中共享。", table: "Settings"), .warning)
+            check(.authentication, [.lan], String(localized: "未设置局域网认证，请仅在可信网络中共享。", table: "Settings"), .warning)
         }
         if policy == .localOnly {
             check(.startup, [.startup, .ports], listeners == nil ? String(localized: "端口参数无效，无法判断启动条件。", table: "Settings") :

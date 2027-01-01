@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/metacubex/mihomo/adapter/inbound"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/process"
 	C "github.com/metacubex/mihomo/constant"
@@ -31,8 +32,8 @@ func TestRuntimePolicy(t *testing.T) {
 		{"tun", "port: 8000\ntun: {enable: true, dns-hijack: []}", "unsafe_runtime"},
 		{"external_fd", "port: 8000\ntun: {enable: false, file-descriptor: 7}", "offline_unsupported"},
 		{"controller", "port: 8000\nexternal-controller: 127.0.0.1:9090", "offline_unsupported"},
-		{"invalid_auth", "port: 8000\nauthentication: [invalid]", "invalid_authentication"},
-		{"empty_password", "port: 8000\nauthentication: ['abc:']", "invalid_authentication"},
+		{"invalid_auth", "port: 8000\nallow-lan: true\nauthentication: [invalid]", "invalid_authentication"},
+		{"empty_password", "port: 8000\nallow-lan: true\nauthentication: ['abc:']", "invalid_authentication"},
 		{"mixed", "mixed-port: 8000\nbind-address: 127.0.0.1", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +45,27 @@ func TestRuntimePolicy(t *testing.T) {
 				t.Error("unmanaged listener or persistent selection")
 			}
 		})
+	}
+}
+
+func TestLANAuthenticationScope(t *testing.T) {
+	C.SetHomeDir(t.TempDir())
+	const base = "mode: rule\nrules: ['MATCH,REJECT']\nmixed-port: 8000\nauthentication: ['test:sample']\n"
+	local, _, failure := runtimeConfig([]byte(base))
+	if failure != "" || len(local.Users) != 0 {
+		t.Fatal("unexpected local authentication", failure)
+	}
+	shared, _, failure := runtimeConfig([]byte(base + "allow-lan: true\nbind-address: '*'"))
+	if failure != "" || len(shared.Users) != 1 {
+		t.Fatal("missing LAN authentication", failure)
+	}
+	defer inbound.SetSkipAuthPrefixes(inbound.SkipAuthPrefixes())
+	inbound.SetSkipAuthPrefixes(shared.General.SkipAuthPrefixes)
+	for _, host := range []string{"127.0.0.1", "127.0.0.2", "::1", "192.0.2.12", "2001:db8::1"} {
+		ip := net.ParseIP(host)
+		if inbound.SkipAuthRemoteAddr(&net.TCPAddr{IP: ip, Port: 8000}) != ip.IsLoopback() {
+			t.Errorf("unexpected authentication scope for %s", host)
+		}
 	}
 }
 

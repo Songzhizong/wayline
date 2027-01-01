@@ -55,7 +55,7 @@ public final class SettingsStore {
     private let repository: (any SettingsRepository)?
     public private(set) var settings = AppSettings() {
         didSet {
-            if oldValue.proxy.credentialID != settings.proxy.credentialID || (oldValue.proxy.allowLan && !settings.proxy.allowLan) {
+            if oldValue.proxy.lanCredentialID != settings.proxy.lanCredentialID || (oldValue.proxy.allowLan && !settings.proxy.allowLan) {
                 listenerAccessGeneration &+= 1
                 listenerAccessRevoked?()
             }
@@ -97,6 +97,33 @@ public final class SettingsStore {
     private let portInspector: PortInspector?
     @ObservationIgnored private var portRequestNumber: UInt64 = 0
     public var runningListeners: ListenerPorts?
+    private var runningAuthenticated = false
+
+    public func publishListeners(_ live: ProxySettings?) {
+        runningAuthenticated = live?.lanCredentialID != nil
+        runningListeners = live.map(ListenerPorts.init)
+    }
+
+    public enum LANState { case off, waiting, paused, authenticated, open }
+
+    public var lanState: LANState {
+        if runningListeners?.allowLan == true {
+            return runningAuthenticated ? .authenticated : .open
+        }
+        guard settings.proxy.allowLan else { return .off }
+        if case .failed = credentialStatus { return .paused }
+        return .waiting
+    }
+
+    // Saved intent survives an unreadable credential. Only the runtime is narrowed.
+    public var runtimeSettings: AppSettings {
+        var value = settings
+        if value.proxy.lanCredentialID != nil, case .failed = credentialStatus {
+            value.proxy.allowLan = false
+            value.proxy.credentialID = nil
+        }
+        return value
+    }
     private var portResults = PortResults()
 
     public func latestPorts(for plan: ListenerPorts?) -> PortReport? {
@@ -225,12 +252,6 @@ public final class SettingsStore {
                     problems.append(.init(.ports, String(localized: "请至少启用一个本地监听端口。", table: "Settings"), .tun))
                 }
             }
-            if mode == .system && settings.proxy.credentialID != nil {
-                problems.append(.init(.auth, String(localized: "系统代理无法自动提供认证信息，请使用仅本地代理。", table: "Settings"), .system))
-            }
-        }
-        if requiresListener(target), let reason = credentialStatus.problem {
-            problems.insert(.init(.auth, reason, .all), at: 0)
         }
         if local && !settings.proxy.hasListener {
             problems.append(.init(.ports, String(localized: "请至少启用一个本地监听端口。", table: "Settings"), .all))
@@ -403,7 +424,7 @@ public final class SettingsStore {
         portRequest = nil
         guard let power, power.capturing else { return }
         if let mode, !isActive(mode) { return }
-        power.disable(mode, keepLocal: settings.proxy.keepRunningWhenDisabled && settings.proxy.hasListener)
+        power.disable(mode, keepLocal: settings.proxy.hasListener && (settings.proxy.keepRunningWhenDisabled || settings.proxy.allowLan))
     }
 
     public func startLocal() {
@@ -449,7 +470,7 @@ public final class SettingsStore {
 
     private func afterCredentialCheck(_ proceed: @escaping @MainActor (SettingsStore) -> Void) {
         guard let power, loadError == nil else { return }
-        guard settings.proxy.credentialID != nil, repository != nil else { proceed(self); return }
+        guard settings.proxy.lanCredentialID != nil, repository != nil else { proceed(self); return }
         let phase = power.phase
         let automatic = automaticStart
         checkingPorts = true
@@ -480,7 +501,7 @@ public final class SettingsStore {
             portRequest = .selectSystem
             return
         }
-        let listeners = ListenerPorts(settings.proxy)
+        let listeners = ListenerPorts(runtimeSettings.proxy)
         // Only the actual Core binds under the correct user identity. A GUI bind
         // can collide with a retired managed connection even after Core exited.
         if power.localRuntime, power.phase == .stopped || power.phase == .failed {
@@ -510,7 +531,7 @@ public final class SettingsStore {
             guard let self, let report = await self.inspectPorts(listeners), !Task.isCancelled else { return }
             checkingPorts = false
             pendingCheck = nil
-            guard phase == power.phase, listeners == ListenerPorts(settings.proxy) else { return }
+            guard phase == power.phase, listeners == ListenerPorts(runtimeSettings.proxy) else { return }
             automaticStart = automatic
             defer { automaticStart = false }
             guard permits(target) else { return }
@@ -525,9 +546,9 @@ public final class SettingsStore {
     }
 
     private func performStart(_ target: StartTarget) {
-        let listeners = ListenerPorts(settings.proxy)
+        let listeners = ListenerPorts(runtimeSettings.proxy)
         let onConflict: (ListenerConflict) -> Void = { [weak self] conflict in
-            guard let self, listeners == ListenerPorts(settings.proxy),
+            guard let self, listeners == ListenerPorts(runtimeSettings.proxy),
                   let report = PortReport(listeners: listeners, conflict: conflict) else { return }
             portBlock = PortBlock(target: target, report: report)
         }
@@ -542,7 +563,7 @@ public final class SettingsStore {
                 defer { automaticStart = false }
                 startCapture(.tun)
             }) { [weak self] in
-                guard let self, loadError == nil, listeners == ListenerPorts(settings.proxy),
+                guard let self, loadError == nil, listeners == ListenerPorts(runtimeSettings.proxy),
                       permits(target), mode != .system || !settings.requiresMixedPort else { return false }
                 if restoreBoth || power?.capturing == true { return true }
                 var next = settings
@@ -716,14 +737,16 @@ public final class SettingsStore {
         Task { [weak self] in await self?.refreshCredentials() }
     }
 
-    private func record(_ status: CredentialStatus) {
+    private func record(_ status: CredentialStatus, applying: Bool = false) {
         guard credentialStatus != status else { return }
         if credentialsFailed && status == .valid { logEvent?(.credentialsRestored); credentialsFailed = false }
+        let wasShared = runtimeSettings.proxy.allowLan
         credentialStatus = status
-        if case .failed = status { logEvent?(.credentialsFailed); credentialsFailed = true }
-        if let target = startBlock?.target {
-            startBlock = checkStart(target, automatic: true)
+        if !applying, runningListeners != nil, wasShared != runtimeSettings.proxy.allowLan {
+            listenerAccessGeneration &+= 1
+            if !runtimeSettings.proxy.allowLan { listenerAccessRevoked?() }
         }
+        if case .failed = status { logEvent?(.credentialsFailed); credentialsFailed = true }
     }
 
     public func refreshCredentials() async {
@@ -745,11 +768,24 @@ public final class SettingsStore {
     }
 
     public func runtimeLogin() async throws -> (UUID, ProxyLogin)? {
-        guard let id = settings.proxy.credentialID else { return nil }
-        guard let repository else { throw CredentialFailure.unavailable }
-        let login = try await Task.detached { try repository.login(id, interactive: false) }.value
-        guard settings.proxy.credentialID == id else { throw CancellationError() }
-        return (id, login)
+        guard let id = settings.proxy.lanCredentialID else { return nil }
+        let result = await Task.detached { [repository] in
+            Result {
+                guard let repository else { throw CredentialFailure.unavailable }
+                return try repository.login(id, interactive: false)
+            }
+        }.value
+        try Task.checkCancellation()
+        guard settings.proxy.lanCredentialID == id else { throw CancellationError() }
+        invalidateVerification()
+        switch result {
+        case .success(let login):
+            record(.valid, applying: true)
+            return (id, login)
+        case .failure(let error):
+            record(.failed(error as? CredentialFailure ?? .unavailable), applying: true)
+            return nil
+        }
     }
 
     // Only explicit user actions may request an interactive read.
@@ -879,7 +915,7 @@ public final class SettingsStore {
             // Once preflight has finished, the engine task owns the pending start.
             // Never publish it against listeners or credentials it did not check.
             if case .starting = power?.phase,
-               changedLogin || ListenerPorts(next.proxy).differsFrom(ListenerPorts(settings.proxy)) {
+               next.proxy.lanCredentialID != settings.proxy.lanCredentialID || ListenerPorts(next.proxy).differsFrom(ListenerPorts(settings.proxy)) {
                 stopPower()
             }
             let old = settings
@@ -897,7 +933,7 @@ public final class SettingsStore {
                 resetCredentialStatus(verified: login != nil)
             }
             if startupNotice == .missingListener && next.proxy.hasListener { startupNotice = nil }
-            if power?.retainingLocal == true && (disabledRetention || !next.proxy.hasListener) {
+            if power?.retainingLocal == true && ((disabledRetention && !next.proxy.allowLan) || !next.proxy.hasListener) {
                 stopPower()
             } else if let target = startBlock?.target {
                 startBlock = checkStart(target, automatic: true)
@@ -925,13 +961,12 @@ public final class SettingsStore {
         // Local registration and credential identifiers never come from a file.
         next.general.launchAtLogin = settings.general.launchAtLogin
         next.proxy.credentialID = login == nil ? (canRecover || clearLogin ? nil : settings.proxy.credentialID) : UUID()
-        let blockedByLogin = startBlock?.issues.contains { $0.id == .auth } == true
         let saved = commit(next, login: login, recovering: canRecover)
         if saved {
             cancelPortCheck()
             portRequest = nil
             if login == nil { Task { [weak self] in await self?.refreshCredentials() } }
-            if !blockedByLogin { startBlock = nil }
+            startBlock = nil
         }
         return saved
     }

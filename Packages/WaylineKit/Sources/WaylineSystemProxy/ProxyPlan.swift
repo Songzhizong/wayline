@@ -3,7 +3,6 @@ import WaylineProxyService
 
 extension ProxyPlan {
     public init(settings: AppSettings, live: ProxySettings) throws {
-        guard live.credentialID == nil, settings.proxy.credentialID == nil else { throw Issue.authentication }
         let policy = settings.systemProxy
         guard !ListenerPorts(live).differsFrom(ListenerPorts(settings.proxy)),
               policy.issue(ports: live) == nil else { throw Issue.listeners }

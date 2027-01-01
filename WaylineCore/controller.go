@@ -468,7 +468,7 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 			"wayline-generation":  rt.generation,
 			"wayline-resets":      rt.active.resetSnapshot(),
 			"wayline-dns-version": rt.dnsLinks.version,
-			"wayline-udp":         len(rt.active.Users) == 0 && (rt.ports.SOCKS != 0 || rt.ports.Mixed != 0),
+			"wayline-udp":         rt.ports.SOCKS != 0 || rt.ports.Mixed != 0,
 		})
 		return
 	case "PUT /wayline/tun/dns":
@@ -551,22 +551,21 @@ func (rt *localRuntime) handle(client *http.Client, w http.ResponseWriter, r *ht
 
 // Probe only the protocol preamble, without generating an upstream request.
 func (rt *localRuntime) probe() bool {
-	auth := len(rt.active.Users) > 0
 	for _, p := range []int{rt.ports.HTTP, rt.ports.Mixed, rt.ports.SOCKS} {
 		if p == 0 {
 			continue
 		}
-		if p != rt.ports.SOCKS && !probePort(p, true, auth) {
+		if p != rt.ports.SOCKS && !probePort(p, true) {
 			return false
 		}
-		if p != rt.ports.HTTP && !probePort(p, false, auth) {
+		if p != rt.ports.HTTP && !probePort(p, false) {
 			return false
 		}
 	}
 	return true
 }
 
-func probePort(port int, isHTTP, auth bool) bool {
+func probePort(port int, isHTTP bool) bool {
 	conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
 	if err != nil {
 		return false
@@ -583,12 +582,12 @@ func probePort(port int, isHTTP, auth bool) bool {
 			return false
 		}
 		r.Body.Close()
-		return auth && r.StatusCode == 407 || !auth && r.StatusCode == 400
+		return r.StatusCode == 400
 	}
-	if _, err = conn.Write([]byte{5, 2, 0, 2}); err != nil {
+	if _, err = conn.Write([]byte{5, 1, 0}); err != nil {
 		return false
 	}
 	var response [2]byte
 	_, err = io.ReadFull(conn, response[:])
-	return err == nil && response[0] == 5 && (auth && response[1] == 2 || !auth && response[1] == 0)
+	return err == nil && response[0] == 5 && response[1] == 0
 }

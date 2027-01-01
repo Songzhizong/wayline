@@ -245,8 +245,10 @@ private extension MenuSessionTests {
         model.select(.direct, in: two, using: model.proxies)
         try await waitFor("未到达写入后") { probe.release != nil }
         let stops = probe.stops
-        let login = try ProxyLogin(username: "local-test", password: "test-only")
-        guard model.settings.saveProxy(model.settings.settings.proxy, newLogin: login) else { throw Failure("未保存测试认证") }
+        let login = try ProxyLogin(username: "local-test", password: UUID().uuidString)
+        var shared = model.settings.settings.proxy
+        shared.allowLan = true
+        guard model.settings.saveProxy(shared, newLogin: login) else { throw Failure("未保存测试认证") }
         try await waitFor("认证撤销排在刷新之后") { probe.stops > stops }
         guard await engine.status == nil else { throw Failure("旧监听仍在运行") }
         probe.resume()

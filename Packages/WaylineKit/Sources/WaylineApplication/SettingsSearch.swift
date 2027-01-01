@@ -77,7 +77,7 @@ public struct SettingItem: Identifiable, Sendable {
 
         .init(.lan, .proxy, "局域网访问", "允许局域网连接", "allow-lan"),
         .init(.lanAddress, .proxy, "局域网访问", "局域网代理地址", "当前网络 本机IP IPv4 Wi-Fi LAN"),
-        .init(.auth, .proxy, "局域网访问", "代理认证", "身份验证 用户名 密码 凭据 凭据丢失 认证失败 Authentication"),
+        .init(.auth, .proxy, "局域网访问", "局域网认证", "代理认证 身份验证 用户名 密码 凭据 凭据丢失 认证失败 Authentication"),
 
         .init(.capture, .capture, "网络接管", "接管方式", "系统代理 TUN模式"),
         .init(.reapply, .capture, "接管方式", "网络恢复或切换时自动重新接管", "网络变化 断网 重连 系统代理 TUN"),
