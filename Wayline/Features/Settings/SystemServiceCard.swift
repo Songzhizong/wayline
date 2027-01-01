@@ -33,7 +33,7 @@ struct ServiceCardStatus {
             case .unregister: return Self(String(localized: "正在移除", table: "Settings"), String(localized: "正在核对恢复状态并移除 \(HelperIdentity.name)。", table: "Settings"), .progress)
             }
         }
-        if capture.uncertain {
+        if capture.recoveryNeedsAttention {
             return Self(String(localized: "恢复待核实", table: "Settings"), capture.lastFailure == .tunRecovery ? capture.activeNotice : String(localized: "无法确认系统代理设置是否已恢复。", table: "Settings"), .error, .diagnose)
         }
         if stopping || capture.acquiring {

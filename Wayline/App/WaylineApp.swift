@@ -147,6 +147,7 @@ final class AppSession {
                     } else if network != self.overview.exitIP.network {
                         self.overview.local?.networkChanged()
                     }
+                    await capture.verify()
                 }
             }
             wakeTask = Task { [weak self] in

@@ -13,7 +13,7 @@ struct NetworkCaptureView: View {
 
     private func sectionHeader(_ mode: CaptureMode) -> some View {
         WaylineCardHeader(mode == .system ? String(localized: "系统代理") : String(localized: "TUN 模式")) {
-            if mode == .system, model.local?.capture?.proxyUncertain == true {
+            if mode == .system, model.local?.capture?.proxyNeedsAttention == true {
                 WaylineTag(String(localized: "系统代理待核实", table: "Runtime"))
             } else if mode == .tun, model.local?.capture?.tunUncertain == true {
                 WaylineTag(String(localized: "恢复待核实", table: "Settings"))

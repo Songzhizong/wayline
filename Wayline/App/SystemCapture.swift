@@ -96,11 +96,11 @@ final class SystemCapture {
     }
 
     private enum Publication { case verified, offline, unconfirmed }
-    private enum WaitIssue { case inspection, replacement, offline, available }
+    private enum WaitIssue { case inspection, replacement, offline, checking, occupied, retry }
     private struct Wait {
         var external: Bool
         var attempted: Bool
-        var issue = WaitIssue.available
+        var issue = WaitIssue.retry
     }
     private enum Release {
         case lease(HelperFailure?), initial(HelperFailure), reapply(Wait)
@@ -144,9 +144,17 @@ final class SystemCapture {
         return healthPending == .tunRecovery
     }
     var uncertain: Bool { proxyUncertain || tunUncertain }
+    // Keep the release barrier until the Helper confirms cleanup. The first
+    // acknowledgement of an external edit is normal progress, not a failure.
+    var proxyNeedsAttention: Bool {
+        if case let .releasing(_, .lease(cause)) = proxy,
+           cause == .changed || cause == .conflict, recordedWarning == nil { return false }
+        return proxyUncertain
+    }
+    var recoveryNeedsAttention: Bool { proxyNeedsAttention || tunUncertain }
     var activeNotice: String {
         if tunUncertain { return HelperFailure.tunRecovery.localizedDescription }
-        if proxyUncertain { return String(localized: "系统代理待核实", table: "Runtime") }
+        if proxyNeedsAttention { return String(localized: "系统代理待核实", table: "Runtime") }
         if acquiring { return String(localized: "正在接管", table: "Runtime") }
         if waitingForProxy { return waitingMessage }
         if waitingForNetwork { return String(localized: "系统代理等待网络", table: "Runtime") }
@@ -174,21 +182,20 @@ final class SystemCapture {
     var waitingForNetwork: Bool {
         if case .live(_, .offline) = proxy { true } else { wait?.issue == .offline }
     }
-    var waitingForProxy: Bool { wait != nil }
+    var waitingForProxy: Bool { wait.map { $0.issue != .checking } ?? false }
     var waitingMessage: String {
         switch wait?.issue {
         case .inspection: String(localized: "无法读取系统代理设置，将自动重试。", table: "Runtime")
         case .replacement: String(localized: "无法替换当前代理，请先关闭其他代理。", table: "Runtime")
         case .offline: String(localized: "系统代理等待网络", table: "Runtime")
-        case .available, nil:
-            wait?.external == true ? String(localized: "系统代理释放后将自动恢复。", table: "Runtime") :
-                String(localized: "正在重新接管系统代理", table: "Runtime")
+        case .occupied: String(localized: "系统代理释放后将自动恢复。", table: "Runtime")
+        case .checking, .retry, nil: String(localized: "正在重新接管系统代理", table: "Runtime")
         }
     }
     private var lastReclaim: ContinuousClock.Instant?
-    private func newWait(external: Bool) -> Wait {
+    private func newWait() -> Wait {
         let recent = lastReclaim.map { $0.duration(to: .now) < .seconds(30) } ?? false
-        return Wait(external: external, attempted: recent)
+        return Wait(external: false, attempted: recent)
     }
 
     func reclaim() async {
@@ -615,11 +622,11 @@ final class SystemCapture {
                 verified?.primary = state.primary
             }
             await detach()
-            guard wait?.external == false, current() else { return }
+            guard wait != nil, current() else { return }
         }
         guard !uncertain else { return }
         var wire = target
-        var conflict = wait ?? newWait(external: false)
+        var conflict = wait ?? newWait()
         var replace = false
         let policy = saved.systemProxy.conflictPolicy
         if !initial || !target.reapply {
@@ -640,16 +647,18 @@ final class SystemCapture {
                         if conflict.issue != .inspection { log("无法读取系统代理设置，将自动重试。", error: true) }
                         conflict.issue = .inspection
                     case .offline: conflict.issue = .offline
-                    case .online, .outsideScope:
-                        conflict.external = true
-                        if conflict.issue != .replacement { conflict.issue = .available }
+                    case .online(_, true):
+                        waitForOccupiedProxy(conflict)
+                        return
+                    case .online(_, false), .outsideScope: return
                     }
                     proxy = .waiting(conflict)
                     return
                 case .replace:
                     replace = true
                     conflict.external = true
-                case .acquire: break
+                case .acquire:
+                    if conflict.external { conflict.issue = .checking }
                 }
             }
             guard let primary = state?.primary else { await fail(HelperFailure.service); return }
@@ -668,7 +677,7 @@ final class SystemCapture {
                 // The offer is bound to this plan. A policy change or stop
                 // invalidates it before the second, mutating request.
                 guard current(), !uncertain else {
-                    proxy = .waiting(conflict)
+                    waitForOccupiedProxy(conflict)
                     return
                 }
                 id = UUID()
@@ -690,8 +699,12 @@ final class SystemCapture {
                 resume(after: .ended)
             } else if !initial, failure == .conflict || failure == .changed || Replacement(failure, id: id) != nil {
                 if replace { conflict.attempted = true }
-                if manual { conflict.issue = .replacement }
-                resume(after: .external, prior: conflict)
+                if replace && failure != .changed {
+                    if manual { conflict.issue = .replacement }
+                    waitForOccupiedProxy(conflict)
+                } else {
+                    resume(after: .external, prior: conflict)
+                }
             } else {
                 replacement = Replacement(failure, id: id)
                 await fail(error)
@@ -717,9 +730,32 @@ final class SystemCapture {
     }
 
     func verify() async {
-        guard let id = liveID else { return }
+        let id = liveID
+        guard id != nil || wait?.external == true else { return }
         await serialized { [self] in
-            if liveID == id { await renew(id) }
+            if let id {
+                if liveID == id { await renew(id) }
+            } else {
+                await checkExternalChange()
+            }
+        }
+    }
+
+    private func checkExternalChange() async {
+        guard wait?.external == true, wantsProxy, !uncertain, let local = model?.local,
+              !local.applying, let live = local.status?.listeners else { return }
+        await apply(live)
+    }
+
+    private func waitForOccupiedProxy(_ conflict: Wait) {
+        guard wantsProxy, model?.power.stopping == false else { proxy = .idle; return }
+        var next = conflict
+        next.external = true
+        if next.issue != .replacement { next.issue = .occupied }
+        proxy = .waiting(next)
+        if conflict.issue != .occupied && conflict.issue != .replacement {
+            log("系统代理已被占用，等待释放")
+            notify?()
         }
     }
 
@@ -803,7 +839,10 @@ final class SystemCapture {
             lastFailure = failure
             warning = String(localized: "未能开启系统代理，已确认撤销本次申请。请重试。", table: "Runtime")
             if !following { notify?() }
-        case .lease(let cause): resume(after: outcome, cause: cause)
+        case .lease(let cause):
+            resume(after: outcome, cause: cause)
+            // A deliberate suspension must leave the listeners free to stop.
+            if cause != nil { await checkExternalChange() }
         case .reapply(let prior): resume(after: outcome, prior: prior)
         }
     }
@@ -823,13 +862,10 @@ final class SystemCapture {
             lastFailure = failure
             notify?()
         case .wait, .acquire, .replace:
-            var next = prior ?? newWait(external: false)
+            var next = prior ?? newWait()
             if decision == .wait {
-                if !next.external {
-                    log("网络或系统代理被外部修改，停止接管")
-                    notify?()
-                }
                 next.external = true
+                next.issue = .checking
             }
             proxy = .waiting(next)
         }
@@ -850,7 +886,7 @@ final class SystemCapture {
     func stopProxy() async {
         model?.power.lostCapture()
         await serialized { [self] in
-            if waitingForProxy { endProxy() }
+            if wait != nil { endProxy() }
             await detach()
         }
     }

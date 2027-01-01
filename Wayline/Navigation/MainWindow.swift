@@ -149,7 +149,7 @@ struct MainWindow: View {
             ProxyWaitingNotice(model: model, capture: capture).padding(.horizontal, 20).padding(.top, 10)
         }
         if let capture = model.local?.capture,
-           let warning = capture.warning ?? (capture.uncertain ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {
+           let warning = capture.warning ?? (capture.recoveryNeedsAttention ? String(localized: "无法确认系统代理是否已恢复，请检查系统服务。", table: "Navigation") : nil) {
             if let item = capture.replacement, !capture.uncertain {
                 ProxyRecoveryNotice(message: warning, action: item.action,
                                     enabled: model.canToggle(.system) && !capture.managing,

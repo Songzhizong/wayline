@@ -65,8 +65,10 @@ private actor IsolatedCaptureClient: CaptureClient {
     func simulateConflict(_ error: HelperFailure?) { conflict = error }
     private var current: UUID?
     private var paused = false
+    private var pauseInspection = false
     private var reply: CheckedContinuation<Void, Never>?
     func pauseNextStart() { paused = true }
+    func pauseNextInspection() { pauseInspection = true }
     func waitForReply() async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while reply == nil {
@@ -74,7 +76,7 @@ private actor IsolatedCaptureClient: CaptureClient {
             await Task.yield()
         }
     }
-    func resumeStart() { reply?.resume(); reply = nil }
+    func resumeReply() { reply?.resume(); reply = nil }
 
     func start(_ plan: ProxyPlan, session: UUID, confirming: UUID?) async throws {
         try plan.validate()
@@ -108,7 +110,11 @@ private actor IsolatedCaptureClient: CaptureClient {
     var primary = "one"
     var inspectionFailed = false
     func inspect(_ name: String, failed: Bool = false) { primary = name; inspectionFailed = failed }
-    func proxyAvailability(_ plan: ProxyPlan) throws -> ProxyAvailability {
+    func proxyAvailability(_ plan: ProxyPlan) async throws -> ProxyAvailability {
+        if pauseInspection {
+            pauseInspection = false
+            await withCheckedContinuation { reply = $0 }
+        }
         if inspectionFailed { throw HelperFailure.service }
         if offline { return .offline }
         return primary.isEmpty ? .outsideScope : .online(primary: primary, occupied: changed)
@@ -392,6 +398,39 @@ private extension MenuSessionTests {
               await client.operations.count == 1, grants.map({ $0.1 }) == [.start, .renew, .stop, .start, .renew],
               grants[0].0 != grants[3].0 else { throw Failure("自动恢复替换了内核、重写了代理或复用了旧授权") }
         let listeners = model.settings.settings.proxy
+        // An external write can turn every proxy off. Pause the first read
+        // after retirement so even a transient conflict notice is observable.
+        var alerts = 0
+        let previousNotify = capture.notify
+        capture.notify = { alerts += 1 }
+        let beforeClear = await client.attempts.count
+        await client.interrupt(.changed)
+        await client.pauseNextInspection()
+        let cleared = Task { await capture.verify() }
+        try await client.waitForReply()
+        let checking = !capture.waitingForProxy && !capture.recoveryNeedsAttention &&
+            capture.acquiring && model.runtimeStatus.tone == .progress
+        await client.interrupt(nil)
+        await client.resumeReply()
+        await cleared.value
+        guard checking, alerts == 0, !capture.waitingForProxy, !capture.acquiring, capture.warning == nil,
+              await client.attempts.count == beforeClear + 1, capture.tunActive,
+              await client.tunOperations.count == grants.count, local.status?.session == original else {
+            throw Failure("外部关闭代理后未在本轮静默恢复，或干扰了 TUN")
+        }
+        await client.externalEdit()
+        await capture.verify()
+        await capture.verify()
+        guard alerts == 1, capture.waitingForProxy, model.runtimeStatus.tone == .warning,
+              capture.waitingMessage == String(localized: "系统代理释放后将自动恢复。", table: "Runtime"),
+              await client.attempts.count == beforeClear + 1 else { throw Failure("占用提醒重复或覆盖了外部代理") }
+        await client.releaseExternal()
+        await capture.verify()
+        guard alerts == 1, !capture.waitingForProxy, await client.attempts.count == beforeClear + 2 else {
+            throw Failure("外部代理释放通知未立即恢复")
+        }
+        capture.notify = previousNotify
+        print("PASS immediate proxy recovery, occupied warning and TUN continuity")
         for failure in [HelperFailure.timeout, .unavailable] {
             let count = await client.attempts.count
             let writes = await client.operations.count
@@ -473,7 +512,8 @@ private extension MenuSessionTests {
         await capture.verify()
         await client.externalEdit()
         await capture.verify()
-        guard model.systemProxyEnabled, !model.waitingForNetwork, capture.waitingForProxy,
+        guard model.systemProxyEnabled, model.waitingForNetwork, capture.waitingForProxy,
+              capture.waitingMessage == String(localized: "系统代理等待网络", table: "Runtime"),
               capture.connected, !capture.hasLease, capture.warning == nil, capture.lastFailure == nil,
               model.settings.errorMessage == nil else { throw Failure("外部修改被误报为服务故障") }
         await client.disconnect(false)
@@ -1139,7 +1179,7 @@ private extension MenuSessionTests {
         progress.cacheDisplay(in: progress.bounds, to: shot)
         try shot.representation(using: .png, properties: [:])?.write(
             to: URL(fileURLWithPath: folder).appendingPathComponent("acquiring.png"))
-        await client.resumeStart()
+        await client.resumeReply()
         await acquiring.value
         await client.externalEdit()
         await capture.verify()
@@ -1155,6 +1195,8 @@ private extension MenuSessionTests {
         window.contentView = host
         for policy in [SystemProxySettings.ConflictPolicy.resume, .maintain, .relinquish] {
             if policy == .resume {
+                guard capture.waitingForProxy else { throw Failure("外部代理占用未显示等待提示") }
+            } else if policy == .relinquish {
                 await client.inspect("one", failed: true)
                 await capture.reconcile(model.settings.settings.proxy)
             } else if policy == .maintain {
@@ -1234,8 +1276,9 @@ private actor LeaseCaptureClient: CaptureClient {
         return try ProxyRecoveryOutcome(stopFailure: HelperFailure(rawValue: code) ?? .invalid)
     }
     func interrupt(_ event: String) {
-        backend.released = false
+        backend.released = event == "cleared"
         switch event {
+        case "cleared": backend.saved = ProxySnapshot(present: false, enabled: false, configuration: nil)
         case "dynamic": backend.visible = false
         case "owner": backend.owned = false
         case "service": backend.readable = false
@@ -1347,13 +1390,12 @@ private extension MenuSessionTests {
                       await client.operations == [live.mixedPort.port, 0] else { throw Failure("补偿结果或提醒错误") }
             case "busy", "tun", "confirmBusy", "confirmTUN":
                 await client.externalEdit()
-                await capture.verify()
                 let denial: HelperFailure = event.lowercased().contains("busy") ? .busy : .tunRecovery
                 if event.hasPrefix("confirm") {
                     await client.simulateConflict(.otherProxy)
                     await client.rejectConfirmation(denial)
                 } else { await client.simulateConflict(denial) }
-                await capture.reconcile(live)
+                await capture.verify()
                 await client.rejectConfirmation(nil)
                 await client.simulateConflict(.otherProxy)
                 try await waitFor("TUN 清理未完成") { !capture.uncertain }
@@ -1434,12 +1476,11 @@ private extension MenuSessionTests {
         await client.externalEdit()
         await client.simulateConflict(.otherProxy)
         await client.pauseNextStart()
-        await capture.verify()
-        let replace = Task { await capture.reconcile(live) }
+        let replace = Task { await capture.verify() }
         try await client.waitForReply()
         let showingProgress = model.runtimeStatus.tone == .progress && capture.acquiring
         model.settings.update { $0.systemProxy.conflictPolicy = .resume }
-        await client.resumeStart()
+        await client.resumeReply()
         await replace.value
         guard showingProgress else { throw Failure("替换未核验就显示成功") }
         guard capture.waitingForProxy, await client.attempts.count == 2 else { throw Failure("策略变更后仍确认替换") }
@@ -1448,7 +1489,7 @@ private extension MenuSessionTests {
         let resume = Task { await capture.reconcile(live) }
         try await client.waitForReply()
         model.power.stop()
-        await client.resumeStart()
+        await client.resumeReply()
         await resume.value
         await model.power.waitUntilStopped()
         guard session.networkReleased, !model.power.capturing, await client.attempts.count == 3,
@@ -1468,11 +1509,19 @@ private extension MenuSessionTests {
         let session = AppSession(environment: env)
         let model = session.overview
         try await waitFor("跨层测试配置未就绪") { model.effective != nil && capture.connected }
-        for event in ["dynamic", "bypass", "owner", "service"] {
+        for event in ["cleared", "dynamic", "bypass", "owner", "service"] {
             if !model.power.usingSystem { model.settings.startCapture(.system) }
             try await waitFor("跨层接管未开始 " + event) { capture.hasLease && model.power.usingSystem }
             let attempts = await client.starts
             await client.interrupt(event)
+            if event == "cleared" {
+                await capture.verify()
+                guard capture.hasLease, !capture.waitingForProxy, capture.warning == nil,
+                      await client.stops.last == attempts.last, await client.starts.count == attempts.count + 1 else {
+                    throw Failure("外部还原原值后未立即核销旧租约并重新接管")
+                }
+                continue
+            }
             if event == "bypass" {
                 guard await !capture.suspendForCoreStop() else { throw Failure("发布未确认却允许关停监听") }
             } else { await capture.verify() }

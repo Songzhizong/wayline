@@ -17,7 +17,7 @@ struct StatusView: View {
 
     private var cardStatus: WaylineStatus {
         let status = model.runtimeStatus
-        if model.local?.capture?.uncertain == true { return .init(String(localized: "接管待核实", table: "Overview"), .warning) }
+        if model.local?.capture?.recoveryNeedsAttention == true { return .init(String(localized: "接管待核实", table: "Overview"), .warning) }
         guard status.tone == .success else { return status }
         let power = model.power
         if power.bothActive { return .init(String(localized: "系统代理 + TUN", table: "Overview"), .success) }

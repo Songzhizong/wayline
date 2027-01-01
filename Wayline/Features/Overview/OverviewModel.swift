@@ -571,7 +571,7 @@ final class OverviewModel {
 
     var runtimeStatus: WaylineStatus {
         if power.stopping { return .init(String(localized: "停止中"), .progress) }
-        if let capture = local?.capture, capture.uncertain {
+        if let capture = local?.capture, capture.recoveryNeedsAttention {
             return .init(capture.activeNotice, .warning)
         }
         if acquiringProxy { return .init(String(localized: "正在接管", table: "Runtime"), .progress) }
