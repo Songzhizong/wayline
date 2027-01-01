@@ -91,9 +91,6 @@ public struct DiagnosticInput: Equatable, Sendable {
             }
             check(.credentials, [.lan], credentialStatus.problem, level)
         }
-        if settings.proxy.allowLan && !pendingLogin && credentialStatus == .disabled {
-            check(.authentication, [.lan], String(localized: "未设置局域网认证，请仅在可信网络中共享。", table: "Settings"), .warning)
-        }
         if policy == .localOnly {
             check(.startup, [.startup, .ports], listeners == nil ? String(localized: "端口参数无效，无法判断启动条件。", table: "Settings") :
                 settings.proxy.hasListener ? nil : String(localized: "没有已启用的端口，下次无法启动本地代理。", table: "Settings"), listeners == nil ? .info : .warning)

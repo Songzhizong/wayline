@@ -145,7 +145,7 @@ private extension DiagnosticInput {
     }
     let drafts = editors(store)
     #expect(drafts.diagnosticInput(.saved).level(.startup) == .passed)
-    #expect(drafts.diagnosticInput(.saved).level(.authentication) == .warning)
+    #expect(SettingsPresentation(drafts: drafts).problems(.proxy).isEmpty)
     drafts.proxy.allowLan = false
     drafts.proxy.mixed.enabled = false
     #expect(drafts.diagnosticInput(.combined).level(.startup) == .warning)

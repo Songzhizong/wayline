@@ -200,7 +200,6 @@ private struct CredentialFixture {
     await store.refreshCredentials()
     let initial = drafts.diagnosticInput(.saved)
     #expect(initial.evaluate().first { $0.id == .credentials }?.level == .error)
-    #expect(!initial.evaluate().contains { $0.id == .authentication })
     disk.keys.state.withLock { $0.denied = true }
     await store.refreshCredentials()
     #expect(initial != drafts.diagnosticInput(.saved))
@@ -219,7 +218,7 @@ private struct CredentialFixture {
     #expect(drafts.proxy.requiresRemovalConfirmation)
     drafts.proxy.editLogin(nil, confirmed: true)
     #expect(!drafts.proxy.requiresRemovalConfirmation)
-    #expect(drafts.diagnosticInput(.combined).evaluate().first { $0.id == .authentication }?.level == .warning)
+    #expect(!drafts.diagnosticInput(.combined).evaluate().contains { $0.targets.contains(.lan) })
     #expect(try disk.files.loadSettings().proxy.credentialID == disk.id)
     drafts.discard()
     #expect(!drafts.proxy.changed && drafts.proxy.hasLogin)
@@ -313,7 +312,7 @@ private struct CredentialFixture {
     power.stop()
 }
 
-@Test @MainActor func explicitlyDisabledCredentialsAllowLANWithWarning() async throws {
+@Test @MainActor func explicitlyDisabledCredentialsAllowLANWithoutWarning() async throws {
     let disk = try CredentialFixture { $0.proxy.allowLan = true }
     defer { disk.remove() }
     let store = SettingsStore(repository: disk.files)
@@ -328,7 +327,7 @@ private struct CredentialFixture {
     try drafts.saveAll()
     #expect(store.credentialStatus == .disabled)
     #expect(try disk.files.loadSettings().proxy.credentialID == nil)
-    #expect(drafts.diagnosticInput(.saved).evaluate().first { $0.id == .authentication }?.level == .warning)
+    #expect(!drafts.diagnosticInput(.saved).evaluate().contains { $0.targets.contains(.lan) })
     store.startLocal()
     #expect(power.phase == .starting(1))
     power.stop()

@@ -10085,23 +10085,6 @@
         }
       }
     },
-    "未设置局域网认证，请仅在可信网络中共享。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LAN authentication has not been set up. Please share it only in the trusted network."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未设置局域网认证，请仅在可信网络中共享。"
-          }
-        }
-      }
-    },
     "未连接系统服务，未接管网络。" : {
       "extractionState" : "manual",
       "localizations" : {

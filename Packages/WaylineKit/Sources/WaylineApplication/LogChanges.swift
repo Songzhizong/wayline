@@ -65,7 +65,7 @@ extension SettingsReport {
             let reason: LogReason = switch row.id {
             case .storage: .storage
             case .ports, .binding, .listeners: .port
-            case .credentials, .authentication: .credentials
+            case .credentials: .credentials
             case .interface, .detection, .services: .interface
             case .protocols, .bypass, .tun, .ipv6, .routes, .ranges, .excludedBypass: .capture
             case .startup: .launch

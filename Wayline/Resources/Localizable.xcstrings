@@ -3500,23 +3500,6 @@
         }
       }
     },
-    "局域网认证" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local area network authentication"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "局域网认证"
-          }
-        }
-      }
-    },
     "局域网访问" : {
       "extractionState" : "manual",
       "localizations" : {
