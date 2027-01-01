@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="pins" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".12" stop-color="#7b7d89"/>
+      <stop offset=".88" stop-color="#70717a"/><stop offset="1" stop-color="#e9e9f3"/>
+    </linearGradient>
+    <linearGradient id="metal" x1=".2" y1="0" x2=".66" y2="1">
+      <stop stop-color="#999ba8"/><stop offset=".28" stop-color="#f9faff"/>
+      <stop offset=".68" stop-color="#c8c9d1"/><stop offset="1" stop-color="#888a96"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".38" y1="0" x2=".65" y2="1">
+      <stop stop-color="#5bcdff"/><stop offset=".31" stop-color="#0b81ff"/>
+      <stop offset=".63" stop-color="#0045ed"/><stop offset="1" stop-color="#0012ac"/>
+    </linearGradient>
+    <linearGradient id="shine" x2="1" y2=".3">
+      <stop stop-color="#beffff"/><stop offset="1" stop-color="#87caff" stop-opacity=".12"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#pins)" stroke-width="9" stroke-linecap="round">
+    <path d="M32 6V122M48 6V122M64 6V122M80 6V122M96 6V122"/>
+    <path transform="rotate(90 64 64)" d="M32 6V122M48 6V122M64 6V122M80 6V122M96 6V122"/>
+  </g>
+  <rect x="14" y="14" width="100" height="100" rx="17" fill="url(#metal)" stroke="#dadce6" stroke-width="1.6"/>
+  <rect x="30" y="30" width="68" height="68" rx="13" fill="#62677d" stroke="#fff" stroke-width="1.2"/>
+  <rect x="32" y="32" width="64" height="64" rx="11" fill="url(#glass)" stroke="#153ed5" stroke-width="2"/>
+  <path d="M34 70V45Q34 34 45 34H83Q91 34 92 41C74 54 48 54 34 70" fill="url(#shine)"/>
+  <rect x="34" y="34" width="60" height="60" rx="10" fill="none" stroke="#6abcff" stroke-width="1.5"/>
+</svg>

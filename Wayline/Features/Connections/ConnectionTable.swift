@@ -82,27 +82,6 @@ struct ConnectionSourceIcon: View {
     }
 }
 
-struct LANSourceIcon: View {
-    let size: CGFloat
-
-    var body: some View {
-        // Three linked displays represent the LAN without implying a device type.
-        Path { path in
-            for origin in [CGPoint(x: 7, y: 2), CGPoint(x: 1, y: 15), CGPoint(x: 13, y: 15)] {
-                path.addRoundedRect(in: CGRect(origin: origin, size: CGSize(width: 10, height: 7)),
-                                    cornerSize: CGSize(width: 1, height: 1))
-            }
-            path.move(to: CGPoint(x: 12, y: 9))
-            path.addLine(to: CGPoint(x: 12, y: 12))
-            path.addLines([CGPoint(x: 6, y: 15), CGPoint(x: 6, y: 12),
-                           CGPoint(x: 18, y: 12), CGPoint(x: 18, y: 15)])
-        }
-        .stroke(.tint, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
-        .frame(width: 24, height: 24).scaleEffect(size / 24)
-        .frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
-
 struct ConnectionIcon: View {
     let process: Connection.Process
     let size: CGFloat
@@ -126,13 +105,11 @@ struct ConnectionIcon: View {
 
     var body: some View {
         Group {
-            if let icon { icon.view(size: size) }
-            else if process.isCore {
-                Image(systemName: "cpu").resizable().scaledToFit().padding(3).foregroundStyle(.secondary)
-            } else {
-                Image(systemName: process.name == nil ? "questionmark.app" : process.app == nil ? "terminal" : "square.grid.2x2.fill")
-                    .resizable().scaledToFit().padding(3).foregroundStyle(.secondary)
-            }
+            if process.isCore { ProcessArtwork.core }
+            else if let icon { icon.view(size: size) }
+            else if process.app != nil { ProcessArtwork.application }
+            else if process.name != nil { ProcessArtwork.terminal }
+            else { ProcessArtwork.unknown }
         }.frame(width: size, height: size)
             .accessibilityHidden(true)
     }

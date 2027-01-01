@@ -39,7 +39,8 @@ enum RuleGlyph: Equatable {
         case .network: Self.earth
         case .port: Self.socket
         case .reject: Self.stop
-        case .application, .process: Image(systemName: "terminal.fill")
+        case .application: ProcessArtwork.application
+        case .process: ProcessArtwork.terminal
         }
     }
 
@@ -61,7 +62,7 @@ struct ApplicationIcon: View {
     var body: some View {
         Group {
             if let icon { icon.view(size: size) }
-            else { Image(systemName: "app").foregroundStyle(.secondary) }
+            else { ProcessArtwork.application }
         }
         .frame(width: size, height: size)
         .onChange(of: path, initial: true) { _, path in

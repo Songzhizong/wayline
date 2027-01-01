@@ -161,7 +161,7 @@ struct RuleDetail: View {
             item(appName(app), value: app.value, tag: app.scopeTitle, wildcard: app.isWildcard, condition: .application(index)) {
                 switch app {
                 case .bundle(let path), .executable(let path): ApplicationIcon(path: path, size: 24)
-                default: Image(systemName: "terminal")
+                default: ProcessArtwork.terminal.frame(width: 24, height: 24)
                 }
             }
         }

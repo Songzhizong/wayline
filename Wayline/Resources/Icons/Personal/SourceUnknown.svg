@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="edge" x2=".35" y2="1">
+      <stop stop-color="#f5fcff"/><stop offset=".55" stop-color="#bad3ff"/><stop offset="1" stop-color="#759af3"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".45" cy=".32" r=".7">
+      <stop stop-color="#eff9ff"/><stop offset=".62" stop-color="#bdd8ff"/><stop offset=".9" stop-color="#85aafa"/><stop offset="1" stop-color="#aecaff"/>
+    </radialGradient>
+    <linearGradient id="ink" x1=".2" y1="0" x2=".68" y2="1">
+      <stop stop-color="#3689ff"/><stop offset=".43" stop-color="#0046fa"/><stop offset="1" stop-color="#001eb3"/>
+    </linearGradient>
+    <radialGradient id="dot" cx=".35" cy=".22" r=".76">
+      <stop stop-color="#1567ff"/><stop offset="1" stop-color="#0017b5"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="url(#edge)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glass)"/>
+  <g stroke-linecap="round" fill="none">
+    <path d="M43 49C46 24 87 24 87 48C87 64 64 64 64 81" stroke="#27449e" stroke-width="19" opacity=".28"/>
+    <path d="M43 45C46 20 87 20 87 44C87 60 64 60 64 77" stroke="url(#ink)" stroke-width="18"/>
+    <path d="M40 35C47 15 82 14 91 33" stroke="#a6d9ff" stroke-width="1.5" opacity=".52"/>
+  </g>
+  <circle cx="64" cy="103" r="10.5" fill="#223a87" opacity=".3"/>
+  <circle cx="64" cy="100" r="10" fill="url(#dot)"/>
+</svg>

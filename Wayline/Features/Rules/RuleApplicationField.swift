@@ -110,7 +110,8 @@ struct RuleApplicationField: View {
                                 else {
                                     let app = items[i]
                                     if case .condition(.bundle(let path)) = app { ApplicationIcon(path: path, size: 20) }
-                                    else { Image(systemName: lines[i].hasPrefix("/") ? "folder" : "terminal").frame(width: 20) }
+                                    else if lines[i].hasPrefix("/") { Image(systemName: "folder").frame(width: 20) }
+                                    else { ProcessArtwork.terminal.frame(width: 20, height: 20) }
                                     Button {
                                         entry.editing = .init(lines: lines, index: i, value: lines[i])
                                     } label: {

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".2" stop-color="#a8a8b2"/><stop offset=".22" stop-color="#686872"/><stop offset="1" stop-color="#a1a1ad"/>
+    </linearGradient>
+    <linearGradient id="screen" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#e4e5ed"/>
+    </linearGradient>
+    <linearGradient id="blue" x2="0" y2="1">
+      <stop stop-color="#69c6ff"/><stop offset="1" stop-color="#0054f4"/>
+    </linearGradient>
+    <linearGradient id="purple" x2="0" y2="1">
+      <stop stop-color="#c1aaff"/><stop offset="1" stop-color="#7145f3"/>
+    </linearGradient>
+    <linearGradient id="mint" x2="0" y2="1">
+      <stop stop-color="#47f5e4"/><stop offset="1" stop-color="#00bcae"/>
+    </linearGradient>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ffaba0"/><stop offset="1" stop-color="#ff5351"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="3" width="124" height="122" rx="22" fill="url(#silver)"/>
+  <path d="M3 28H125V103Q125 124 104 124H24Q3 124 3 103Z" fill="url(#screen)"/>
+  <g stroke="#272334" stroke-opacity=".3" stroke-width=".8">
+    <circle cx="17" cy="16" r="6" fill="#ff544a"/>
+    <circle cx="34" cy="16" r="6" fill="#ffbd12"/>
+    <circle cx="51" cy="16" r="6" fill="#32cd35"/>
+  </g>
+  <g stroke="#333456" stroke-opacity=".12">
+    <rect x="21" y="35" width="38" height="37" rx="9" fill="url(#blue)"/>
+    <rect x="69" y="35" width="38" height="37" rx="9" fill="url(#purple)"/>
+    <rect x="21" y="79" width="38" height="37" rx="9" fill="url(#mint)"/>
+    <rect x="69" y="79" width="38" height="37" rx="9" fill="url(#coral)"/>
+  </g>
+</svg>

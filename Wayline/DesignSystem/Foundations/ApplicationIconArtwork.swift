@@ -44,3 +44,18 @@ final class ApplicationIconArtwork {
         }
     }
 }
+
+@MainActor
+enum ProcessArtwork {
+    static let unknown = image("SourceUnknown")
+    static let terminal = image("SourceTerminal")
+    static let core = image("SourceCore")
+    static let application = image("SourceApplication")
+
+    private static func image(_ name: String) -> Image {
+        let artwork = Bundle.main.url(forResource: name, withExtension: "svg")
+            .flatMap(NSImage.init(contentsOf:))
+        return (artwork.map { Image(nsImage: $0) } ?? Image(systemName: "app.fill"))
+            .renderingMode(.original).resizable().interpolation(.high)
+    }
+}
