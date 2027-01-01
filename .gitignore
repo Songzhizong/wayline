@@ -20,6 +20,11 @@ DerivedData/
 build/
 ModuleCache.noindex/
 
+# Python 字节码缓存
+__pycache__/
+*.pyc
+*.pyo
+
 # 打包、测试与诊断产物
 /dist/
 *.app/
