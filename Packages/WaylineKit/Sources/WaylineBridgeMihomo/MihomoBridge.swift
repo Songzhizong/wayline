@@ -795,7 +795,25 @@ public struct MihomoBridge: CoreBridge {
                     Self.observe(item, live, date: date, processes: processes, sources: sources)
                 }
             }
-            var result = CoreSnapshot(rows: rows, events: events.compactMap { Self.event($0) ?? live.candidate.output.ruleEvent($0) },
+            var result = CoreSnapshot(rows: rows, events: events.compactMap { event in
+                if let dial = event.dial, let at = Self.connectionStart(dial.at) {
+                    let meta = dial.metadata
+                    let candidate = live.candidate
+                    let source = sources.resolve(meta, listeners: candidate.listeners)
+                    let process = source.kind == .local ? processes.resolve(meta, mode: candidate.kernel.processMode) : nil
+                    let label = process?.label ?? source.ip ?? String(localized: "来源未知", table: "Connections")
+                    let host = meta.host.isEmpty ? meta.destinationIP : meta.host
+                    let target = (host.contains(":") ? "[\(host)]" : host) + ":" + meta.destinationPort
+                    let labels = (candidate.output.names.reverse[dial.outlet] ?? []).compactMap { candidate.labels[$0] }
+                    let outlet = dial.outlet == "DIRECT" ? String(localized: "直连") : Set(labels).count == 1 ? labels.first : nil
+                    let issue = DialIssue(id: event.id, date: at, source: label, target: target,
+                                          outlet: at >= live.status.since ? outlet : nil, attempts: dial.attempts,
+                                          reason: .init(rawValue: dial.failure) ?? .failed, retried: dial.retried,
+                                          process: process, isLAN: source.kind == .lan)
+                    return CoreEvent(id: event.id, kind: .dial(issue))
+                }
+                return Self.event(event) ?? live.candidate.output.ruleEvent(event)
+            },
                                 upload: snapshot.uploadTotal, download: snapshot.downloadTotal)
             result.removedChoices = (config.resets ?? [:]).filter { live.candidate.pins[$0.key] == $0.value }
             return result

@@ -29,7 +29,11 @@ struct ConnectionInspector: View {
                         Button(String(localized: "收起详情", table: "Connections"), systemImage: "xmark", action: dismiss)
                             .buttonStyle(.waylineIcon).controlSize(.small).keyboardShortcut(.cancelAction).help(String(localized: "收起详情", table: "Connections"))
                     }
-                    if let failure = item.failure {
+                    if item.protection {
+                        WaylineNotice(String(localized: "命中 UDP 保护，未使用指定出口。请检查出口的 UDP 支持。", table: "Rules"), kind: .info)
+                    } else if item.exit.result == .reject {
+                        WaylineNotice(String(localized: "此连接已被拦截。若与预期不符，请核对命中规则和顺序。", table: "Connections"), kind: .info)
+                    } else if let failure = item.failure {
                         Label(failure, systemImage: "exclamationmark.circle").foregroundStyle(theme.colors.error)
                     }
                     if outdated {
@@ -167,22 +171,22 @@ struct ConnectionInspector: View {
                 }
             }.frame(width: 32)
             VStack(spacing: 0) {
-                station(item.isInternal ? String(localized: "内核内部连接", table: "Connections") : item.inbound + String(localized: " 入站", table: "Connections"), item.transport, "network", colors[0])
-                station(item.origin == .kernel ? String(localized: "连接用途", table: "Connections") : item.origin.localizedTitle, item.rule, item.isInternal ? "cpu" : "person", colors[1], action: rule)
-                station(item.relayPaths.isEmpty ? item.exit.result.outboundTitle : String(localized: "中转节点", table: "Connections"), item.exit.name, "paperplane", colors[2],
+                station(item.isInternal ? String(localized: "内核内部连接", table: "Connections") : item.inbound + String(localized: " 入站", table: "Connections"), item.transport, Image(systemName: "network"), colors[0])
+                station(item.origin == .kernel ? String(localized: "连接用途", table: "Connections") : item.origin.localizedTitle, item.rule, item.isInternal ? ProcessArtwork.core : Image(systemName: "person"), colors[1], action: rule)
+                station(item.relayPaths.isEmpty ? item.exit.result.outboundTitle : String(localized: "中转节点", table: "Connections"), item.exit.name, Image(systemName: "paperplane"), colors[2],
                         region: item.exit.region, action: proxy)
-                station(String(localized: "目标地址"), item.target, "globe", colors[3])
+                station(String(localized: "目标地址"), item.target, Image(systemName: "globe"), colors[3])
             }
         }.frame(height: 224)
     }
 
-    private func station(_ title: String, _ value: String, _ symbol: String, _ color: Color,
+    private func station(_ title: String, _ value: String, _ symbol: Image, _ color: Color,
                          region: ServerRegion? = nil, action: (() -> Void)? = nil) -> some View {
         let content = HStack(spacing: 10) {
             if let region {
                 ServerRegionIcon(region: region, size: 22)
             } else {
-                Image(systemName: symbol).font(theme.fonts.fieldIcon).foregroundStyle(color).frame(width: 22)
+                symbol.font(theme.fonts.fieldIcon).foregroundStyle(color).frame(width: 22, height: 22)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(theme.fonts.label)

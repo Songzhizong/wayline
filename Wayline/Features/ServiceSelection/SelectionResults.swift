@@ -499,7 +499,12 @@ struct SelectionDetail: View {
                 }
                 if let result {
                     if result.state == .reachable { Text(result.accessTitle) }
-                    if result.code == 429 { Text(selectionText("请稍后重试。")) }
+                    if row.state == .completed, !row.matches {
+                        ServiceAdvice(result: result, expected: run.target.expected)
+                        if !result.passed, run.rows.contains(where: { $0.batch == row.batch && $0.matches }) {
+                            Text("同批检测中有其他出口符合预期，可对照响应结果。", tableName: "Overview")
+                        }
+                    }
                     if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
                     if result.code == 0 { ServiceFailureDetails(result: result) }
                     else { WaylineInfoRow(selectionText("服务响应"), value: "\(result.milliseconds) ms") }

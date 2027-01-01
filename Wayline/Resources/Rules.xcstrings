@@ -6529,23 +6529,6 @@
         }
       }
     },
-    "命中了其他规则，即使出口相同也不算符合预期。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A different rule matched, even if the outlet was the same."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "命中了其他规则，即使出口相同也不算符合预期。"
-          }
-        }
-      }
-    },
     "命中 UDP 保护，未使用指定出口。请检查出口的 UDP 支持。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6627,23 +6610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少匹配时的进程或地址证据，无法确认是否属于本次范围。"
-          }
-        }
-      }
-    },
-    "在原应用中打开新页面或重新连接，避免复用旧连接。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open a new page or reconnect in the original app to avoid connection reuse."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在原应用中打开新页面或重新连接，避免复用旧连接。"
           }
         }
       }
@@ -10435,6 +10401,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停用的跟随成员重新启用后也将使用此出口。"
+          }
+        }
+      }
+    },
+    "短连接可能未被采样。请核对验证范围，并在原应用重新连接，避免复用旧连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short connections may escape sampling. Check the scope and open a new connection in the original app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短连接可能未被采样。请核对验证范围，并在原应用重新连接，避免复用旧连接。"
+          }
+        }
+      }
+    },
+    "命中了其他规则。请核对匹配条件和优先级，出口相同也无法证明目标规则生效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A different rule matched. Check its conditions and priority, even if the outbound matches."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命中了其他规则。请核对匹配条件和优先级，出口相同也无法证明目标规则生效。"
           }
         }
       }

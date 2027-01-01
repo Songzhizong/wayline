@@ -101,6 +101,7 @@ struct ServiceEditor: View {
             } else if let result {
                 ServiceFailureDetails(result: result)
             }
+            if let result { ServiceAdvice(result: result, expected: item.expected) }
         }
         .onAppear { expected = draft.expected.map(String.init) ?? "" }
         .onChange(of: item) { reset() }

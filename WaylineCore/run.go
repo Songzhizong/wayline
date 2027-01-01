@@ -44,6 +44,7 @@ const loopback = "127.0.0.1"
 
 type ports struct{ HTTP, SOCKS, Mixed int }
 type runtimePlan struct {
+	dials *eventLog
 	*config.Config
 	fixed         [32]byte
 	preview       bool
@@ -183,6 +184,7 @@ func (rt *localRuntime) replace(cfg *runtimePlan) int {
 		closeProviders(cfg)
 		return 400
 	}
+	cfg.dials = &rt.events
 	cfg.observeServices()
 	if !rt.permitsTUNReload(cfg) || !rt.beginGraphChange(cfg) {
 		closeProviders(cfg)
@@ -237,6 +239,11 @@ func (rt *localRuntime) HandleTCPConn(conn net.Conn, m *C.Metadata) {
 	if !rt.ready.Load() {
 		_ = conn.Close()
 		return
+	}
+	if m.Type != C.INNER {
+		d := new(dialTrace)
+		rt.events.pending.Store(m, d)
+		defer rt.events.finishDial(m, d)
 	}
 	rt.Tunnel.HandleTCPConn(conn, m)
 }
@@ -572,6 +579,7 @@ func (rt *localRuntime) serveCore(out *json.Encoder, delayOnly bool) string {
 	unsubscribe := rt.events.subscribe()
 	defer unsubscribe()
 	if !delayOnly {
+		cfg.dials = &rt.events
 		cfg.observeServices()
 	}
 	// ApplyConfig resets all global resolvers before calling Initial, which

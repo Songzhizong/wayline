@@ -18,7 +18,11 @@ type serviceObserver struct {
 func (p serviceObserver) DialContext(ctx context.Context, m *C.Metadata) (C.Conn, error) {
 	trace, ok := m.RawSrcAddr.(*serviceTrace)
 	if !ok || m.Type != C.INNER {
-		return p.Proxy.DialContext(ctx, m)
+		conn, err := p.Proxy.DialContext(ctx, m)
+		if p.cfg.dials != nil && m.Type != C.INNER {
+			p.cfg.dials.observeDial(m, p.Proxy, err)
+		}
+		return conn, err
 	}
 	if !p.allowsReference(m) {
 		trace.comparison.unsafe.Store(true)

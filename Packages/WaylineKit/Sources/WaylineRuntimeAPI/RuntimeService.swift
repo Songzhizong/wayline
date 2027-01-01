@@ -75,8 +75,40 @@ public struct RuntimeStatus: Sendable {
     }
 }
 
+public struct DialIssue: Sendable, Equatable, Identifiable {
+    public enum Reason: String, Sendable {
+        case timeout, resolution, refused, unreachable, closed, certificate, failed
+    }
+
+    public let id: UInt64
+    public let date: Date
+    public let source: String
+    public let process: Connection.Process?
+    public let isLAN: Bool
+    public let target: String
+    public let outlet: String?
+    public let attempts: Int
+    public let reason: Reason
+    public let retried: Bool
+
+    public init(id: UInt64, date: Date, source: String, target: String, outlet: String?,
+                attempts: Int, reason: Reason, retried: Bool, process: Connection.Process?, isLAN: Bool) {
+        self.process = process
+        self.isLAN = isLAN
+        self.id = id
+        self.date = date
+        self.source = source
+        self.target = target
+        self.outlet = outlet
+        self.attempts = attempts
+        self.reason = reason
+        self.retried = retried
+    }
+}
+
 public struct CoreEvent: Sendable {
-    public enum Kind: Sendable {
+    public enum Kind: Sendable, Equatable {
+        case dial(DialIssue)
         case listenersReady, configurationReloaded, selectionChanged, connectionClosed, debug, info, warning, error
     }
     public let id: UInt64

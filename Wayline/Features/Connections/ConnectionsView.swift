@@ -1,6 +1,7 @@
 import SwiftUI
 import WaylineApplication
 import WaylineDomain
+import WaylineRuntimeAPI
 
 struct ConnectionsView: View {
     @Environment(\.waylineNotify) private var notify
@@ -11,7 +12,11 @@ struct ConnectionsView: View {
     private var store: ConnectionStore { model.connections }
     @AppStorage("Wayline.connections.group") private var grouped = false
     @AppStorage("Wayline.connections.detailed") private var detailed = true
-    @ViewState private var history = false
+    private enum Tab: CaseIterable { case active, recent, dial }
+    @ViewState private var tab = Tab.active
+    private var history: Bool { tab == .recent }
+    @ViewState private var dialFilter = DialFilter()
+    @ViewState private var issueID: UInt64?
     @ViewState private var filter = ConnectionFilter()
     @ViewState private var paused = false
     @ViewState private var selection = Set<String>()
@@ -52,58 +57,76 @@ struct ConnectionsView: View {
         let activeCount = filter.tabCount(scoped(store.active))
         let recentCount = filter.tabCount(scoped(store.recent))
         let scope = session.analysis.connections
-        let matching = source.filter { filter.matches($0, ignoringResult: true) }
+        let matching = tab == .dial ? [] : source.filter { filter.matches($0, ignoringResult: true) }
         let rows: [ConnectionRow] = matching.filter { filter.result == nil || $0.exit.result == filter.result }
             .map { ConnectionRow($0, date: date) }.sorted(using: order)
         let selected = rows.filter { selection.contains($0.id) || selection.contains($0.groupID) }
         let current = selected.count == 1 && selection.contains(selected[0].id) ? selected[0] : nil
-        let layout = GeometryReader { frame in
-            let wide = frame.size.width >= 970
+        let issues = model.local?.dialIssues ?? []
+        let matches = tab == .dial ? dialFilter.matching(issues) : []
+        let visible = matches.filter { dialFilter.retried == nil || $0.retried == dialFilter.retried }
+        let issue = visible.first { $0.id == issueID }
+        let hasDetail = current != nil || issue != nil
+        let split = GeometryReader { frame in
+            let wide = frame.size.width >= (tab == .dial ? 890 : 970)
             let inspectorWidth = min(360, max(300, frame.size.width * 0.31))
             HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if let scope {
-                        Button(scope.label, systemImage: "xmark.circle.fill") { session.analysis.connections = nil }
-                            .buttonStyle(.waylineGhost).padding(.top, 6)
-                    }
-                    if let lastChange, lastChange.revision == model.personal.value.ruleSet.revision {
-                        feedbackBanner(lastChange).padding(.horizontal, theme.metrics.large)
-                    }
-                    let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
-                    controls(matching, width: tableWidth).padding(.horizontal, 16).padding(.vertical, 10)
-                        .zIndex(1)
-                    Divider()
-                    if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else {
-                        ConnectionTable(rows: rows, grouped: grouped, detailed: detailed, history: history, layout: tableLayout,
-                                        split: wide && inspector && current != nil, selection: $selection, order: $order, expanded: $expanded,
-                                        rowMenu: { ids in WaylineRowMenu.hosting(connectionMenu(ids, rows: rows)) })
-                            .contextMenu(forSelectionType: String.self) { ids in
-                                connectionMenu(ids, rows: rows)
-                            } primaryAction: { ids in
-                                guard ids.count == 1, let id = ids.first else { return }
-                                selection = ids
-                                if id.hasPrefix("source:") {
-                                    expanded.formSymmetricDifference(ids)
-                                } else {
-                                    inspector = true
+                if tab == .dial {
+                    DialIssues(rows: visible, empty: issues.isEmpty, filter: $dialFilter, selection: $issueID,
+                               inspector: $inspector, detailed: detailed, paused: paused, navigate: navigate)
+                } else {
+                    VStack(spacing: 0) {
+                        if let scope {
+                            Button(scope.label, systemImage: "xmark.circle.fill") { session.analysis.connections = nil }
+                                .buttonStyle(.waylineGhost).padding(.top, 6)
+                        }
+                        if let lastChange, lastChange.revision == model.personal.value.ruleSet.revision {
+                            feedbackBanner(lastChange).padding(.horizontal, theme.metrics.large)
+                        }
+                        let tableWidth = frame.size.width - (wide && inspector && current != nil ? inspectorWidth : 0)
+                        controls(matching, width: tableWidth).padding(.horizontal, 16).padding(.vertical, 10)
+                            .zIndex(1)
+                        Divider()
+                        if rows.isEmpty { empty(activeCount: activeCount, recentCount: recentCount).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        else {
+                            ConnectionTable(rows: rows, grouped: grouped, detailed: detailed, history: history, layout: tableLayout,
+                                            split: wide && inspector && current != nil, selection: $selection, order: $order, expanded: $expanded,
+                                            rowMenu: { ids in WaylineRowMenu.hosting(connectionMenu(ids, rows: rows)) })
+                                .contextMenu(forSelectionType: String.self) { ids in
+                                    connectionMenu(ids, rows: rows)
+                                } primaryAction: { ids in
+                                    guard ids.count == 1, let id = ids.first else { return }
+                                    selection = ids
+                                    if id.hasPrefix("source:") {
+                                        expanded.formSymmetricDifference(ids)
+                                    } else {
+                                        inspector = true
+                                    }
                                 }
-                            }
-                            .onDeleteCommand { if !history { requestClose(selected.map(\.item)) } }
-                            .onCopyCommand { selected.map { NSItemProvider(object: $0.item.target as NSString) } }
-                    }
+                                .onDeleteCommand { if !history { requestClose(selected.map(\.item)) } }
+                                .onCopyCommand { selected.map { NSItemProvider(object: $0.item.target as NSString) } }
+                        }
+                        Divider()
+                        footer(rows, recentCount: recentCount).padding(.horizontal, 16).frame(height: 40)
+                    }.frame(maxWidth: .infinity)
+                }
+                if wide, inspector, hasDetail {
                     Divider()
-                    footer(rows, recentCount: recentCount).padding(.horizontal, 16).frame(height: 40)
-                }.frame(maxWidth: .infinity)
-                if wide, inspector, let current {
-                    Divider()
-                    detail(current).frame(width: inspectorWidth)
+                    detail(current, issue).frame(width: inspectorWidth)
                 }
             }
-            .popover(isPresented: Binding(get: { !wide && inspector && current != nil },
+            .popover(isPresented: Binding(get: { !wide && inspector && hasDetail },
                                           set: { if !$0 { inspector = false } }), arrowEdge: .trailing) {
-                if let current { detail(current).frame(width: 330, height: min(690, frame.size.height)).background(theme.colors.page) }
+                if hasDetail { detail(current, issue).frame(width: 330, height: min(690, frame.size.height)).background(theme.colors.page) }
             }
+        }
+        let layout = VStack(spacing: 0) {
+            if tab == .dial {
+                DialControls(matches: matches, filter: $dialFilter, focus: $searching)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider()
+            }
+            split
         }
         .background {
             Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
@@ -111,22 +134,26 @@ struct ConnectionsView: View {
         }
         .toolbar {
             WaylinePageHeader(page: .connections) {
-                WaylineSegments(title: String(localized: "连接状态", table: "Connections"), values: [false, true], selection: $history) {
-                    $0 ? String(localized: "最近结束 \(recentCount)", table: "Connections") : String(localized: "活跃连接 \(activeCount)", table: "Connections")
-                }.monospacedDigit().frame(width: 250)
+                WaylineSegments(title: String(localized: "连接状态", table: "Connections"), values: Tab.allCases, selection: $tab) {
+                    switch $0 {
+                    case .active: String(localized: "活跃连接 \(activeCount)", table: "Connections")
+                    case .recent: String(localized: "最近结束 \(recentCount)", table: "Connections")
+                    case .dial: String(localized: "拨号异常 \(issues.count)", table: "Connections")
+                    }
+                }.monospacedDigit().frame(width: 350)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button(paused ? String(localized: "继续刷新") : String(localized: "暂停刷新"), systemImage: paused ? "play.circle" : "pause.circle") {
                     paused.toggle()
                 }.help(paused ? String(localized: "继续刷新") : String(localized: "暂停视图刷新，不影响网络", table: "Connections"))
-                Button(String(localized: "连接详情", table: "Connections"), systemImage: "sidebar.right") { inspector.toggle() }.disabled(current == nil)
+                Button(String(localized: "连接详情", table: "Connections"), systemImage: "sidebar.right") { inspector.toggle() }.disabled(!hasDetail)
                     .help(String(localized: "连接详情", table: "Connections"))
                 Menu(String(localized: "连接操作", table: "Connections"), systemImage: "ellipsis.circle") {
                     Picker(String(localized: "列表显示", table: "Connections"), selection: $detailed) {
                         Text("详细模式", tableName: "Connections").tag(true)
                         Text("紧凑模式", tableName: "Connections").tag(false)
                     }.pickerStyle(.inline)
-                    if grouped {
+                    if tab != .dial && grouped {
                         Divider()
                         Button(String(localized: "全部展开", table: "Connections")) {
                             tableLayout.setAllGroupsExpanded(true)
@@ -137,12 +164,16 @@ struct ConnectionsView: View {
                     }
                     Divider()
                     Button(String(localized: "搜索连接", table: "Connections")) { searching = true }
-                    Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(recentCount == 0)
-                    Divider()
-                    Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(selected.map(\.item)) }
-                        .disabled(history || selected.isEmpty)
-                    Button(String(localized: "断开全部活跃连接…", table: "Connections"), role: .destructive) { requestClose(store.active) }
-                        .disabled(store.active.isEmpty)
+                    if tab == .dial {
+                        if let issue { copy(String(localized: "复制地址", table: "DNS"), issue.target) }
+                    } else {
+                        Button(String(localized: "清空最近结束", table: "Connections")) { store.clear() }.disabled(recentCount == 0)
+                        Divider()
+                        Button(String(localized: "断开选中连接…", table: "Connections"), role: .destructive) { requestClose(selected.map(\.item)) }
+                            .disabled(history || selected.isEmpty)
+                        Button(String(localized: "断开全部活跃连接…", table: "Connections"), role: .destructive) { requestClose(store.active) }
+                            .disabled(store.active.isEmpty)
+                    }
                 }.menuIndicator(.hidden).help(String(localized: "连接操作", table: "Connections"))
             }
         }
@@ -165,7 +196,13 @@ struct ConnectionsView: View {
             selection.formIntersection(ids + groups)
             if selection.isEmpty { inspector = false }
         }
-        .onChange(of: history, initial: true) { previous, current in
+        .onChange(of: tab, initial: true) { previous, current in
+            if previous != current {
+                issueID = nil
+                selection = []
+                inspector = false
+                if !history { filter.failedOnly = false }
+            }
             if let id = model.connectionJump {
                 let recent = store.recent.first { $0.id == id }
                 guard let row = recent ?? store.active.first(where: { $0.id == id }) else {
@@ -174,14 +211,12 @@ struct ConnectionsView: View {
                 }
                 if let since = filter.startedSince, row.started < since { filter.startedSince = nil }
                 if row.isInternal { filter.hideInternal = false }
-                if history != (recent != nil) { history = recent != nil; return }
+                let target: Tab = recent == nil ? .active : .recent
+                if tab != target { tab = target; return }
                 model.connectionJump = nil
                 if grouped { expanded.insert("source:" + row.sourceKey) }
                 selection = [id.uuidString]
                 inspector = true
-            } else if previous != current {
-                selection = []
-                if !history { filter.failedOnly = false }
             }
         }
         .onChange(of: grouped) { selection = [] }
@@ -197,6 +232,14 @@ struct ConnectionsView: View {
             Button("取消", role: .cancel) {}
             Button("断开", role: .destructive) { store.close(ids) }.keyboardShortcut(nil)
         } message: { _ in Text("只断开选定的连接，应用可能重新连接。", tableName: "Connections") }
+    }
+
+    @ViewBuilder private func detail(_ row: ConnectionRow?, _ issue: DialIssue?) -> some View {
+        if let issue {
+            DialIssueInspector(issue: issue, dismiss: { inspector = false }, navigate: navigate)
+        } else if let row {
+            detail(row)
+        }
     }
 
     private func detail(_ row: ConnectionRow) -> some View {
@@ -217,7 +260,7 @@ struct ConnectionsView: View {
             HStack(spacing: theme.metrics.small) {
                 WaylineSearchField(title: String(localized: "搜索应用、来源 IP、目标、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
                     .frame(minWidth: theme.metrics.shortControlWidth, maxWidth: 340)
-                ConnectionFilterMenu(filter: $filter, history: $history, source: source)
+                ConnectionFilterMenu(filter: $filter, history: Binding(get: { history }, set: { tab = $0 ? .recent : .active }), source: source)
                     .frame(width: 28, height: 28)
                     .overlay {
                         Image(systemName: filter.hasMenuFilters
@@ -311,13 +354,13 @@ struct ConnectionsView: View {
         } else if history {
             WaylineEmptyState(title: String(localized: "暂无最近结束的连接", table: "Connections"), symbol: "clock",
                               detail: String(localized: "这里保留最近 30 分钟内结束的连接。", table: "Connections")) {
-                Button(String(localized: "查看活跃连接", table: "Connections")) { history = false }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                Button(String(localized: "查看活跃连接", table: "Connections")) { tab = .active }.buttonStyle(.waylineSecondary).controlSize(.regular)
             }
         } else {
             WaylineEmptyState(title: String(localized: "暂无活跃连接", table: "Connections"), symbol: "waveform.path.ecg",
                               detail: String(localized: "新的连接会显示在这里。", table: "Connections")) {
                 if recentCount > 0 {
-                    Button(String(localized: "查看最近结束的连接", table: "Connections")) { history = true }.buttonStyle(.waylineSecondary).controlSize(.regular)
+                    Button(String(localized: "查看最近结束的连接", table: "Connections")) { tab = .recent }.buttonStyle(.waylineSecondary).controlSize(.regular)
                 } else {
                     Button(String(localized: "网络接管设置", table: "Connections")) { session.navigation.show(.bypass) }.buttonStyle(.waylineSecondary).controlSize(.regular)
                 }

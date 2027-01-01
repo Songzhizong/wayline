@@ -272,7 +272,15 @@ struct MihomoController: Sendable {
         enum CodingKeys: String, CodingKey { case uploadTotal, downloadTotal, rows = "connections" }
     }
 
+    struct Dial: Decodable, Sendable {
+        let at, failure, outlet: String
+        let attempts: Int
+        let retried: Bool
+        let metadata: Metadata
+    }
+
     struct Event: Decodable, Sendable {
+        var dial: Dial?
         let id: UInt64
         let code: String
         let message: String?

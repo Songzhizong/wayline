@@ -211,7 +211,7 @@ func TestBoundedEvents(t *testing.T) {
 	events.observe(log.Event{LogLevel: log.INFO, Payload: "connected"})
 	events.observe(log.Event{LogLevel: log.ERROR, Payload: "failed"})
 	rows := events.snapshot(0)
-	if len(rows) != 66 || rows[0] != (coreEvent{38, "warning", "timeout"}) || rows[63].Code != "debug" || rows[64].Code != "info" || rows[65] != (coreEvent{103, "error", "failed"}) {
+	if len(rows) != 66 || rows[0] != (coreEvent{ID: 38, Code: "warning", Message: "timeout"}) || rows[63].Code != "debug" || rows[64].Code != "info" || rows[65] != (coreEvent{ID: 103, Code: "error", Message: "failed"}) {
 		t.Fatal("event retention or severity mismatch")
 	}
 	if delta := events.snapshot(101); len(delta) != 2 || delta[0] != rows[64] || delta[1] != rows[65] {

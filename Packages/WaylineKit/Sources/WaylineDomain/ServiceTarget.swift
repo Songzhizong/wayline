@@ -226,6 +226,31 @@ public struct ServiceResult: Sendable, Equatable {
         self.samples = samples
     }
 
+    /// A probe only describes its own request. Do not infer the original app's result.
+    public var guidance: String? {
+        guard !passed else { return nil }
+        switch state {
+        case .localResource:
+            return String(localized: "本机资源不足，请稍后重试。此次检测无法判断线路是否可用。", table: "Overview")
+        case .unavailable:
+            return String(localized: "检查指定出口是否仍在当前配置中，并核对最近的订阅变化。", table: "Overview")
+        case .tls:
+            return String(localized: "请核对检测域名、证书和系统时间。", table: "Overview")
+        case .redirect:
+            return String(localized: "检查检测地址和跟随重定向设置。", table: "Overview")
+        case .timeout where failedPhase == .headers:
+            return String(localized: "等待响应头超时。可用其他出口检测同一地址。", table: "Overview")
+        default:
+            switch code {
+            case 401, 407: return String(localized: "检测请求需要认证，请核对检测目标和认证要求。", table: "Overview")
+            case 403, 451: return String(localized: "本次请求受限。请核对访问条件，并比较其他出口的响应。", table: "Overview")
+            case 429: return String(localized: "请求过于频繁，请稍后再测。", table: "Overview")
+            case 100...599: return String(localized: "已收到响应，请核对检测地址和预期状态码。", table: "Overview")
+            default: return String(localized: "请重测或比较其他出口，并在原应用中重试。", table: "Overview")
+            }
+        }
+    }
+
     public static func classify(code: Int, expected: Int?) -> State {
         guard (100...599).contains(code) else { return .unexpected }
         guard let expected else { return (200...299).contains(code) ? .normal : .reachable }

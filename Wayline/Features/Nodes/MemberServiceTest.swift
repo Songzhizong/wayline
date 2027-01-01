@@ -74,7 +74,7 @@ struct MemberResponse: View {
         if let row = test.row(id) {
             value(row).fixedSize().help([test.run.target.name, row.result.flatMap {
                 $0.code > 0 ? "HTTP \($0.code) · \($0.milliseconds) ms" : nil
-            }, row.status, row.reason].compactMap { $0 }.joined(separator: "\n"))
+            }, row.status, row.reason ?? row.result?.guidance].compactMap { $0 }.joined(separator: "\n"))
         } else { Text("—").foregroundStyle(theme.colors.muted) }
     }
 

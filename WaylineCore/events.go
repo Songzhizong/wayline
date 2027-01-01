@@ -12,17 +12,19 @@ import (
 )
 
 type coreEvent struct {
-	ID      uint64 `json:"id"`
-	Code    string `json:"code"`
-	Message string `json:"message,omitempty"`
+	Dial    *dialIssue `json:"dial,omitempty"`
+	ID      uint64     `json:"id"`
+	Code    string     `json:"code"`
+	Message string     `json:"message,omitempty"`
 }
 
 type eventLog struct {
+	pending  sync.Map // *C.Metadata -> *dialTrace, only while forwarding TCP
 	mu       sync.Mutex
 	sequence uint64
 	// Verbose traffic must not evict warnings or lifecycle markers.
-	entries     [3][64]coreEvent
-	next        [3]int
+	entries     [4][64]coreEvent
+	next        [4]int
 	providers   [3][]coreEvent
 	resources   int
 	secrets     map[string]bool
@@ -61,7 +63,7 @@ func (l *eventLog) provider(alias, detail string) {
 	if len(rows) == limit {
 		rows = slices.Delete(rows, 0, 1)
 	}
-	l.providers[bucket] = append(rows, coreEvent{l.sequence, level, "[Provider] " + alias + " " + detail})
+	l.providers[bucket] = append(rows, coreEvent{ID: l.sequence, Code: level, Message: "[Provider] " + alias + " " + detail})
 }
 
 // Only generated ASCII provider labels can enter the 4096-byte failure frame.
@@ -91,11 +93,15 @@ func (l *eventLog) startupEvidence() []string {
 func (l *eventLog) record(code string) { l.append(0, code, "") }
 
 func (l *eventLog) append(bucket int, code, message string) {
+	l.add(bucket, coreEvent{Code: code, Message: message})
+}
+func (l *eventLog) add(bucket int, e coreEvent) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sequence++
 	index := l.next[bucket]
-	l.entries[bucket][index] = coreEvent{l.sequence, code, message}
+	e.ID = l.sequence
+	l.entries[bucket][index] = e
 	l.next[bucket] = (index + 1) % len(l.entries[bucket])
 }
 

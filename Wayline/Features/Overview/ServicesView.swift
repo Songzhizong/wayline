@@ -235,12 +235,29 @@ private struct ServiceTile: View {
                     } else {
                         ServiceFailureDetails(result: result)
                     }
+                    ServiceAdvice(result: result, expected: target.expected)
                     if !result.samples.isEmpty { ServiceTimings(samples: result.samples, parentInset: inset) }
                     if let rule = result.rule { WaylineInfoRow(String(localized: "命中规则"), value: rule) }
                     WaylineInfoRow(String(localized: "实际出口", table: "Overview")) { result.exitLabel(fallback: String(localized: "未知")) }
                     WaylineInfoRow(String(localized: "检测时间", table: "Overview")) { Text(result.date, style: .time) }
                 }
             }.padding(inset).frame(width: 350)
+        }
+    }
+}
+
+struct ServiceAdvice: View {
+    @Environment(\.wayline) private var theme
+    let result: ServiceResult
+    let expected: Int?
+
+    var body: some View {
+        if let guidance = result.guidance {
+            if let expected, result.code > 0, expected != result.code {
+                WaylineInfoRow(String(localized: "预期状态码", table: "Overview"), value: String(expected))
+            }
+            Text(guidance).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -32,7 +32,11 @@ final class LocalProxy {
     private(set) var status: RuntimeStatus? {
         didSet {
             if status == nil { managed = false }
-            if oldValue?.session != status?.session { model?.providerGroups.removeAll() }
+            if oldValue?.session != status?.session {
+                model?.providerGroups.removeAll()
+                recentIssues.removeAll()
+                frozenIssues = paused ? [] : nil
+            }
             if oldValue?.revision != status?.revision { model?.exitIP.invalidatePath() }
             if let status { model?.checks.applied(status.revision) }
         }
@@ -43,7 +47,14 @@ final class LocalProxy {
     private(set) var configurationFailure: String?
     private(set) var applying = false
     @ObservationIgnored weak var traffic: TrafficMonitor?
-    var paused = false
+    private var recentIssues = [DialIssue]()
+    private var frozenIssues: [DialIssue]?
+    var dialIssues: [DialIssue] { frozenIssues ?? recentIssues }
+    var paused = false {
+        didSet {
+            if paused != oldValue { frozenIssues = paused ? recentIssues : nil }
+        }
+    }
     @ObservationIgnored weak var verification: VerificationRun?
 
     var verifiedRevision: UUID? {
@@ -992,10 +1003,14 @@ final class LocalProxy {
                     if !usingTUN { model.checks.refresh(model) }
                     if !usingTUN || (verifiedTUNNetwork != nil && !releasingTUN) { checkMeasurements(model) }
                 }
+                var issues = [DialIssue]()
                 for event in sample.events where event.id > eventID {
                     eventID = event.id
                     let text, report: StaticString
                     switch event.kind {
+                    case .dial(let issue):
+                        issues.append(issue)
+                        continue
                     case .listenersReady: (text, report) = ("监听端口握手通过", "listenersReady")
                     case .configurationReloaded: (text, report) = ("内核已重载配置", "configurationReloaded")
                     case .selectionChanged: (text, report) = ("内核已切换策略组成员", "selectionChanged")
@@ -1012,6 +1027,10 @@ final class LocalProxy {
                         continue
                     }
                     logs.append(text, .system, source: .core, report: report, preferences: model.settings.settings.advanced)
+                }
+                let cutoff = Date.now.addingTimeInterval(-1800)
+                if !issues.isEmpty || recentIssues.last.map({ $0.date < cutoff }) == true {
+                    recentIssues = Array((issues + recentIssues).filter { $0.date >= cutoff }.sorted { $0.date > $1.date }.prefix(64))
                 }
                 verification?.receive(sample.rows, model: model, revision: sample.status.revision)
                 if !paused { model.connections.publish(sample.rows) }

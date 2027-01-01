@@ -125,3 +125,13 @@ import WaylineMock
     #expect(ServiceResult(.timeout).failedPhase == nil)
     #expect(ServiceResult(.forbidden, code: 403, samples: [first]).failedPhase == nil)
 }
+
+@Test func serviceGuidanceFollowsFinalProbeEvidence() {
+    let timeout = ServiceSample(failed: true, steps: [.init(.headers, 80)])
+    #expect(ServiceResult(.normal, code: 403, samples: [timeout]).guidance == nil)
+    #expect(ServiceResult(.reachable, code: 401).guidance == nil)
+    #expect(ServiceResult(.timeout, samples: [timeout]).guidance != ServiceResult(.timeout).guidance)
+    #expect(ServiceResult(.localResource).guidance != ServiceResult(.connection).guidance)
+    #expect(ServiceResult(.forbidden, code: 403).guidance != ServiceResult(.forbidden, code: 429).guidance)
+    #expect(ServiceResult(.unavailable).guidance != nil)
+}

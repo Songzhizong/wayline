@@ -3409,6 +3409,210 @@
           }
         }
       }
+    },
+    "本机资源不足，请稍后重试。此次检测无法判断线路是否可用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local resources were insufficient. Retry later to check this route."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机资源不足，请稍后重试。此次检测无法判断线路是否可用。"
+          }
+        }
+      }
+    },
+    "检查指定出口是否仍在当前配置中，并核对最近的订阅变化。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check whether the selected outbound is still in this configuration and review recent subscription changes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查指定出口是否仍在当前配置中，并核对最近的订阅变化。"
+          }
+        }
+      }
+    },
+    "请核对检测域名、证书和系统时间。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the test hostname, certificate, and system clock."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请核对检测域名、证书和系统时间。"
+          }
+        }
+      }
+    },
+    "检查检测地址和跟随重定向设置。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the test URL and redirect settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查检测地址和跟随重定向设置。"
+          }
+        }
+      }
+    },
+    "等待响应头超时。可用其他出口检测同一地址。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out waiting for response headers. Try the same URL through another outbound."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待响应头超时。可用其他出口检测同一地址。"
+          }
+        }
+      }
+    },
+    "检测请求需要认证，请核对检测目标和认证要求。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The test request requires authentication. Check the target and its sign-in requirements."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测请求需要认证，请核对检测目标和认证要求。"
+          }
+        }
+      }
+    },
+    "本次请求受限。请核对访问条件，并比较其他出口的响应。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access was restricted for this request. Check access requirements and compare other outbounds."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次请求受限。请核对访问条件，并比较其他出口的响应。"
+          }
+        }
+      }
+    },
+    "请求过于频繁，请稍后再测。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests. Try again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求过于频繁，请稍后再测。"
+          }
+        }
+      }
+    },
+    "已收到响应，请核对检测地址和预期状态码。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A response arrived. Check the test URL and expected status code."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收到响应，请核对检测地址和预期状态码。"
+          }
+        }
+      }
+    },
+    "请重测或比较其他出口，并在原应用中重试。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat the test or compare outbounds, then retry in the original app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重测或比较其他出口，并在原应用中重试。"
+          }
+        }
+      }
+    },
+    "预期状态码" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expected status"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预期状态码"
+          }
+        }
+      }
+    },
+    "同批检测中有其他出口符合预期，可对照响应结果。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another outbound met the expected result in this batch. Compare the responses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同批检测中有其他出口符合预期，可对照响应结果。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

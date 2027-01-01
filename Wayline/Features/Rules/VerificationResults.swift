@@ -20,7 +20,7 @@ private extension RuleVerification.Finding {
     var explanation: String {
         switch self {
         case .confirmed: String(localized: "命中规则，出口一致。", table: "Rules")
-        case .otherRule: String(localized: "命中了其他规则，即使出口相同也不算符合预期。", table: "Rules")
+        case .otherRule: String(localized: "命中了其他规则。请核对匹配条件和优先级，出口相同也无法证明目标规则生效。", table: "Rules")
         case .protection: String(localized: "命中 UDP 保护，未使用指定出口。请检查出口的 UDP 支持。", table: "Rules")
         case .otherOutlet: String(localized: "出口与配置不一致，请检查出口设置。", table: "Rules")
         case .uncertainRule: String(localized: "无法唯一确认命中规则，不能仅凭出口判断。", table: "Rules")
@@ -68,7 +68,7 @@ struct VerificationResults: View {
         }
         if evidence.result == .empty {
             DialogSection {
-                Label(String(localized: "在原应用中打开新页面或重新连接，避免复用旧连接。", table: "Rules"), systemImage: "arrow.clockwise")
+                Label(String(localized: "短连接可能未被采样。请核对验证范围，并在原应用重新连接，避免复用旧连接。", table: "Rules"), systemImage: "arrow.clockwise")
                 DialogDivider()
                 Label(String(localized: "确认应用流量进入 Wayline。未观察到连接不能说明走了直连。", table: "Rules"), systemImage: "network")
                 Button(String(localized: "检查代理设置", table: "Rules")) { open(.settings) }.buttonStyle(.link)

@@ -71,7 +71,7 @@ public struct Connection: Identifiable, Sendable {
         }
     }
 
-    public struct Process: Sendable {
+    public struct Process: Sendable, Equatable {
         public enum Evidence: String, Sendable {
             case kernel = "内核上报"
             case disabled = "进程查找已关闭", onDemand = "按需查找，内核未返回进程"
