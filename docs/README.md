@@ -56,7 +56,8 @@
 - [侧栏更新按钮](design/sidebar-update.jpg)在设置行右侧依次显示下载、进度和重启安装。
 - [设置分类导航](design/settings-navigation.jpg)采用中间栏的彩色图标方案，实际底板为 18 pt。
 - [设置分组标题](design/settings-sections.jpg)采用 B 方案。右侧图标使用 22 pt 多彩浅色底板，同类功能跨页面使用相同配色。
-- 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（仅采用 B 方案）、[概览单配置](design/overview-single.jpg)、[运行状态（接入方式与电源光晕）](design/overview-status.jpg)、[服务可用性与选线](design/overview-services.jpg)、[检测服务图标选择](design/overview-service-icons.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
+- [概览流量分流卡片](design/overview-routing.png)仅采用流量分流卡片的规则、菜单展开和全局状态，保留原有卡片尺寸比例和网络接入图标。
+- 概览与菜单栏包括[概览（运行中、多配置）](design/overview.jpg)、[网络接入图标](design/overview-network.jpg)（原 B 方案，现用下方网络与安全图标）、[概览单配置](design/overview-single.jpg)、[运行状态（接入方式与电源光晕）](design/overview-status.jpg)、[服务可用性与选线](design/overview-services.jpg)、[检测服务图标选择](design/overview-service-icons.jpg)、[出口 IP](design/overview-ip-detail.jpg)、[菜单栏](design/menubar.jpg)和[菜单栏 DNS 开关](design/menubar-dns.jpg)。另见[开发版 Dock 与菜单栏图标](design/development-icon.jpg)和[安全帽造型](design/menubar-development.jpg)（仅采用 B 方案）。
 - [网络分析中心](requirements/network-analysis.md)的[隔离回归记录](acceptance.md#031-整体回归记录)与[发布验收记录](requirements/archive/0.4.0/README.md)分开维护。查看[关闭状态介绍页](design/network-analysis-welcome.jpg)。按顶部标签顺序查看[总览](design/network-analysis-overview.jpg)、[来源档案](design/network-analysis-source.jpg)（[原应用档案](design/network-analysis-apps.jpg)）、[网站分析](design/network-analysis-websites.jpg)、[服务分析](design/network-analysis-services.jpg)和[出口分析](design/network-analysis-exits.jpg)。总览采用卡片布局，应用、网站、服务和出口采用通栏列表与详情分栏布局。五页的流量趋势统一以[双向曲线与柱状图](design/network-analysis-trend.jpg)为准。
 - [进程来源图标](design/connection-sources.png)采用 CBAC，依次为未知进程、终端进程、内核和通用应用。
 - [连接来源](design/connections-source.jpg)采用来源列、局域网 IP 分组与来源 IP 搜索。[局域网来源图标](design/lan-source.jpg)仅采用 B 方案（显示器与手机），连接、概览和网络分析共用。
@@ -81,6 +82,7 @@
 - 分流规则管理采用 Frost V3 设计。下列稿件展示目标交互，当前功能见[分流规则与默认分流](configuration-and-proxies.md#分流规则与默认分流)。局部稿仅约束对应控件，主侧边栏沿用现有导航。
   - **主页面**　[规则列表与成员详情](design/rules-list.jpg)、[规则组详情](design/rules-group-detail.jpg)、[搜索与筛选](design/rules-search.jpg)、[无订阅首次使用](design/rules-first-use.jpg)、[窄窗口列表](design/rules-compact.jpg)。
   - **规则编辑**　[新建规则](design/personal-rule-editor.jpg)、[运行中的应用多选](design/rules-app-picker.jpg)、[应用与进程条件](design/rules-app-conditions.jpg)、[域名匹配范围](design/rules-address-scope.jpg)、[地址列表与行内编辑](design/rules-address-list.jpg)、[批量输入](design/rules-address-batch.jpg)、[展开编辑](design/rules-address-expanded.jpg)、[多服务排除与端口协议](design/rules-service-editor.jpg)、[匹配预览](design/rules-match-preview.jpg)、[移除应用限制](design/rules-scope-expansion.jpg)。
+- 代理顶栏的[默认代理模式菜单](design/proxies-mode.png)展示收起与展开状态，分栏和节点内容仍沿用原设计。
   - **连接操作**　[匹配范围菜单](design/connections-rule-scope.jpg)、[从连接创建服务规则](design/connections-create-rule.jpg)、[追加目标地址](design/connections-add-to-rule.jpg)、[首次限制应用](design/connections-rule-restrict-app.jpg)。
   - **出口选择**　[详情双栏选择器](design/rules-outlet-detail.jpg)、[编辑器内选择页](design/rules-outlet-editor.jpg)、[整组出口变更影响](design/rules-group-exit.jpg)。历史稿：[成员移出后更换出口](design/rules-member-exit.jpg)、[快捷出口菜单](design/rules-exit.jpg)、[多来源出口选择](design/rules-exit-picker.jpg)、[仅有个人代理](design/rules-exit-personal.jpg)。
   - **组与成员**　[服务库批量添加目标](design/rules-service-destination.jpg)、[新建组与追加预置服务](design/rules-group-create.jpg)、[移入停用组](design/rules-group-join.jpg)、[移出停用组](design/rules-group-leave.jpg)、[整组停用](design/rules-group-disabled.jpg)。

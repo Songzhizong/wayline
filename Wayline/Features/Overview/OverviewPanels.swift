@@ -4,7 +4,7 @@ import WaylineDomain
 
 struct DistributionSummary: View {
     @Environment(\.wayline) private var theme
-    @Bindable var model: OverviewModel
+    let model: OverviewModel
     let open: (UUID?) -> Void
     let openRules: () -> Void
     let paused: Bool
@@ -32,20 +32,28 @@ struct DistributionSummary: View {
                 .frame(minHeight: theme.metrics.button(.small, fonts: theme.fonts).height)
             Spacer(minLength: 0)
             Button(action: openRules) {
-                HStack {
+                HStack(spacing: theme.metrics.small) {
+                    WaylineSymbolTile(symbol: Destination.rules.icon, color: .purple, compact: true)
                     Text("分流规则")
                     Spacer(minLength: 0)
                     Text(model.ruleStatus).foregroundStyle(theme.colors.accent)
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(theme.colors.accent)
                 }.frame(minHeight: 28).contentShape(Rectangle())
             }.buttonStyle(.waylineRow)
-            HStack(spacing: 8) {
-                Text("其他流量").fixedSize()
-                WaylineSegments(title: String(localized: "其他流量"), values: RoutingMode.allCases, selection: $model.mode,
-                                disabledValue: model.profile.isEmpty ? .rule : nil) { $0.localizedTitle }
-                    .controlSize(.small)
+            HStack(spacing: theme.metrics.small) {
+                WaylineSymbolTile(symbol: "arrow.triangle.branch", color: .blue, compact: true)
+                Text("默认代理模式")
+                Spacer(minLength: 0)
+                RoutingModeMenu(model: model)
             }
-            if model.mode == .global { GlobalExitMenu(model: model).frame(height: 26) }
+            if model.mode == .global {
+                HStack(spacing: theme.metrics.small) {
+                    WaylineSymbolTile(symbol: "rectangle.portrait.and.arrow.right", color: .green, compact: true)
+                    Text("全局出口").fixedSize()
+                    Spacer(minLength: 0)
+                    GlobalExitMenu(model: model, style: .compact)
+                }
+            }
             Spacer(minLength: 0)
             Divider()
             TimelineView(.animation(minimumInterval: 5, paused: paused)) { context in

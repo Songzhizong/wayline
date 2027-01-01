@@ -5,10 +5,11 @@ import WaylineDomain
 struct GlobalExitMenu: View {
     @Environment(\.wayline) private var theme
     let model: OverviewModel
+    var style: WaylinePickerStyle = .inline
 
     var body: some View {
         let route = model.global
-        WaylinePickerMenu(style: .inline) {
+        WaylinePickerMenu(style: style) {
             if let automatic = route.automatic {
                 let result = route.resolve(automatic)
                 action(result.memberLabel(personal: model.personal, title: String(localized: "跟随主要出口 · ") + result.label), id: nil, route: route)
@@ -28,8 +29,9 @@ struct GlobalExitMenu: View {
         } label: {
             HStack(spacing: 5) {
                 if !route.result.usable { Image(systemName: "exclamationmark.triangle").foregroundStyle(theme.colors.warning) }
-                Text("全局出口").fixedSize()
-                route.result.memberLabel(personal: model.personal, title: route.label).foregroundStyle(theme.colors.accent)
+                if style == .inline { Text("全局出口").fixedSize() }
+                route.result.memberLabel(personal: model.personal, title: route.label)
+                    .foregroundStyle(style == .inline ? theme.colors.accent : theme.colors.ink)
             }.font(theme.fonts.compactBody)
         }
         .accessibilityLabel(String(localized: "全局出口 · ", table: "Proxies") + route.label).help(String(localized: "全局出口 · ", table: "Proxies") + route.label)
