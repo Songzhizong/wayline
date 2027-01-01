@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"sync"
 	"testing"
@@ -59,7 +60,8 @@ func TestTrafficTrackerDelivery(t *testing.T) {
 	call("GET", query+"0", "", 409)
 	call("PUT", "", token, 204)
 	manager := statistic.DefaultManager
-	meta := &C.Metadata{NetWork: C.TCP, Type: C.HTTP, Host: "login.example.org", InUser: "private-test", SrcPort: 12345}
+	meta := &C.Metadata{NetWork: C.TCP, Type: C.HTTP, Host: "login.example.org", InUser: "private-test", SrcPort: 12345,
+		SrcIP: netip.MustParseAddr("192.0.2.12"), InPort: 8080}
 	tcp := statistic.NewTCPTracker(&trafficTCP{}, manager, meta, nil, 1, 2, true)
 	tcp.Write(make([]byte, 79))
 	tcp.Read(make([]byte, 98))
@@ -80,7 +82,7 @@ func TestTrafficTrackerDelivery(t *testing.T) {
 		Rows   []struct {
 			ID               uuid.UUID
 			Upload, Download int64
-			Metadata         struct{ Host, SourcePort, Network string }
+			Metadata         struct{ Host, SourceIP, InboundPort, SourcePort, Network string }
 		}
 	}
 	read := func(after int) {
@@ -94,6 +96,9 @@ func TestTrafficTrackerDelivery(t *testing.T) {
 		t.Fatal("duplicate close")
 	}
 	a, b := batch.Rows[0], batch.Rows[1]
+	if a.Metadata.SourceIP != "192.0.2.12" || a.Metadata.InboundPort != "8080" {
+		t.Fatal("missing client attribution for short flow")
+	}
 	if a.ID.String() != tcp.ID() || a.Upload != 80 || a.Download != 100 || a.Metadata.Host != "login.example.org" || a.Metadata.SourcePort != "0" || a.Metadata.Network != "tcp" || b.Metadata.Network != "udp" || b.ID.String() != udp.ID() || b.Upload != 31 || b.Download != 42 {
 		t.Fatal("incorrect attribution or counters")
 	}

@@ -60,7 +60,9 @@ struct AnalysisObjectHeader: View {
         }.buttonStyle(.waylineSecondary).disabled(!editable || ranges.isEmpty)
         Menu {
             Button(analysisText("查看当前连接")) {
-                state.connections = .init(app: nil, field: field, target: key, label: key)
+                let sources = state.query.filters[.app]
+                let names = sources?.sorted().map { labels.name(.app, $0) } ?? []
+                state.connections = .init(sources: sources, field: field, target: key, label: (names + [key]).joined(separator: " · "))
                 navigate(.connections)
             }
             Section(analysisText("服务")) {
@@ -152,7 +154,7 @@ struct ExitRankings: View {
 
     private func ranking(_ field: TrafficDimension, _ rows: [TrafficSummary]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(analysisText(field == .app ? "使用应用" : "访问服务")).font(.headline)
+            Text(analysisText(field == .app ? "使用来源" : "访问服务")).font(.headline)
             ForEach(rows.prefix(5), id: \.key) { item in
                 Button {
                     state.open(field, key: item.key, from: key)

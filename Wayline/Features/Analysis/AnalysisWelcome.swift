@@ -16,7 +16,7 @@ struct AnalysisWelcome: View {
                         HStack(spacing: 12) { heading }
                         VStack(spacing: 8) { heading }
                     }
-                    Text(analysisText("按应用查看流量变化，了解访问了哪些服务、使用了哪些出口。"))
+                    Text(analysisText("按本机应用和局域网来源 IP 记录流量，查看访问的服务和使用的出口。"))
                         .font(.system(size: 16)).foregroundStyle(theme.colors.muted)
                         .frame(maxWidth: 560).padding(.top, 14)
                     if monitor.failed {

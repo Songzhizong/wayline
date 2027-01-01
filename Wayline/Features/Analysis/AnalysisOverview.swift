@@ -21,7 +21,11 @@ struct AnalysisOverview: View {
     let width: CGFloat
     @ViewState private var counts = false
     private var wide: Bool { width >= 940 }
-    private var targets: Int { snapshot.targets.identifiedCount }
+    private var sourceCounts: String {
+        let lan = snapshot.apps.lanCount
+        let local = snapshot.apps.identifiedCount - lan
+        return analysisText("本机") + " " + local.formatted() + " · " + analysisText("局域网 IP") + " " + lan.formatted()
+    }
 
     var body: some View {
         @Bindable var navigation = state
@@ -33,8 +37,9 @@ struct AnalysisOverview: View {
                            "   ↑ " + trafficSize(snapshot.results.reduce(0) { $0 + $1.uploaded }))
                     metric("代理流量", "paperplane.fill", .indigo, trafficSize(snapshot.proxy),
                            analysisText("代理占比") + "  " + trafficShare(snapshot.proxy, of: snapshot.total))
-                    metric("活跃应用", "square.grid.2x2.fill", .teal, snapshot.apps.identifiedCount.formatted(),
-                           analysisText("访问目标") + "  " + (targets == 0 ? analysisText("未记录") : targets.formatted()))
+                    metric("活跃来源", "square.grid.2x2.fill", .teal, snapshot.apps.identifiedCount.formatted(), sourceCounts)
+                        .help(analysisText("访问目标") + "  " + (snapshot.targets.identifiedCount == 0
+                              ? analysisText("未记录") : snapshot.targets.identifiedCount.formatted()))
                     metric("新建连接", "point.3.connected.trianglepath.dotted", .orange, snapshot.connections.formatted(),
                            analysisText("已记录失败") + "  " + snapshot.failures.formatted())
                 }.id("metrics")
@@ -144,7 +149,7 @@ struct AnalysisOverview: View {
         WaylineCard {
             VStack(spacing: 12) {
                 HStack {
-                    Text(analysisText(field == .app ? "应用排行" : field == .service ? "服务排行" : "代理出口排行")).font(theme.fonts.contentTitle)
+                    Text(analysisText(field == .app ? "来源排行" : field == .service ? "服务排行" : "代理出口排行")).font(theme.fonts.contentTitle)
                     Spacer()
                     Button(analysisText("全部") + " ›") {
                         state.open(field)
@@ -157,7 +162,7 @@ struct AnalysisOverview: View {
                     } label: {
                         HStack(spacing: 9) {
                             if field == .app {
-                                ConnectionIcon(process: labels.processes[row.key] ?? .init(), size: 24)
+                                labels.icon(.app, row.key, size: 24)
                             } else if field == .service {
                                 RoutingLogo(service: labels.model.personal.value.services.service(row.key), size: 21)
                             } else {

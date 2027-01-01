@@ -24,6 +24,47 @@ private func settings(details: Bool = false) -> TrafficPreferences {
     return p
 }
 
+@Test func trafficClientAttributionAndRetention() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let history = TrafficHistory(root: dir)
+    let end = hour.addingTimeInterval(3600)
+    try await history.configure(settings(), now: hour)
+    let epoch = try await history.begin(now: hour)
+    func client(_ source: Connection.Source, _ bytes: Int) -> TrafficDelta {
+        var row = Connection(session: hour, started: hour, process: .init(), host: "login.example.org",
+                             ip: "192.0.2.80", port: 443, transport: "TCP", inbound: "HTTP", capture: "",
+                             domainSource: nil, origin: .personal, rule: "", exit: .init(.proxy, "Example", identity: "example"),
+                             revision: device, profile: "", source: source)
+        row.ended = hour
+        return .init(connection: row, uploaded: bytes, downloaded: 0, isNew: true)
+    }
+    let deltas = [event(100), client(.init(.unknown, ip: "192.0.2.99"), 7), client(.init(.local, ip: "192.0.2.1"), 8),
+                  client(.init(.lan, ip: "192.0.2.12", port: 12345), 20), client(.init(.lan, ip: "192.0.2.12", port: 54321), 11),
+                  client(.init(.lan, ip: "2001:db8::12"), 9)]
+    try await history.append(.init(recording: UUID(), sequence: 1, deltas: deltas, dropped: 0, incomplete: false),
+                             epoch: epoch, catalog: catalog, now: hour)
+    let pending = try await history.report(from: hour, to: end, by: .app, limit: 1)
+    #expect(pending.rows.first?.key == "org.example.app")
+    #expect(pending.identifiedCount == 3 && pending.lanCount == 2)
+    try await history.finish(now: hour)
+    let restored = TrafficHistory(root: dir)
+    _ = try await restored.load(now: hour)
+    let sources = try await restored.report(from: hour, to: end, by: .app)
+    #expect(sources.rows.map(\.key) == ["org.example.app", "lan:192.0.2.12", "", "lan:2001:db8::12"])
+    #expect(sources.lanCount == 2 && sources.rows[1].uploaded == 31 && sources.rows[1].connections == 2)
+    let filters: [TrafficDimension: Set<String>] = [.app: ["lan:192.0.2.12", "lan:2001:db8::12"]]
+    let selected = try await restored.report(from: hour, to: end, by: .app, selections: filters, includeProxy: true)
+    #expect(selected.rows.map(\.proxyBytes) == [31, 9])
+    let count = try await restored.report(from: hour, to: end, by: .app, selections: filters, countOnly: true)
+    #expect(count.identifiedCount == 2 && count.lanCount == 2)
+    #expect(try await restored.report(from: hour, to: end, by: .target).identifiedCount == 0)
+    try await restored.clear(.websites, now: hour)
+    #expect(try await restored.report(from: hour, to: end, by: .app).rows == sources.rows)
+    try await restored.clear(.all, now: hour)
+    #expect(try await restored.report(from: hour, to: end, by: .app).rows.isEmpty)
+}
+
 @Test func trafficPrivacyAndRecovery() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }

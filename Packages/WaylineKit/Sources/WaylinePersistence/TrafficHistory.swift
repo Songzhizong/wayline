@@ -18,6 +18,7 @@ public struct TrafficUsage: Sendable {
 
 public enum TrafficClear: String, Sendable { case today, websites, all }
 public enum TrafficDimension: String, Sendable, CaseIterable {
+    // The v1 app column stores the initiating client. source identifies the exit subscription.
     case total, app, host, ip, service, outlet, source, rule, result, inbound, target, timeline, path, site, owner, subdomain
 
     fileprivate var column: String {
@@ -51,6 +52,8 @@ public struct TrafficReport: Sendable {
     public let rows: [TrafficSummary]
     /// Unique nonempty keys before limiting the ranking, across the whole selected period.
     public let identifiedCount: Int
+    /// LAN IPs among the identified clients, including those outside the top rows.
+    public let lanCount: Int
     public let resolution: Int
     public let gaps: [DateInterval]
     public let partial: Bool
@@ -287,7 +290,7 @@ public actor TrafficHistory {
         let outlet = row.exit.identity ?? ""
         let source = outlet.split(separator: ":").first.flatMap { UUID(uuidString: String($0)) }?.uuidString ?? ""
         let rule = row.ruleID.map { row.revision.uuidString + ":" + $0.uuidString } ?? row.origin.rawValue
-        let keys = [row.process.bundleID ?? row.process.path ?? "", preferences.websites ? host : "",
+        let keys = [row.trafficSourceKey ?? "", preferences.websites ? host : "",
                     preferences.websites ? ip : "", service, outlet, source,
                     rule, row.exit.result.rawValue, row.inbound]
         if item.isNew {
@@ -445,7 +448,7 @@ public actor TrafficHistory {
         let live = end >= now
         let b = Int(end.timeIntervalSince1970.rounded(live ? .up : .down))
         guard a < b, filters[.total] == nil, filters[.timeline] == nil, limit > 0 else { throw TrafficStorageError.invalid }
-        guard let db else { return TrafficReport(rows: [], identifiedCount: 0, resolution: 300, gaps: [], partial: false) }
+        guard let db else { return TrafficReport(rows: [], identifiedCount: 0, lanCount: 0, resolution: 300, gaps: [], partial: false) }
         db.observeCancellation(true)
         defer { db.observeCancellation(false) }
         let step = try resolution(from: a, to: b)
@@ -508,25 +511,32 @@ public actor TrafficHistory {
         }
         var rows = [TrafficSummary]()
         var identified = 0
+        var lanCount = 0
+        let clients = dimension == .app
+        let lan = "label GLOB '\(Connection.Source.lanPrefix)*'"
         if countOnly {
             // Count unique nonempty labels across both stores without sorting a byte ranking.
-            let stmt = try db.prepare("SELECT count(DISTINCT nullif(label,'')) FROM (\(source)) WHERE 1\(criteria)")
+            let lanTotal = clients ? "count(DISTINCT CASE WHEN \(lan) THEN label END)" : "0"
+            let stmt = try db.prepare("SELECT count(DISTINCT nullif(label,'')),\(lanTotal) FROM (\(source)) WHERE 1\(criteria)")
             try stmt.bind(arguments)
             guard try stmt.next() else { throw TrafficStorageError.invalid }
             identified = stmt.int(0)
+            lanCount = stmt.int(1)
         } else {
             let order = dimension == .timeline ? "label" : "\(orderBy.rawValue) DESC,label LIMIT \(limit)"
+            let lanTotal = clients ? "sum(\(lan)) OVER ()" : "0"
             let stmt = try db.prepare("""
-                SELECT label,\(Self.sums),count(nullif(label,'')) OVER ()\(includeProxy ? ",sum(proxied)" : "")
+                SELECT label,\(Self.sums),count(nullif(label,'')) OVER (),\(lanTotal)\(includeProxy ? ",sum(proxied)" : "")
                 FROM (\(source)) WHERE 1\(criteria) GROUP BY label ORDER BY \(order)
                 """)
             try stmt.bind(arguments)
             while try stmt.next() {
                 try Task.checkCancellation()
                 identified = stmt.int(6)
+                lanCount = stmt.int(7)
                 rows.append(TrafficSummary(key: stmt.string(0), uploaded: stmt.int(1), downloaded: stmt.int(2),
                                            connections: stmt.int(3), failures: stmt.int(4),
-                                           proxyBytes: includeProxy ? stmt.int(7) : nil, last: Date(timeIntervalSince1970: Double(stmt.int(5)))))
+                                           proxyBytes: includeProxy ? stmt.int(8) : nil, last: Date(timeIntervalSince1970: Double(stmt.int(5)))))
             }
         }
         let holes = try db.prepare("SELECT begin,finish FROM (SELECT * FROM gaps UNION ALL SELECT * FROM holes) WHERE finish>\(a) AND begin<\(b) ORDER BY begin")
@@ -535,7 +545,7 @@ public actor TrafficHistory {
             gaps.append(DateInterval(start: Date(timeIntervalSince1970: Double(max(a,holes.int(0)))),
                                      end: Date(timeIntervalSince1970: Double(min(b,holes.int(1))))))
         }
-        return TrafficReport(rows: rows, identifiedCount: identified, resolution: step, gaps: gaps, partial: lower != a || upper != b || !gaps.isEmpty)
+        return TrafficReport(rows: rows, identifiedCount: identified, lanCount: lanCount, resolution: step, gaps: gaps, partial: lower != a || upper != b || !gaps.isEmpty)
     }
 }
 
@@ -582,8 +592,12 @@ extension TrafficHistory {
     /// Exercise the same aggregation path as the live window, in an isolated preview only.
     public func previewAnalytics(now: Date = .now) throws {
         guard file == nil else { throw TrafficStorageError.invalid }
-        let apps = ["com.apple.Safari", "com.apple.Notes", "com.apple.mail", "com.apple.Music",
-                    "com.apple.finder", "com.apple.Terminal", "com.apple.Preview"]
+        let clients: [(String?, Connection.Source)] = [
+            (nil, .init(.lan, ip: "192.0.2.12")), ("com.apple.Safari", .init(.local)),
+            (nil, .init(.lan, ip: "192.0.2.18")), ("com.apple.Notes", .init(.local)),
+            ("com.apple.AppStore", .init(.local)), (nil, .init(.lan, ip: "192.0.2.21")),
+            ("com.apple.Music", .init(.local)), ("com.apple.mail", .init(.local)), (nil, .init(.unknown))
+        ]
         let services = ["github", "docker", "youtube", "claude", "openai", "gitlab", "spotify"]
         let hosts = ["site0.example.org", "site1.example.net", "site2.example.com", "site3.example.org",
                      "site4.example.com", "site5.example.net", "site6.example.org"]
@@ -600,13 +614,15 @@ extension TrafficHistory {
         var events = [TrafficDelta]()
         for i in 0..<288 {
             let time = now.addingTimeInterval(-Double(i * 300))
-            for (j, app) in apps.enumerated() {
+            for (j, client) in clients.enumerated() {
                 let proxy = (i + j) % 3 != 0
                 let path = "Example 0\(1 + (i * 7 % 15) / 3)"
-                var row = Connection(session: time, started: time, process: .init(bundleID: app),
+                var row = Connection(session: time, started: time, process: .init(bundleID: client.0),
                                      host: hosts[(i + j) % 7], ip: "192.0.2.\(1 + (i + j) % 7)", port: 443, transport: "TCP",
-                                     inbound: "TUN", capture: "", domainSource: nil, origin: .configuration, rule: "",
-                                     exit: proxy ? .init(.proxy, path, identity: path) : .direct, revision: id, profile: "")
+                                     inbound: client.1.kind == .lan ? "HTTP" : "TUN", capture: "", domainSource: nil,
+                                     origin: .configuration, rule: "",
+                                     exit: proxy ? .init(.proxy, path, identity: path) : .direct, revision: id, profile: "",
+                                     source: client.1)
                 row.ended = time
                 let wave = 2.1 + sin(Double(i) / 6) + cos(Double(i) / 2.7)
                 let size = Int(1_400_000 * wave * wave) / (1 + j)

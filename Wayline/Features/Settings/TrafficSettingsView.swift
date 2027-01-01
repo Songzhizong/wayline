@@ -30,7 +30,7 @@ struct TrafficSettingsView: View {
             case .shorten:
                 String(localized: "超出新保留期的统计和网站明细将立即删除，无法撤销。", table: "Settings")
             case .clear(.websites):
-                String(localized: "删除所有已记录的域名和 IP，保留流量总量与应用、服务和出口统计。此操作无法撤销。", table: "Settings")
+                String(localized: "删除所有目标域名和目标 IP，保留流量总量、来源（含局域网 IP）、服务和出口统计。此操作无法撤销。", table: "Settings")
             case .clear:
                 String(localized: "所选范围内的统计和网站明细将永久删除。当前连接和记录开关不受影响。", table: "Settings")
             }
@@ -67,7 +67,7 @@ struct TrafficSettingsView: View {
         Group {
             WaylineSettingsSection(String(localized: "网络分析", table: "Settings"), icon: SettingsIcon.network) {
                 let basic = String(localized: "启用网络分析", table: "Settings")
-                WaylineSettingsRow(title: basic, detail: String(localized: "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。", table: "Settings")) {
+                WaylineSettingsRow(title: basic, detail: String(localized: "实验性功能，默认关闭。按本机应用和局域网来源 IP 记录流量、服务、出口和规则，仅存本机，默认保留 30 天。", table: "Settings")) {
                     Toggle(basic, isOn: update(\.enabled)).waylineSwitch()
                 }.setting(.networkHistory)
                 let detail = String(localized: "记录网站访问明细", table: "Settings")

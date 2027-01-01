@@ -60,7 +60,11 @@ struct AnalysisProfile: View {
                                 Button(analysisText("返回列表"), systemImage: "chevron.left") { state.query.selected = nil }.buttonStyle(.link)
                             }
                             if let row = snapshot.selected {
-                                profile(row)
+                                if page == .apps && !labels.matchesSource(row.key, scope: state.sourceScope, search: state.search) {
+                                    Text(analysisText("无匹配结果")).foregroundStyle(.secondary)
+                                } else {
+                                    profile(row)
+                                }
                             } else {
                                 VStack(spacing: 10) {
                                     Text(analysisText(!snapshot.timeline.gaps.isEmpty ? "记录有缺口" :
@@ -80,7 +84,7 @@ struct AnalysisProfile: View {
                         }.scrollTargetLayout(isEnabled: page == .exits).padding(.vertical, 16).padding(.horizontal, 18)
                     }.scrollPosition(id: $navigation.detailPosition)
                     if page == .exits {
-                        Label(analysisText("仅统计本机流量，套餐用量以订阅方为准。"), systemImage: "info.circle")
+                        Label(analysisText("统计经 Wayline 转发的本机和局域网流量，套餐用量以订阅方为准。"), systemImage: "info.circle")
                             .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.bottom, 10)
                     }
                 }.frame(maxWidth: .infinity).disabled(loading)
@@ -117,19 +121,22 @@ struct AnalysisProfile: View {
 
     private func header(_ row: TrafficSummary, _ process: Connection.Process) -> some View {
         HStack(spacing: 12) {
-            ConnectionIcon(process: process, size: 46)
+            let ip = Connection.Source.lanIP(for: row.key)
+            labels.icon(.app, row.key, size: 46)
             VStack(alignment: .leading, spacing: 4) {
-                Text(labels.name(.app, row.key)).font(.title2.bold())
-                if !row.key.isEmpty { Text(row.key).foregroundStyle(.secondary).textSelection(.enabled) }
-            }.lineLimit(1).truncationMode(.middle).help(row.key)
+                Text(labels.name(.app, row.key)).font(.title2.bold()).textSelection(.enabled)
+                if ip != nil { Text(analysisText("局域网")).foregroundStyle(.secondary) }
+                else if !row.key.isEmpty { Text(row.key).foregroundStyle(.secondary).textSelection(.enabled) }
+            }.lineLimit(1).truncationMode(.middle).help(ip ?? row.key)
             Spacer()
-            if canIdentify(process) {
+            if ip != nil {
+                currentConnections(row.key, target: nil)
+            } else if canIdentify(process) {
                 Button(analysisText("创建规则"), systemImage: "plus") { open(.create, process, nil) }
                     .buttonStyle(.waylinePrimary).disabled(!canEdit)
             }
             Menu {
-                actions(process, target: nil)
-                Divider()
+                if ip == nil { actions(process, target: nil) }
                 Section(analysisText("入站方式")) {
                     ForEach(snapshot.inbounds, id: \.key) { item in
                         Text(labels.name(.inbound, item.key) + "  ·  " + trafficSize(item.bytes))
@@ -143,7 +150,7 @@ struct AnalysisProfile: View {
     private func metrics(_ row: TrafficSummary) -> some View {
         let count = snapshot.targets.identifiedCount
         return HStack(spacing: 16) {
-            metric(page == .exits ? "本机流量" : "总流量", trafficSize(row.bytes))
+            metric("总流量", trafficSize(row.bytes))
             Divider()
             switch page {
             case .apps:
@@ -157,7 +164,7 @@ struct AnalysisProfile: View {
             default:
                 metric("代理占比", trafficShare(row.proxyBytes ?? 0, of: row.bytes))
                 Divider()
-                metric(page == .services ? "使用应用" : "访问应用", snapshot.apps.identifiedCount.formatted())
+                metric(page == .services ? "使用来源" : "访问来源", snapshot.apps.identifiedCount.formatted())
             }
             Divider()
             if page == .services { metric("实际出口", snapshot.paths.formatted()) }
@@ -188,7 +195,7 @@ struct AnalysisProfile: View {
         })) { item in
             switch item {
             case .site: analysisText("关联域名")
-            case .app: analysisText(page == .services ? "使用应用" : "访问应用")
+            case .app: analysisText(page == .services ? "使用来源" : "访问来源")
             case .result: analysisText("异常")
             default: item.title
             }
@@ -213,7 +220,7 @@ struct AnalysisProfile: View {
             }
         } else {
             if field == .subdomain && snapshot.details.isEmpty { Text(analysisText("此范围暂无记录")).foregroundStyle(.secondary) }
-            columns(field.title, analysisText("总流量"), analysisText("连接数"), analysisText("代理占比"), analysisText("最近访问"), narrow)
+            columns(field.title, analysisText("总流量"), analysisText("新建连接"), analysisText("代理占比"), analysisText("最近访问"), narrow)
                 .font(.callout).foregroundStyle(.secondary)
             LazyVStack(spacing: 0) {
                 ForEach(snapshot.details.prefix(state.query.limit), id: \.key) { item in
@@ -270,19 +277,21 @@ struct AnalysisProfile: View {
         return process.path != nil
     }
 
-    @ViewBuilder private func actions(_ process: Connection.Process, target: String?) -> some View {
-        if let app = selectedKey, !app.isEmpty {
-            Button(analysisText("查看当前连接")) {
-                let label = process.label + (target.map { " · " + $0 } ?? "")
-                state.connections = .init(app: app, target: target, label: label)
-                navigate(.connections)
-            }
+    private func currentConnections(_ key: String, target: String?) -> some View {
+        Button(analysisText("查看当前连接")) {
+            let label = labels.name(.app, key) + (target.map { " · " + $0 } ?? "")
+            state.connections = .init(sources: [key], target: target, label: label)
+            navigate(.connections)
         }
+    }
+
+    @ViewBuilder private func actions(_ process: Connection.Process, target: String?) -> some View {
+        if let key = selectedKey, !key.isEmpty { currentConnections(key, target: target) }
         if canIdentify(process) {
             ConnectionRuleMenu { open($0, process, target) }.disabled(!canEdit)
         }
         if let target {
-            Button(analysisText("拦截目标（所有应用）…")) { open(.block, process, target) }.disabled(!canEdit)
+            Button(analysisText("拦截目标（所有来源）…")) { open(.block, process, target) }.disabled(!canEdit)
         }
     }
 

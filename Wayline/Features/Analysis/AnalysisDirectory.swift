@@ -17,7 +17,27 @@ extension AppSort {
     }
 }
 
+enum AnalysisSourceScope: String, CaseIterable {
+    case all = "全部", local = "本机", lan = "局域网"
+
+    func includes(_ key: String) -> Bool {
+        switch self {
+        case .all: true
+        case .local: !key.isEmpty && Connection.Source.lanIP(for: key) == nil
+        case .lan: Connection.Source.lanIP(for: key) != nil
+        }
+    }
+}
+
 extension AnalysisLabels {
+    func matchesSource(_ key: String, scope: AnalysisSourceScope, search: String) -> Bool {
+        guard scope.includes(key) else { return false }
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if term.isEmpty { return true }
+        if let ip = Connection.Source.lanIP(for: key) { return ip.localizedCaseInsensitiveContains(term) }
+        return [key, name(.app, key), processes[key]?.name ?? ""].contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+
     func region(_ key: String) -> ServerRegion {
         if let region = model.local?.outletRegions[key] { return region }
         guard let node = nodes[key] else { return .unknown }
@@ -30,13 +50,16 @@ extension AnalysisLabels {
             return analysisText("个人代理")
         }
         guard let token = key.split(separator: ":").first, let id = UUID(uuidString: String(token)) else {
-            return analysisText("来源未知")
+            return analysisText("订阅未知")
         }
         return name(.owner, id.uuidString)
     }
 
     func subtitle(_ field: TrafficDimension, _ key: String) -> String {
         switch field {
+        case .app:
+            if key.isEmpty { return "" }
+            return Connection.Source.lanIP(for: key) == nil ? analysisText("本机应用") : analysisText("局域网")
         case .service: return model.personal.value.services.service(key)?.category.title ?? analysisText("无法确认")
         case .path: return source(key)
         case .owner: return field.title
@@ -47,7 +70,11 @@ extension AnalysisLabels {
     @ViewBuilder func icon(_ field: TrafficDimension, _ key: String, size: CGFloat) -> some View {
         switch field {
         case .app:
-            ConnectionIcon(process: processes[key] ?? Self.process(key), size: size)
+            if Connection.Source.lanIP(for: key) != nil {
+                LANSourceIcon(size: size)
+            } else {
+                ConnectionIcon(process: processes[key] ?? Self.process(key), size: size)
+            }
         case .service:
             RoutingLogo(service: model.personal.value.services.service(key), size: size)
         case .path:
@@ -87,10 +114,10 @@ struct AnalysisDirectory: View {
 
     private var placeholder: String {
         switch page {
-        case .apps: analysisText("搜索应用、进程或标识")
+        case .apps: analysisText("搜索应用或来源 IP")
         case .services: analysisText("搜索服务")
         case .websites: analysisText("搜索网站")
-        default: analysisText("搜索节点或来源")
+        default: analysisText("搜索节点或订阅")
         }
     }
 
@@ -103,10 +130,10 @@ struct AnalysisDirectory: View {
         }
         let query = state.search.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.rows.filter { row in
+            if page == .apps { return labels.matchesSource(row.key, scope: state.sourceScope, search: query) }
             if page == .services, let category = state.category, services.service(row.key)?.category != category { return false }
             guard !query.isEmpty else { return true }
-            let values = [row.key, labels.name(field, row.key), labels.subtitle(field, row.key),
-                          page == .apps ? labels.processes[row.key]?.name ?? "" : ""]
+            let values = [row.key, labels.name(field, row.key), labels.subtitle(field, row.key)]
             return values.contains { $0.localizedCaseInsensitiveContains(query) }
         }.sorted { state.sort.value($0) > state.sort.value($1) }
     }
@@ -150,16 +177,21 @@ struct AnalysisDirectory: View {
             VStack(spacing: 12) {
                 modes
                 WaylineSearchField(title: placeholder, query: search)
+                if page == .apps {
+                    WaylineSegments(title: field.title, values: AnalysisSourceScope.allCases,
+                                    selection: $state.sourceScope) { analysisText($0.rawValue) }
+                }
                 controls(page == .websites ? items.identifiedCount : matches.count)
             }.padding(.horizontal, 14).padding(.top, 16)
             WaylineScrollView {
                 LazyVStack(spacing: 1) {
                     if matches.isEmpty {
-                        if !search.wrappedValue.isEmpty || state.category != nil {
+                        if !search.wrappedValue.isEmpty || state.category != nil || state.sourceScope != .all {
                             Text(analysisText("无匹配结果")).foregroundStyle(.secondary)
-                            Button(analysisText(state.category == nil ? "清除搜索" : "清除筛选")) {
+                            Button(analysisText(state.category == nil && state.sourceScope == .all ? "清除搜索" : "清除筛选")) {
                                 search.wrappedValue = ""
                                 state.category = nil
+                                state.sourceScope = .all
                             }
                         } else if hasGaps {
                             Text(analysisText("记录有缺口"))
@@ -178,14 +210,30 @@ struct AnalysisDirectory: View {
                 }.scrollTargetLayout().padding(.horizontal, 8).padding(.bottom, 12).disabled(loading)
             }.scrollPosition(id: $state.position)
         }
+        .onChange(of: replacementSource(in: matches)) { _, first in
+            if let first { select(first) }
+        }
+    }
+
+    private func replacementSource(in matches: [TrafficSummary]) -> String? {
+        // A directory can still hold the previous page's rows during a cross-page jump.
+        // Only replace a selection hidden by this directory's search or source filter.
+        guard page == .apps, !loading, let key = state.query.selected,
+              selected?.key == key || state.query.filters[.app]?.contains(key) == false,
+              !matches.contains(where: { $0.key == key }) else { return nil }
+        return matches.first?.key
+    }
+
+    private func select(_ key: String) {
+        state.query.selected = key
+        state.query.limit = 100
+        state.detailPosition = nil
     }
 
     private func entry(_ row: TrafficSummary) -> some View {
         let name = labels.name(field, row.key)
         return Button {
-            state.query.selected = row.key
-            state.query.limit = 100
-            state.detailPosition = nil
+            select(row.key)
         } label: {
             HStack(spacing: 9) {
                 labels.icon(field, row.key, size: 30)
@@ -195,7 +243,7 @@ struct AnalysisDirectory: View {
                         Spacer(minLength: 3)
                         Text(state.sort.label(row)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                     }
-                    if page == .services || field == .path {
+                    if page == .services || field == .path || (page == .apps && !row.key.isEmpty) {
                         Text(labels.subtitle(field, row.key)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }

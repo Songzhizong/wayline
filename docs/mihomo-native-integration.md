@@ -26,7 +26,7 @@ Wayline 通过签名的 WaylineCore 进程调用 [Mihomo v1.19.36](../WaylineCor
 
 Mihomo 的活跃快照无法覆盖两次读取之间结束的连接。[补丁](../WaylineCore/mihomo-traffic.patch)沿用原生连接表的移除操作，只在首次成功移除时通知观察者。TCP、UDP 的字节计数、读写与底层关闭仍由原生 Tracker 执行。未启用时没有分析缓冲或额外请求。
 
-- [WaylineCore](../WaylineCore/traffic.go) 在移除前取得当前记录窗口，在移除成功后复制累计计数、时刻和归属证据。排除 INNER，不保留套接字、来源端口或入站认证。每个窗口最多保留 4,096 条，覆盖最早的记录。私有 Controller 的 PUT /wayline/traffic 使用新 UUID 重置窗口，空字符串停用。GET 携带窗口 UUID 和已消费游标，按顺序返回剩余记录和末尾游标。序列化及发送在锁外执行。
+- [WaylineCore](../WaylineCore/traffic.go) 在移除前取得当前记录窗口，在移除成功后复制累计计数、时刻和归属证据，包括来源 IP 和入站端口，供短连接沿用活跃连接的来源判断。排除 INNER，不保留套接字、来源端口或入站认证。每个窗口最多保留 4,096 条，覆盖最早的记录。私有 Controller 的 PUT /wayline/traffic 使用新 UUID 重置窗口，空字符串停用。GET 携带窗口 UUID 和已消费游标，按顺序返回剩余记录和末尾游标。序列化及发送在锁外执行。
 - [RuntimeSession](../Packages/WaylineKit/Sources/WaylineRuntime/RuntimeSession.swift) 先读活跃快照，再取关闭记录。[合并逻辑](../Packages/WaylineKit/Sources/WaylineRuntime/TrafficRecording.swift) 按游标排除重读，游标增量超出返回条数的部分记入 dropped。读取失败保留原游标，下一轮重试。移除与入队之间允许相差一轮。用户强制断开时原生写入可能在移除后才完成，该批标为 incomplete，不凭空补齐尾段。
 - 会话切换、停用或重新开始记录会作废旧窗口。启用前已存在的连接以首次有效样本建立基线，不回填之前的字节和新建数。已确认的连接沿用首次归属。关闭时才发现的连接仅用当时证据，不反查已释放的端口。
 

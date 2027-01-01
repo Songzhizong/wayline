@@ -45,7 +45,8 @@ func (t *trafficWindow) close(info *statistic.TrackerInfo) {
 	row := &closedFlow{ID: info.UUID, Start: info.Start, Ended: time.Now(),
 		Upload: info.UploadTotal.Load(), Download: info.DownloadTotal.Load(),
 		Chains: slices.Clone(info.Chain), Rule: info.Rule, RulePayload: info.RulePayload,
-		Metadata: C.Metadata{NetWork: m.NetWork, Type: m.Type, DstIP: m.DstIP, DstPort: m.DstPort,
+		Metadata: C.Metadata{NetWork: m.NetWork, Type: m.Type, SrcIP: m.SrcIP, InPort: m.InPort,
+			DstIP: m.DstIP, DstPort: m.DstPort,
 			Host: m.Host, SniffHost: m.SniffHost, Process: m.Process, ProcessPath: m.ProcessPath,
 			SpecialRules: m.SpecialRules, RematchName: m.RematchName}}
 	t.mu.Lock()

@@ -69,6 +69,8 @@ import WaylineRuntime
         guard let batch = sample.traffic, !batch.incomplete, batch.deltas.count == 1,
               let item = batch.deltas.first, item.isNew, item.uploaded == 5,
               item.connection.port == target, item.connection.ended != nil, item.connection.process.pid == nil,
+              item.connection.source.kind == .local, item.connection.source.ip == "127.0.0.1",
+              item.connection.source.inboundPort == port, item.connection.source.port == nil,
               item.connection.exit.result == .direct, !sample.rows.contains(where: { $0.id == item.connection.id }),
               try await session.sample().traffic?.deltas.isEmpty == true else { throw RuntimeFailure.mismatch }
         try await session.setTrafficRecording(false)

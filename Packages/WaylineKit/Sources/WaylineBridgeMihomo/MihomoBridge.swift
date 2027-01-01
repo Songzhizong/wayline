@@ -766,10 +766,11 @@ public struct MihomoBridge: CoreBridge {
         let batch = try await live.controller.closedTraffic(token, after: cursor)
         // A closed socket may already have a different owner.
         let processes = ConnectionProcesses()
+        let sources = ConnectionSources()
         return try ClosedTraffic(cursor: batch.cursor, rows: batch.rows.map { item in
             guard let ended = item.ended.flatMap(Self.connectionStart) else { throw RuntimeFailure.communication }
             let flow = CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
-                Self.observe(item, live, date: ended, processes: processes)
+                Self.observe(item, live, date: ended, processes: processes, sources: sources)
             }
             return (flow, ended)
         })

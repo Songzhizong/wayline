@@ -1027,19 +1027,19 @@
         }
       }
     },
-    "删除所有已记录的域名和 IP，保留流量总量与应用、服务和出口统计。此操作无法撤销。" : {
+    "删除所有目标域名和目标 IP，保留流量总量、来源（含局域网 IP）、服务和出口统计。此操作无法撤销。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permanently delete recorded domains and IP addresses. Traffic totals and statistics for apps, services and exits will be kept."
+            "value" : "Delete all destination domains and IPs. Traffic totals, sources (including LAN IPs), services and exits are kept. This cannot be undone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除所有已记录的域名和 IP，保留流量总量与应用、服务和出口统计。此操作无法撤销。"
+            "value" : "删除所有目标域名和目标 IP，保留流量总量、来源（含局域网 IP）、服务和出口统计。此操作无法撤销。"
           }
         }
       }
@@ -1146,19 +1146,19 @@
         }
       }
     },
-    "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。" : {
+    "实验性功能，默认关闭。按本机应用和局域网来源 IP 记录流量、服务、出口和规则，仅存本机，默认保留 30 天。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Experimental, off by default. App, service, exit and rule statistics stay on this Mac. Default retention is 30 days."
+            "value" : "Experimental and off by default. Traffic, services, exits and rules are recorded by local app and LAN source IP. Data stays on this Mac for 30 days by default."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "实验性功能，默认关闭。应用、服务、出口和规则统计仅存本机，默认保留 30 天。"
+            "value" : "实验性功能，默认关闭。按本机应用和局域网来源 IP 记录流量、服务、出口和规则，仅存本机，默认保留 30 天。"
           }
         }
       }

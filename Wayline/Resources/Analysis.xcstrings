@@ -188,19 +188,19 @@
         }
       }
     },
-    "仅统计本机流量，套餐用量以订阅方为准。" : {
+    "统计经 Wayline 转发的本机和局域网流量，套餐用量以订阅方为准。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traffic on this Mac only. Check your provider for plan usage."
+            "value" : "Includes local and LAN traffic through Wayline. Your provider determines plan usage."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅统计本机流量，套餐用量以订阅方为准。"
+            "value" : "统计经 Wayline 转发的本机和局域网流量，套餐用量以订阅方为准。"
           }
         }
       }
@@ -324,19 +324,19 @@
         }
       }
     },
-    "使用应用" : {
+    "使用来源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps"
+            "value" : "Sources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用应用"
+            "value" : "使用来源"
           }
         }
       }
@@ -664,36 +664,36 @@
         }
       }
     },
-    "应用" : {
+    "来源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps"
+            "value" : "Sources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用"
+            "value" : "来源"
           }
         }
       }
     },
-    "应用排行" : {
+    "来源排行" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Top apps"
+            "value" : "Top sources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用排行"
+            "value" : "来源排行"
           }
         }
       }
@@ -800,19 +800,19 @@
         }
       }
     },
-    "拦截目标（所有应用）…" : {
+    "拦截目标（所有来源）…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Block target for all apps…"
+            "value" : "Block target for all sources…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拦截目标（所有应用）…"
+            "value" : "拦截目标（所有来源）…"
           }
         }
       }
@@ -868,19 +868,19 @@
         }
       }
     },
-    "搜索应用、进程或标识" : {
+    "搜索应用或来源 IP" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App, process or bundle ID"
+            "value" : "Search apps or source IPs"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索应用、进程或标识"
+            "value" : "搜索应用或来源 IP"
           }
         }
       }
@@ -919,19 +919,19 @@
         }
       }
     },
-    "搜索节点或来源" : {
+    "搜索节点或订阅" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search nodes or sources"
+            "value" : "Search nodes or subscriptions"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索节点或来源"
+            "value" : "搜索节点或订阅"
           }
         }
       }
@@ -1361,53 +1361,104 @@
         }
       }
     },
-    "本机流量" : {
+    "本机" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local traffic"
+            "value" : "Local"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本机流量"
+            "value" : "本机"
           }
         }
       }
     },
-    "来源未知" : {
+    "局域网" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unknown source"
+            "value" : "LAN"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "来源未知"
+            "value" : "局域网"
           }
         }
       }
     },
-    "查看应用档案" : {
+    "本机应用" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "View app profile"
+            "value" : "Local app"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看应用档案"
+            "value" : "本机应用"
+          }
+        }
+      }
+    },
+    "局域网 IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LAN IPs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "局域网 IP"
+          }
+        }
+      }
+    },
+    "订阅未知" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown subscription"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅未知"
+          }
+        }
+      }
+    },
+    "查看来源档案" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Source Profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看来源档案"
           }
         }
       }
@@ -1480,19 +1531,19 @@
         }
       }
     },
-    "活跃应用" : {
+    "活跃来源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Active apps"
+            "value" : "Active sources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "活跃应用"
+            "value" : "活跃来源"
           }
         }
       }
@@ -1769,19 +1820,19 @@
         }
       }
     },
-    "访问应用" : {
+    "访问来源" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps"
+            "value" : "Sources"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "访问应用"
+            "value" : "访问来源"
           }
         }
       }
@@ -1939,19 +1990,19 @@
         }
       }
     },
-    "按应用查看流量变化，了解访问了哪些服务、使用了哪些出口。" : {
+    "按本机应用和局域网来源 IP 记录流量，查看访问的服务和使用的出口。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explore usage by app, see which services you reach and trace traffic to each exit."
+            "value" : "Track traffic by local app and LAN source IP to see the services and exits each uses."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按应用查看流量变化，了解访问了哪些服务、使用了哪些出口。"
+            "value" : "按本机应用和局域网来源 IP 记录流量，查看访问的服务和使用的出口。"
           }
         }
       }

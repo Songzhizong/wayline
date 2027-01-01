@@ -102,7 +102,43 @@ private extension MenuSessionTests {
         await session.traffic.refresh()
         state.query.period = .week
         let overview = try await history.analysis(state.query, now: now)
-        guard let app = overview.apps.rows.first, let node = overview.outlets.first else { throw Failure("缺少排行") }
+        let lan = "lan:192.0.2.12"
+        guard let app = overview.apps.rows.first(where: { $0.key == "com.apple.Safari" }),
+              let client = overview.apps.rows.first(where: { $0.key == lan }),
+              overview.apps.lanCount == 3, let node = overview.outlets.first else { throw Failure("缺少来源或出口排行") }
+        let labels = AnalysisLabels(model: session.overview)
+        guard labels.name(.app, lan) == "192.0.2.12", AnalysisLabels.process(lan).bundleID == nil,
+              labels.matchesSource(lan, scope: .lan, search: "2.12"),
+              !labels.matchesSource(lan, scope: .local, search: ""),
+              labels.matchesSource(app.key, scope: .local, search: "apple.safari"),
+              !labels.matchesSource("", scope: .lan, search: ""),
+              !labels.matchesSource("", scope: .local, search: "") else { throw Failure("来源名称、分类或搜索错误") }
+        state.open(.app, key: lan)
+        let source = try await history.analysis(state.query, now: now)
+        guard let destination = source.details.first, source.total == client.bytes, source.proxy > 0 else {
+            throw Failure("局域网来源对账失败")
+        }
+        state.open(.target, key: destination.key, from: lan)
+        let visited = try await history.analysis(state.query, now: now)
+        guard visited.total == destination.bytes, visited.apps.rows.map(\.key) == [lan] else {
+            throw Failure("访问来源混入其他流量")
+        }
+        state.open(.service, key: "github")
+        state.query.detail = .app
+        let used = try await history.analysis(state.query, now: now)
+        guard used.details.map(\.key) == [lan], used.total > 0 else { throw Failure("服务来源筛选失败") }
+        state.open(.path, key: node.key)
+        let routed = try await history.analysis(state.query, now: now)
+        guard routed.apps.rows.map(\.key) == [lan], routed.total == routed.proxy else { throw Failure("出口来源筛选失败") }
+        let scope = AnalysisNavigation.Scope(sources: [lan], target: destination.key, label: "")
+        func live(_ ip: String, _ host: String) -> Connection {
+            Connection(session: now, started: now, process: .init(), host: host, ip: nil, port: 443,
+                       transport: "TCP", inbound: "HTTP", capture: "", domainSource: nil, origin: .configuration,
+                       rule: "", exit: .direct, revision: UUID(), profile: "", source: .init(.lan, ip: ip))
+        }
+        guard scope.matches(live("192.0.2.12", destination.key)), !scope.matches(live("192.0.2.18", destination.key)),
+              !scope.matches(live("192.0.2.12", "other.example.org")) else { throw Failure("当前连接来源或目标不符") }
+        state.query.filters.removeAll()
         state.open(.app, key: app.key)
         state.search = "Safari"
         state.position = app.key
@@ -146,6 +182,8 @@ private extension MenuSessionTests {
         state.query.period = .week
         if let root = ProcessInfo.processInfo.environment["WAYLINE_ANALYSIS_PREVIEW"] {
             try await captureAnalysis(session, folder: root)
+        } else {
+            try await sourceSelectionChecks(session)
         }
         state.open(.app, key: app.key)
         state.search = "Safari"
@@ -171,6 +209,34 @@ private extension MenuSessionTests {
         guard !session.traffic.failed, try await history.analysis(state.query, now: now).items.rows.isEmpty else {
             throw Failure("清理后仍有网站记录")
         }
+    }
+
+    // Exercise SwiftUI selection changes even in a test run without screenshot capture.
+    static func sourceSelectionChecks(_ session: AppSession) async throws {
+        let state = session.analysis
+        defer { state.reset() }
+        state.open(.site)
+        state.query.filter(.app, "lan:192.0.2.18")
+        let page = AnalysisPage(session: session, width: 1050, navigate: { _ in }).waylineTheme(.standard)
+        let controller = NSHostingController(rootView: page)
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 1050, height: 760))
+        window.orderBack(nil)
+        defer { window.close() }
+        func render() async throws {
+            controller.view.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        for _ in 0..<30 where state.query.selected == nil { try await render() }
+        guard let site = state.query.selected else { throw Failure("网站未自动选中") }
+        state.open(.app, key: "lan:192.0.2.18", from: site)
+        for _ in 0..<5 { try await render() }
+        guard state.query.selected == "lan:192.0.2.18" else { throw Failure("跳转时来源被覆盖") }
+        state.query.filter(.app, "lan:192.0.2.12")
+        for _ in 0..<30 where state.query.selected != "lan:192.0.2.12" { try await render() }
+        guard state.query.selected == "lan:192.0.2.12" else { throw Failure("全局筛选未切换来源") }
     }
 
     static func captureAnalysis(_ session: AppSession, folder: String) async throws {
@@ -218,9 +284,40 @@ private extension MenuSessionTests {
             try await capture("trend-\(hours)h")
         }
         state.query.zoom = nil
+        state.query.period = .sixHours
+        window.appearance = NSAppearance(named: .aqua)
+        window.setContentSize(.init(width: 1370, height: 850))
+        state.open(.app, key: "lan:192.0.2.12")
+        try await capture("sources")
+        state.sourceScope = .lan
+        state.search = "2.18"
+        try await capture("sources-lan")
+        guard state.query.selected == "lan:192.0.2.18" else { throw Failure("搜索来源后档案未切换") }
+        state.sourceScope = .local
+        state.search = ""
+        try await capture("sources-local")
+        guard let local = state.query.selected, AnalysisSourceScope.local.includes(local) else {
+            throw Failure("本机分类显示了局域网来源")
+        }
+        state.open(.site, key: "example.org")
+        state.query.filters[.app] = ["lan:192.0.2.12", "com.apple.Safari"]
+        try await capture("source-filter")
+        state.open(.app, key: "lan:192.0.2.12", from: "example.org")
+        try await capture("source-from-website")
+        guard state.query.selected == "lan:192.0.2.12", state.query.filters[.site] == ["example.org"] else {
+            throw Failure("网站列表覆盖了跳转的来源")
+        }
+        state.query.filters[.app] = ["lan:192.0.2.18"]
+        try await capture("source-global")
+        guard state.query.selected == "lan:192.0.2.18" else { throw Failure("全局来源条件未切换档案") }
+        state.query.filters.removeAll()
+        state.open(.service, key: "github")
+        state.query.detail = .app
+        try await capture("service-sources")
+        state.query.period = .week
         for (field, key, width) in [(TrafficDimension.total, "", 1370), (.app, "com.apple.Safari", 1370),
                                     (.site, "qq.com.cn", 1370), (.service, "github", 1370), (.path, "", 1370),
-                                    (.total, "", 900), (.app, "com.apple.Safari", 900), (.site, "openai.com", 900),
+                                    (.total, "", 900), (.app, "lan:192.0.2.12", 900), (.site, "openai.com", 900),
                                     (.host, "mail.google.com", 900), (.ip, "", 900), (.owner, "", 1140),
                                     (.service, "github", 900), (.path, "Example 01", 900)] {
             window.appearance = NSAppearance(named: width > 1200 ? .aqua : .darkAqua)

@@ -38,7 +38,7 @@ extension TrafficSummary {
 typealias AnalysisFilters = [TrafficDimension: Set<String>]
 
 enum AnalysisTab: String, CaseIterable {
-    case overview = "总览", apps = "应用", websites = "网站", services = "服务", exits = "出口"
+    case overview = "总览", apps = "来源", websites = "网站", services = "服务", exits = "出口"
 
     var field: TrafficDimension {
         switch self {

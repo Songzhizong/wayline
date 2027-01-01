@@ -6,12 +6,13 @@ import WaylinePersistence
 @MainActor @Observable
 final class AnalysisNavigation {
     struct Scope {
-        let app: String?
+        let sources: Set<String>?
         var field: TrafficDimension = .target
         let target: String?
         let label: String
         func matches(_ item: Connection) -> Bool {
-            if let app, (item.process.bundleID ?? item.process.path) != app { return false }
+            guard !item.isInternal else { return false }
+            if let sources, !sources.contains(item.trafficSourceKey ?? "") { return false }
             let name = (item.host ?? item.sniffHost ?? item.ip ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             if field == .ip { return item.ip == target || name == target }
             if field == .site { return RuleDomainScopes.bundled.site(name) == target }
@@ -25,6 +26,7 @@ final class AnalysisNavigation {
     var position: String?
     var detailPosition: String?
     var category: RoutingService.Category?
+    var sourceScope = AnalysisSourceScope.all
 
     func open(_ field: TrafficDimension, key: String? = nil, from source: String? = nil) {
         if let source {
@@ -53,6 +55,7 @@ final class AnalysisNavigation {
         position = key
         detailPosition = nil
         category = nil
+        sourceScope = .all
     }
 
     func reset() {
@@ -62,6 +65,7 @@ final class AnalysisNavigation {
         position = nil
         detailPosition = nil
         category = nil
+        sourceScope = .all
         sort = .total
     }
 }
@@ -69,7 +73,7 @@ final class AnalysisNavigation {
 extension TrafficDimension {
     var title: String {
         switch self {
-        case .app: analysisText("应用")
+        case .app: analysisText("来源")
         case .service: analysisText("服务")
         case .path: analysisText("实际出口")
         case .target: analysisText("访问目标")
@@ -102,7 +106,7 @@ struct AnalysisLabels {
     var nodes = [String: ProxyNode]()
 
     static func process(_ key: String) -> Connection.Process {
-        guard !key.isEmpty else { return .init() }
+        guard !key.isEmpty, Connection.Source.lanIP(for: key) == nil else { return .init() }
         if key.hasPrefix("/") { return .init(name: (key as NSString).lastPathComponent, path: key) }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: key) else {
             return .init(app: key, bundleID: key)
@@ -115,14 +119,14 @@ struct AnalysisLabels {
     func name(_ dimension: TrafficDimension, _ key: String) -> String {
         if dimension == .owner {
             if key.hasPrefix("personal:") { return source(key) + " · " + name(.path, key) }
-            if key.isEmpty { return analysisText("来源未知") }
+            if key.isEmpty { return analysisText("订阅未知") }
             return model.configurations.first { $0.key == key }?.label ?? analysisText("已移除") + " · " + key.prefix(6)
         }
         if key.isEmpty {
             return dimension == .target ? analysisText("未记录") : analysisText("未识别")
         }
         switch dimension {
-        case .app: return (processes[key] ?? Self.process(key)).label
+        case .app: return Connection.Source.lanIP(for: key) ?? (processes[key] ?? Self.process(key)).label
         case .service: return key == ":ambiguous" ? analysisText("多个服务") : model.personal.value.services.name(key)
         case .path:
             if key == ":代理" { return analysisText("未识别代理") }
@@ -276,7 +280,7 @@ private struct AnalysisReportsView: View {
                 try Task.checkCancellation()
                 guard query == request.query else { return }
                 var next = [String: Connection.Process]()
-                for row in result.apps.rows {
+                for row in result.apps.rows where !row.key.isEmpty && Connection.Source.lanIP(for: row.key) == nil {
                     next[row.key] = processes[row.key] ?? AnalysisLabels.process(row.key)
                 }
                 processes = next
