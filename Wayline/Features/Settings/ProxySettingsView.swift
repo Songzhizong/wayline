@@ -200,7 +200,7 @@ struct ProxySettingsView: View {
             Label(String(localized: "共享中 · 已启用认证", table: "Settings"), systemImage: "lock.fill")
         case .open:
             Label(String(localized: "共享中 · 未启用认证", table: "Settings"),
-                  systemImage: "lock.open").foregroundStyle(theme.colors.warning)
+                  systemImage: "lock.open").foregroundStyle(.secondary)
         }
     }
 
@@ -214,15 +214,10 @@ struct ProxySettingsView: View {
             sharingStatus.font(theme.fonts.compactBody).padding(.bottom, theme.metrics.small)
             if editor.allowLan {
                 if !editor.hasLogin {
-                    HStack {
-                        Label(String(localized: "未设置认证，能访问端口的设备都可能使用代理。请仅在可信网络中共享。", table: "Settings"),
-                              systemImage: "exclamationmark.triangle")
-                            .font(theme.fonts.compactBody).foregroundStyle(theme.colors.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button(String(localized: "设置认证…", table: "Settings")) { loginAction = .edit }.fixedSize()
-                            .buttonStyle(.waylineSecondary).controlSize(.regular)
-                    }.padding(.bottom, theme.metrics.medium)
+                    Text("未开启认证时，所有能访问代理端口的设备都可以使用代理。", tableName: "Settings")
+                        .font(theme.fonts.compactBody).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, theme.metrics.medium)
                 }
                 Divider()
                 LANAddressView(networks: networks, editor: editor, report: currentReport).padding(.vertical, theme.metrics.medium).setting(.lanAddress)
@@ -304,6 +299,11 @@ private struct LoginSheet: View {
                     WaylineSettingsRow(title: String(localized: "启用用户名和密码认证", table: "Settings")) {
                         Toggle(String(localized: "启用用户名和密码认证", table: "Settings"), isOn: $enabled).waylineSwitch()
                     }
+                    Label(String(localized: "开启认证后，部分 App 可能无法使用代理。其他设备只能通过 TCP 连接。", table: "Settings"),
+                          systemImage: "exclamationmark.triangle")
+                        .font(theme.fonts.compactBody)
+                        .foregroundStyle(theme.colors.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                     if enabled {
                         if replacing {
                             Text("保存后将替换原凭据。取消或放弃更改会保留原认证。", tableName: "Settings")

@@ -7337,6 +7337,23 @@
         }
       }
     },
+    "开启认证后，部分 App 可能无法使用代理。其他设备只能通过 TCP 连接。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning on authentication may prevent some apps from using the proxy. Other devices can only connect over TCP."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启认证后，部分 App 可能无法使用代理。其他设备只能通过 TCP 连接。"
+          }
+        }
+      }
+    },
     "开启连接保活后可设置%@。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9949,6 +9966,23 @@
         }
       }
     },
+    "未开启认证时，所有能访问代理端口的设备都可以使用代理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When authentication is off, any device that can reach the proxy port can use the proxy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启认证时，所有能访问代理端口的设备都可以使用代理。"
+          }
+        }
+      }
+    },
     "未找到凭据" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10064,23 +10098,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未设置局域网认证，请仅在可信网络中共享。"
-          }
-        }
-      }
-    },
-    "未设置认证，能访问端口的设备都可能使用代理。请仅在可信网络中共享。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without authentication, devices that can access the port may use the proxy. Please share only in trusted networks."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未设置认证，能访问端口的设备都可能使用代理。请仅在可信网络中共享。"
           }
         }
       }
@@ -12864,23 +12881,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置版本、日志或接管方式参数无效。"
-          }
-        }
-      }
-    },
-    "设置认证…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set up authentication…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置认证…"
           }
         }
       }
