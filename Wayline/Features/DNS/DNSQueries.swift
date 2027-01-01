@@ -48,7 +48,6 @@ extension DNSPage {
             .onChange(of: model.currentRecords.isEmpty) { _, empty in
                 if empty { paused = nil }
             }
-            .background(c.card.opacity(0.76))
         }
         .frame(minWidth: 0, minHeight: 0)
     }
@@ -185,7 +184,7 @@ private struct DNSQueryResults<Empty: View, Details: View>: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     let table = DNSQueryTable(rows: displayed, selected: active?.id, jump: jump,
-                                              width: proxy.size.width - inspector, select: { selection = $0 }) { top in
+                                              select: { selection = $0 }) { top in
                         if top && pending == 0 { anchor = nil }
                         if !top && anchor == nil { anchor = displayed.first?.id }
                     }
@@ -209,7 +208,7 @@ private struct DNSQueryResults<Empty: View, Details: View>: View {
                             Text("仅保存在内存中", tableName: "DNS")
                         }
                     }.font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
-                        .padding(.horizontal, theme.metrics.medium).frame(minHeight: theme.metrics.list.regular)
+                        .padding(.horizontal, theme.metrics.large).frame(minHeight: theme.metrics.list.regular)
                 }
                 if let active, showDetails {
                     details(active).frame(width: inspector).overlay(alignment: .leading) { Divider() }

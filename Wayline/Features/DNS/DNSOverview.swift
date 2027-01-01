@@ -287,14 +287,15 @@ extension DNSPage {
                     .frame(maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
-                    WaylineTableHeader(density: .compact, embedded: true) { queryColumns(nil) }
+                    WaylineTableHeader(density: .compact, embedded: true) { DNSQueryColumns(row: nil) }
                     ForEach(records) { row in
                         Button {
                             requestedQuery = row.id
                             showsQueryDetails = true
                             tab = "查询记录"
                         } label: {
-                            queryColumns(row).frame(minHeight: 33).contentShape(Rectangle())
+                            DNSQueryColumns(row: row).font(f.compactBody)
+                                .frame(minHeight: 33).contentShape(Rectangle())
                         }.buttonStyle(.waylineRow)
                             .overlay(alignment: .bottom) {
                                 if row.id != records.last?.id { theme.listDivider }
@@ -303,28 +304,6 @@ extension DNSPage {
                 }.frame(maxHeight: .infinity, alignment: .top)
             }
         }
-    }
-
-    private func queryColumns(_ row: DNSRecord?) -> some View {
-        let domain = row?.name ?? String(localized: "查询域名", table: "DNS")
-        let source = row?.sourceTitle ?? String(localized: "解析来源", table: "DNS")
-        return HStack(spacing: m.small) {
-            Text(row?.queryTime ?? String(localized: "时间")).monospacedDigit().waylineColumn(.init(60))
-            Text(domain).truncationMode(.middle).help(domain).waylineColumn(.init())
-            Text(row?.kind ?? String(localized: "类型")).waylineColumn(.init(40))
-            Text(source).truncationMode(.middle).help(source).waylineColumn(.init(80))
-            Text(row.map { "\($0.ms) ms" } ?? String(localized: "耗时")).monospacedDigit().waylineColumn(.init(62))
-            Group {
-                if let row {
-                    let status = row.queryStatus
-                    WaylineStatusBadge(status, style: .inline,
-                                       marker: status.tone == .success ? .dot : status.tone == .info ? .icon("bolt.fill") : .symbol)
-                        .help(status.title)
-                } else {
-                    Text("状态")
-                }
-            }.waylineColumn(.init(86))
-        }.font(f.compactBody).lineLimit(1)
     }
 }
 

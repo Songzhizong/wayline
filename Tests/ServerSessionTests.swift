@@ -2609,7 +2609,14 @@ private extension MenuSessionTests {
         window.setContentSize(.init(width: 574, height: 508))
         try await Task.sleep(for: .milliseconds(200))
         view.layoutSubtreeIfNeeded()
-        guard view.bounds.width <= 575, view.bounds.height <= 509, table.tableColumns[1].width >= 120 else { throw Failure("窄窗口挤压查询域名") }
+        // The domain is the only flexible column. Measure the space left after fixed fields and insets.
+        let width = table.visibleRect.width
+        let metrics = WaylineTheme.standard.metrics
+        let columns = NSHostingController(rootView: DNSQueryColumns(row: nil, width: width)
+            .padding(.horizontal, metrics.large))
+        let minimum = columns.sizeThatFits(in: .init(width: 0, height: metrics.list.journal))
+        guard view.bounds.width <= 575, view.bounds.height <= 509, width - minimum.width >= 120,
+              table.rowHeight == metrics.list.journal else { throw Failure("窄窗口挤压查询域名或行高异常") }
         try capture(view, "queries-narrow")
         func shortcut(_ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
