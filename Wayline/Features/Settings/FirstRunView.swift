@@ -138,8 +138,8 @@ struct FirstRunView: View {
                     .buttonStyle(.waylineGhost).controlSize(.small)
             }.setupRow(theme.colors.warning)
         } else {
-            Label(prepared ? String(localized: "服务已安装，请检查连接", table: "Settings") : String(localized: "安装服务需要管理员确认，完成后自动核验连接", table: "Settings"), systemImage: "checkmark.shield.fill")
-                .setupRow(theme.colors.accent)
+            Label(prepared ? String(localized: "服务已安装，请检查连接", table: "Settings") : String(localized: "安装服务需要管理员确认，完成后自动核验连接", table: "Settings"), systemImage: prepared ? "shield" : "lock")
+                .setupRow(theme.colors.muted)
         }
     }
 

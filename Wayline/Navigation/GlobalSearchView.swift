@@ -137,8 +137,10 @@ struct GlobalSearchResults: View {
                 case .guide: WaylineSymbolTile(symbol: "book", color: .blue)
                 case .setting(.capture): WaylineSymbolTile(symbol: "display", color: .blue)
                 case .setting(.ports): WaylineSymbolTile.localProxy
-                case .resource, .group, .node: WaylineSymbolTile(symbol: Destination.proxies.icon, color: .indigo)
-                case .service: WaylineSymbolTile(symbol: "square.stack.3d.up", color: .mint)
+                case .group: RoutingGlyph.group.icon(20)
+                case .resource(_, let key) where key.hasPrefix("group:"): RoutingGlyph.group.icon(20)
+                case .resource, .node: WaylineSymbolTile(symbol: Destination.proxies.icon, color: .indigo)
+                case .service: RoutingGlyph.service.icon(theme.metrics.navigationIcon)
                 default: WaylineSymbolTile(symbol: row.id.page.icon, color: row.id.page.sidebarColor)
                 }
                 VStack(alignment: .leading, spacing: 2) {

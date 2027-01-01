@@ -26,7 +26,7 @@ struct DNSDiagnostics: View {
     var body: some View {
         DialogLayout(size: .editor) {
             DialogHeader(size: .editor, title: String(localized: "DNS 诊断", table: "DNS"),
-                         subtitle: model.readOnly ? model.restriction : "", symbol: "waveform.path.ecg",
+                         subtitle: model.readOnly ? model.restriction : "", symbol: "waveform.path.ecg", icon: AnyView(RoutingGlyph.diagnostics.image),
                          accessory: model.preview ? AnyView(Text("模拟 · 未接管网络", tableName: "Overview")
                             .font(theme.fonts.body).foregroundStyle(theme.colors.muted)) : nil)
         } content: {
@@ -92,7 +92,8 @@ struct DNSDiagnostics: View {
 
     private var query: some View {
         HStack(spacing: theme.metrics.medium) {
-            WaylineField(symbol: "globe", focused: editingDomain) {
+            WaylineField(focused: editingDomain) {
+                Image(systemName: "globe").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField("域名", text: $domain, prompt: Text(verbatim: "example.org"))
                     .focused($editingDomain)
                     .onAppear { editingDomain = rows.isEmpty }

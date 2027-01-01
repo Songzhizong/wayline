@@ -5,6 +5,7 @@ struct ConfigurationMenu<ID: Hashable>: View {
 
     @Environment(\.wayline) private var theme
     let purpose: Purpose
+    var glyph: RoutingGlyph = .sources
     let choices: [ID]
     @Binding var selection: ID
     var reset: ID?
@@ -19,7 +20,7 @@ struct ConfigurationMenu<ID: Hashable>: View {
             if purpose == .browse {
                 Text("浏览").foregroundStyle(theme.colors.muted)
             } else {
-                Image(systemName: "square.3.layers.3d").foregroundStyle(theme.colors.accent)
+                glyph.icon(16)
             }
             Text(verbatim: name).font(theme.fonts.label)
         }

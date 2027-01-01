@@ -75,13 +75,13 @@ struct ConnectionRuleDialog: View {
             dialog(target)
         } else if !blocking && request.candidates.contains(where: { !$0.supportsQuickBlock }) {
             FrostDialog(size: .standard, title: String(localized: "加入已有规则", table: "Connections"),
-                        subtitle: request.context, symbol: "folder.badge.plus", tint: theme.colors.mint,
+                        subtitle: request.context, symbol: "folder.badge.plus", icon: AnyView(RoutingGlyph.rule.image), tint: theme.colors.mint,
                         enabled: false, cancel: { dismiss() }, primary: String(localized: "加入规则", table: "Connections"), submit: {}) {
                 rulePicker(nil)
             }
         } else {
             FrostDialog(size: .small, title: String(localized: "加入已有规则", table: "Connections"),
-                        subtitle: "", symbol: "folder.badge.plus", cancel: { dismiss() },
+                        subtitle: "", symbol: "folder.badge.plus", icon: AnyView(RoutingGlyph.rule.image), cancel: { dismiss() },
                         primary: String(localized: "创建分流规则", table: "Connections"), submit: { editing = request.editor }) {
                 Text("暂无可加入的普通规则。可从此连接创建规则，或通过「拦截目标」加入拦截名单。", tableName: "Connections")
             }
@@ -107,6 +107,7 @@ struct ConnectionRuleDialog: View {
         let invalid = !blocking && rule.participates(in: request.rules.parent(of: rule.id)) && model.outlet(rule.exit).invalid
         return FrostDialog(size: .standard, title: title, subtitle: subtitle,
                            symbol: blocking ? "nosign" : "folder.badge.plus",
+                           icon: blocking ? nil : AnyView(RoutingGlyph.rule.image),
                            tint: blocking ? theme.colors.error : theme.colors.mint,
                            leadingAction: blocking ? nil : AnyView(editButton(rule, proposed: change?.rule)),
                            error: error, busy: saving || model.personal.busy, destructive: blocking,

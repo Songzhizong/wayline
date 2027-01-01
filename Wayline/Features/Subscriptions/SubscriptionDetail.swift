@@ -95,6 +95,7 @@ struct SubscriptionDetail: View {
             label + " · " + String(localized: "旧版创建", table: "Subscriptions") : label
         return FrostDialog(size: .large, title: title, subtitle: subtitle,
                            symbol: doc.local ? "doc.badge.gearshape" : "slider.horizontal.3",
+                           icon: AnyView(RoutingGlyph.profile(local: doc.local).image),
                            headerAccessory: AnyView(exportButton(doc)), leadingAction: AnyView(controls(doc)),
                            error: error, cancelTitle: nil, cancel: back, primary: String(localized: "完成"), submit: back) {
             warnings(doc)
@@ -145,7 +146,7 @@ struct SubscriptionDetail: View {
                 exportButton(doc)
                 Button("完成", action: back).buttonStyle(.waylinePrimary)
             }
-            if doc.local { SourceNavigation(tab: $tab, document: doc, compact: true) }
+            if doc.local { SourceNavigation(tab: $tab, document: doc) }
             if let error { WaylineNotice(error, kind: .error).dismissible { self.error = nil } }
             if let kind = tab.kind {
                 ResourceList(document: doc, kind: kind, open: open, apply: apply, tab: $tab, collapsed: $collapsedRules)
@@ -206,7 +207,7 @@ struct SubscriptionDetail: View {
         } else if item.cacheID != nil || busy {
             WaylineLoadingState(String(localized: "正在读取配置…", table: "Subscriptions"), style: .local, delayed: true)
         } else {
-            WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc",
+            WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc", artwork: RoutingGlyph.profile(local: item.isLocal).image,
                               detail: item.isLocal ? String(localized: "请从本地文件导入配置。", table: "Subscriptions") : String(localized: "本机没有配置副本，请重新下载。", table: "Subscriptions"), size: .standard)
         }
     }

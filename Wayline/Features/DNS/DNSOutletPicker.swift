@@ -54,12 +54,12 @@ struct DNSOutletPicker: View {
 private extension DNSOutlet {
     var summary: String { source.isEmpty ? name : source + "  /  " + name }
 
-    var symbol: String {
+    var glyph: RoutingGlyph {
         switch kind {
-        case .builtIn: id == "direct" ? "globe" : "arrow.left.arrow.right"
-        case .node: "paperplane"
-        case .chain: "link"
-        case .group: "square.3.layers.3d"
+        case .builtIn: id == "direct" ? .direct : .system("arrow.left.arrow.right")
+        case .node: .proxy
+        case .chain: .system("link")
+        case .group: .group
         }
     }
 }
@@ -244,20 +244,20 @@ struct DNSOutletPanel: View {
         let favoriteCount = tests.rows.filter { favorites.contains($0.id) }.count
         return WaylineScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                item(String(localized: "我的收藏", table: "DNS"), "star", count: favoriteCount, favorites: true)
+                item(String(localized: "我的收藏", table: "DNS"), .system("star"), count: favoriteCount, favorites: true)
                 Divider().padding(.vertical, 6)
                 Text("来源").font(theme.fonts.compactBody.weight(.semibold)).foregroundStyle(theme.colors.muted)
                     .padding(.horizontal, 7).padding(.bottom, 3)
-                item(String(localized: "全部来源"), "globe", count: tests.rows.count)
+                item(String(localized: "全部来源"), .globe, count: tests.rows.count)
                 ForEach(sources) { row in
-                    item(row.source, row.sourceID == "personal" ? "person" : "folder",
+                    item(row.source, .system(row.sourceID == "personal" ? "person" : "folder"),
                          count: counts[row.sourceID, default: 0], source: row.sourceID)
                 }
             }.padding(8)
         }.frame(width: 184).background(theme.colors.muted.opacity(0.07))
     }
 
-    private func item(_ name: String, _ symbol: String, count: Int,
+    private func item(_ name: String, _ glyph: RoutingGlyph, count: Int,
                       favorites: Bool = false, source: String? = nil) -> some View {
         let filter = tests.filter
         let active = favorites ? filter.favoritesOnly : source.map(filter.sources.contains) ?? filter.sources.isEmpty
@@ -266,7 +266,7 @@ struct DNSOutletPanel: View {
             else { sourceSelection.select(source, in: sources.map(\.sourceID), selection: &tests.filter.sources) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 18)
+                glyph.icon(18).frame(width: 18)
                 Text(verbatim: name).lineLimit(2).minimumScaleFactor(0.9).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Text(verbatim: String(count)).font(theme.fonts.compactBody).monospacedDigit().opacity(0.8)
@@ -430,7 +430,7 @@ struct DNSOutletPanel: View {
                         Image(systemName: "checkmark").foregroundStyle(theme.colors.accent)
                             .opacity(chosen ? 1 : 0).frame(width: 16)
                     }
-                    Image(systemName: row.symbol).foregroundStyle(theme.colors.accent).frame(width: 18)
+                    row.glyph.icon(18).foregroundStyle(theme.colors.accent).frame(width: 18)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: row.name).fontWeight(.medium)
                         if let source {

@@ -7,7 +7,7 @@ struct SubscriptionWelcome: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "tray").font(.system(size: 52)).foregroundStyle(theme.colors.muted)
+            RoutingGlyph.sources.icon(52)
             Text("暂无订阅", tableName: "Subscriptions").font(theme.fonts.largeMetric).accessibilityAddTraits(.isHeader)
             Text("使用服务商提供的订阅链接，或从本地导入配置文件。", tableName: "Subscriptions")
                 .foregroundStyle(theme.colors.muted).multilineTextAlignment(.center)

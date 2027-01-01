@@ -127,7 +127,6 @@ struct GroupForm: View {
             tab == .settings && configured ? tab.title + " · " + String(localized: "已配置") : tab.title
         }) { tab in
             HStack(spacing: 6) {
-                if tab == .yaml { Image(systemName: "chevron.left.forwardslash.chevron.right") }
                 Text(tab.title)
                 if tab == .settings && configured {
                     Circle().fill(theme.colors.accent).frame(width: 6, height: 6)

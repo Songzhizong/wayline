@@ -37,6 +37,25 @@ extension ResourceKind {
         case .ruleProviders: .ruleProviders
         }
     }
+    var glyph: RoutingGlyph {
+        switch self {
+        case .groups: .group
+        case .proxyProviders: .proxyProviders
+        case .ruleProviders: .ruleProviders
+        case .rules: .rule
+        case .nodes: .system(symbol)
+        }
+    }
+
+    @MainActor var artwork: Image? {
+        if case .system = glyph { return nil }
+        return glyph.image
+    }
+
+    @MainActor var headerIcon: AnyView? {
+        artwork.map { AnyView($0.accessibilityHidden(true)) }
+    }
+
     var symbol: String {
         switch self {
         case .nodes: "server.rack"
@@ -54,11 +73,13 @@ extension SourceTab {
 
     @MainActor var sectionIcon: WaylineSectionIcon {
         switch self {
-        case .nodes, .proxyProviders: .init(symbol, .blue)
-        case .groups: .groups
-        case .rules, .ruleProviders: .init(symbol, .indigo)
-        case .raw: .init(symbol, .orange)
-        case .overview: .document
+        case .nodes: .init(symbol, .blue)
+        case .groups: .policyGroup
+        case .rules: .init(color: .clear) { RoutingGlyph.rule.image }
+        case .proxyProviders: .init(color: .clear) { RoutingGlyph.proxyProviders.image }
+        case .ruleProviders: .init(color: .clear) { RoutingGlyph.ruleProviders.image }
+        case .raw: .init(color: .clear) { RoutingGlyph.yaml.image }
+        case .overview: .init(color: .clear) { RoutingGlyph.sources.image }
         }
     }
 }
@@ -66,7 +87,6 @@ extension SourceTab {
 struct SourceNavigation: View {
     @Binding var tab: SourceTab
     let document: SourceDocument?
-    let compact: Bool
 
     private var section: SourceTab {
         switch tab {
@@ -85,10 +105,7 @@ struct SourceNavigation: View {
         let selection = Binding(get: { section }, set: { tab = $0 })
         WaylineSegments(title: String(localized: "配置内容", table: "Subscriptions"),
                         values: SourceTab.sections, selection: selection, label: title) { value in
-            HStack(spacing: 7) {
-                if !compact { Image(systemName: value.symbol).foregroundStyle(Color.accentColor) }
-                Text(title(value))
-            }
+            Text(title(value))
         }.controlSize(.large)
     }
 }
@@ -373,7 +390,7 @@ struct ResourceList: View {
         if let listing {
             if listing.rows.isEmpty {
                 WaylineEmptyState(title: filtered ? String(localized: "没有匹配项") : String(localized: "暂无\(name)"),
-                                  symbol: kind.symbol, reset: filtered ? .init { clearFilters() } : nil)
+                                  symbol: filtered ? "magnifyingglass" : kind.symbol, artwork: filtered ? nil : kind.artwork, reset: filtered ? .init { clearFilters() } : nil)
             } else {
                 ScrollViewReader { proxy in
                     LazyVStack(spacing: 0) {
@@ -643,7 +660,7 @@ struct RawSourceView: View {
                 if mode == 2 && document.mergeBlocked {
                     WaylineEmptyState(title: String(localized: "合并已暂停", table: "Subscriptions"), symbol: "exclamationmark.triangle", detail: String(localized: "请先处理来源提示中的问题。", table: "Subscriptions"))
                 } else if mode == 1 && document.overrideYAML.isEmpty {
-                    WaylineEmptyState(title: String(localized: "暂无覆写配置", table: "Subscriptions"), symbol: "doc", detail: String(localized: "添加或移除资源后将在这里显示。", table: "Subscriptions"))
+                    WaylineEmptyState(title: String(localized: "暂无覆写配置", table: "Subscriptions"), symbol: "doc", artwork: RoutingGlyph.yaml.image, detail: String(localized: "添加或移除资源后将在这里显示。", table: "Subscriptions"))
                 } else {
                     YAMLTextView(text: .constant(yaml), editable: false)
                         .id(mode).frame(minHeight: 160, maxHeight: .infinity)

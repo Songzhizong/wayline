@@ -61,6 +61,7 @@ struct SubscriptionReplacementDialog: View {
                     subtitle: preview == nil || restoring ? source.name :
                         source.name + " · " + String(localized: "影响预览", table: "Subscriptions"),
                     symbol: restoring ? "clock.arrow.circlepath" : source.isLocal ? "doc" : "link",
+                    icon: restoring ? nil : AnyView(RoutingGlyph.profile(local: source.isLocal).image),
                     tint: theme.colors.accent, leadingAction: back, error: preview != nil ? failure : nil, busy: submitting || checking,
                     destructive: preview != nil && !blocked,
                     cancelTitle: blocked ? String(localized: "关闭") : String(localized: "取消"),

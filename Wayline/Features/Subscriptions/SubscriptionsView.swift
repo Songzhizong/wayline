@@ -95,7 +95,7 @@ struct SubscriptionsView: View {
                     .strokeBorder(theme.colors.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     .padding(metrics.medium)
                     .overlay {
-                        Label(String(localized: "松开以导入 YAML 副本", table: "Subscriptions"), systemImage: "tray.and.arrow.down")
+                        Label { Text("松开以导入 YAML 副本", tableName: "Subscriptions") } icon: { RoutingGlyph.yaml.icon(20) }
                             .font(theme.fonts.section).padding().background(.regularMaterial, in: Capsule())
                     }
                     .allowsHitTesting(false)

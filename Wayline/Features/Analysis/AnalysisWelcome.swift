@@ -126,8 +126,7 @@ private struct AnalyticsIllustration: View {
                 tile("safari.fill", blue).position(x: 61, y: 42)
                 tile("square.grid.2x2.fill", blue).position(x: 61, y: 100)
                 tile("video.fill", green).position(x: 61, y: 158)
-                Image(systemName: "globe").font(.system(size: 42, weight: .light))
-                    .foregroundStyle(blue).position(x: 562, y: 56)
+                RoutingGlyph.globe.icon(42).position(x: 562, y: 56)
                 Image(systemName: "server.rack").font(.system(size: 40, weight: .light))
                     .foregroundStyle(green, theme.colors.muted).position(x: 562, y: 144)
                 Capsule().fill(theme.colors.muted.opacity(0.6))
@@ -137,12 +136,7 @@ private struct AnalyticsIllustration: View {
                     .frame(width: 94, height: 94)
                     .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
                     .overlay {
-                        HStack(alignment: .bottom, spacing: 4) {
-                            ForEach(1...4, id: \.self) { n in
-                                RoundedRectangle(cornerRadius: 2).fill(blue)
-                                    .frame(width: 8, height: CGFloat(n * 7 + 6))
-                            }
-                        }
+                        RoutingGlyph.analysis.icon(46)
                     }
             }
             .frame(width: 620, height: 200)

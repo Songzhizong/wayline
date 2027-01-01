@@ -49,10 +49,12 @@ struct MemberIdentity {
     @MainActor @ViewBuilder func icon(_ size: CGFloat) -> some View {
         if let region {
             ServerRegionIcon(region: region, size: size)
-        } else if member == .direct || member == .reject {
-            Image(systemName: member == .direct ? "arrow.turn.up.right" : "nosign")
-                .font(.system(size: size * 0.78)).frame(width: size, height: size)
-                .accessibilityHidden(true)
+        } else if member == .direct {
+            RoutingGlyph.direct.icon(size)
+        } else if member == .reject {
+            RoutingGlyph.reject.icon(size)
+        } else if case .group = member {
+            RoutingGlyph.group.icon(size)
         }
     }
 }

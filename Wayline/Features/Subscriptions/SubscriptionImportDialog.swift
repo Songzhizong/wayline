@@ -45,7 +45,7 @@ struct SubscriptionImportDialog: View {
             let count = files.filter(\.ready).count
             let multiple = files.count > 1
             FrostDialog(size: .standard, title: String(localized: "从本地文件导入", table: "Subscriptions"),
-                        subtitle: "", symbol: "folder", headerAccessory: AnyView(onlineLink),
+                        subtitle: "", symbol: "folder", icon: AnyView(RoutingGlyph.localProfile.image), headerAccessory: AnyView(onlineLink),
                         error: store.loadFailed ? store.errorMessage : nil,
                         enabled: count > 0 && !files.contains(where: \.checking) && !store.loadFailed,
                         cancelTitle: imported == 0 ? String(localized: "取消") : String(localized: "完成"),
@@ -123,7 +123,7 @@ struct SubscriptionImportDialog: View {
                     }
                     DialogDivider()
                     row(String(localized: "配置文件", table: "Subscriptions")) {
-                        Image(systemName: "doc.text").foregroundStyle(theme.colors.accent)
+                        if multiple { RoutingGlyph.localProfile.icon(16) }
                         Text(file.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                             .help(file.url.lastPathComponent)
                         if let preview = file.preview {

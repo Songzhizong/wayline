@@ -4,7 +4,7 @@ import WaylineDomain
 
 struct RuleOutlet {
     let title: String
-    let symbol: String
+    let glyph: RoutingGlyph
     var invalid = false
     var detail = ""
     var checking = false
@@ -44,7 +44,7 @@ extension OverviewModel {
         }
         switch exit {
         case .unassigned:
-            return RuleOutlet(title: String(localized: "跟随其他流量", table: "Rules"), symbol: "arrow.triangle.branch",
+            return RuleOutlet(title: String(localized: "跟随其他流量", table: "Rules"), glyph: .follow,
                               detail: String(localized: "\(otherTrafficLabel) · 跳过后续个人规则", table: "Rules"))
         case .defaultProxy, .configurationGroup:
             let route = global
@@ -52,7 +52,7 @@ extension OverviewModel {
             let title: String
             if case .configurationGroup(let source, let name) = exit {
                 guard target != nil else {
-                    return RuleOutlet(title: name, symbol: "square.3.layers.3d", invalid: true,
+                    return RuleOutlet(title: name, glyph: .group, invalid: true,
                                       detail: sourceLabel(source) ?? String(localized: "来源缺失"))
                 }
                 title = name
@@ -66,15 +66,15 @@ extension OverviewModel {
                     if group.mode == .select { parts.append(route.resolve(target).label) }
                 }
             } else { parts.append(String(localized: "默认代理不可用", table: "Rules")) }
-            return RuleOutlet(title: title, symbol: "square.3.layers.3d", invalid: target == nil, detail: parts.joined(separator: " · "))
-        case nil: return RuleOutlet(title: String(localized: "请选择出口", table: "Rules"), symbol: "arrow.triangle.branch", invalid: true)
-        case .direct: return RuleOutlet(title: String(localized: "直连"), symbol: "arrow.left.arrow.right")
-        case .reject: return RuleOutlet(title: String(localized: "拒绝连接", table: "Rules"), symbol: "minus.circle.fill")
+            return RuleOutlet(title: title, glyph: .group, invalid: target == nil, detail: parts.joined(separator: " · "))
+        case nil: return RuleOutlet(title: String(localized: "请选择出口", table: "Rules"), glyph: .system("arrow.triangle.branch"), invalid: true)
+        case .direct: return RuleOutlet(title: String(localized: "直连"), glyph: .direct)
+        case .reject: return RuleOutlet(title: String(localized: "拒绝连接", table: "Rules"), glyph: .reject)
         case .node(let source, let name):
             let label = sourceLabel(source)
             let key = PersonalRule.Exit.node(source: source, name: name)
             let checking = personal.checkingNodes.contains(key)
-            return RuleOutlet(title: name, symbol: "network", invalid: label == nil || personal.missingNodes.contains(key),
+            return RuleOutlet(title: name, glyph: .network, invalid: label == nil || personal.missingNodes.contains(key),
                               detail: label ?? String(localized: "来源缺失"), checking: checking, region: .identify(name: name))
         case .personal(let id):
             if let server = personal.catalog?.byID[id] {
@@ -82,7 +82,7 @@ extension OverviewModel {
                 if personal.value.servers.contains(where: { $0.id == id }) { source = String(localized: "我的代理") }
                 else if personal.value.chains.contains(where: { $0.id == id }) { source = String(localized: "代理链") }
                 else { source = server.source }
-                return RuleOutlet(title: server.name, symbol: server.transport == "代理链" ? "point.3.connected.trianglepath.dotted" : "network",
+                return RuleOutlet(title: server.name, glyph: server.transport == "代理链" ? .system("point.3.connected.trianglepath.dotted") : .network,
                                   invalid: personal.catalog?.missing.contains(id) == true, detail: source,
                                   region: personal.memberRegion(server))
             }
@@ -96,10 +96,10 @@ extension OverviewModel {
                 let detail = broken && !checking
                     ? String(localized: "策略组「\(group.name)」的成员引用失效。", table: "Rules")
                     : snapshot.selectionLabel(group)
-                return RuleOutlet(title: group.name, symbol: "square.3.layers.3d",
+                return RuleOutlet(title: group.name, glyph: .group,
                                   invalid: !checking && (unavailable || broken), detail: detail, checking: checking)
             }
-            return RuleOutlet(title: String(localized: "出口失效"), symbol: "exclamationmark.triangle", invalid: true)
+            return RuleOutlet(title: String(localized: "出口失效"), glyph: .system("exclamationmark.triangle"), invalid: true)
         }
     }
 }
@@ -222,7 +222,8 @@ struct RuleOutletCard: View {
             if let region = display.region {
                 ServerRegionIcon(region: region, size: compact ? 26 : 30)
             } else {
-                Image(systemName: outlet.checking ? "clock" : invalid ? "exclamationmark.triangle.fill" : outlet.symbol)
+                let glyph: RoutingGlyph = outlet.checking ? .system("clock") : invalid ? .system("exclamationmark.triangle.fill") : outlet.glyph
+                glyph.icon(compact ? 26 : 30)
                     .font(theme.fonts.featureSymbol).foregroundStyle(rule.exit == .reject ? theme.colors.error : color)
                     .frame(width: 30)
             }

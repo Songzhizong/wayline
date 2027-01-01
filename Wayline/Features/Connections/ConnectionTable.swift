@@ -245,7 +245,7 @@ struct ConnectionTable: View {
             VStack(alignment: .leading, spacing: 2) {
                 tinted(personal ? theme.colors.indigo : theme.colors.ink) {
                     HStack(spacing: 4) {
-                        if personal { Image(systemName: "person").accessibilityHidden(true) }
+                        if personal { Image(systemName: "list.bullet").accessibilityHidden(true) }
                         Text(verbatim: detailed ? item.ruleTitle : item.rule).truncationMode(.middle)
                     }
                 }

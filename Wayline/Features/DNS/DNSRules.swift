@@ -220,7 +220,7 @@ extension DNSPage {
         HStack(spacing: m.medium) {
             Button { panel = .advanced("VPN 与局域网") } label: {
                 HStack(spacing: m.small) {
-                    Image(systemName: "checkmark.shield").font(f.fieldIcon).foregroundStyle(c.muted)
+                    Image(systemName: "shield").font(f.fieldIcon).foregroundStyle(c.muted)
                     Text("VPN 分域", tableName: "DNS").fontWeight(.medium)
                     Image(systemName: "chevron.right").font(f.caption).foregroundStyle(c.muted)
                     let count = protectedSuffixCount
@@ -324,9 +324,7 @@ private struct DNSRuleArtwork: View {
         }
         .frame(width: 220, height: 112)
         .overlay(alignment: .leading) {
-            Image(systemName: "globe").resizable().fontWeight(.thin).scaledToFit()
-                .foregroundStyle(colors.accent.opacity(0.78))
-                .frame(width: 76, height: 76).background(colors.accent.opacity(0.07), in: Circle())
+            RoutingGlyph.globe.icon(76)
         }
         .accessibilityHidden(true)
     }

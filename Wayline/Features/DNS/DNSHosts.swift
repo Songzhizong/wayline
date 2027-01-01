@@ -151,7 +151,7 @@ extension DNSPage {
                 } else if remaining <= 3600 {
                     Label {
                         Text("剩余 \(Int(ceil(remaining / 60))) 分钟", tableName: "DNS")
-                    } icon: { Image(systemName: "clock") }.foregroundStyle(c.accent)
+                    } icon: { Image(systemName: "clock") }.foregroundStyle(c.warning)
                 } else {
                     Text(end, format: .dateTime.month(.defaultDigits).day().hour().minute())
                 }

@@ -93,7 +93,7 @@ struct MembershipEditor: View {
         } else {
             FrostDialog(size: .standard, title: String(localized: "默认节点来源", table: "Subscriptions"),
                         subtitle: String(localized: "更改会同步到跟随默认来源的策略组。外部代理集合仅保存选择。", table: "Subscriptions"),
-                        symbol: "square.stack.3d.up", error: error, busy: saving,
+                        symbol: "square.stack.3d.up", icon: AnyView(RoutingGlyph.sources.image), error: error, busy: saving,
                         shortcut: .submitAndSave, cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
                 DialogSection { ScopeChoices(sources: model.configurations, scope: $defaults) }
             }

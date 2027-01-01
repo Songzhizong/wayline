@@ -28,18 +28,23 @@ struct WaylineEmptyState<Actions: View>: View {
     @Environment(\.wayline) private var theme
     let title: String
     let symbol: String?
+    let artwork: Image?
+    let artworkSaturation: Double
     let detail: String?
     let size: WaylineFeedbackSize
     let reset: WaylineFilterReset?
     let actions: Actions
     let tone: WaylineStatusTone
 
-    init(title: String, symbol: String? = nil, detail: String? = nil,
+    init(title: String, symbol: String? = nil, artwork: Image? = nil,
+         artworkSaturation: Double = 1, detail: String? = nil,
          size: WaylineFeedbackSize = .full, reset: WaylineFilterReset? = nil,
          tone: WaylineStatusTone = .neutral,
          @ViewBuilder actions: () -> Actions = { EmptyView() }) {
         self.title = title
         self.symbol = symbol
+        self.artwork = artwork
+        self.artworkSaturation = artworkSaturation
         self.detail = detail
         self.size = size
         self.reset = reset
@@ -61,7 +66,9 @@ struct WaylineEmptyState<Actions: View>: View {
         case .compact: theme.fonts.compactBody
         }
         VStack(spacing: size == .full ? m.medium : m.small) {
-            if !compact || symbol != nil {
+            if let artwork {
+                artwork.saturation(artworkSaturation).frame(width: diameter, height: diameter).accessibilityHidden(true)
+            } else if !compact || symbol != nil {
                 Image(systemName: symbol ?? (reset == nil ? "tray" : "magnifyingglass"))
                     .font(.system(size: diameter)).foregroundStyle(tone.color(theme.colors))
                     .accessibilityHidden(true)

@@ -61,7 +61,7 @@ struct DialIssues: View {
         VStack(spacing: 0) {
             Group {
                 if empty {
-                    WaylineEmptyState(title: String(localized: "暂无拨号异常", table: "Connections"), symbol: "clock",
+                    WaylineEmptyState(title: String(localized: "暂无拨号异常", table: "Connections"), symbol: "checkmark.circle",
                                       detail: String(localized: "仅显示近 30 分钟内可确认的本地代理 TCP 拨号异常。", table: "Connections")) {
                         Button(String(localized: "检查代理设置", table: "Rules")) { navigate(.settings) }.buttonStyle(.waylineSecondary)
                     }

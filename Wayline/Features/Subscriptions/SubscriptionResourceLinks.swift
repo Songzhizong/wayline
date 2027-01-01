@@ -217,7 +217,7 @@ extension SubscriptionResourceDialog {
             }
             ForEach(uses, id: \.id) { step in
                 HStack {
-                    Image(systemName: step.kind?.symbol ?? "link").foregroundStyle(theme.colors.accent)
+                    (step.kind?.glyph ?? .system("link")).icon(16).foregroundStyle(theme.colors.accent)
                     Text(step.name.isEmpty ? step.kind?.title ?? "—" : step.name).lineLimit(1)
                     Spacer()
                     if !step.name.isEmpty { Text(step.kind?.title ?? "").foregroundStyle(theme.colors.muted) }

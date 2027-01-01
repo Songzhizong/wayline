@@ -226,7 +226,7 @@ struct MainWindow: View {
 
     private var activeConfiguration: some View {
         @Bindable var model = model
-        return ConfigurationMenu(purpose: .active, choices: model.choices, selection: $model.profile, reset: "", label: { model.label($0) })
+        return ConfigurationMenu(purpose: .active, glyph: model.profileGlyph(model.profile), choices: model.choices, selection: $model.profile, reset: "", label: { model.label($0) })
             .frame(maxWidth: proxyLayout.compactToolbar ? 144 : 206)
     }
 

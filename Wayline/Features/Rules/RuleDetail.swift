@@ -102,8 +102,9 @@ struct RuleDetail: View {
                             Text("关联服务", tableName: "Rules").font(theme.fonts.section).fixedSize()
                             ServiceTags(services: model.personal.value.services, ids: ids, inspect: { inspected = ServiceInspection(id: $0) }, search: search)
                             Spacer(minLength: 0)
-                            Button { linking = rule } label: { Image(systemName: "plus").foregroundStyle(theme.colors.accent) }
+                            Button { linking = rule } label: { Image(systemName: "plus") }
                                 .buttonStyle(.waylineIcon).accessibilityLabel(String(localized: "关联服务", table: "Rules"))
+                                .help(String(localized: "关联服务", table: "Rules"))
                         }.padding(.vertical, theme.metrics.small)
                         theme.listDivider
                     }
@@ -194,7 +195,7 @@ struct RuleDetail: View {
     }
 
     private var emptyBlocklist: some View {
-        WaylineEmptyState(title: String(localized: "暂无拦截地址", table: "Rules"), symbol: "globe",
+        WaylineEmptyState(title: String(localized: "暂无拦截地址", table: "Rules"), symbol: "globe", artwork: RoutingGlyph.globe.image,
                           detail: String(localized: "添加域名、IP 地址或网段进行拦截", table: "Rules"), size: .standard) {
             Button(String(localized: "添加地址", table: "Rules"), systemImage: "plus") { change(.address(nil)) }
                 .buttonStyle(.waylinePrimary).controlSize(.regular)
@@ -260,7 +261,7 @@ struct RuleDetail: View {
                 Button(String(localized: "添加地址", table: "Rules"), systemImage: "plus") { change(add) }
                     .buttonStyle(.waylineGhost).controlSize(.small)
             } else {
-                Button { change(add) } label: { Image(systemName: "plus").foregroundStyle(theme.colors.accent).font(theme.fonts.rowIcon) }
+                Button { change(add) } label: { Image(systemName: "plus").font(theme.fonts.rowIcon) }
                     .buttonStyle(.waylineIcon).controlSize(.regular)
                     .accessibilityLabel(add.title).help(add.title)
             }

@@ -72,7 +72,7 @@ struct SubscriptionFieldComparison: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
         }.id(yaml)
-        Label(String(localized: "仅显示脱敏片段，敏感字段的实际值未保存。", table: "Subscriptions"), systemImage: "lock.shield")
+        Text("仅显示脱敏片段，敏感字段的实际值未保存。", tableName: "Subscriptions")
             .font(theme.fonts.caption).foregroundStyle(theme.colors.muted).frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -249,7 +249,7 @@ struct SubscriptionImpactDetail: View {
                     ForEach(Array(impact.path.enumerated()), id: \.offset) { i, step in
                         if i > 0 { Image(systemName: "arrow.down").foregroundStyle(theme.colors.muted).padding(.leading, 3) }
                         HStack {
-                            Image(systemName: step.kind?.symbol ?? "server.rack").foregroundStyle(theme.colors.accent)
+                            (step.kind?.glyph ?? .system("server.rack")).icon(16).foregroundStyle(theme.colors.accent)
                             if let kind = step.kind { Text(kind.title).foregroundStyle(theme.colors.muted) }
                             Text(step.name).font(theme.fonts.label).lineLimit(2)
                             Spacer()
@@ -267,7 +267,7 @@ struct SubscriptionImpactDetail: View {
                     ForEach(others) { other in
                         Button { follow(other.id) } label: {
                             HStack {
-                                Image(systemName: other.subject.kind?.symbol ?? "link").foregroundStyle(theme.colors.accent)
+                                (other.subject.kind?.glyph ?? .system("link")).icon(16).foregroundStyle(theme.colors.accent)
                                 Text(other.title)
                                 Text(other.referenceOwner?.id == other.id ? String(localized: "直接引用", table: "Subscriptions") :
                                     String(localized: "间接引用", table: "Subscriptions"))

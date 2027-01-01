@@ -24,7 +24,7 @@ struct RoutingLogo: View {
             if let logo = BrandLogo(service?.icon) {
                 logo
             } else {
-                Image(systemName: "square.stack.3d.up").resizable().scaledToFit().foregroundStyle(.secondary)
+                RoutingGlyph.service.image
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }
@@ -104,7 +104,7 @@ struct ServiceLibrary: View {
         let items = visible
         let current = inspect ?? items.first { $0.id == browsing }?.id ?? items.first?.id
         FrostDialog(size: inspect == nil ? .editor : .large,
-                    title: String(localized: "服务库", table: "Rules"), subtitle: "", symbol: "square.stack.3d.up",
+                    title: String(localized: "服务库", table: "Rules"), subtitle: "", symbol: "square.stack.3d.up", icon: AnyView(RoutingGlyph.service.image),
                     tint: theme.colors.mint, helpContent: inspect == nil ? AnyView(help) : nil,
                     leadingAction: inspect == nil ? AnyView(selection) : nil,
                     error: error, busy: saving, enabled: canConfirm,

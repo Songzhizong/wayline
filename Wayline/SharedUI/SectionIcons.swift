@@ -15,5 +15,7 @@ extension WaylineSectionIcon {
     static let storage = Self("internaldrive", .indigo)
     static let clock = Self("clock", .orange)
     static let document = Self("doc.text", .blue)
+    static let port = Self("cable.connector", .blue)
+    static let policyGroup = Self("square.3.layers.3d", .indigo)
     static let groups = Self("point.3.connected.trianglepath.dotted", .purple)
 }

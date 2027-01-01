@@ -103,13 +103,15 @@ struct AnalysisFilter: View {
                             }
                         } label: {
                             HStack {
-                                Image(systemName: active ? "checkmark.square.fill" : "square").foregroundStyle(Color.accentColor)
+                                Image(systemName: active ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                                    .accessibilityHidden(true)
                                 if dimension == .app { labels.icon(.app, row.key, size: 18) }
                                 Text(labels.name(dimension, row.key)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(trafficSize(row.bytes)).foregroundStyle(.secondary)
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
                     }
                     if more { Button(analysisText("显示更多")) { limit += 100 } }
                 }

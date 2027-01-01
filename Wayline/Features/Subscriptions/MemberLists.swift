@@ -20,9 +20,10 @@ enum MemberCategory: String, CaseIterable {
 
     @MainActor var icon: WaylineSectionIcon {
         switch self {
-        case .all, .configurations: .init("square.stack.3d.up", .blue)
+        case .all: .init("square.stack.3d.up", .blue)
+        case .configurations: .init("tray.full", .blue)
         case .personal: .init("person", .indigo)
-        case .groups: .init("person.2", .purple)
+        case .groups: .policyGroup
         case .builtins: .init("arrow.up.forward.square", .gray)
         }
     }
@@ -75,17 +76,17 @@ private struct MemberHeading: View {
 }
 
 private enum MemberIcon {
-    case symbol(String)
+    case glyph(RoutingGlyph)
     case region(ServerRegion)
 
     @MainActor init(_ member: ProxyMember?, personal: PersonalModel) {
         switch member {
-        case .direct: self = .symbol("arrow.turn.up.right")
-        case .reject: self = .symbol("nosign")
-        case .group: self = .symbol("person.2")
+        case .direct: self = .glyph(.direct)
+        case .reject: self = .glyph(.reject)
+        case .group: self = .glyph(.group)
         case .node(let node):
             self = .region(MemberIdentity(.node(node), personal: personal).region ?? .unknown)
-        case nil: self = .symbol("exclamationmark.triangle")
+        case nil: self = .glyph(.system("exclamationmark.triangle"))
         }
     }
 }
@@ -105,8 +106,8 @@ private struct MemberLine<Trailing: View>: View {
                 if case .region(let region) = icon {
                     MemberLabel(name, region: region, size: 21)
                 } else {
-                    if case .symbol(let symbol) = icon {
-                        Image(systemName: symbol).font(theme.fonts.fieldIcon).frame(width: 22)
+                    if case .glyph(let glyph) = icon {
+                        glyph.icon(21).font(theme.fonts.fieldIcon).frame(width: 22)
                             .foregroundStyle(theme.colors.accent).accessibilityHidden(true)
                     }
                     Text(verbatim: name).truncationMode(.middle)

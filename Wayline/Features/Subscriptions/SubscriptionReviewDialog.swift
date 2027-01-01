@@ -118,7 +118,7 @@ struct SubscriptionReviewDialog: View {
                 }
                 DialogHeader(size: .editor, title: title, subtitle: item.map { $0.type + " · " + subtitle } ?? subtitle,
                              symbol: item != nil ? itemKind.symbol : request.impacts ? "point.3.connected.trianglepath.dotted" : "doc.badge.arrow.up",
-                             tint: item == nil ? nil : itemKind.tint, destructive: false)
+                             icon: item == nil ? nil : itemKind.headerIcon, tint: item == nil ? nil : itemKind.tint, destructive: false)
                 if let item {
                     ForEach(item.actions, id: \.self) { action in
                         Text(action.title).font(theme.fonts.label).foregroundStyle(action.color).fixedSize()
@@ -270,7 +270,7 @@ struct SubscriptionReviewDialog: View {
                                 let match = change.impacts.first { $0.causes.contains(row.id) }
                                 HStack(spacing: 5) {
                                     if let match {
-                                        Image(systemName: match.subject.kind?.symbol ?? "link")
+                                        (match.subject.kind?.glyph ?? .system("link")).icon(16)
                                             .foregroundStyle(match.severity.color)
                                         Text(match.title).help(match.title + " · " + match.message)
                                     } else {

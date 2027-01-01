@@ -52,10 +52,7 @@ struct DialogModes: View {
 
     var body: some View {
         WaylineSegments(title: String(localized: "编辑方式"), values: [false, true], selection: $code, label: title) { yaml in
-            HStack {
-                if yaml { Image(systemName: "chevron.left.forwardslash.chevron.right") }
-                Text(title(yaml))
-            }
+            Text(title(yaml))
         }
     }
 }

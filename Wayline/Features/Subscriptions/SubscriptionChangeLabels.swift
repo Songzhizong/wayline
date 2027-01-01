@@ -63,15 +63,28 @@ extension SubscriptionImpact.Kind {
         case .global: String(localized: "全局出口", table: "Subscriptions")
         }
     }
+    // Keep compact impact summaries quiet. Dependency paths use the full object artwork.
     var symbol: String {
         switch self {
-        case .rule, .ruleGroup: "list.bullet"
+        case .rule: "list.bullet"
+        case .ruleGroup: "folder"
         case .chain: "link"
         case .link: "server.rack"
         case .group, .membership: "square.3.layers.3d"
         case .favorite: "star.fill"
         case .source: "tray.full"
         case .global: "globe"
+        }
+    }
+
+    var glyph: RoutingGlyph {
+        switch self {
+        case .rule: .rule
+        case .ruleGroup: .ruleGroup
+        case .chain, .link, .favorite: .system(symbol)
+        case .group, .membership: .group
+        case .source: .sources
+        case .global: .globe
         }
     }
 }

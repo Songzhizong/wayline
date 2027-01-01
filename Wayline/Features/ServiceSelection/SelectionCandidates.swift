@@ -122,7 +122,7 @@ struct SelectionCandidates: View {
                 }.font(theme.fonts.caption).padding(.horizontal, 12)
             }
             if list.isEmpty {
-                WaylineEmptyState(title: selectionText("没有匹配的出口"), symbol: "network",
+                WaylineEmptyState(title: selectionText("没有匹配的出口"), symbol: "magnifyingglass",
                                   size: short ? .compact : .full, reset: .init { clear(); run.scope = "all" })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -136,7 +136,8 @@ struct SelectionCandidates: View {
                                     } label: {
                                         HStack {
                                             Image(systemName: collapsed.contains(key) ? "chevron.right" : "chevron.down")
-                                            Image(systemName: "square.stack.3d.up")
+                                            Image(systemName: key == "groups" ? "square.3.layers.3d" : key == "personal" ? "person" : "tray.full")
+                                                .foregroundStyle(theme.colors.muted).accessibilityHidden(true)
                                             Text(key == "groups" ? String(localized: "策略组") : first.source).fontWeight(.medium)
                                             Spacer()
                                             Text(String(rows.count)).foregroundStyle(theme.colors.muted)
@@ -174,7 +175,7 @@ struct SelectionCandidates: View {
                     .waylineCheckbox(.compact).labelsHidden()
                 Button { run.toggle(item) } label: {
                     HStack(spacing: 6) {
-                        if item.reference { Image(systemName: "square.3.layers.3d") }
+                        if item.reference { item.referenceGlyph.icon(18) }
                         else { identity.icon(18) }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(identity.title).truncationMode(.middle)
@@ -185,7 +186,7 @@ struct SelectionCandidates: View {
                         }
                         if item.id == run.currentID { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.colors.success) }
                         if item.id == run.original { Image(systemName: "scope").help(selectionText("原检测出口")) }
-                        if model.nodes.favorites.contains(item.id) { Image(systemName: "star.fill").foregroundStyle(theme.colors.warning) }
+                        if model.nodes.favorites.contains(item.id) { Image(systemName: "star.fill").foregroundStyle(Color.yellow) }
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
                 }
@@ -317,6 +318,13 @@ private extension Binding {
     }
 }
 
+extension SelectionChoice {
+    var referenceGlyph: RoutingGlyph {
+        if member == .direct { return .direct }
+        return id.isEmpty ? .currentPath : .group
+    }
+}
+
 struct ChoiceLabel: View {
     let item: SelectionChoice
     let model: OverviewModel
@@ -325,7 +333,7 @@ struct ChoiceLabel: View {
     var body: some View {
         let identity = MemberIdentity(item.member, personal: model.personal)
         HStack(spacing: 7) {
-            if item.reference { Image(systemName: "arrow.triangle.branch").foregroundStyle(Color.accentColor) }
+            if item.reference { item.referenceGlyph.icon(20).foregroundStyle(Color.accentColor) }
             else if item.member.kind == "代理链" { Image(systemName: "link").foregroundStyle(Color.accentColor) }
             else { identity.icon(20) }
             VStack(alignment: .leading, spacing: 2) {

@@ -84,7 +84,8 @@ struct DNSEditor: View {
     }
 
     private var editor: some View {
-        FrostDialog(size: editorSize, title: editorTitle,subtitle: model.readOnly ? model.restriction : subtitle,symbol: symbol,
+        FrostDialog(size: editorSize, title: editorTitle, subtitle: model.readOnly ? model.restriction : subtitle, symbol: symbol,
+                    icon: editorIcon,
                     leadingAction: resetAction,
                     error: error,busy: testing || saving,enabled: !model.readOnly,shortcut: .save,cancel: { dismiss() },primary: String(localized: "保存"),submit: save) {
             switch panel {
@@ -107,6 +108,14 @@ struct DNSEditor: View {
         case .host(let item):
             draft.hosts.contains { $0.id == item.id } ? String(localized: "编辑 Hosts 映射", table: "DNS") : String(localized: "添加映射", table: "DNS")
         default: panel.title
+        }
+    }
+
+    private var editorIcon: AnyView? {
+        switch panel {
+        case .server: AnyView(RoutingGlyph.dnsServer.image)
+        case .advanced, .policy, .rule: nil
+        default: AnyView(RoutingGlyph.globe.image)
         }
     }
 

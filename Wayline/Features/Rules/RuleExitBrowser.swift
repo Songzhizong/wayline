@@ -287,7 +287,7 @@ private struct RuleExitList: View {
         return HStack(spacing: 8) {
             Button { select(row.id, exit) } label: {
                 HStack(spacing: 10) {
-                    icon(row, item: item, exit: exit).frame(width: 25)
+                    icon(row, item: item).frame(width: 25)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.displayTitle).font(theme.fonts.label)
                         if !subtitle.isEmpty {
@@ -327,14 +327,12 @@ private struct RuleExitList: View {
         .help([item.title, subtitle].joined(separator: " "))
     }
 
-    @ViewBuilder private func icon(_ row: DNSOutlet, item: RuleOutlet, exit: PersonalRule.Exit) -> some View {
+    @ViewBuilder private func icon(_ row: DNSOutlet, item: RuleOutlet) -> some View {
         if row.kind == .node {
             ServerRegionIcon(region: row.region, size: 23)
         } else {
-            Image(systemName: row.kind == .chain ? "link" : exit == .direct ? "arrow.right" : exit == .reject ? "nosign" : item.symbol)
-                .font(theme.fonts.settingSymbol)
-                .foregroundStyle(exit == .direct ? theme.colors.success : exit == .reject ? theme.colors.error :
-                                    row.kind == .group ? theme.colors.indigo : theme.colors.accent)
+            let glyph: RoutingGlyph = row.kind == .chain ? .system("link") : item.glyph
+            glyph.icon(24).font(theme.fonts.settingSymbol).foregroundStyle(theme.colors.accent)
         }
     }
 

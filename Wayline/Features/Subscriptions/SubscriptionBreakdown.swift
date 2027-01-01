@@ -89,7 +89,7 @@ struct SubscriptionBreakdown: View {
     private func impactButton(_ impact: SubscriptionImpact) -> some View {
         Button { review(.init(event: event, impacts: true, selected: impact.id)) } label: {
             HStack {
-                Image(systemName: impact.subject.kind?.symbol ?? "link").foregroundStyle(theme.colors.accent)
+                Image(systemName: impact.subject.kind?.symbol ?? "link").foregroundStyle(theme.colors.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(impact.title).font(theme.fonts.label)
                     Text(impact.message).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)

@@ -78,7 +78,7 @@ struct SubscriptionRow: View {
                     SubscriptionUsageRing(usage: usage, diameter: 40,
                                           warningPercent: item.reminders?.usagePercent ?? 90)
                 } else {
-                    ProfileArtwork(local: item.isLocal, size: 40).frame(width: 46)
+                    SidebarProfileArtwork(local: item.isLocal, size: 40).frame(width: 46)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
@@ -239,7 +239,7 @@ struct SubscriptionOverview: View {
 
     private var local: some View {
         HStack(spacing: 16) {
-            ProfileArtwork(local: true, size: 50)
+            RoutingGlyph.localProfile.icon(36)
             metric(String(localized: "本地配置"), item.localFilename ?? item.name)
             Divider().frame(height: 48)
             metric(String(localized: "文件大小", table: "Subscriptions"), item.sizeKB.map { "\($0) KB" } ?? "—")

@@ -90,9 +90,7 @@ struct MembershipDialog: View {
             : String(localized: "只使用指定成员，不自动添加新节点。", table: "Subscriptions")
         return VStack(alignment: .leading, spacing: compact ? 6 : theme.metrics.medium) {
             HStack(spacing: theme.metrics.medium) {
-                Image(systemName: "square.stack.3d.up").font(theme.fonts.featureSymbol)
-                    .accessibilityHidden(true).foregroundStyle(.white).frame(width: 48, height: 48)
-                    .background(theme.colors.action.gradient, in: RoundedRectangle(cornerRadius: theme.metrics.groupRadius))
+                RoutingGlyph.group.icon(48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("管理成员", tableName: "Subscriptions").font(theme.fonts.dialogTitle).accessibilityAddTraits(.isHeader)
                     Text(verbatim: subtitle).foregroundStyle(theme.colors.muted)

@@ -224,7 +224,8 @@ private struct AnalysisReportsView: View {
                 let filtered = !query.filters.isEmpty
                 let gap = snapshot?.timeline.gaps.isEmpty == false
                 WaylineEmptyState(title: analysisText(gap ? "记录有缺口" : filtered ? "无匹配结果" : "此范围暂无记录"),
-                                  symbol: "chart.bar.xaxis", detail: analysisText(query.tab == .websites ? "网站明细仅在开启后记录" : "仅统计经 Wayline 的流量。网站明细需单独开启。")) {
+                                  symbol: "magnifyingglass", artwork: filtered && !gap ? nil : RoutingGlyph.analysis.image,
+                                  detail: analysisText(query.tab == .websites ? "网站明细仅在开启后记录" : "仅统计经 Wayline 的流量。网站明细需单独开启。")) {
                     Button(analysisText("管理记录")) { session.navigation.show(.networkHistory) }
                     if failed { Button(analysisText("重试")) { retry += 1 } }
                     Button(analysisText("查看当前连接")) { navigate(.connections) }

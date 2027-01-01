@@ -12,7 +12,7 @@ struct MemberDetails: View {
         let identity = MemberIdentity(member, personal: model.personal)
         let icon = identity.region.map { AnyView(ServerRegionIcon(region: $0, size: theme.metrics.fieldHeight)) }
         FrostDialog(size: .small, title: member.node == nil ? member.name : identity.title, subtitle: String(localized: "成员详情", table: "Nodes"),
-                    symbol: "network", icon: icon, primary: String(localized: "完成"), submit: { dismiss() }) {
+                    symbol: "network", icon: icon ?? AnyView(RoutingGlyph.network.image), primary: String(localized: "完成"), submit: { dismiss() }) {
             WaylineInfoRow(String(localized: "类型"), value: identity.kind)
             if let node = member.node {
                 let invalid = model.personal.unresolved(node)
@@ -58,7 +58,7 @@ struct MemberDetails: View {
             if let node = model.personal.catalog?.endpoint(hop),
                !model.personal.unresolved(node) {
                 if hop.groupID != nil {
-                    Label(node.name, systemImage: "square.3.layers.3d").help(node.name + " · " + node.source)
+                    Label { Text(verbatim: node.name) } icon: { RoutingGlyph.group.icon(19) }.help(node.name + " · " + node.source)
                 } else {
                     MemberLabel(node.name, region: model.personal.region(node), size: 19)
                         .help(node.name + " · " + node.source)

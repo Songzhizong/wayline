@@ -204,7 +204,7 @@ if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --dns-hand
     cp "$work"/Brand-*.svg "$app/Resources/"
     cp "$work/Wayline/Resources/PublicSuffixList.txt" "$app/Resources/"
     if [[ "${1:-}" == --analysis || "${1:-}" == --overview || "${1:-}" == --server-checks ]]; then
-        cp "$work"/Flag-*.png "$work"/ProfileDocument.svg "$app/Resources/"
+        cp "$work"/Flag-*.png "$work"/Wayline/Resources/Icons/Personal/*.svg "$app/Resources/"
     fi
     cp "$work/MenuSessionTests" "$app/MacOS/Wayline"
     cp Configuration/CommandLineInfo.plist "$app/Info.plist"

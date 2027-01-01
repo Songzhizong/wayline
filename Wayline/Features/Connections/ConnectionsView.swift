@@ -18,6 +18,7 @@ struct ConnectionsView: View {
     @ViewState private var dialFilter = DialFilter()
     @ViewState private var issueID: UInt64?
     @ViewState private var filter = ConnectionFilter()
+    @ViewState private var hoveringFilter = false
     @ViewState private var paused = false
     @ViewState private var selection = Set<String>()
     @ViewState private var expanded = Set<String>()
@@ -262,11 +263,14 @@ struct ConnectionsView: View {
                     .frame(minWidth: theme.metrics.shortControlWidth, maxWidth: 340)
                 ConnectionFilterMenu(filter: $filter, history: Binding(get: { history }, set: { tab = $0 ? .recent : .active }), source: source)
                     .frame(width: 28, height: 28)
+                    .background(filter.hasMenuFilters ? theme.materials.accentWash : Color.clear,
+                                in: RoundedRectangle(cornerRadius: theme.metrics.iconRadius))
+                    .onHover { hoveringFilter = $0 }
                     .overlay {
                         Image(systemName: filter.hasMenuFilters
                               ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                             .font(theme.fonts.rowIcon)
-                            .foregroundStyle(theme.colors.accent)
+                            .foregroundStyle(filter.hasMenuFilters ? theme.colors.accent : hoveringFilter ? theme.colors.ink : theme.colors.muted)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -340,24 +344,24 @@ struct ConnectionsView: View {
             if status.tone == .error {
                 WaylineErrorState(status.title, detail: String(localized: "请前往概览检查运行状态后重试。", table: "Connections")) { overviewButton }
             } else {
-                WaylineEmptyState(title: status.title, symbol: "waveform.path.ecg",
-                                  detail: String(localized: "启动后可查看活跃连接。", table: "Connections"), tone: status.tone) { overviewButton }
+                WaylineEmptyState(title: status.title, artwork: RoutingGlyph.connection.image,
+                                  artworkSaturation: status.tone == .neutral ? 0.55 : 1, detail: String(localized: "启动后可查看活跃连接。", table: "Connections"), tone: status.tone) { overviewButton }
             }
         } else if (history ? recentCount : activeCount) > 0 && filter != ConnectionFilter() {
             WaylineEmptyState(title: String(localized: "没有匹配的连接", table: "Connections"), detail: String(localized: "请尝试其他关键词或筛选条件。"),
                               reset: .init { filter = ConnectionFilter() })
         } else if let hint = newConnectionsHint {
-            WaylineEmptyState(title: String(localized: "暂无新增连接", table: "Connections"), symbol: "clock", detail: hint) {
+            WaylineEmptyState(title: String(localized: "暂无新增连接", table: "Connections"), artwork: RoutingGlyph.history.image, detail: hint) {
                 Button(String(localized: "显示更早的连接", table: "Connections")) { filter.startedSince = nil }
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
             }
         } else if history {
-            WaylineEmptyState(title: String(localized: "暂无最近结束的连接", table: "Connections"), symbol: "clock",
+            WaylineEmptyState(title: String(localized: "暂无最近结束的连接", table: "Connections"), artwork: RoutingGlyph.history.image,
                               detail: String(localized: "这里保留最近 30 分钟内结束的连接。", table: "Connections")) {
                 Button(String(localized: "查看活跃连接", table: "Connections")) { tab = .active }.buttonStyle(.waylineSecondary).controlSize(.regular)
             }
         } else {
-            WaylineEmptyState(title: String(localized: "暂无活跃连接", table: "Connections"), symbol: "waveform.path.ecg",
+            WaylineEmptyState(title: String(localized: "暂无活跃连接", table: "Connections"), artwork: RoutingGlyph.connection.image,
                               detail: String(localized: "新的连接会显示在这里。", table: "Connections")) {
                 if recentCount > 0 {
                     Button(String(localized: "查看最近结束的连接", table: "Connections")) { tab = .recent }.buttonStyle(.waylineSecondary).controlSize(.regular)

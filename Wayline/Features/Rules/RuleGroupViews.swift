@@ -33,7 +33,7 @@ struct RuleGroupEditor: View {
 
     var body: some View {
         FrostDialog(size: .large, title: editing ? String(localized: "编辑规则组", table: "Rules") : String(localized: "新建规则组", table: "Rules"),
-                    subtitle: "", symbol: "folder.fill", tint: theme.colors.mint,
+                    subtitle: "", symbol: "folder.fill", icon: AnyView(RoutingGlyph.ruleGroup.image), tint: theme.colors.mint,
                     headerAccessory: AnyView(Toggle("启用", isOn: $group.enabled).waylineSwitch(.compact)),
                     helpContent: AnyView(help), footerAccessory: AnyView(outlet),
                     error: error, busy: saving || model.personal.busy, shortcut: .submitAndSave,
@@ -53,7 +53,7 @@ struct RuleGroupEditor: View {
                         .buttonStyle(.waylineGhost)
                 }
                 if empty {
-                    WaylineEmptyState(title: String(localized: "暂无组内规则", table: "Rules"), symbol: "folder",
+                    WaylineEmptyState(title: String(localized: "暂无组内规则", table: "Rules"),
                                       detail: String(localized: "从服务库或预置组添加成员，也可以保存后移入已有规则。", table: "Rules"), size: .compact)
                 } else {
                     members
@@ -98,7 +98,7 @@ struct RuleGroupEditor: View {
                     do { try group.addPreset(preset.title, ids: ids, from: services) }
                     catch { self.error = sourceMessage(error) }
                 } label: {
-                    Label(preset.title, systemImage: "folder")
+                    Text(preset.title)
                     Text(missing.isEmpty ? String(localized: "已全部添加", table: "Rules") : String(localized: "可添加 \(missing.count) 个服务", table: "Rules"))
                 }.disabled(missing.isEmpty)
             }

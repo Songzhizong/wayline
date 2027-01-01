@@ -279,7 +279,7 @@ struct ProxiesView: View {
                     character.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
                         ? character : nil
                 }
-                if mine { PersonalGroupIcon(mode: group.mode) }
+                if mine { RoutingGlyph.group.icon(20) }
                 else if let prefix {
                     Text(verbatim: String(prefix)).font(theme.fonts.rowIcon).fixedSize()
                 }

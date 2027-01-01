@@ -13,7 +13,7 @@ struct DiagnosticReportDialog: View {
     var body: some View {
         FrostDialog(size: .large, title: String(localized: "导出诊断报告", table: "Logs"),
                     subtitle: String(localized: "仅含本次会话，与列表筛选无关。已隐藏地址、名称和凭据，分享前请检查以下内容。", table: "Logs"),
-                    symbol: "doc.text.magnifyingglass", error: failure, busy: saving,
+                    symbol: "doc.text.magnifyingglass", icon: AnyView(RoutingGlyph.diagnostics.image), error: failure, busy: saving,
                     shortcut: .submitAndSave, cancel: { dismiss() },
                     primary: String(localized: "保存报告…", table: "Logs"), submit: save) {
             ReportText(text: report.text)

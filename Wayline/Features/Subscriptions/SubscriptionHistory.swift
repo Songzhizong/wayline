@@ -98,7 +98,7 @@ struct SubscriptionHistory: View {
             }
             if days.isEmpty {
                 WaylineEmptyState(title: source.history.isEmpty ? String(localized: "暂无更新记录", table: "Subscriptions") :
-                                    String(localized: "没有匹配项"), symbol: "clock",
+                                    String(localized: "没有匹配项"), symbol: "magnifyingglass", artwork: source.history.isEmpty ? RoutingGlyph.history.image : nil,
                                   reset: source.history.isEmpty ? nil : .init { clear() })
             } else {
                 ScrollViewReader { proxy in

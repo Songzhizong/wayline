@@ -26,7 +26,8 @@ struct ServiceSelectionView: View {
             VStack(spacing: short ? m.small : m.medium) {
                 DialogHeader(size: .editor, title: title,
                     subtitle: run.model.local == nil ? String(localized: "模拟 · 未接管网络", table: "Overview") : "",
-                    symbol: "point.topleft.down.to.point.bottomright.curvepath", helpContent: AnyView(help))
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                    icon: AnyView(RoutingGlyph.selection.image), helpContent: AnyView(help))
                     .padding(.horizontal, m.section)
                 targetBar(narrow).padding(.horizontal, m.section)
                 if run.request.quick, run.request.draft?.isGroup == true {

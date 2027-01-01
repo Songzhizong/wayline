@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="azure" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#86edff"/>
+      <stop offset=".55" stop-color="#3dbfff"/>
+      <stop offset="1" stop-color="#1679f4"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#adb8ff"/>
+      <stop offset=".55" stop-color="#717fff"/>
+      <stop offset="1" stop-color="#4743db"/>
+    </linearGradient>
+    <linearGradient id="pale" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#ecffff"/>
+      <stop offset=".55" stop-color="#b1ecff"/>
+      <stop offset="1" stop-color="#699eff"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".15" y1="0" x2=".8" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".97"/>
+      <stop offset=".47" stop-color="#ffffff" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".69"/>
+    </linearGradient>
+  </defs>
+  <path d="M40 66C19 66 17 38 33 32C41 6 74 9 80 32C103 35 104 66 84 66Z" fill="url(#iris)" stroke="url(#edge)" stroke-width="1.6" fill-opacity=".81"/>
+  <path d="M20 85C0 85 -3 56 15 51C20 26 54 23 62 47C89 47 91 85 69 85Z" fill="url(#azure)" stroke="url(#edge)" stroke-width="1.4" fill-opacity=".88"/>
+  <path d="M25 38C36 25 55 29 62 47C75 47 82 56 84 66H40Q14 64 25 38" fill="url(#pale)" opacity=".55"/>
+</svg>

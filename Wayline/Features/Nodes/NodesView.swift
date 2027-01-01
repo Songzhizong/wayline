@@ -274,7 +274,7 @@ struct NodesView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
                 HStack(spacing: theme.metrics.small) {
-                    if group.id.hasPrefix("personal:") { PersonalGroupIcon(mode: group.mode) }
+                    if group.id.hasPrefix("personal:") { RoutingGlyph.group.icon(20) }
                     Text(verbatim: group.name).font(theme.fonts.contentTitle).help(group.name)
                 }
                 let info = Text("\(group.mode.localizedTitle) · \(group.members.count) 个成员", tableName: "Nodes")

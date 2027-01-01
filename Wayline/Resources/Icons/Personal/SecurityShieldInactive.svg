@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="teal" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#63e5fd"/>
+      <stop offset="0.5" stop-color="#13b6e5"/>
+      <stop offset="1.0" stop-color="#0561ca"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#dcf7ff"/>
+      <stop offset="1.0" stop-color="#91bfff"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#bde6ff"/>
+      <stop offset="1.0" stop-color="#739eff"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(17 1) scale(.87)">
+    <path d="M50 4Q67 14 88 18V44Q88 79 50 96Q12 79 12 44V18Q33 14 50 4Z" fill="url(#teal)" fill-opacity="1"/>
+  </g>
+  <g transform="translate(0 11) scale(.9)">
+    <path d="M50 4Q67 14 88 18V44Q88 79 50 96Q12 79 12 44V18Q33 14 50 4Z" fill="url(#glass)" fill-opacity="0.79" stroke="url(#rim)" stroke-width="1.4" stroke-opacity=".86"/>
+  </g>
+</svg>

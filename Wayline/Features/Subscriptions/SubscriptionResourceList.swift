@@ -115,7 +115,7 @@ struct SubscriptionResourceList: View {
                 WaylineLoadingState(String(localized: "正在读取资源…", table: "Subscriptions"), style: .local, delayed: true)
             } else if order.isEmpty {
                 WaylineEmptyState(title: filtered ? String(localized: "没有匹配项") :
-                    String(localized: "暂无\(kind.itemTitle)"), symbol: kind.symbol,
+                    String(localized: "暂无\(kind.itemTitle)"), symbol: filtered ? "magnifyingglass" : kind.symbol, artwork: filtered ? nil : kind.artwork,
                     reset: filtered ? .init { filter = .init() } : nil)
             } else {
                 GeometryReader { frame in
@@ -231,14 +231,13 @@ struct SubscriptionResourceList: View {
                     .frame(maxWidth: .infinity, alignment: .leading).help(row?.condition ?? "")
                 HStack(spacing: 4) {
                     if let row, let target = resources.targets(.init(.rules, row.id)).first(where: { !$0.kind.isProvider }) {
-                        Image(systemName: target.kind.symbol).foregroundStyle(target.kind.tint)
+                        target.kind.glyph.icon(16).foregroundStyle(target.kind.tint)
                     }
                     Text(row.map { $0.ruleSummary?.target ?? "—" } ?? String(localized: "目标出口", table: "Subscriptions"))
                 }.frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 5) {
                     if let row {
-                        Image(systemName: kind.symbol).foregroundStyle(kind.tint)
                         Text(verbatim: row.title).help(row.title)
                         if kind == .groups {
                             if resources.fallback?.index == row.id { WaylineTag(String(localized: "兜底"), kind: .highlighted) }

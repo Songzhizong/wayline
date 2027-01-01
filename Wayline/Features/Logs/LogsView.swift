@@ -461,14 +461,14 @@ struct LogsView: View {
                               detail: paged ? String(localized: "本页没有匹配项，请翻页或修改筛选条件。", table: "Logs") : String(localized: "尝试其他关键词或筛选条件。", table: "Logs"),
                               reset: .init { filter = LogFilter() })
         } else if archived {
-            WaylineEmptyState(title: String(localized: "暂无磁盘日志", table: "Logs"), symbol: "doc.text",
+            WaylineEmptyState(title: String(localized: "暂无磁盘日志", table: "Logs"), artwork: RoutingGlyph.logs.image,
                               detail: String(localized: "可在高级设置中开启磁盘保存，并选择是否保存内核日志。", table: "Logs"),
                               reset: filter.period != .session ? .init { filter = LogFilter() } : nil) {
                 Button(String(localized: "日志设置", table: "Logs")) { session.navigation.show(.disk) }
                     .buttonStyle(.waylineSecondary).controlSize(.regular)
             }
         } else {
-            WaylineEmptyState(title: String(localized: "暂无会话日志", table: "Logs"), symbol: "doc.text",
+            WaylineEmptyState(title: String(localized: "暂无会话日志", table: "Logs"), artwork: RoutingGlyph.logs.image,
                               detail: paused ? String(localized: "已暂停刷新") : String(localized: "等待新事件，或检查日志采集级别。", table: "Logs")) {
                 if paused {
                     Button("继续刷新") { paused = false }.buttonStyle(.waylineSecondary).controlSize(.regular)
@@ -515,6 +515,8 @@ struct LogsView: View {
 
     private var footer: some View {
         let counts = page
+        let warning: WaylineStatusTone = counts.warnings == 0 ? .neutral : .warning
+        let error: WaylineStatusTone = counts.errors == 0 ? .neutral : .error
         return HStack(spacing: 15) {
             if archived {
                 Label(String(localized: "磁盘快照", table: "Logs"), systemImage: "externaldrive")
@@ -525,13 +527,13 @@ struct LogsView: View {
             Divider().frame(height: 14)
             Text(archived && (earlier != nil || !pages.isEmpty) ? String(localized: "本页 \(counts.total) 条", table: "Logs") : String(localized: "\(counts.total) 条记录", table: "Logs"))
             Label {
-                WaylineCountBadge(counts.warnings, inline: true, tone: .warning)
+                WaylineCountBadge(counts.warnings, inline: true, tone: warning)
             } icon: { Image(systemName: LogLevel.warning.symbol) }
-            .foregroundStyle(theme.colors.warning).accessibilityLabel(String(localized: "警告 \(counts.warnings) 条", table: "Logs"))
+            .foregroundStyle(warning.color(theme.colors)).accessibilityLabel(String(localized: "警告 \(counts.warnings) 条", table: "Logs"))
             Label {
-                WaylineCountBadge(counts.errors, inline: true, tone: .error)
+                WaylineCountBadge(counts.errors, inline: true, tone: error)
             } icon: { Image(systemName: LogLevel.error.symbol) }
-            .foregroundStyle(theme.colors.error).accessibilityLabel(String(localized: "错误 \(counts.errors) 条", table: "Logs"))
+            .foregroundStyle(error.color(theme.colors)).accessibilityLabel(String(localized: "错误 \(counts.errors) 条", table: "Logs"))
             Spacer()
             if archived && (earlier != nil || !pages.isEmpty) {
                 WaylinePagination(historyPage: pages.count + 1,

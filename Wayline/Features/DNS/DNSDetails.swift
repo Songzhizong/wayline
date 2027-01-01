@@ -55,7 +55,7 @@ extension DNSPage {
                 case let .single(attempt, ms):
                     Text("测速历史", tableName: "DNS").fontWeight(.medium)
                     HStack {
-                        Image(systemName: "clock").foregroundStyle(c.accent).accessibilityHidden(true)
+                        Image(systemName: "clock").foregroundStyle(c.muted).accessibilityHidden(true)
                         Text("第 \(attempt) 次", tableName: "DNS")
                         Spacer()
                         Text(verbatim: "\(ms) ms")

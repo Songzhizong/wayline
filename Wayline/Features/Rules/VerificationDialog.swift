@@ -4,7 +4,7 @@ import WaylineDomain
 
 struct VerificationButton: View {
     static let title = String(localized: "验证分流", table: "Rules")
-    static let symbol = "point.topleft.down.to.point.bottomright.curvepath"
+    static let symbol = "checkmark.circle"
     let perform: () -> Void
     var body: some View {
         Button(action: perform) {
@@ -60,7 +60,8 @@ struct VerificationDialog: View {
         let current = check
         let enabled = canStart(current)
         FrostDialog(size: .large, title: String(localized: "分流验证", table: "Rules"), subtitle: current.rule.name,
-                    symbol: VerificationButton.symbol, tint: theme.colors.mint, helpContent: AnyView(help),
+                    symbol: VerificationButton.symbol,
+                    icon: AnyView(RoutingGlyph.verification.image), tint: theme.colors.mint, helpContent: AnyView(help),
                     leadingAction: AnyView(leading), enabled: enabled,
                     cancelTitle: cancelTitle,
                     cancel: cancel, primary: primary(current), submit: submit) {
@@ -252,10 +253,10 @@ struct VerificationDialog: View {
                           title: check.invalidOutlet ? String(localized: "出口失效", table: "Rules") : String(localized: "规则尚未应用", table: "Rules"))
             DialogSection {
                 if let failure = model.ruleFailure, let row = model.personal.value.rules.rule(id: failure.id) {
-                    VerificationField(String(localized: "受影响规则", table: "Rules"), "slider.horizontal.3", row.name)
+                    VerificationField(String(localized: "受影响规则", table: "Rules"), row.isGroup ? .ruleGroup : .rule, row.name)
                     DialogDivider()
                 }
-                VerificationField(String(localized: "预期出口", table: "Rules"), check.outlet.symbol, check.outlet.displayTitle, check.outlet.detail)
+                VerificationField(String(localized: "预期出口", table: "Rules"), check.outlet.glyph, check.outlet.displayTitle, check.outlet.detail)
                 if let status = model.local?.status {
                     DialogDivider()
                     VerificationField(String(localized: "正在运行", table: "Rules"), "clock", model.label(status.profile), status.since.formatted())
@@ -325,7 +326,7 @@ struct VerificationDialog: View {
             && Set(suggestions.map(\.process.key)).count <= 1
         return DialogSection {
             if row.isGroup {
-                VerificationField(String(localized: "启用成员", table: "Rules"), "folder", row.members.filter(\.enabled).map(\.name).joined(separator: ", "))
+                VerificationField(String(localized: "启用成员", table: "Rules"), .ruleGroup, row.members.filter(\.enabled).map(\.name).joined(separator: ", "))
                 if (scope != .init() || !port.isEmpty) {
                     DialogDivider()
                     let values = [process ?? "", scope.host, port, transport == .any ? "" : transport.rawValue]
@@ -343,7 +344,7 @@ struct VerificationDialog: View {
             }
             if narrowing { scopeEditor(row, fixedApp: fixedApp) }
             DialogDivider()
-            VerificationField(String(localized: "预期出口", table: "Rules"), outlet.symbol, outlet.displayTitle, outlet.detail)
+            VerificationField(String(localized: "预期出口", table: "Rules"), outlet.glyph, outlet.displayTitle, outlet.detail)
         }
     }
 
@@ -390,14 +391,18 @@ struct VerificationDialog: View {
 struct VerificationField: View {
     @Environment(\.wayline) private var theme
     let title: String
-    let symbol: String
+    let glyph: RoutingGlyph
     let value: String
     let detail: String
     let locked: Bool
     let warning: Bool
     init(_ title: String, _ symbol: String, _ value: String, _ detail: String = "", locked: Bool = false, warning: Bool = false) {
+        self.init(title, .system(symbol), value, detail, locked: locked, warning: warning)
+    }
+
+    init(_ title: String, _ glyph: RoutingGlyph, _ value: String, _ detail: String = "", locked: Bool = false, warning: Bool = false) {
         self.title = title
-        self.symbol = symbol
+        self.glyph = glyph
         self.value = value
         self.detail = detail
         self.locked = locked
@@ -406,9 +411,8 @@ struct VerificationField: View {
     var body: some View {
         HStack(spacing: theme.metrics.small) {
             Text(title).foregroundStyle(theme.colors.muted).frame(width: 124, alignment: .leading)
-            Image(systemName: symbol)
-                .foregroundStyle(warning ? theme.colors.warning : symbol == "checkmark.circle.fill" ? theme.colors.success :
-                                    symbol == VerificationButton.symbol ? theme.colors.mint : theme.colors.accent)
+            glyph.icon(18)
+                .foregroundStyle(warning ? theme.colors.warning : glyph == .system("checkmark.circle.fill") ? theme.colors.success : theme.colors.muted)
                 .frame(width: 20)
             Text(value).fontWeight(.medium).lineLimit(2).truncationMode(.middle).help(value)
                 .foregroundStyle(warning ? theme.colors.warning : theme.colors.ink)

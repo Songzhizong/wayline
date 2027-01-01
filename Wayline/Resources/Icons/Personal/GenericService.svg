@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="blue" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#55cfff"/>
+      <stop offset=".55" stop-color="#1686ff"/>
+      <stop offset="1" stop-color="#1255e0"/>
+    </linearGradient>
+    <linearGradient id="purple" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#ac94ff"/>
+      <stop offset=".55" stop-color="#7655f8"/>
+      <stop offset="1" stop-color="#5836d4"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".25" y1="0" x2=".67" y2="1">
+      <stop stop-color="#6cf4dc"/>
+      <stop offset=".55" stop-color="#0bc9bf"/>
+      <stop offset="1" stop-color="#00a8b0"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(27.5 2)">
+    <path d="M1 15Q1 11 5 9L19 2Q22 0 26 2L40 9Q44 11 44 15V31Q44 35 40 37L26 44Q22 46 19 44L5 37Q1 35 1 31Z" fill="url(#blue)" />
+    <path d="M2 12L22.5 22L43 12Q42 10 40 9L26 2Q22 0 19 2L5 9Q2 10 2 12" fill="#fff" opacity=".29"/>
+    <path d="M22.5 22L44 12V31Q44 35 40 37L26 44Q24 45 22.5 45Z" fill="#192d90" opacity=".19"/>
+  </g>
+  <g transform="translate(3 50)">
+    <path d="M1 15Q1 11 5 9L19 2Q22 0 26 2L40 9Q44 11 44 15V31Q44 35 40 37L26 44Q22 46 19 44L5 37Q1 35 1 31Z" fill="url(#purple)" />
+    <path d="M2 12L22.5 22L43 12Q42 10 40 9L26 2Q22 0 19 2L5 9Q2 10 2 12" fill="#fff" opacity=".29"/>
+    <path d="M22.5 22L44 12V31Q44 35 40 37L26 44Q24 45 22.5 45Z" fill="#192d90" opacity=".19"/>
+  </g>
+  <g transform="translate(52 50)">
+    <path d="M1 15Q1 11 5 9L19 2Q22 0 26 2L40 9Q44 11 44 15V31Q44 35 40 37L26 44Q22 46 19 44L5 37Q1 35 1 31Z" fill="url(#mint)" />
+    <path d="M2 12L22.5 22L43 12Q42 10 40 9L26 2Q22 0 19 2L5 9Q2 10 2 12" fill="#fff" opacity=".29"/>
+    <path d="M22.5 22L44 12V31Q44 35 40 37L26 44Q24 45 22.5 45Z" fill="#192d90" opacity=".19"/>
+  </g>
+</svg>

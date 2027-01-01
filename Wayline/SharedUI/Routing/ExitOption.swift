@@ -5,7 +5,6 @@ import WaylineDomain
 struct ExitOption: View {
     @Environment(\.wayline) private var theme
     let title: String
-    let symbol: String
     var region: ServerRegion?
     var kind: String?
     var delay: MemberDelay?
@@ -19,7 +18,7 @@ struct ExitOption: View {
                 if let region {
                     MemberLabel(title, region: region, size: 19)
                 } else {
-                    Image(systemName: symbol).frame(width: 19).foregroundStyle(theme.colors.accent)
+                    RoutingGlyph.group.icon(19)
                     Text(verbatim: title).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)

@@ -41,7 +41,7 @@ extension DNSPage {
     private var protection: some View {
         let state = model.protection
         let status = Self.protectionStatus(state)
-        let color = status.tone.color(c)
+        let color = status.tone == .success ? c.mint : status.tone.color(c)
         let scope = state.tunMode ? dnsStrategies[settings.strategy] : dnsScopes[settings.scope]
         let details = [scope ?? "", model.network.service, String(localized: "真实 IP", table: "DNS"),
                        state.tunMode ? (model.tunIPv6Resolution ? "A / AAAA" : "A") : ""]
@@ -52,11 +52,20 @@ extension DNSPage {
         default: String(localized: "DNS 保护 · \(status.title)", table: "DNS")
         }
         let summary = HStack(spacing: m.medium) {
-            Image(systemName: status.tone == .success ? "checkmark.shield" : "shield")
-                .font(f.featureSymbol).foregroundStyle(color)
-                .frame(width: m.detailIcon, height: m.detailIcon)
-                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: m.groupRadius))
-                .accessibilityHidden(true)
+            Group {
+                switch status.tone {
+                case .success: Image(systemName: "checkmark.shield")
+                case .warning, .error: Image(systemName: "exclamationmark.shield")
+                case .progress: ProgressView().controlSize(.regular).tint(color)
+                default: Image(systemName: "shield")
+                }
+            }
+            .symbolRenderingMode(.monochrome)
+            .font(f.featureSymbol)
+            .foregroundStyle(color)
+            .frame(width: m.detailIcon, height: m.detailIcon)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: m.groupRadius, style: .continuous))
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: m.titleGap) {
                 Text(title).font(f.cardTitle).accessibilityAddTraits(.isHeader)
                 Text(details).font(f.compactBody).foregroundStyle(c.muted).lineLimit(2).help(details)
@@ -260,7 +269,7 @@ extension DNSPage {
                         }
                 }
                 if servers.isEmpty {
-                    WaylineEmptyState(title: String(localized: "暂无 DNS 服务器", table: "DNS"), size: .compact)
+                    WaylineEmptyState(title: String(localized: "暂无 DNS 服务器", table: "DNS"), artwork: RoutingGlyph.dnsServer.image, size: .compact)
                 }
             }
         }
@@ -318,7 +327,7 @@ struct DNSServerIcon: View {
                 logo
                     .frame(width: preset.id == "google" ? 21 : 26, height: 21)
             } else {
-                Image(systemName: "server.rack").font(theme.fonts.fieldIcon).foregroundStyle(theme.colors.accent)
+                RoutingGlyph.dnsServer.icon(theme.metrics.sectionIcon)
             }
         }.frame(width: 26).accessibilityHidden(true)
     }

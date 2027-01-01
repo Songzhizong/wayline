@@ -44,7 +44,7 @@ struct SubscriptionOriginal: View {
             if let document, document.id == item.id, document.version == item.cacheID {
                 if yaml {
                     DialogHeader(size: .editor, title: String(localized: "原始 YAML", table: "Subscriptions"),
-                                 subtitle: store.displayLabel(for: item), symbol: "chevron.left.forwardslash.chevron.right", destructive: false)
+                                 subtitle: store.displayLabel(for: item), symbol: "chevron.left.forwardslash.chevron.right", icon: AnyView(RoutingGlyph.yaml.image), destructive: false)
                     SubscriptionYAML(text: document.text, query: $yamlQuery, focus: $searching)
                     Divider()
                     HStack {
@@ -72,7 +72,7 @@ struct SubscriptionOriginal: View {
                     Button("重新读取") { retry += 1 }
                 }
             } else if item.cacheID == nil {
-                WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc",
+                WaylineEmptyState(title: String(localized: "暂无配置内容", table: "Subscriptions"), symbol: "doc", artwork: RoutingGlyph.profile(local: item.isLocal).image,
                                   detail: String(localized: "本机没有配置副本，请重新下载。", table: "Subscriptions"))
             } else {
                 WaylineLoadingState(String(localized: "正在读取配置…", table: "Subscriptions"), style: .local, delayed: true)

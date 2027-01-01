@@ -120,7 +120,8 @@ struct SelectionMemberChange: View {
         let current = group?.id == change.parent?.id && change.revision == run.model.personal.value.ruleSet.revision &&
             change.checkSelection?() == true
         FrostDialog(size: .standard, title: String(format: selectionText("为 %@ 更换出口"), run.destination),
-            subtitle: "", symbol: "arrow.triangle.branch", tint: theme.colors.mint,
+            subtitle: "", symbol: "arrow.triangle.branch",
+            icon: AnyView((change.rule.isGroup ? RoutingGlyph.ruleGroup : .rule).image), tint: theme.colors.mint,
             leadingAction: AnyView(Button(selectionText("编辑规则…")) {
                 run.confirming = nil
                 run.applying = run.chosen?.choice
@@ -175,7 +176,7 @@ struct SelectionApply: View {
 
     var body: some View {
         FrostDialog(size: .standard, title: selectionText("为服务设置分流"), subtitle: "", symbol: "arrow.triangle.branch",
-                    tint: theme.colors.mint, error: current ? error : selectionText("来源、依赖或运行环境已变化，请重新检测。"),
+                    icon: AnyView(RoutingGlyph.rule.image), tint: theme.colors.mint, error: current ? error : selectionText("来源、依赖或运行环境已变化，请重新检测。"),
                     enabled: current && item.exit != nil, cancelTitle: selectionText("返回检测结果"),
                     cancel: { dismiss() }, primary: selectionText("下一步"), submit: next) {
             VStack(spacing: 12) {
@@ -331,7 +332,7 @@ struct SelectionSwitch: View {
 
     var body: some View {
         FrostDialog(size: .standard, title: selectionText("切换策略组节点"), subtitle: "",
-                    symbol: "square.3.layers.3d", enabled: group != nil && run.valid(item) && run.ready,
+                    symbol: "square.3.layers.3d", icon: AnyView(RoutingGlyph.group.image), enabled: group != nil && run.valid(item) && run.ready,
                     cancelTitle: selectionText("返回检测结果"), cancel: { dismiss() },
                     primary: selectionText("切换节点"), submit: confirm) {
             WaylinePicker(title: String(localized: "策略组"), selection: $key, choices: groups.map { ($0.id, $0.name) })

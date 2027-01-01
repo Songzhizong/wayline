@@ -154,7 +154,7 @@ private struct LegacyDefinition: View {
 
     var body: some View {
         FrostDialog(size: .large, title: resource.displayName, subtitle: label + " · " + resource.kind.itemTitle,
-                    symbol: resource.kind.symbol, tint: resource.kind.tint, cancelTitle: nil,
+                    symbol: resource.kind.symbol, icon: resource.kind.headerIcon, tint: resource.kind.tint, cancelTitle: nil,
                     primary: String(localized: "完成"), submit: { dismiss() }) {
             DialogSection {
                 WaylineInfoRow(String(localized: "类型"), value: resource.typeName)

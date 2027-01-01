@@ -90,8 +90,7 @@ struct MemberTargetMenu: NSViewRepresentable {
         for target in targets {
             let renderer = ImageRenderer(content: ServiceIcon(item: target, size: 16).environment(\.colorScheme, scheme))
             renderer.scale = 2
-            let icon = renderer.nsImage ?? NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
-            menu.command(target.name, icon: icon, checked: current?.id == target.id) { start(target) }
+            menu.command(target.name, icon: renderer.nsImage, checked: current?.id == target.id) { start(target) }
         }
         menu.divide()
         menu.command(String(localized: "更多服务…", table: "Nodes"),
@@ -115,7 +114,7 @@ private struct MemberTargetPicker: View {
             WaylineSearchField(title: selectionText("搜索服务或域名"), query: $query, focus: $focused)
                 .onSubmit { if let first = results.first { select(first) } }
             if results.isEmpty {
-                WaylineEmptyState(title: String(localized: "没有匹配的服务", table: "Nodes"))
+                WaylineEmptyState(title: String(localized: "没有匹配的服务", table: "Nodes"), symbol: "magnifyingglass")
             } else {
                 List(results) { target in
                     Button { select(target) } label: {

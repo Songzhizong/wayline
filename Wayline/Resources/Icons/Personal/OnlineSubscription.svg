@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="blue" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#68d7ff"/>
+      <stop offset="0.5" stop-color="#2096ff"/>
+      <stop offset="1.0" stop-color="#1555ed"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#71f4db"/>
+      <stop offset="0.5" stop-color="#0dccb2"/>
+      <stop offset="1.0" stop-color="#009789"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#dcf7ff"/>
+      <stop offset="1.0" stop-color="#91bfff"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 5H57L84 32V84Q84 95 73 95H24Q13 95 13 84V16Q13 5 24 5Z" fill="url(#blue)" fill-opacity="1"/>
+  <path d="M57 5V23Q57 32 66 32H84Z" fill="url(#glass)" fill-opacity="0.94"/>
+  <path d="M28 30H43M28 44H64M28 58H43" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="73" cy="73" r="24" fill="url(#mint)" fill-opacity="1"/>
+  <g transform="translate(29 29) scale(.88)">
+    <path d="M45 55L55 45M48 39L54 33A9.2 9.2 0 0 1 67 46L61 52M52 61L46 67A9.2 9.2 0 0 1 33 54L39 48" fill="none" stroke="white" stroke-width="5.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -89,7 +89,7 @@ struct PersonalList: View {
             }
             if rows.isEmpty {
                 WaylineEmptyState(title: all.isEmpty ? String(localized: "暂无\(page.localizedTitle)") : String(localized: "没有匹配的\(page.localizedTitle)", table: "Proxies"),
-                                  symbol: paths ? "point.3.connected.trianglepath.dotted" : "server.rack",
+                                  symbol: all.isEmpty ? (paths ? "point.3.connected.trianglepath.dotted" : "server.rack") : "magnifyingglass",
                                   reset: all.isEmpty ? nil : .init { query = ""; transport = nil })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if paths {

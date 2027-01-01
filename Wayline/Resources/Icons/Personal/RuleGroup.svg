@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="blue" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#68d7ff"/>
+      <stop offset="0.5" stop-color="#2096ff"/>
+      <stop offset="1.0" stop-color="#1555ed"/>
+    </linearGradient>
+    <linearGradient id="indigo" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#a996ff"/>
+      <stop offset="0.5" stop-color="#7063ff"/>
+      <stop offset="1.0" stop-color="#493bc5"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#f6fcff"/>
+      <stop offset="0.5" stop-color="#b9dfff"/>
+      <stop offset="1.0" stop-color="#789eea"/>
+    </linearGradient>
+  </defs>
+  <path d="M5 26Q5 14 17 14H36Q42 14 46 19L51 25H83Q95 25 95 37V75Q95 87 83 87H17Q5 87 5 75Z" fill="url(#indigo)" fill-opacity="1"/>
+  <rect x="14" y="30" width="72" height="40" rx="6" fill="url(#ice)" fill-opacity="1"/>
+  <path d="M4 48Q3 38 14 38H86Q97 38 96 48L93 78Q92 88 81 88H19Q8 88 7 78Z" fill="url(#blue)" fill-opacity="1"/>
+  <path d="M24 56H65M24 70H49" fill="none" stroke="white" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

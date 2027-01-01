@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="indigo" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#a996ff"/>
+      <stop offset="0.5" stop-color="#7063ff"/>
+      <stop offset="1.0" stop-color="#493bc5"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#dcf7ff"/>
+      <stop offset="1.0" stop-color="#91bfff"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#bde6ff"/>
+      <stop offset="1.0" stop-color="#739eff"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(10 54 48)">
+    <rect x="23" y="9" width="62" height="77" rx="12" fill="url(#indigo)" fill-opacity="1"/>
+  </g>
+  <rect x="9" y="17" width="69" height="76" rx="13" fill="url(#glass)" fill-opacity="0.83" stroke="url(#rim)" stroke-width="1.4" stroke-opacity=".86"/>
+  <circle cx="23" cy="37" r="4.7" fill="#2859d8" fill-opacity="1"/>
+  <rect x="34" y="33.5" width="37" height="7" rx="3.5" fill="#4870cf" fill-opacity="1"/>
+  <circle cx="23" cy="55" r="4.7" fill="#2859d8" fill-opacity="1"/>
+  <rect x="34" y="51.5" width="29" height="7" rx="3.5" fill="#4870cf" fill-opacity="1"/>
+  <circle cx="23" cy="73" r="4.7" fill="#2859d8" fill-opacity="1"/>
+  <rect x="34" y="69.5" width="34" height="7" rx="3.5" fill="#4870cf" fill-opacity="1"/>
+</svg>

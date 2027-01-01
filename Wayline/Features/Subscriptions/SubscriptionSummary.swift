@@ -86,7 +86,13 @@ struct SubscriptionUseBadge: View {
     }
 }
 
-struct ProfileArtwork: View {
+extension OverviewModel {
+    func profileGlyph(_ key: String) -> RoutingGlyph {
+        .profile(local: configurations.first { $0.key == key }?.local)
+    }
+}
+
+struct SidebarProfileArtwork: View {
     let local: Bool
     let size: CGFloat
 

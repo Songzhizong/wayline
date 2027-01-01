@@ -365,7 +365,6 @@ struct ServiceResponseTime: View {
 struct ServiceIcon: View {
     let item: ServiceTarget
     var size: CGFloat = 32
-    @Environment(\.wayline) private var theme
 
     var body: some View {
         let brand = BrandIcon.identifier(for: item) ?? ""
@@ -373,8 +372,7 @@ struct ServiceIcon: View {
             if let icon = BrandLogo(brand) {
                 icon
             } else {
-                Image(systemName: ["server.rack", "network", "cloud", "building.2"].contains(brand) ? brand : "globe")
-                    .resizable().scaledToFit().foregroundStyle(theme.colors.accent)
+                RoutingGlyph.serviceIcon(brand).image
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }

@@ -104,8 +104,10 @@ struct AnalysisObjectHeader: View {
             } else if rules.count == 1, let rule = rules.first {
                 VerificationButton { verify(rule) }
             } else {
-                Menu(VerificationButton.title) {
+                Menu {
                     ForEach(rules, id: \.id) { rule in Button(rule.name) { verify(rule) } }
+                } label: {
+                    Label(VerificationButton.title, systemImage: VerificationButton.symbol)
                 }.fixedSize()
             }
             Button(analysisText("服务库"), systemImage: "ellipsis.circle") {
@@ -160,7 +162,7 @@ struct ExitRankings: View {
                     state.open(field, key: item.key, from: key)
                 } label: {
                     HStack {
-                        labels.icon(field, item.key, size: 21)
+                        labels.rowIcon(field, item.key, size: 21)
                         Text(labels.name(field, item.key)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         TrafficBar(value: item.bytes, maximum: rows.first?.bytes ?? 0).frame(maxWidth: 64)
                         Text(trafficSize(item.bytes)).monospacedDigit().fixedSize()

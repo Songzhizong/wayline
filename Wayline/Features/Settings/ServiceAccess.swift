@@ -168,7 +168,23 @@ struct ServiceAccessDialog: View {
         let detail = install ? String(localized: "安装 \(HelperIdentity.name) 需要管理员授权。", table: "Settings") : status.summary
         let primary = action == .diagnose ? String(localized: "检查服务") : action?.localizedTitle
         DialogLayout(size: .small) {
-            shield.frame(maxWidth: .infinity)
+            Group {
+                switch status.tone {
+                case .progress:
+                    ProgressView().controlSize(.large)
+                case .success:
+                    RoutingGlyph.shield.icon(48)
+                case .warning where action == .settings:
+                    Image(systemName: "lock.shield").foregroundStyle(theme.colors.muted)
+                case .warning, .error:
+                    Image(systemName: status.tone.symbol).foregroundStyle(status.tone.color(theme.colors))
+                default:
+                    RoutingGlyph.inactiveShield.icon(48)
+                }
+            }
+            .font(.system(size: 40))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .accessibilityHidden(true)
         } content: {
             VStack(spacing: theme.metrics.medium) {
                 Text(title).font(theme.fonts.contentTitle).accessibilityAddTraits(.isHeader)
@@ -213,23 +229,5 @@ struct ServiceAccessDialog: View {
             default: break
             }
         }
-    }
-
-    private var shield: some View {
-        Image(systemName: "shield.fill")
-            .resizable().scaledToFit()
-            .foregroundStyle(LinearGradient(colors: [Color(red: 0.47, green: 0.82, blue: 1),
-                                                     .blue, Color(red: 0.02, green: 0.32, blue: 0.94)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay {
-                Image(systemName: "shield").resizable().scaledToFit()
-                    .foregroundStyle(LinearGradient(colors: [.white.opacity(0.48), .white.opacity(0.08)],
-                                                    startPoint: .top, endPoint: .bottom))
-                Image(systemName: "checkmark").font(.system(size: 32, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white).shadow(color: .blue.opacity(0.45), radius: 1, y: 1)
-            }
-            .frame(width: 60, height: 64)
-            .shadow(color: .blue.opacity(0.28), radius: 5, y: 3)
-            .accessibilityHidden(true)
     }
 }

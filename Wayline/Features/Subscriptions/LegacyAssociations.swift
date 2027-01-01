@@ -76,7 +76,7 @@ struct LegacyAssociations: View {
         let kind = value.owner?.kind ?? .groups
         return HStack(spacing: 8) {
             HStack {
-                Image(systemName: kind.symbol).foregroundStyle(kind.tint)
+                Image(systemName: kind.symbol).foregroundStyle(theme.colors.muted)
                 cell(title, role(value.role))
             }.frame(maxWidth: .infinity, alignment: .leading)
             cell(value.missingGroup == nil ? value.name ?? String(localized: "不可用") : "—", value.source)

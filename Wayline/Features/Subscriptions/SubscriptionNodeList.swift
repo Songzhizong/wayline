@@ -94,7 +94,7 @@ struct SubscriptionNodeList: View {
                 WaylineLoadingState(String(localized: "正在读取资源…", table: "Subscriptions"), style: .local, delayed: true)
             } else if rows.isEmpty {
                 WaylineEmptyState(title: filtered ? String(localized: "没有匹配项") : String(localized: "暂无节点", table: "Subscriptions"),
-                                  symbol: "server.rack", reset: filtered ? .init { clear() } : nil)
+                                  symbol: filtered ? "magnifyingglass" : "server.rack", reset: filtered ? .init { clear() } : nil)
             } else {
                 HStack {
                     Text("筛选结果 \(rows.count) · 已选 \(chosen.count)", tableName: "Subscriptions")

@@ -305,7 +305,6 @@ struct SettingsPage: View {
                         HStack(spacing: 5) {
                             if let level = rows.first?.level {
                                 DiagnosticIcon(level: level).font(theme.fonts.compactBody)
-                                    .background(selected == item ? Color.white : .clear, in: Circle())
                             }
                             if changed(item) {
                                 WaylineStatusDot(.info, size: .compact, selected: selected == item)

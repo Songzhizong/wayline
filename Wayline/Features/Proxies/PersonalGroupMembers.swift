@@ -31,7 +31,7 @@ struct PersonalGroupMembers: View {
         var node: ProxyNode?
         var reference: Reference?
         var sourceRegion: ServerRegion?
-        var symbol = "square.3.layers.3d"
+        var glyph: RoutingGlyph = .group
         var adapterOverride: String?
 
         var kind: Kind {
@@ -83,8 +83,8 @@ struct PersonalGroupMembers: View {
     }
 
     private var builtins: [Choice] {
-        [Choice(id: "DIRECT", name: String(localized: "直连"), detail: "DIRECT", symbol: "arrow.up.right"),
-         Choice(id: "REJECT", name: String(localized: "拒绝"), detail: "REJECT", symbol: "nosign")]
+        [Choice(id: "DIRECT", name: String(localized: "直连"), detail: "DIRECT", glyph: .direct),
+         Choice(id: "REJECT", name: String(localized: "拒绝"), detail: "REJECT", glyph: .reject)]
     }
 
     private func load(_ snapshot: Input) async {
@@ -422,7 +422,7 @@ struct PersonalGroupMembers: View {
             if item.node != nil {
                 ServerRegionIcon(region: location(item), size: 22)
             } else {
-                Image(systemName: item.symbol).frame(width: 22).foregroundStyle(theme.colors.muted)
+                item.glyph.icon(22).frame(width: 22).foregroundStyle(theme.colors.muted)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.node == nil ? item.name : MemberIdentity.displayName(item.name))
@@ -496,7 +496,7 @@ struct PersonalGroupMembers: View {
             if let item { label(item) }
             else {
                 let detail = loading ? String(localized: "正在加载节点…", table: "Proxies") : String(localized: "已失效")
-                label(Choice(id: key, name: references[key]?.original ?? key, detail: detail, symbol: "questionmark.circle"))
+                label(Choice(id: key, name: references[key]?.original ?? key, detail: detail, glyph: .system("questionmark.circle")))
             }
             Spacer(minLength: 0)
             if values["type"] == "select" {

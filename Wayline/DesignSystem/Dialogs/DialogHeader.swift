@@ -10,6 +10,7 @@ struct DialogHeader: View {
     var icon: AnyView?
     var tint: Color?
     var source: String?
+    var sourceIcon: Image?
     var accessory: AnyView?
     var helpContent: AnyView?
     var destructive = false
@@ -42,7 +43,12 @@ struct DialogHeader: View {
                             .popover(isPresented: $showingHelp) { helpContent }
                     }
                     if let source {
-                        Label(source, systemImage: "link").foregroundStyle(theme.colors.muted)
+                        Label {
+                            Text(source)
+                        } icon: {
+                            if let sourceIcon { sourceIcon.frame(width: 16, height: 16) }
+                            else { Image(systemName: "link") }
+                        }.foregroundStyle(theme.colors.muted)
                             .lineLimit(1).truncationMode(.middle).help(source)
                     }
                 }

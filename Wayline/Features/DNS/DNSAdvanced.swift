@@ -41,7 +41,7 @@ extension DNSEditor {
             serverPicker(String(localized: "解析失败时", table: "DNS"), $draft.fallback, empty: String(localized: "返回失败", table: "DNS"))
             plaintext
         }.disabled(model.readOnly)
-        Button(String(localized: "查看 VPN 分域保护", table: "DNS"), systemImage: "checkmark.shield") {
+        Button(String(localized: "查看 VPN 分域保护", table: "DNS"), systemImage: "shield") {
             section = "VPN 与局域网"
         }.buttonStyle(.waylineGhost)
     }

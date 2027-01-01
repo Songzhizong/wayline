@@ -32,15 +32,15 @@ struct AnalysisOverview: View {
         WaylineScrollView {
             VStack(spacing: 14) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: wide ? 4 : 2), spacing: 14) {
-                    metric("总流量", "arrow.up.arrow.down", .blue, trafficSize(snapshot.total),
+                    metric("总流量", .traffic, trafficSize(snapshot.total),
                            "↓ " + trafficSize(snapshot.results.reduce(0) { $0 + $1.downloaded }) +
                            "   ↑ " + trafficSize(snapshot.results.reduce(0) { $0 + $1.uploaded }))
-                    metric("代理流量", "paperplane.fill", .indigo, trafficSize(snapshot.proxy),
+                    metric("代理流量", .proxy, trafficSize(snapshot.proxy),
                            analysisText("代理占比") + "  " + trafficShare(snapshot.proxy, of: snapshot.total))
-                    metric("活跃来源", "square.grid.2x2.fill", .teal, snapshot.apps.identifiedCount.formatted(), sourceCounts)
+                    metric("活跃来源", .activeSources, snapshot.apps.identifiedCount.formatted(), sourceCounts)
                         .help(analysisText("访问目标") + "  " + (snapshot.targets.identifiedCount == 0
                               ? analysisText("未记录") : snapshot.targets.identifiedCount.formatted()))
-                    metric("新建连接", "point.3.connected.trianglepath.dotted", .orange, snapshot.connections.formatted(),
+                    metric("新建连接", .connection, snapshot.connections.formatted(),
                            analysisText("已记录失败") + "  " + snapshot.failures.formatted())
                 }.id("metrics")
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 14))
@@ -65,11 +65,10 @@ struct AnalysisOverview: View {
         }.scrollPosition(id: $navigation.detailPosition)
     }
 
-    private func metric(_ title: String, _ symbol: String, _ color: Color, _ value: String, _ note: String) -> some View {
+    private func metric(_ title: String, _ glyph: RoutingGlyph, _ value: String, _ note: String) -> some View {
         WaylineCard {
             HStack {
-                Image(systemName: symbol).foregroundStyle(.white).frame(width: 25, height: 25)
-                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 7))
+                glyph.icon(25)
                 Text(analysisText(title)).font(.headline)
             }
             Text(value).font(.system(size: 27, weight: .semibold)).monospacedDigit()
@@ -166,7 +165,8 @@ struct AnalysisOverview: View {
                             } else if field == .service {
                                 RoutingLogo(service: labels.model.personal.value.services.service(row.key), size: 21)
                             } else {
-                                Image(systemName: "network").foregroundStyle(theme.colors.accent).frame(width: 22)
+                                let region = labels.region(row.key)
+                                if region != .unknown { ServerRegionIcon(region: region, size: 22) }
                             }
                             Text(labels.name(field, row.key)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             TrafficBar(value: row.bytes, maximum: rows.first?.bytes ?? 0).frame(maxWidth: 78)

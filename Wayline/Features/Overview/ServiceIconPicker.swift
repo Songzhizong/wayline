@@ -79,7 +79,7 @@ private struct IconPanel: View {
                 LazyVGrid(columns: columns) {
                     ForEach(general, id: \.0) { id, title in
                         tile(id, title: title) {
-                            Image(systemName: id).font(.system(size: 21)).foregroundStyle(theme.colors.accent)
+                            RoutingGlyph.serviceIcon(id).icon(22)
                         }
                     }
                 }

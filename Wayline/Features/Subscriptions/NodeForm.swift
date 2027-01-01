@@ -267,7 +267,7 @@ struct NodeForm: View {
     }
 
     private var certificates: some View {
-        DialogSection(title: String(localized: "TLS 高级设置", table: "Subscriptions"), icon: .tls) {
+        DialogSection(title: String(localized: "TLS 高级设置", table: "Subscriptions")) {
             if type != "socks5" && type != "http" { field("alpn", "ALPN", String(localized: "如 h2, http/1.1", table: "Subscriptions"), multiline: true) }
             field("fingerprint", String(localized: "服务端证书指纹", table: "Subscriptions"), String(localized: "SHA-256，可选", table: "Subscriptions"))
             field("name-cert-verify", String(localized: "证书验证名称", table: "Subscriptions"))

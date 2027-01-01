@@ -46,10 +46,9 @@ struct SetupGuide: View {
         DialogLayout(size: .standard) {
             VStack(spacing: 10) {
                 if choosing {
-                    Image(systemName: "desktopcomputer")
-                        .font(.system(size: 52, weight: .medium))
+                    RoutingGlyph.systemProxy.icon(64)
                         .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: "globe").font(.system(size: 28, weight: .medium))
+                            RoutingGlyph.globe.icon(28)
                                 .background(.background, in: Circle()).offset(x: 10, y: 2)
                         }
                         .foregroundStyle(theme.colors.accent)
@@ -73,7 +72,7 @@ struct SetupGuide: View {
             .background(theme.materials.dialogGroup, in: shape)
             .clipShape(shape)
             .overlay(shape.strokeBorder(theme.materials.cardBorder).allowsHitTesting(false))
-            Label(note, systemImage: choosing ? "checkmark.shield" : "lock")
+            Label(note, systemImage: choosing ? "shield" : "lock")
                 .font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
                 .frame(maxWidth: .infinity)
         } footer: {
@@ -141,18 +140,18 @@ struct SetupGuide: View {
     }
 
     @ViewBuilder private var sources: some View {
-        source("link", .blue, String(localized: "添加订阅", table: "Subscriptions"),
+        source(.subscription, String(localized: "添加订阅", table: "Subscriptions"),
                String(localized: "粘贴订阅地址", table: "Settings")) { adding = true }
         DialogDivider()
-        source("folder", .indigo, String(localized: "导入本地配置", table: "Settings"),
+        source(.localProfile, String(localized: "导入本地配置", table: "Settings"),
                String(localized: "选择 Clash 或 Mihomo YAML 文件", table: "Settings")) { picking = true }
         DialogDivider()
-        source("clock.arrow.circlepath", .teal, String(localized: "从备份恢复"),
+        source(.system("clock.arrow.circlepath"), String(localized: "从备份恢复"),
                String(localized: "选择 Wayline 备份文件", table: "Settings")) { restoring = true }
             .disabled(session.maintenance == nil || session.blocksRestore)
     }
 
-    private func source(_ symbol: String, _ color: Color, _ title: String, _ detail: String,
+    private func source(_ glyph: RoutingGlyph, _ title: String, _ detail: String,
                         action: @escaping () -> Void) -> some View {
         Button {
             fileError = nil
@@ -160,8 +159,12 @@ struct SetupGuide: View {
             action()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 38, height: 38).background(color.gradient, in: RoundedRectangle(cornerRadius: 10))
+                if case .system = glyph {
+                    glyph.image.font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
+                        .frame(width: 38, height: 38).background(Color.teal.gradient, in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    glyph.icon(38)
+                }
                 copy(title, detail)
                 Image(systemName: "chevron.right").foregroundStyle(theme.colors.muted)
             }.padding(.horizontal, 16).contentShape(Rectangle())

@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// Settings sections share the same artwork wherever the same feature appears.
+/// Settings cards keep tinted symbol tiles even when the same feature has custom artwork elsewhere.
 @MainActor
 enum SettingsIcon {
     static let ports: some View = WaylineSectionTile(color: .blue) { PortJack() }
-    static let network = WaylineSectionIcon.network
+    static let network = WaylineSectionIcon("network", .blue)
     static let address = WaylineSectionIcon("link", .purple)
     static let localNetwork = WaylineSectionIcon("wifi", .green)
     static let routing = WaylineSectionIcon("arrow.triangle.branch", .indigo)
     static let networkChange = WaylineSectionIcon("arrow.triangle.2.circlepath", .green)
-    static let dns = WaylineSectionIcon.domain
+    static let dns = WaylineSectionIcon("globe", .cyan)
     static let advanced = WaylineSectionIcon.options
 
     static let startup = WaylineSectionIcon("power", .green)
@@ -25,7 +25,7 @@ enum SettingsIcon {
     static let latency = WaylineSectionIcon("speedometer", .green)
     static let schedule = WaylineSectionIcon.clock
     static let geoIP = WaylineSectionIcon("globe.asia.australia.fill", .cyan)
-    static let validation = WaylineSectionIcon.protection
+    static let validation = WaylineSectionIcon("checkmark.shield", .green)
 
     static let apps = WaylineSectionIcon("app.badge", .indigo)
     static let recovery = WaylineSectionIcon("arrow.counterclockwise", .orange)

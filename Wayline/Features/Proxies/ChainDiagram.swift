@@ -60,7 +60,7 @@ struct ChainDiagram: View {
                     .help(String(localized: "中转代理建立到出口的通道所用时间。无法分段计时时显示 —。", table: "Proxies"))
                 Group {
                     if chain.relay.groupID != nil {
-                        Image(systemName: "square.3.layers.3d").font(.system(size: size * 0.85)).foregroundStyle(theme.colors.accent)
+                        RoutingGlyph.group.icon(size)
                     } else if chain.mode == .fixed { ServerRegionIcon(region: personal.region(relay), size: size) }
                     else {
                         ChainRelayIcon(regions: chain.relays.prefix(2).map { hop in

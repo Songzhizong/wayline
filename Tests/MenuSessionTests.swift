@@ -1928,7 +1928,7 @@ private struct MenuSessionTests {
         rule.processes = ["editor", "example-helper"]
         rule.addresses = ["192.0.2.12", "example.org", "203.0.113.10", "*.example.org"]
         rule.ports = "443"
-        let outlet = RuleOutlet(title: "示例出口", symbol: "network")
+        let outlet = RuleOutlet(title: "示例出口", glyph: .network)
         func search(_ query: String) -> RuleSearch? { RuleSearch(rule: rule, query: query, outlet: outlet) }
 
         guard let hits = search("EXAMPLE"), hits.addresses == [1, 3], hits.applications == [1],
@@ -2118,7 +2118,7 @@ private struct MenuSessionTests {
         let command = MenuCommandView(row.title, style: .rule) {}
         row.view = command
         let name = "示例节点 01" + String(repeating: "长名称", count: 8)
-        var outlet = RuleOutlet(title: "🇺🇸 " + name, symbol: "network", region: .country("US"))
+        var outlet = RuleOutlet(title: "🇺🇸 " + name, glyph: .network, region: .country("US"))
         command.syncRule(outlet)
         command.layoutSubtreeIfNeeded()
         let fields = command.subviews.compactMap { $0 as? NSTextField }

@@ -141,6 +141,17 @@ struct ConnectionInspector: View {
         }.font(theme.fonts.compactBody)
     }
 
+    private var exitIcon: Image {
+        if item.relayPaths.isEmpty {
+            switch item.exit.result {
+            case .direct: return RoutingGlyph.direct.image
+            case .reject: return RoutingGlyph.reject.image
+            default: break
+            }
+        }
+        return RoutingGlyph.proxy.image
+    }
+
     private var path: some View {
         let colors = [theme.colors.accent, theme.colors.indigo, item.exit.result.color(theme), theme.colors.mint]
         return HStack(spacing: 12) {
@@ -171,11 +182,11 @@ struct ConnectionInspector: View {
                 }
             }.frame(width: 32)
             VStack(spacing: 0) {
-                station(item.isInternal ? String(localized: "内核内部连接", table: "Connections") : item.inbound + String(localized: " 入站", table: "Connections"), item.transport, Image(systemName: "network"), colors[0])
-                station(item.origin == .kernel ? String(localized: "连接用途", table: "Connections") : item.origin.localizedTitle, item.rule, item.isInternal ? ProcessArtwork.core : Image(systemName: "person"), colors[1], action: rule)
-                station(item.relayPaths.isEmpty ? item.exit.result.outboundTitle : String(localized: "中转节点", table: "Connections"), item.exit.name, Image(systemName: "paperplane"), colors[2],
+                station(item.isInternal ? String(localized: "内核内部连接", table: "Connections") : item.inbound + String(localized: " 入站", table: "Connections"), item.transport, RoutingGlyph.network.image, colors[0])
+                station(item.origin == .kernel ? String(localized: "连接用途", table: "Connections") : item.origin.localizedTitle, item.rule, item.isInternal ? ProcessArtwork.core : RoutingGlyph.rule.image, colors[1], action: rule)
+                station(item.relayPaths.isEmpty ? item.exit.result.outboundTitle : String(localized: "中转节点", table: "Connections"), item.exit.name, exitIcon, colors[2],
                         region: item.exit.region, action: proxy)
-                station(String(localized: "目标地址"), item.target, Image(systemName: "globe"), colors[3])
+                station(String(localized: "目标地址"), item.target, RoutingGlyph.globe.image, colors[3])
             }
         }.frame(height: 224)
     }

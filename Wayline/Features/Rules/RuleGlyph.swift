@@ -29,16 +29,13 @@ enum RuleGlyph: Equatable {
     }
 
     @MainActor private static let link = image("RuleDomain", fallback: "link")
-    @MainActor private static let earth = image("RuleNetwork", fallback: "globe")
-    @MainActor private static let socket = image("RulePort", fallback: "cable.connector")
-    @MainActor private static let stop = image("RuleReject", fallback: "minus.circle.fill")
 
     @MainActor private var artwork: Image {
         switch self {
         case .domain: Self.link
-        case .network: Self.earth
-        case .port: Self.socket
-        case .reject: Self.stop
+        case .network: RoutingGlyph.globe.image
+        case .port: RoutingGlyph.port.image
+        case .reject: RoutingGlyph.reject.image
         case .application: ProcessArtwork.application
         case .process: ProcessArtwork.terminal
         }

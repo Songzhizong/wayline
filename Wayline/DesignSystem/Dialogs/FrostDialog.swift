@@ -9,6 +9,7 @@ struct FrostDialog<Content: View>: View {
     var icon: AnyView?
     var tint: Color?
     var source: String?
+    var sourceIcon: Image?
     var headerAccessory: AnyView?
     var helpContent: AnyView?
     var footerAccessory: AnyView?
@@ -27,7 +28,7 @@ struct FrostDialog<Content: View>: View {
     var body: some View {
         DialogLayout(size: size) {
             DialogHeader(size: size, title: title, subtitle: subtitle, symbol: symbol, icon: icon, tint: tint,
-                         source: source, accessory: headerAccessory, helpContent: helpContent, destructive: destructive)
+                         source: source, sourceIcon: sourceIcon, accessory: headerAccessory, helpContent: helpContent, destructive: destructive)
         } content: {
             content()
         } footer: {

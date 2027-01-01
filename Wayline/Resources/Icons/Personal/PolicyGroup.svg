@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="blue" x2="0.4" y2="1">
+      <stop stop-color="#41BCFF"/>
+      <stop offset="1" stop-color="#1266ED"/>
+    </linearGradient>
+    <linearGradient id="purple" x2="0.6" y2="1">
+      <stop stop-color="#9472FF"/>
+      <stop offset="1" stop-color="#5B43DE"/>
+    </linearGradient>
+    <linearGradient id="aqua" x2="0.55" y2="1">
+      <stop stop-color="#77EEFF"/>
+      <stop offset="1" stop-color="#326AFF"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".15" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".7"/>
+    </linearGradient>
+  </defs>
+  <path d="M7 23Q2 20 7 17L44 1Q50 -1 56 1L93 17Q98 20 93 23L56 40Q50 43 44 40Z" fill="url(#purple)" transform="translate(0 51)" stroke="url(#edge)" stroke-width="1.4" fill-opacity=".79"/>
+  <path d="M7 23Q2 20 7 17L44 1Q50 -1 56 1L93 17Q98 20 93 23L56 40Q50 43 44 40Z" fill="url(#blue)" transform="translate(0 29)" stroke="url(#edge)" stroke-width="1.4" fill-opacity=".79"/>
+  <path d="M7 23Q2 20 7 17L44 1Q50 -1 56 1L93 17Q98 20 93 23L56 40Q50 43 44 40Z" fill="url(#aqua)" transform="translate(0 7)" stroke="url(#edge)" stroke-width="1.4" fill-opacity=".79"/>
+</svg>

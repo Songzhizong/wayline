@@ -725,7 +725,7 @@ struct RulesView: View {
                 }.pickerStyle(.inline)
             } label: {
                 Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                    .foregroundStyle(filter == .all ? theme.colors.ink : theme.colors.accent)
+                    .foregroundStyle(filter == .all ? theme.colors.muted : theme.colors.accent)
             }.menuStyle(.button).buttonStyle(.waylineIcon).menuIndicator(.hidden)
                 .accessibilityLabel(String(localized: "规则状态 · ", table: "Rules") + filter.localizedTitle).help(filter.localizedTitle)
             Button { refreshID = UUID() } label: { Image(systemName: "arrow.clockwise") }
@@ -1100,7 +1100,7 @@ private struct OtherTrafficMenu: View {
         let route = model.global
         let label = summary(route)
         HStack(spacing: theme.metrics.small) {
-            WaylineSectionIcon.groups
+            RoutingGlyph.follow.icon(22)
             Text("其他流量").font(theme.fonts.section).fixedSize()
             Button { showHelp.toggle() } label: {
                 Image(systemName: "questionmark.circle")

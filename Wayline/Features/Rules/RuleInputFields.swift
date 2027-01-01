@@ -8,7 +8,7 @@ enum RuleEditorField: String {
         case .apps: .init("square.grid.2x2", .indigo)
         case .hosts: .domain
         case .exclusions: .init("minus.circle", .red)
-        case .ports: .init("point.topleft.down.to.point.bottomright.curvepath", .blue)
+        case .ports: .port
         }
     }
 }

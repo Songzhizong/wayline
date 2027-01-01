@@ -50,7 +50,7 @@ struct VerificationCheck {
         let active = [rule].resolvedRules.filter(\.participatesInRouting)
         let outlets = active.map { model.outlet($0.exit) }
         let mixed = Set(active.map(\.exit)).count > 1
-        outlet = mixed ? RuleOutlet(title: String(localized: "按成员设置", table: "Rules"), symbol: "arrow.triangle.branch")
+        outlet = mixed ? RuleOutlet(title: String(localized: "按成员设置", table: "Rules"), glyph: .system("arrow.triangle.branch"))
             : model.outlet(active.first?.exit ?? rule.exit)
         if let local = model.local {
             revision = local.verifiedRevision

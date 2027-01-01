@@ -105,7 +105,7 @@ struct SubscriptionDeletionDialog: View {
         let title = step.kind?.title ?? ""
         return HStack(spacing: 8) {
             Image(systemName: step.kind?.symbol ?? "link")
-                .foregroundStyle(favorite ? Color.yellow : theme.colors.accent).frame(width: 20)
+                .foregroundStyle(theme.colors.muted).frame(width: 20)
             Text(step.name.isEmpty ? title : step.name).lineLimit(2).truncationMode(.middle).help(step.name)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if favorite {

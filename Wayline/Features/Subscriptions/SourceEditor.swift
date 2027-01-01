@@ -188,6 +188,15 @@ struct SourceEditor: View {
         }
     }
 
+    private var headerIcon: AnyView? {
+        guard blockers.isEmpty else { return nil }
+        switch request.action {
+        case .raw: return AnyView(RoutingGlyph.yaml.image)
+        case .record(let kind, _, _): return kind.headerIcon
+        case .delete: return nil
+        }
+    }
+
     private var symbol: String {
         if !blockers.isEmpty { return "exclamationmark.triangle" }
         switch request.action {
@@ -325,7 +334,7 @@ struct SourceEditor: View {
         let m = theme.metrics
         let compact = viewport.height < 580
         return VStack(alignment: .leading, spacing: compact ? m.small : m.large) {
-            DialogHeader(size: .editor, title: title, subtitle: compact ? "" : subtitle, symbol: symbol, tint: accent)
+            DialogHeader(size: .editor, title: title, subtitle: compact ? "" : subtitle, symbol: symbol, icon: headerIcon, tint: accent)
                 .padding(.horizontal, m.section)
             if case .record(.groups, let row, let copy) = request.action, let memberSources, let groupNodes, let followGlobalTest {
                 GroupForm(document: request.document, index: copy ? nil : row?.id, readOnly: false,
@@ -392,8 +401,9 @@ struct SourceEditor: View {
 
     private var standardEditor: some View {
         FrostDialog(size: size, title: blockers.isEmpty ? title : String(localized: "无法") + title,
-                    subtitle: subtitle, symbol: personalServer ? "server.rack" : symbol, tint: accent,
+                    subtitle: subtitle, symbol: personalServer ? "server.rack" : symbol, icon: headerIcon, tint: accent,
                     source: small || personalServer ? nil : (item?.name ?? String(localized: "我的代理")),
+                    sourceIcon: item.map { RoutingGlyph.profile(local: $0.isLocal).image },
                     headerAccessory: personalServer ? AnyView(editorModes.frame(width: 150)) : nil,
                     leadingAction: personalServer && !advanced && values["type"] == "ssh" && !(values["private-key"] ?? "").isEmpty
                         ? AnyView(SSHKeyStorageNotice()) : nil,

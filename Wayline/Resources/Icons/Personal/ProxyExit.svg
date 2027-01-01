@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="blue" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#68d7ff"/>
+      <stop offset="0.5" stop-color="#2096ff"/>
+      <stop offset="1.0" stop-color="#1555ed"/>
+    </linearGradient>
+    <linearGradient id="teal" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#63e5fd"/>
+      <stop offset="0.5" stop-color="#13b6e5"/>
+      <stop offset="1.0" stop-color="#0561ca"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".22" y1="0" x2=".72" y2="1">
+      <stop offset="0.0" stop-color="#f6fcff"/>
+      <stop offset="0.5" stop-color="#b9dfff"/>
+      <stop offset="1.0" stop-color="#789eea"/>
+    </linearGradient>
+  </defs>
+  <path d="M9 41L87 8Q97 4 93 16L70 88Q67 97 60 90L36 65L9 52Q-1 47 9 41Z" fill="url(#teal)" fill-opacity="1"/>
+  <path d="M35 58L86 15L50 70L40 87Q35 94 35 85Z" fill="#184cba" fill-opacity="1"/>
+  <path d="M38 62L89 11L49 66L39 85Z" fill="url(#ice)" fill-opacity="1"/>
+  <path d="M45 65L93 10L70 88Q67 97 60 90Z" fill="url(#blue)" fill-opacity="1"/>
+</svg>

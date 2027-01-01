@@ -35,7 +35,7 @@ struct ServiceEditor: View {
 
     var body: some View {
         FrostDialog(size: .standard, title: adding ? String(localized: "添加检测服务", table: "Overview") : String(localized: "编辑检测服务", table: "Overview"),
-                    subtitle: String(localized: "检测 HTTP 响应，不使用浏览器的登录信息。", table: "Overview"), symbol: "network",
+                    subtitle: String(localized: "检测 HTTP 响应，不使用浏览器的登录信息。", table: "Overview"), symbol: "network", icon: AnyView(RoutingGlyph.network.image),
                     leadingAction: AnyView(
                         Button("测试", action: test)
                             .buttonStyle(.waylineSecondary).controlSize(.regular)

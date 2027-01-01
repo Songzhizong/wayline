@@ -278,7 +278,7 @@ struct SelectionResults: View {
             run.selection = [row.id]
         } label: {
             HStack {
-                Label(row.choice.name, systemImage: "arrow.triangle.branch").fontWeight(.semibold)
+                RoutingGlyph.currentPath.label(row.choice.name, size: 18).fontWeight(.semibold)
                 if row.report != nil {
                     Text(row.actual).foregroundStyle(theme.colors.muted).truncationMode(.middle)
                 }
@@ -309,7 +309,7 @@ struct SelectionResults: View {
         let executing = row.state == .testing || row.state == .preparing
         return HStack(spacing: 6) {
             if row.choice.reference {
-                Image(systemName: "arrow.triangle.branch").foregroundStyle(theme.colors.accent)
+                row.choice.referenceGlyph.icon(20).foregroundStyle(theme.colors.accent)
                 let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
                 layout {
                     Text(row.choice.name).fontWeight(.medium)
@@ -334,15 +334,18 @@ struct SelectionResults: View {
             }.frame(width: narrow ? 106 : 140)
             Text(row.result.flatMap { $0.code == 0 ? nil : String($0.code) } ?? "—").frame(width: 48)
             HStack(spacing: 5) {
-                if executing { ProgressView().controlSize(.small) }
-                else { Image(systemName: row.matches ? "checkmark.circle.fill" : row.result == nil ? "clock" : "exclamationmark.circle") }
-                Text(row.status)
+                Group {
+                    if executing { ProgressView().controlSize(.small) }
+                    else { Image(systemName: row.matches ? "checkmark.circle.fill" : row.result == nil ? "clock" : "exclamationmark.circle") }
+                    Text(row.status)
+                }.foregroundStyle(row.matches ? theme.colors.success : row.result == nil ? theme.colors.muted : theme.colors.warning)
                 Spacer(minLength: 0)
                 if !executing && row.state != .waiting {
                     Button(selectionText("查看详情"), systemImage: "chevron.right") { run.detail = row.choice }
-                        .buttonStyle(.borderless).labelStyle(.iconOnly)
+                        .buttonStyle(.borderless).labelStyle(.iconOnly).tint(theme.colors.muted)
+                        .help(selectionText("查看详情"))
                 }
-            }.foregroundStyle(row.matches ? theme.colors.success : row.result == nil ? theme.colors.muted : theme.colors.warning)
+            }
                 .frame(width: narrow ? 115 : 145, alignment: .leading)
         }.lineLimit(1).monospacedDigit().font(theme.fonts.compactBody)
             .frame(minHeight: narrow ? 40 : 32).contentShape(Rectangle())
@@ -472,7 +475,7 @@ struct SelectionDetail: View {
         let row = run.rows.first { $0.id == item.id }
         let result = row?.report?.result
         FrostDialog(size: .standard, title: selectionText("检测详情"), subtitle: run.target.name + " · " + run.target.address,
-                    symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath", icon: AnyView(RoutingGlyph.selection.image),
                     leadingAction: AnyView(HStack {
                         Button(selectionText("返回检测结果"), systemImage: "arrow.left") { dismiss() }
                             .buttonStyle(.waylineGhost)

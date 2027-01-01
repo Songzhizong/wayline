@@ -280,7 +280,8 @@ private struct LoginSheet: View {
     @Environment(\.wayline) private var theme
 
     var body: some View {
-        FrostDialog(size: .standard, title: String(localized: "局域网认证", table: "Settings"), subtitle: "", symbol: "lock.shield",
+        FrostDialog(size: .standard, title: String(localized: "局域网认证", table: "Settings"), subtitle: "", symbol: "key",
+                    icon: AnyView(RoutingGlyph.credentials.image),
                     error: enabled && ProxyLogin.exceedsLimit(username: username, password: password)
                         ? ProxyError.loginTooLong.localizedDescription : error, cancel: { dismiss() }, primary: failed ? nil : String(localized: "完成"), submit: finish) {
             if failed {

@@ -89,10 +89,9 @@ struct OverviewView: View {
                 }
                 if compact { Divider() }
                 VStack(spacing: 0) {
-                    capture("系统代理", symbol: "desktopcomputer", color: .blue, mode: .system, value: $model.systemProxyEnabled)
+                    capture("系统代理", mode: .system, value: $model.systemProxyEnabled)
                     Divider()
-                    capture("TUN 模式", symbol: "globe", color: .indigo.mix(with: .purple, by: 0.45),
-                            mode: .tun, value: $model.tunEnabled)
+                    capture("TUN 模式", mode: .tun, value: $model.tunEnabled)
                 }
                 Divider()
                 LocalPorts(model: model, open: openPorts)
@@ -100,10 +99,14 @@ struct OverviewView: View {
         }
     }
 
-    private func capture(_ title: LocalizedStringKey, symbol: String, color: Color, mode: CaptureMode, value: Binding<Bool>) -> some View {
+    private func capture(_ title: LocalizedStringKey, mode: CaptureMode, value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
             HStack(spacing: theme.metrics.small) {
-                WaylineSymbolTile(symbol: symbol, color: color, compact: true)
+                if mode == .tun {
+                    WaylineSectionIcon("arrow.left.arrow.right", .indigo)
+                } else {
+                    WaylineSectionIcon("display", .blue)
+                }
                 Text(title).lineLimit(1)
             }
         }
@@ -125,7 +128,7 @@ private struct LocalPorts: View {
         let ports = current ?? model.settings.settings.proxy
         VStack(alignment: .leading, spacing: theme.metrics.small) {
             HStack(spacing: theme.metrics.small) {
-                WaylineSymbolTile.localProxy
+                WaylineSectionIcon("powerplug", .cyan)
                 Text("本地代理").font(theme.fonts.compactBody)
                 Spacer()
                 if current != nil && (model.power.capturing || !model.power.supportsSystem) {

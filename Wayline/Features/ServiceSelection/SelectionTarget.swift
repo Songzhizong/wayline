@@ -48,7 +48,7 @@ struct SelectionTarget: View {
     }
 
     var body: some View {
-        FrostDialog(size: .standard, title: selectionText("检测目标"), subtitle: "", symbol: "globe",
+        FrostDialog(size: .standard, title: selectionText("检测目标"), subtitle: "", symbol: "globe", icon: AnyView(RoutingGlyph.globe.image),
                     enabled: ServiceSelection.host(value) != nil, cancel: { dismiss() },
                     primary: selectionText("使用此目标"), submit: {
             run.setTarget(value, service: linked.isEmpty ? nil : linked)
@@ -61,7 +61,7 @@ struct SelectionTarget: View {
                 WaylineSearchField(title: selectionText("搜索服务或域名"), query: $query, focus: $focus)
                 let items = choices
                 if items.isEmpty {
-                    WaylineEmptyState(title: selectionText("无匹配目标，请选择内置目标或自定义网址"), symbol: "globe")
+                    WaylineEmptyState(title: selectionText("无匹配目标，请选择内置目标或自定义网址"), symbol: "magnifyingglass")
                 } else {
                     List(items) { item in
                         Button {

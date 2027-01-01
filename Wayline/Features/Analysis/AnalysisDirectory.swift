@@ -67,6 +67,20 @@ extension AnalysisLabels {
         }
     }
 
+    @ViewBuilder func rowIcon(_ field: TrafficDimension, _ key: String, size: CGFloat) -> some View {
+        switch field {
+        case .ip, .subdomain:
+            EmptyView()
+        case .site, .host, .target:
+            Group {
+                if let logo = BrandLogo(BrandIcon.lookup(key)) { logo }
+                else { Image(systemName: "globe").font(.system(size: size * 0.78)).foregroundStyle(.secondary) }
+            }.frame(width: size, height: size).accessibilityHidden(true)
+        default:
+            icon(field, key, size: size)
+        }
+    }
+
     @ViewBuilder func icon(_ field: TrafficDimension, _ key: String, size: CGFloat) -> some View {
         switch field {
         case .app:
@@ -82,11 +96,15 @@ extension AnalysisLabels {
         case .site, .host, .subdomain, .target:
             Group {
                 if let logo = BrandLogo(BrandIcon.lookup(key)) { logo }
-                else { Image(systemName: "globe").font(.system(size: size * 0.8)).foregroundStyle(.secondary) }
+                else { RoutingGlyph.globe.image }
             }.frame(width: size, height: size).accessibilityHidden(true)
-        default:
-            Image(systemName: field == .owner ? "tray.full" : field == .ip ? "network" : "globe")
+        case .owner where key.hasPrefix("personal:"):
+            Image(systemName: "tray.full")
                 .font(.system(size: size * 0.8)).foregroundStyle(.secondary).frame(width: size, height: size)
+        case .owner:
+            model.profileGlyph(key).icon(size)
+        default:
+            (field == .ip ? RoutingGlyph.network : .globe).icon(size)
         }
     }
 }
@@ -236,7 +254,7 @@ struct AnalysisDirectory: View {
             select(row.key)
         } label: {
             HStack(spacing: 9) {
-                labels.icon(field, row.key, size: 30)
+                labels.rowIcon(field, row.key, size: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(name).font(.headline).lineLimit(1).truncationMode(.middle)

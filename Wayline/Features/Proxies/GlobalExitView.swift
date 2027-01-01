@@ -60,7 +60,7 @@ struct GlobalExitDialog: View {
 
     var body: some View {
         FrostDialog(size: .small, title: String(localized: "选择全局出口", table: "Proxies"), subtitle: model.label(request.profile) + (model.personal.paused ? String(localized: " · 分流规则已暂停", table: "Proxies") : String(localized: " · 分流规则仍然优先", table: "Proxies")),
-                    symbol: "network", error: error, enabled: choice != nil,
+                    symbol: "network", icon: AnyView(RoutingGlyph.network.image), error: error, enabled: choice != nil,
                     cancel: { dismiss() }, primary: String(localized: "使用"), submit: apply) {
             WaylinePicker(title: String(localized: "节点来源", table: "Proxies"), selection: $source,
                           choices: [("", String(localized: "全部配置"))] + route.sources.map { ($0.key, $0.label) }, showsTitle: true)
@@ -122,7 +122,7 @@ struct GlobalExitDialog: View {
             ForEach(rows) { entry in
                 let status = entry.node == nil ? route.resolve(entry.id) : .available(entry)
                 let identity = MemberIdentity(entry, personal: model.personal)
-                ExitOption(title: entry.name, symbol: "square.3.layers.3d", region: identity.region,
+                ExitOption(title: entry.name, region: identity.region,
                            kind: entry.node == nil ? nil : identity.kind, delay: entry.node.flatMap(delay),
                            selected: (choice ?? route.target) == entry.id, status: status.usable ? nil : status.label) {
                     choice = entry.id

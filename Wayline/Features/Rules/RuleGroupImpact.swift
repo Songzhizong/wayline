@@ -77,15 +77,13 @@ extension PersonalRule {
 }
 
 struct RuleIdentityIcon: View {
-    @Environment(\.wayline) private var theme
     let rule: PersonalRule
     let library: RoutingServices
     let size: CGFloat
 
     var body: some View {
         if rule.isGroup {
-            Image(systemName: "folder.fill").resizable().scaledToFit().foregroundStyle(theme.colors.accent.gradient)
-                .frame(width: size, height: size).accessibilityHidden(true)
+            RoutingGlyph.ruleGroup.icon(size)
         } else if rule.applications.isEmpty, let id = rule.serviceIDs?.first {
             RoutingLogo(service: library.service(id), size: size)
         } else {

@@ -77,7 +77,7 @@ struct StatusView: View {
             }.frame(maxHeight: .infinity)
             Divider()
             HStack(spacing: 6) {
-                Image(systemName: "globe")
+                Image(systemName: "globe").foregroundStyle(theme.colors.muted).accessibilityHidden(true)
                 if !compact { Text(model.power.capturing ? String(localized: "检测出口", table: "Overview") : String(localized: "公网 IP", table: "Overview")) }
                 let route = inspection.address?.route ?? model.runtimeNotice
                 Text(route).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle).help(route)

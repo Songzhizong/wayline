@@ -18,8 +18,10 @@ struct SubscriptionForm: View {
     var body: some View {
         FrostDialog(size: .standard, title: String(localized: "添加订阅", table: "Subscriptions"),
                     subtitle: String(localized: "粘贴服务商提供的链接，自动获取并更新配置。", table: "Subscriptions"),
-                    symbol: "link", headerAccessory: AnyView(
-                        Button(String(localized: "导入本地文件…", table: "Subscriptions"), systemImage: "folder", action: importFile)
+                    symbol: "link", icon: AnyView(RoutingGlyph.subscription.image), headerAccessory: AnyView(
+                        Button(action: importFile) {
+                            Label(String(localized: "导入本地文件…", table: "Subscriptions"), systemImage: "folder")
+                        }
                             .buttonStyle(.waylineGhost)
                     ), error: store.errorMessage, enabled: url != nil,
                     cancel: { dismiss() }, primary: String(localized: "添加订阅", table: "Subscriptions"), submit: submit) {

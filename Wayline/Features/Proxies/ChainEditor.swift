@@ -451,7 +451,7 @@ struct ChainEditor: View {
                         }
                     } else {
                         if hop?.groupID != nil {
-                            Image(systemName: "square.3.layers.3d").font(.system(size: 29)).foregroundStyle(theme.colors.accent)
+                            RoutingGlyph.group.icon(30)
                         } else {
                             ServerRegionIcon(region: node.map(model.region) ?? .unknown, size: 36)
                         }
@@ -478,20 +478,20 @@ struct ChainEditor: View {
         let saved = overview.nodes.favorites
         return WaylineScrollView {
             VStack(alignment: .leading, spacing: 3) {
-                sourceButton(.favorites, String(localized: "我的收藏", table: "DNS"), "star", choices.filter { saved.contains($0.node.id) }.count)
+                sourceButton(.favorites, String(localized: "我的收藏", table: "DNS"), .system("star"), choices.filter { saved.contains($0.node.id) }.count)
                 Divider().padding(.vertical, 4)
                 Text("来源").font(theme.fonts.caption).foregroundStyle(theme.colors.muted).padding(.leading, 8)
-                sourceButton(.all, String(localized: "全部来源"), "globe", choices.count)
-                sourceButton(.personal, String(localized: "我的代理"), "person", counts[.personal] ?? 0)
+                sourceButton(.all, String(localized: "全部来源"), .globe, choices.count)
+                sourceButton(.personal, String(localized: "我的代理"), .system("person"), counts[.personal] ?? 0)
                 ForEach(items) { item in
                     sourceButton(.source(item.id), model.sources?.displayLabel(for: item) ?? item.name,
-                                 item.isLocal ? "laptopcomputer" : "folder", counts[.source(item.id)] ?? 0)
+                                 .system(item.isLocal ? "laptopcomputer" : "folder"), counts[.source(item.id)] ?? 0)
                 }
             }.padding(7)
         }.frame(width: multi ? 152 : 176).background(theme.colors.group)
     }
 
-    private func sourceButton(_ key: Scope, _ label: String, _ icon: String, _ count: Int) -> some View {
+    private func sourceButton(_ key: Scope, _ label: String, _ icon: RoutingGlyph, _ count: Int) -> some View {
         let selected = key == .favorites ? favorites : key == .all ? scopes.isEmpty : scopes.contains(key)
         return Button {
             switch key {
@@ -502,7 +502,7 @@ struct ChainEditor: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: icon).frame(width: 18)
+                icon.icon(18).frame(width: 18)
                 Text(label).lineLimit(1)
                 Spacer(minLength: 0)
                 Text(verbatim: String(count)).font(theme.fonts.caption)
@@ -567,8 +567,10 @@ struct ChainEditor: View {
             }
         } label: {
             Image(systemName: symbol).font(.system(size: 15)).frame(width: 16)
+                .foregroundStyle(keys.isDisjoint(with: selected) ? theme.colors.muted : theme.colors.accent)
         }.buttonStyle(.plain).disabled(keys.isEmpty)
             .accessibilityLabel(String(localized: "全选当前结果", table: "Proxies"))
+            .help(String(localized: "全选当前结果", table: "Proxies"))
             .accessibilityAddTraits(all ? .isSelected : [])
     }
 
@@ -657,7 +659,7 @@ struct ChainEditor: View {
                         .font(.system(size: 15)).foregroundStyle(checked ? theme.colors.accent : theme.colors.muted)
                         .opacity(checked || multi ? 1 : 0).frame(width: 16)
                     if let group = row.group {
-                        Image(systemName: "square.3.layers.3d").foregroundStyle(theme.colors.accent)
+                        RoutingGlyph.group.icon(18)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: group.name).font(theme.fonts.label)
                             Text(groupDetail(group, source: row.node.source)).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)

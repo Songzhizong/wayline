@@ -114,7 +114,8 @@ extension DNSPage {
         } else {
             let filtered = hasData && (!query.isEmpty || !filter.isEmpty || !querySource.isEmpty || extra)
             WaylineEmptyState(title: Self.emptyTitle(tab: tab, search: query, filter: filter.isEmpty ? querySource : filter, extra: extra, hasData: hasData),
-                              symbol: filtered ? "magnifyingglass" : "tray", size: .standard,
+                              symbol: filtered ? "magnifyingglass" : "tray",
+                              artwork: !filtered && tab == "服务器" ? RoutingGlyph.dnsServer.image : nil, size: .standard,
                               reset: filtered ? .init(searchOnly: filter.isEmpty && querySource.isEmpty && !extra) {
                                   query = ""
                                   filter = ""

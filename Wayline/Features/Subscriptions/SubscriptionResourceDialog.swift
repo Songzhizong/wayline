@@ -121,7 +121,7 @@ struct SubscriptionResourceDialog: View {
                     }.buttonStyle(.waylineSecondary).keyboardShortcut("[")
                 }
                 DialogHeader(size: .large, title: key.kind == .rules ? String(localized: "规则详情", table: "Subscriptions") : row.title,
-                             subtitle: subtitle, symbol: key.kind.symbol, tint: key.kind.tint, destructive: false)
+                             subtitle: subtitle, symbol: key.kind.symbol, icon: key.kind.headerIcon, tint: key.kind.tint, destructive: false)
                 if let node { SubscriptionFavorite(node: node) }
                 if resources.fallback == key { WaylineTag(String(localized: "兜底"), kind: .highlighted) }
                 HStack {
@@ -258,8 +258,8 @@ struct SubscriptionResourceDialog: View {
         let button = Button { if let target { follow(target, highlight: highlight) } } label: {
             HStack(spacing: 8) {
                 if let prefix { Text(prefix).foregroundStyle(theme.colors.muted).monospacedDigit().frame(minWidth: 40, alignment: .leading) }
-                if let symbol = symbol ?? target?.kind.symbol {
-                    Image(systemName: symbol).foregroundStyle(target?.kind.tint ?? theme.colors.muted).frame(width: 18)
+                if let glyph = symbol.map(RoutingGlyph.system) ?? target?.kind.glyph {
+                    glyph.icon(18).foregroundStyle(target?.kind.tint ?? theme.colors.muted).frame(width: 18)
                 }
                 Text(verbatim: title).lineLimit(2).help(title)
                 if let target, target == resources.fallback {

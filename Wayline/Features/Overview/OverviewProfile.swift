@@ -74,7 +74,7 @@ struct OverviewProfile: View {
 
     private var empty: some View {
         VStack(spacing: 6) {
-            Image(systemName: "square.3.layers.3d").font(theme.fonts.featureSymbol).foregroundStyle(theme.colors.accent)
+            RoutingGlyph.sources.icon(32)
             Text(store.errorMessage ?? String(localized: "暂无配置", table: "Overview"))
                 .lineLimit(2).font(theme.fonts.compactBody).foregroundStyle(theme.colors.muted)
             HStack {
@@ -147,7 +147,7 @@ struct OverviewProfile: View {
                     if let usage = quota(item) {
                         SubscriptionUsageRing(usage: usage, diameter: size)
                     } else {
-                        ProfileArtwork(local: item.isLocal, size: size)
+                        RoutingGlyph.profile(local: item.isLocal).icon(size)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
@@ -178,9 +178,12 @@ struct OverviewProfile: View {
 
     private func summary(_ item: Subscription, inPopover: Bool = false) -> some View {
         let name = store.displayLabel(for: item)
+        let usage = quota(item)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: item.isLocal ? "doc.text" : "doc.badge.clock").foregroundStyle(theme.colors.accent)
+                if usage?.remaining != nil {
+                    RoutingGlyph.profile(local: item.isLocal).icon(16)
+                }
                 Button {
                     detail = nil
                     store.select(item.id)
@@ -193,7 +196,7 @@ struct OverviewProfile: View {
                 selection(item)
             }
             HStack(spacing: theme.metrics.large) {
-                if let usage = quota(item), let remaining = usage.remaining {
+                if let usage, let remaining = usage.remaining {
                     SubscriptionUsageRing(usage: usage, diameter: inPopover ? 94 : 76)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("剩余流量", tableName: "Subscriptions").foregroundStyle(theme.colors.muted)
@@ -201,7 +204,7 @@ struct OverviewProfile: View {
                         Text(usage.amountDescription).font(theme.fonts.caption).foregroundStyle(theme.colors.muted)
                     }.minimumScaleFactor(0.72)
                 } else {
-                    ProfileArtwork(local: item.isLocal, size: 56)
+                    RoutingGlyph.profile(local: item.isLocal).icon(56)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.isLocal ? String(localized: "本地配置") : String(localized: "未提供流量额度", table: "Subscriptions"))
                             .font(theme.fonts.section)

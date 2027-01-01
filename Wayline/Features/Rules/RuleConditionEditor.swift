@@ -49,7 +49,7 @@ struct RuleConditionEditor: View {
 
     private var form: some View {
         FrostDialog(size: .large, title: request.condition.title, subtitle: request.rule.name,
-                    symbol: "slider.horizontal.3", error: error, busy: saving || model.personal.busy,
+                    symbol: "slider.horizontal.3", icon: AnyView(RoutingGlyph.rule.image), error: error, busy: saving || model.personal.busy,
                     shortcut: .submitAndSave, cancel: { dismiss() }, primary: String(localized: "保存"), submit: save) {
             switch request.condition {
             case .application:

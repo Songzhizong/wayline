@@ -242,7 +242,7 @@ struct AnalysisProfile: View {
                     } label: {
                         HStack {
                             if field == .target || field == .app || field == .site || field == .service || field == .path {
-                                labels.icon(field, item.key, size: 20)
+                                labels.rowIcon(field, item.key, size: 20)
                             }
                             columns(name, trafficSize(item.bytes), item.connections.formatted(), share, date, narrow)
                         }.padding(.vertical, 7).contentShape(Rectangle())

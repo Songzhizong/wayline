@@ -9,6 +9,7 @@ struct RuleWelcome: View {
 
     var body: some View {
         WaylineEmptyState(title: String(localized: "开始使用分流规则", table: "Rules"), symbol: "point.3.connected.trianglepath.dotted",
+                          artwork: RoutingGlyph.rule.image,
                           detail: String(localized: "选择应用、网站或服务，为它们指定出口。", table: "Rules"), tone: .success) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: theme.metrics.medium) { actions }

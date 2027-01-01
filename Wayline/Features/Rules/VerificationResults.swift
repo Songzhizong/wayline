@@ -63,14 +63,14 @@ struct VerificationResults: View {
             DialogSection(title: String(localized: "配置变化", table: "Rules")) {
                 VerificationField(String(localized: "验证开始时", table: "Rules"), "clock", run.check.profile, evidence.start.formatted())
                 DialogDivider()
-                VerificationField(String(localized: "当前配置", table: "Rules"), "doc", model.label(model.profile))
+                VerificationField(String(localized: "当前配置", table: "Rules"), model.profileGlyph(model.profile), model.label(model.profile))
             }
         }
         if evidence.result == .empty {
             DialogSection {
                 Label(String(localized: "短连接可能未被采样。请核对验证范围，并在原应用重新连接，避免复用旧连接。", table: "Rules"), systemImage: "arrow.clockwise")
                 DialogDivider()
-                Label(String(localized: "确认应用流量进入 Wayline。未观察到连接不能说明走了直连。", table: "Rules"), systemImage: "network")
+                Text("确认应用流量进入 Wayline。未观察到连接不能说明走了直连。", tableName: "Rules")
                 Button(String(localized: "检查代理设置", table: "Rules")) { open(.settings) }.buttonStyle(.link)
             }
         }
@@ -91,7 +91,7 @@ struct VerificationResults: View {
                     }
                     DialogDivider()
                 }
-                VerificationField(String(localized: "预期出口", table: "Rules"), outlet.symbol, outlet.displayTitle, outletDetail)
+                VerificationField(String(localized: "预期出口", table: "Rules"), outlet.glyph, outlet.displayTitle, outletDetail)
                 if !rule.isGroup && evidence.target.hasPrefix("group:") && run.current(model) {
                     Button(String(localized: "查看策略组", table: "Rules")) { open(.proxy(String(evidence.target.dropFirst(6)))) }.buttonStyle(.link)
                 }
@@ -233,14 +233,14 @@ struct VerificationResults: View {
         }
     }
 
-    private func exitSymbol(_ records: [RuleVerification.Record]) -> String {
+    private func exitGlyph(_ records: [RuleVerification.Record]) -> RoutingGlyph {
         let kinds = Set(records.map(\.row.exit.result))
-        guard kinds.count == 1, let kind = kinds.first else { return "arrow.triangle.branch" }
+        guard kinds.count == 1, let kind = kinds.first else { return .system("arrow.triangle.branch") }
         switch kind {
-        case .direct: return "arrow.left.arrow.right"
-        case .reject: return "minus.circle.fill"
-        case .unknown: return "questionmark.circle"
-        case .proxy: return "paperplane"
+        case .direct: return .direct
+        case .reject: return .reject
+        case .unknown: return .system("questionmark.circle")
+        case .proxy: return .proxy
         }
     }
 
@@ -289,7 +289,10 @@ struct VerificationResults: View {
                 let line = HStack {
                     Text(row.name).frame(maxWidth: .infinity, alignment: .leading)
                     Text(row.enabled ? (count?.total ?? 0).formatted() : "—").monospacedDigit().frame(width: 60)
-                    Text(name).frame(width: 130).help(name)
+                    HStack(spacing: 5) {
+                        if !records.isEmpty { exitGlyph(records).icon(18) }
+                        Text(name)
+                    }.frame(width: 130).help(name)
                     HStack {
                         WaylineStatusBadge(status, style: .inline, marker: .symbol)
                         Spacer(minLength: 0)
@@ -349,10 +352,10 @@ struct VerificationResults: View {
                     DialogDivider()
                 }
                 if !matched {
-                    VerificationField(String(localized: "预期规则", table: "Rules"), VerificationButton.symbol, expected.name, priority(expected.id))
+                    VerificationField(String(localized: "预期规则", table: "Rules"), expected.isGroup ? .ruleGroup : .rule, expected.name, priority(expected.id))
                     DialogDivider()
                 }
-                VerificationField(String(localized: "命中规则", table: "Rules"), hit ? "checkmark.circle.fill" : "point.3.connected.trianglepath.dotted",
+                VerificationField(String(localized: "命中规则", table: "Rules"), hit ? .system("checkmark.circle.fill") : .rule,
                                   ruleName(example.row), priority(example.row.ruleID))
                 if example.finding == .uncertainRule, !example.row.candidates.isEmpty {
                     let names = run.rules.resolvedRules.filter { example.row.candidateRuleIDs.contains($0.id) }.map(\.name)
@@ -361,10 +364,10 @@ struct VerificationResults: View {
                 }
                 DialogDivider()
                 if !rule.isGroup {
-                    VerificationField(String(localized: "预期出口", table: "Rules"), outlet.symbol, outlet.displayTitle, outletDetail)
+                    VerificationField(String(localized: "预期出口", table: "Rules"), outlet.glyph, outlet.displayTitle, outletDetail)
                     DialogDivider()
                 }
-                VerificationField(String(localized: "实际出口", table: "Rules"), unknown ? "questionmark.circle" : exitSymbol(shown),
+                VerificationField(String(localized: "实际出口", table: "Rules"), unknown ? .system("questionmark.circle") : exitGlyph(shown),
                                   exitSummary(shown),
                                   warning: example.finding == .otherOutlet || example.finding == .protection ||
                                       (pair != nil && evidence.expectedTarget(for: example.member) != EffectiveConfiguration.Personal.otherTraffic &&

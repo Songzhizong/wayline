@@ -98,7 +98,8 @@ struct PersonalRuleEditor: View {
         let busy = saving || personal.busy
         return ScrollViewReader { scroll in
             FrostDialog(size: .large, title: editorTitle,
-                        subtitle: request.connection?.context ?? "", symbol: "slider.horizontal.3", tint: theme.colors.mint,
+                        subtitle: request.connection?.context ?? "", symbol: "slider.horizontal.3",
+                        icon: AnyView(RoutingGlyph.rule.image), tint: theme.colors.mint,
                         headerAccessory: AnyView(Toggle("启用", isOn: $draft.enabled).waylineSwitch(.compact)),
                         helpContent: AnyView(help), footerAccessory: AnyView(exitField),
                         error: error, busy: busy, enabled: canSave, shortcut: .save,
