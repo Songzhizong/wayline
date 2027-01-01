@@ -105,7 +105,7 @@ final class ConnectionTableLayout: NSObject {
         let space = min(1, max(0, (viewport - 680) / 360))
         let speed: CGFloat = 86 + floor(18 * space)
         let defaults: [String: CGFloat] = [
-            String(localized: "应用"): mode.detailed ? 116 + floor(94 * space) : compact ? 120 : 160,
+            String(localized: "来源"): mode.detailed ? 140 + floor(70 * space) : compact ? 140 : 160,
             String(localized: "命中规则"): mode.detailed ? 82 + floor(70 * space) : compact ? 78 : 115,
             String(localized: "出口"): mode.detailed ? 88 + floor(68 * space) : compact ? 77 : 114,
             String(localized: "下载"): compact ? 79 : 94,

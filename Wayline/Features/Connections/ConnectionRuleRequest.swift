@@ -67,7 +67,7 @@ struct ConnectionRuleRequest: Identifiable {
     }
 
     var context: String {
-        var parts = [item.process.label]
+        var parts = [item.sourceLabel]
         if item.host != nil || item.ip != nil { parts.append(item.port > 0 ? item.target : item.hostName) }
         var description = parts.joined(separator: " → ")
         if !item.transport.isEmpty { description += " · " + item.transport }

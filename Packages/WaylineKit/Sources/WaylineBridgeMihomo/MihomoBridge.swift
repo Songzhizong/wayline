@@ -788,9 +788,10 @@ public struct MihomoBridge: CoreBridge {
             let events = try await live.controller.events(after: eventID)
             let date = Date()
             let processes = ConnectionProcesses()
+            let sources = ConnectionSources()
             let rows = snapshot.connections.map { item in
                 CoreObservation(id: item.id, uploaded: Int(item.upload), downloaded: Int(item.download)) {
-                    Self.observe(item, live, date: date, processes: processes)
+                    Self.observe(item, live, date: date, processes: processes, sources: sources)
                 }
             }
             var result = CoreSnapshot(rows: rows, events: events.compactMap { Self.event($0) ?? live.candidate.output.ruleEvent($0) },
@@ -823,7 +824,7 @@ public struct MihomoBridge: CoreBridge {
     }
 
     static func observe(_ item: MihomoController.Connection, _ live: Active, date: Date,
-                        processes: ConnectionProcesses) -> Connection {
+                        processes: ConnectionProcesses, sources: ConnectionSources = .init()) -> Connection {
         let meta = item.metadata
         let start = connectionStart(item.start)
         let c = live.candidate
@@ -869,14 +870,16 @@ public struct MihomoBridge: CoreBridge {
             rule = internalFlow ? (paths.isEmpty ? String(localized: "内部连接", table: "Connections") : String(localized: "代理链中转", table: "Connections")) : String(localized: "未知")
         }
         let exit = c.connectionExit(chain, known: known)
+        let source = sources.resolve(meta, listeners: c.listeners)
         var row = Connection(id: item.id, session: live.status.sessionStarted, started: start ?? date,
-            process: processes.resolve(meta, mode: c.kernel.processMode),
+            process: source.kind == .lan ? .init() : processes.resolve(meta, mode: c.kernel.processMode),
             host: meta.host.isEmpty ? nil : meta.host, ip: meta.destinationIP.isEmpty ? nil : meta.destinationIP,
             port: Int(meta.destinationPort) ?? 0, transport: meta.network.uppercased(), inbound: meta.type,
-            capture: internalFlow ? "内核内部" : "仅本地代理", domainSource: nil, origin: origin,
+            capture: internalFlow ? "内核内部" : source.kind == .lan ? "局域网共享" : meta.type == "Tun" ? "TUN" : "仅本地代理",
+            domainSource: nil, origin: origin,
             rule: rule, ruleID: ruleID, ruleDetail: c.ruleDetail(item, known: known),
             exit: exit, revision: known ? live.status.revision : UUID(), profile: known ? live.status.profile : "",
-            relayPaths: paths)
+            relayPaths: paths, source: source)
         row.sniffHost = meta.sniffHost.isEmpty ? nil : meta.sniffHost
         if known, let outer = RuntimeNames.outlet(in: chain) { row.outletIDs = c.output.names.reverse[outer] ?? [] }
         if let match = matches.first, matches.count == 1, case .personalProtection = c.output.rules[match.index] {

@@ -49,6 +49,28 @@ public struct Connection: Identifiable, Sendable {
             self.region = resolved == .unknown ? nil : resolved
         }
     }
+    public struct Source: Sendable {
+        public enum Kind: Sendable { case local, lan, core, unknown }
+        // Disjoint from a bundle identifier or an absolute executable path.
+        public static let lanPrefix = "lan:"
+        public var lanKey: String? { kind == .lan ? ip.map { Self.lanPrefix + $0 } : nil }
+        public static func lanIP(for key: String) -> String? {
+            key.hasPrefix(lanPrefix) ? String(key.dropFirst(lanPrefix.count)) : nil
+        }
+
+        public let kind: Kind
+        public let ip: String?
+        public let port: Int?
+        public let inboundPort: Int?
+
+        public init(_ kind: Kind, ip: String? = nil, port: Int? = nil, inboundPort: Int? = nil) {
+            self.kind = kind
+            self.ip = ip
+            self.port = port
+            self.inboundPort = inboundPort
+        }
+    }
+
     public struct Process: Sendable {
         public enum Evidence: String, Sendable {
             case kernel = "内核上报"
@@ -82,6 +104,12 @@ public struct Connection: Identifiable, Sendable {
     public let id: UUID
     public let session: Date
     public let started: Date
+    public let source: Source
+
+    /// Keep the original application keys for history and live-to-history navigation.
+    public var trafficSourceKey: String? {
+        source.kind == .lan ? source.lanKey : process.bundleID ?? process.path
+    }
     public let process: Process
     public let host: String?
     public let ip: String?
@@ -117,10 +145,11 @@ public struct Connection: Identifiable, Sendable {
     public init(id: UUID = UUID(), session: Date, started: Date, process: Process, host: String?, ip: String?, port: Int,
                 transport: String, inbound: String, capture: String, domainSource: String?,
                 origin: Origin, rule: String, ruleID: UUID? = nil, ruleDetail: String = "",
-                exit: Exit, revision: UUID, profile: String, relayPaths: [RelayPath] = []) {
+                exit: Exit, revision: UUID, profile: String, relayPaths: [RelayPath] = [], source: Source = .init(.unknown)) {
         self.id = id
         self.session = session
         self.started = started
+        self.source = process.isCore ? .init(.core) : source
         self.process = process
         self.host = host
         self.ip = ip

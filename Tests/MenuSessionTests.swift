@@ -1206,7 +1206,16 @@ private struct MenuSessionTests {
                 try await waitFor("示例配置未载入") { overview.configurations.count == preview.subscriptions.items.count }
             }
             if count == 4 { overview.profile = samples[3].id.uuidString }
-            if count == 2 { overview.mode = .global }
+            if count == 2 {
+                overview.mode = .global
+                let clients = ["192.0.2.120", "2001:db8:abcd:1234::21"].map { ip in
+                    Connection(session: now, started: now, process: .init(), host: "example.org", ip: nil,
+                               port: 443, transport: "TCP", inbound: "HTTPS", capture: "局域网共享", domainSource: nil,
+                               origin: .configuration, rule: "Match", exit: .direct, revision: UUID(), profile: "fixture",
+                               source: .init(.lan, ip: ip))
+                }
+                overview.connections.publish(clients + [flow(.direct, personal: false)])
+            }
             let view = OverviewView(model: overview, activity: preview.panel.activity, openRules: {}, openPorts: {},
                                     subscriptions: preview.subscriptions, openGuide: {}, openProfile: {}, openConnections: { _ in })
             let host = NSHostingView(rootView: view.background { WaylineWindowBackground() }.waylineTheme(.standard))
@@ -1368,8 +1377,24 @@ private struct MenuSessionTests {
         let after = ConnectionRow.groups(updated, preservingOrder: false)
         guard before.map(\.id) == after.map(\.id), after.last?.down == 6,
               after.last?.children?.map(\.id) == [updated[0].id, rows[1].id],
-              ConnectionRow.groups(updated, preservingOrder: true).first?.app == "B"
+              ConnectionRow.groups(updated, preservingOrder: true).first?.source == "B"
         else { throw Failure("新连接改变了默认分组顺序、汇总或手动排序") }
+
+        func lan(_ ip: String, _ port: Int, down: Int) -> ConnectionRow {
+            var flow = Connection(session: now, started: now, process: .init(), host: "example.org", ip: nil,
+                port: 443, transport: "TCP", inbound: "HTTPS", capture: "局域网共享", domainSource: nil,
+                origin: .configuration, rule: "DomainKeyword", exit: .direct, revision: UUID(), profile: "fixture",
+                source: .init(.lan, ip: ip, port: port, inboundPort: 7890))
+            flow.down = down
+            return ConnectionRow(flow, date: now)
+        }
+        let clients = [lan("192.0.2.20", 50001, down: 3), lan("192.0.2.21", 50001, down: 2),
+                       lan("192.0.2.20", 50002, down: 4)]
+        let grouped = ConnectionRow.groups(clients + updated, preservingOrder: true)
+        guard grouped.count == 4, grouped[0].source == "192.0.2.20", grouped[0].down == 7,
+              grouped[1].source == "192.0.2.21", grouped[1].down == 2,
+              grouped[0].children?.map(\.id) == [clients[0].id, clients[2].id]
+        else { throw Failure("局域网连接应按客户端 IP 汇总，独立于来源端口和本机应用") }
 
         func outline(in view: NSView) -> NSOutlineView? {
             if let table = view as? NSOutlineView { return table }
@@ -1471,7 +1496,7 @@ private struct MenuSessionTests {
             selection.filter.hideInternal = hidden
             let filters = makeMenu()
             for (branch, item) in [("规则来源", "内核内部"), ("入站", "内核内部"),
-                                   ("应用", core.process.label), ("出口", core.exit.name)] {
+                                   ("来源", core.sourceLabel), ("出口", core.exit.name)] {
                 guard let options = filters.item(withTitle: branch)?.submenu,
                       (options.item(withTitle: item) == nil) == hidden else { throw Failure("内部连接筛选项异常：\(branch)") }
             }

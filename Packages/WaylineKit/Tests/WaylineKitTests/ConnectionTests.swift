@@ -288,6 +288,32 @@ import WaylinePersistence
         #expect(!matches("api.example.org"))
     }
 
+    @Test func connectionSourcesStaySeparateAcrossPortsAndHistory() throws {
+        let store = ConnectionStore(feed: MockConnections(preview: true))
+        store.update(context(), at: start)
+        let lan = store.active.filter { $0.source.kind == .lan }
+        let groups = Dictionary(grouping: lan, by: \.sourceKey)
+        #expect(groups.count == 2)
+        #expect(groups.values.allSatisfy { Set($0.compactMap { $0.source.port }).count == 2 })
+        #expect(lan.allSatisfy { $0.process.app == nil && $0.source.ip == $0.sourceLabel })
+        let sameTarget = lan.filter { $0.host == "www.example.org" }
+        #expect(Set(sameTarget.map(\.sourceLabel)) == ["192.0.2.20", "192.0.2.21"])
+        var filter = ConnectionFilter()
+        filter.query = "192.0.2.20"
+        let matches = store.active.filter { filter.matches($0) }
+        #expect(matches.count == 2)
+        let row = try #require(matches.first)
+        #expect(row.source.ip == filter.query)
+        #expect(Connection.destinationList([row], field: .ip) != filter.query)
+        store.close([row.id], at: start)
+        #expect(store.recent.contains { $0.id == row.id && filter.matches($0) && $0.sourceKey == row.sourceKey })
+        filter.query = ""
+        filter.sourceKey = row.sourceKey
+        #expect(store.active.filter { filter.matches($0) }.count == 1)
+        filter.identified = false
+        #expect(!filter.matches(row))
+    }
+
     @Test func isolatedReviewData() throws {
         let library = try MockConnections.previewLibrary()
         let catalog = PersonalCatalog(library, document: try PersonalEditor.document(library))
@@ -298,7 +324,7 @@ import WaylinePersistence
                 return .reject
             }
         store.update(config, at: start)
-        #expect(store.active.count == 32)
+        #expect(store.active.count == 36)
         #expect(store.recent.count == 3)
         #expect(Set(store.active.map(\.inbound)) == ["TUN", "HTTP", "SOCKS5", "Inner"])
         #expect(store.active.contains { $0.rule == "TG 专用" && $0.exit.name == "新加坡 02" })
@@ -307,20 +333,20 @@ import WaylinePersistence
         #expect(store.active.contains { $0.target == "[2001:db8::42]:853" })
         let internalRow = try #require(store.active.first { $0.isInternal })
         var filter = ConnectionFilter()
-        #expect(store.overviewConnections.count == 34)
+        #expect(store.overviewConnections.count == 38)
         #expect(!store.overviewConnections.contains { $0.isInternal })
-        #expect(filter.tabCount(store.active) == 31)
-        #expect(store.active.filter { filter.matches($0) }.count == 31)
+        #expect(filter.tabCount(store.active) == 35)
+        #expect(store.active.filter { filter.matches($0) }.count == 35)
         #expect(!filter.matches(internalRow, ignoringResult: true))
         filter.hideInternal = false
-        #expect(filter.tabCount(store.active) == 32)
+        #expect(filter.tabCount(store.active) == 36)
         filter.query = "双跳代理"
         #expect(filter.matches(internalRow))
         filter.query = "美国 01"
         #expect(filter.matches(internalRow))
         filter.query = ""
         filter.origin = .kernel
-        filter.application = internalRow.process.key
+        filter.sourceKey = internalRow.sourceKey
         filter.inbound = internalRow.inbound
         filter.exit = internalRow.exit.name
         filter.target = internalRow.target

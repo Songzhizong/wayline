@@ -137,6 +137,8 @@ import WaylineRuntime
             print("FAIL routing verification", observation.result, observation.counts, observation.hitSignal)
             throw RuntimeFailure.mismatch
         }
+        guard hit.source.kind == .local, hit.source.ip == "127.0.0.1", hit.source.inboundPort == port,
+              hit.source.port != nil, hit.inbound == "HTTPS" else { throw RuntimeFailure.mismatch }
         print("PASS routing verification through loopback and native rule counters", expectedExit == nil ? "group" : "other traffic")
     }
 

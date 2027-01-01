@@ -83,7 +83,7 @@ struct ConnectionsView: View {
                             } primaryAction: { ids in
                                 guard ids.count == 1, let id = ids.first else { return }
                                 selection = ids
-                                if id.hasPrefix("app:") {
+                                if id.hasPrefix("source:") {
                                     expanded.formSymmetricDifference(ids)
                                 } else {
                                     inspector = true
@@ -157,7 +157,7 @@ struct ConnectionsView: View {
         }
         .onChange(of: paused) { model.local?.paused = paused }
         .onChange(of: selection) { _, ids in
-            if ids.count != 1 || ids.first?.hasPrefix("app:") == true { inspector = false }
+            if ids.count != 1 || ids.first?.hasPrefix("source:") == true { inspector = false }
         }
         .onChange(of: rows.map(\.id), initial: true) { _, ids in
             guard !selection.isEmpty else { return }
@@ -176,7 +176,7 @@ struct ConnectionsView: View {
                 if row.isInternal { filter.hideInternal = false }
                 if history != (recent != nil) { history = recent != nil; return }
                 model.connectionJump = nil
-                if grouped { expanded.insert("app:" + row.process.key) }
+                if grouped { expanded.insert("source:" + row.sourceKey) }
                 selection = [id.uuidString]
                 inspector = true
             } else if previous != current {
@@ -215,7 +215,7 @@ struct ConnectionsView: View {
         return layout {
             resultFilter(matching, compact: compact)
             HStack(spacing: theme.metrics.small) {
-                WaylineSearchField(title: String(localized: "搜索应用、地址、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
+                WaylineSearchField(title: String(localized: "搜索应用、来源 IP、目标、规则或出口", table: "Connections"), query: $filter.query, focus: $searching)
                     .frame(minWidth: theme.metrics.shortControlWidth, maxWidth: 340)
                 ConnectionFilterMenu(filter: $filter, history: $history, source: source)
                     .frame(width: 28, height: 28)
@@ -356,7 +356,7 @@ struct ConnectionsView: View {
                : String(localized: "展开分组", table: "Connections")) {
             expanded.formSymmetricDifference([row.groupID])
         }
-        Button(String(localized: "仅显示此应用", table: "Connections")) { filter.application = process.key }
+        Button(String(localized: "仅显示此来源", table: "Connections")) { filter.sourceKey = row.item.sourceKey }
         if let bundle = process.bundle, RuleApplications.available(bundle, id: process.bundleID) {
             Button(String(localized: "在访达中显示应用", table: "Connections")) {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundle)])
@@ -393,7 +393,7 @@ struct ConnectionsView: View {
             }
             if let locate = locateProxy(item) { Button(String(localized: "查看使用的代理", table: "Connections"), action: locate) }
             Divider()
-            Button(String(localized: "仅显示此应用", table: "Connections")) { filter.application = item.process.key }
+            Button(String(localized: "仅显示此来源", table: "Connections")) { filter.sourceKey = item.sourceKey }
             Button(String(localized: "仅显示此目标", table: "Connections")) { filter.target = item.target }
             Button(String(localized: "仅显示此出口", table: "Connections")) { filter.exit = item.exit.name }
             if let id = item.ruleID, !item.isInternal {
@@ -556,7 +556,7 @@ private struct ConnectionQuickFilters: View {
                          active: filter.hideInternal) {
                 filter.setHideInternal(!filter.hideInternal, in: source)
             }
-            filterButton(String(localized: "按应用分组", table: "Connections"), icon: "point.3.connected.trianglepath.dotted",
+            filterButton(String(localized: "按来源分组", table: "Connections"), icon: "point.3.connected.trianglepath.dotted",
                          active: grouped) {
                 grouped.toggle()
             }

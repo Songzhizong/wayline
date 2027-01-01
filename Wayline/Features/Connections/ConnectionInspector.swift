@@ -17,9 +17,9 @@ struct ConnectionInspector: View {
             WaylineScrollView {
                 VStack(alignment: .leading, spacing: theme.metrics.medium) {
                     HStack(spacing: 12) {
-                        ConnectionIcon(process: item.process, size: theme.metrics.detailIcon)
+                        ConnectionSourceIcon(item: item, size: theme.metrics.detailIcon)
                         VStack(alignment: .leading, spacing: theme.metrics.titleGap) {
-                            Text(row.app).font(theme.fonts.contentTitle).lineLimit(2)
+                            Text(row.source).font(theme.fonts.contentTitle).lineLimit(2)
                             HStack(spacing: 6) {
                                 WaylineStatusBadge(item.statusBadge, style: .inline, marker: .dot)
                                 Text("· " + row.duration).monospacedDigit()
@@ -52,8 +52,14 @@ struct ConnectionInspector: View {
                                 }.joined(separator: "、"))
                             }
                         } else {
-                            field(String(localized: "实际进程", table: "Connections"), item.process.name)
-                            if let evidence = item.process.evidence { field(String(localized: "识别依据", table: "Connections"), evidence.localizedTitle) }
+                            field(String(localized: "连接来源", table: "Connections"), item.source.kind.title)
+                            field(String(localized: "来源 IP", table: "Connections"), item.source.ip)
+                            if let port = item.source.port { field(String(localized: "来源端口", table: "Connections"), String(port)) }
+                            if let port = item.source.inboundPort { field(String(localized: "入站端口", table: "Connections"), String(port)) }
+                            if item.source.kind != .lan {
+                                field(String(localized: "实际进程", table: "Connections"), item.process.name)
+                                if let evidence = item.process.evidence { field(String(localized: "识别依据", table: "Connections"), evidence.localizedTitle) }
+                            }
                         }
                         field(String(localized: "目标 IP"), item.ip)
                         field(String(localized: "域名来源", table: "Connections"), item.domainSource)
@@ -66,6 +72,8 @@ struct ConnectionInspector: View {
                             if let end = item.ended { field(String(localized: "结束时间", table: "Connections"), end.formatted()) }
                             if !item.isInternal {
                                 field(String(localized: "接管方式"), NSLocalizedString(item.capture, comment: ""))
+                            }
+                            if !item.isInternal && item.source.kind != .lan {
                                 field(String(localized: "所属应用", table: "Connections"), item.process.app)
                                 if let id = item.process.bundleID { field("Bundle ID", id) }
                                 field("PID", item.process.pid.map(String.init))

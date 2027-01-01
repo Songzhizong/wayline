@@ -1,12 +1,13 @@
 import Foundation
+import Network
 import Testing
 @testable import WaylineBridgeMihomo
 import WaylineDomain
 import WaylineApplication
 
 private func metadata(_ name: String = "", path: String = "", source: String = "48001", listener: String = "7890",
-                      network: String = "tcp", type: String = "HTTPS") -> MihomoController.Metadata {
-    .init(network: network, type: type, sourceIP: "127.0.0.1", destinationIP: "", sourcePort: source,
+                      network: String = "tcp", type: String = "HTTPS", ip: String? = "127.0.0.1") -> MihomoController.Metadata {
+    .init(network: network, type: type, sourceIP: ip, destinationIP: "", sourcePort: source,
           destinationPort: "443", inboundPort: listener, inboundName: "", host: "example.invalid",
           process: name, processPath: path, sniffHost: "")
 }
@@ -54,4 +55,44 @@ private func metadata(_ name: String = "", path: String = "", source: String = "
     #expect(processes.resolve(metadata(), mode: .always).evidence == .missing)
     let cli = processes.resolve(metadata("curl"), mode: .always)
     #expect(cli.name == "curl" && cli.pid == nil && cli.app == nil && cli.evidence == .kernel)
+}
+
+@Test func connectionSourceUsesExactInterfaceAddressesAndNativeListeners() throws {
+    let v4 = try #require(IPv4Address("192.0.2.10"))
+    let v6 = try #require(IPv6Address("2001:db8::10"))
+    let local = Set([v4.rawValue, v6.rawValue])
+    var listeners = ProxySettings()
+    listeners.allowLan = true
+    listeners.httpPort.enabled = true
+    listeners.socksPort.enabled = true
+    func source(_ ip: String?, _ type: String = "HTTPS", _ port: String = "7890", _ network: String = "tcp") -> Connection.Source {
+        ConnectionSources.resolve(metadata(listener: port, network: network, type: type, ip: ip),
+                                  listeners: listeners, local: local)
+    }
+    for ip in ["127.0.0.1", "127.0.0.2", "::1", "192.0.2.10", "::ffff:192.0.2.10", "2001:0db8::10"] {
+        #expect(source(ip).kind == .local)
+    }
+    let peer = "192.0.2.20"
+    let mapped = source("::ffff:192.0.2.20")
+    #expect(mapped.kind == .lan && mapped.ip == peer && mapped.port == 48001 && mapped.inboundPort == 7890)
+    #expect(source("2001:db8::20", "HTTP", "7891").kind == .lan)
+    #expect(source(peer, "Socks4", "7892").kind == .lan)
+    #expect(source(peer, "Socks5", "7892").kind == .lan)
+    #expect(source(peer, "Socks5", "7890", "udp").kind == .lan)
+    #expect(source(peer, "Socks5", "7891").kind == .unknown)
+    #expect(source(peer, "HTTPS", "7892").kind == .unknown)
+    #expect(source(peer, "HTTP", "0").kind == .unknown)
+    #expect(source("10.0.0.2", "Tun").kind == .unknown)
+    #expect(source(peer, "Inner").kind == .core)
+    for ip in [nil, "", "invalid", "0.0.0.0", "::", "ff02::1"] {
+        #expect(source(ip).kind == .unknown)
+    }
+    #expect(ConnectionSources.resolve(metadata(ip: peer), listeners: listeners, local: []).kind == .unknown)
+    listeners.httpPort.enabled = false
+    #expect(source(peer, "HTTP", "7891").kind == .unknown)
+    listeners.credentialID = UUID()
+    #expect(source(peer, "Socks5", "7892", "udp").kind == .unknown)
+    #expect(source(peer, "Socks5", "7890").kind == .lan)
+    listeners.allowLan = false
+    #expect(source(peer).kind == .unknown)
 }

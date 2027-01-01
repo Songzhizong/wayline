@@ -141,7 +141,7 @@ struct RecentConnections: View {
                         columns(row, width: width).frame(height: rowHeight)
                     }.buttonStyle(.waylineRow)
                         .waylineListRow(.compact, separator: row.id != rows.last?.id, radius: theme.metrics.iconRadius)
-                        .help(String("\(row.process.label) · \(row.target) · \(row.rule) → \(row.exit.name)"))
+                        .help(String("\(row.sourceLabel) · \(row.target) · \(row.rule) → \(row.exit.name)"))
                 }
             }.font(theme.fonts.compactBody).buttonStyle(.plain)
         }
@@ -149,10 +149,11 @@ struct RecentConnections: View {
 
     private func columns(_ row: WaylineDomain.Connection?, width: CGFloat) -> some View {
         HStack {
+            // Leave room for the icon and a full IPv4 address, even in a narrow card.
             HStack(spacing: 4) {
-                if let row { ConnectionIcon(process: row.process, size: 17) }
-                Text(verbatim: row?.process.label ?? String(localized: "应用"))
-            }.waylineColumn(.init(width * 0.2))
+                if let row { ConnectionSourceIcon(item: row, size: 17) }
+                Text(verbatim: row?.sourceLabel ?? String(localized: "来源"))
+            }.waylineColumn(.init(max(128, width * 0.2)))
             Text(verbatim: row?.hostName ?? String(localized: "目标")).waylineColumn(.init())
             if width > 380 {
                 Text(row?.origin.localizedTitle ?? String(localized: "命中规则"))

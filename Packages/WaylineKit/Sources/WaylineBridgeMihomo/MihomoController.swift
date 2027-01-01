@@ -245,8 +245,13 @@ struct MihomoController: Sendable {
     }
 
     struct Metadata: Decodable, Sendable {
-        let network, type, sourceIP, destinationIP, sourcePort, destinationPort: String
-        let inboundPort, inboundName, host, process, processPath, sniffHost: String
+        let network, type: String
+        let sourceIP: String?
+        let destinationIP: String
+        let sourcePort: String?
+        let destinationPort: String
+        let inboundPort: String?
+        let inboundName, host, process, processPath, sniffHost: String
         var specialRules: String?
         var rematchName: String?
     }

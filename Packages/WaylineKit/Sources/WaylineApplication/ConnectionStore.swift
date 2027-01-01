@@ -3,6 +3,20 @@ import Observation
 import WaylineDomain
 
 extension Connection {
+    public var sourceKey: String {
+        if let key = source.lanKey { return key }
+        if source.kind == .unknown, process.name == nil, process.app == nil { return "source:unknown" }
+        return process.key
+    }
+
+    public var sourceLabel: String {
+        if source.kind == .lan, let ip = source.ip { return ip }
+        if source.kind == .unknown, process.name == nil, process.app == nil {
+            return String(localized: "来源未知", table: "Connections")
+        }
+        return process.label
+    }
+
     public var destinationIP: String? {
         ip ?? host.flatMap { ServerRegion.isIP($0) ? $0 : nil }
     }
@@ -56,7 +70,7 @@ public struct ConnectionFilter: Equatable, Sendable {
     public var origin: Connection.Origin?
     public var inbound: String?
     public var transport: String?
-    public var application: String?
+    public var sourceKey: String?
     public var ruleID: UUID?
     public var target: String?
     public var destinationIP: String?
@@ -77,7 +91,7 @@ public struct ConnectionFilter: Equatable, Sendable {
         guard hidden else { return }
         if origin == .kernel { origin = nil }
         if inbound == "Inner" { inbound = nil }
-        if application == Connection.Process(isCore: true).key { application = nil }
+        if sourceKey == Connection.Process(isCore: true).key { sourceKey = nil }
         // Exit names and targets can be shared by application and internal connections.
         func internalOnly(_ matches: (Connection) -> Bool) -> Bool {
             rows.contains { $0.isInternal && matches($0) } && !rows.contains { !$0.isInternal && matches($0) }
@@ -102,15 +116,15 @@ public struct ConnectionFilter: Equatable, Sendable {
         guard includesInTab(row),
               ignoringResult || result == nil || row.exit.result == result,
               origin == nil || row.origin == origin, inbound == nil || row.inbound == inbound,
-              transport == nil || row.transport == transport, application == nil || process.key == application,
+              transport == nil || row.transport == transport, sourceKey == nil || row.sourceKey == sourceKey,
               ruleID == nil || row.ruleID == ruleID,
               destinationIP == nil || row.destinationIP == destinationIP,
               destinationPort == nil || row.port == destinationPort,
               target == nil || row.target == target, exit == nil || row.exit.name == exit,
-              identified == nil || (!row.isInternal && identified == (process.app != nil)), !failedOnly || row.failure != nil
+              identified == nil || (!row.isInternal && row.source.kind != .lan && identified == (process.app != nil)), !failedOnly || row.failure != nil
         else { return false }
         guard !query.isEmpty else { return true }
-        let fields = [process.label, process.name, process.bundleID, process.path, process.pid.map(String.init), row.target,
+        let fields = [row.sourceLabel, row.source.ip, process.name, process.bundleID, process.path, process.pid.map(String.init), row.target,
                       row.ip, row.rule, row.ruleTitle, row.ruleDetail, row.origin.rawValue, row.exit.name, row.exit.group,
                       row.transport, row.inbound, row.failure]
         if row.relayPaths.contains(where: {

@@ -10,9 +10,11 @@ import WaylineDomain
         let host: String
         let rule: String
         let rate: Int
+        let client: String?
         var port = 443
         var udp = false
-        init(_ owner: Process, _ host: String, _ rule: String, _ rate: Int, port: Int = 443, udp: Bool = false) {
+        init(_ owner: Process, _ host: String, _ rule: String, _ rate: Int, port: Int = 443, udp: Bool = false, client: String? = nil) {
+            self.client = client
             self.owner = owner
             self.host = host
             self.rule = rule
@@ -129,6 +131,10 @@ import WaylineDomain
         let xcode = app("Xcode", "com.apple.dt.Xcode", 1210)
         let music = app("音乐", "com.apple.Music", 1211, "Music", path: "/System/Applications/Music.app")
         return [
+            Request(Process(), "www.example.org", "DomainKeyword", 580, client: "192.0.2.20"),
+            Request(Process(), "192.0.2.12", "IPCIDR", 0, port: 80, client: "192.0.2.20"),
+            Request(Process(), "www.example.org", "DomainKeyword", 720, client: "192.0.2.21"),
+            Request(Process(), "cdn.example.net", "MATCH", 100, client: "192.0.2.21"),
             Request(Process(isCore: true), "us.example.org", "代理链中转", 0, port: 1080),
             Request(docker, "auth.docker.io", "容器服务", 12),
             Request(docker, "production.cloudflare.docker.io", "容器服务", 345),
@@ -208,7 +214,7 @@ import WaylineDomain
         let numeric = lan || request.host.first?.isNumber == true
         let ip = numeric ? request.host : "203.0.113.\(index + 1)"
         let inbound: String
-        if context.capture == .tun && ((index != 7 && !(preview && request.owner.name == "curl")) || !context.listeners.hasListener) {
+        if context.capture == .tun && request.client == nil && ((index != 7 && !(preview && request.owner.name == "curl")) || !context.listeners.hasListener) {
             inbound = "TUN"
         } else if context.listeners.socksAddress != nil &&
                     (request.udp || request.port != 443 || index.isMultiple(of: 3) || context.listeners.httpAddress == nil) {
@@ -236,12 +242,16 @@ import WaylineDomain
             if context.mode == .direct { exit = .direct }
         } else {
             switch request.rule {
-            case "Apple", "国内网站", "局域网": exit = .direct
+            case "Apple", "国内网站", "局域网", "IPCIDR": exit = .direct
             case "广告拦截": exit = .reject
             case "MATCH": origin = .fallback
             default: break
             }
-            detail = request.rule == "DomainKeyword" ? "example" : "示例配置 · " + request.rule
+            switch request.rule {
+            case "DomainKeyword": detail = "example"
+            case "IPCIDR": detail = "192.0.2.0/24"
+            default: detail = "示例配置 · " + request.rule
+            }
         }
         if let hit {
             origin = .personal
@@ -255,11 +265,16 @@ import WaylineDomain
         if ambiguous { ruleID = nil; origin = .unknown; rule = ""; detail = "" }
         if verification && request.host == "unknown.example.org" { exit = .unknown }
         let source = inbound == "TUN" ? String(localized: "Fake-IP 映射", table: "Connections") : String(localized: "代理请求", table: "Connections")
+        let listener = context.listeners.listener(for: inbound == "HTTP" ? .http : .socks)
+        let client = Connection.Source(request.client == nil ? .local : .lan,
+                                       ip: request.client ?? (inbound == "TUN" ? "198.18.0.1" : "127.0.0.1"),
+                                       port: 52000 + index, inboundPort: inbound == "TUN" ? nil : listener?.port)
         var row = Connection(session: context.start, started: date, process: request.owner, host: numeric ? nil : request.host,
                              ip: ip, port: request.port, transport: transport, inbound: inbound,
-                             capture: context.capture?.rawValue ?? "仅本地代理", domainSource: numeric ? nil : source,
+                             capture: request.client == nil ? context.capture?.rawValue ?? "仅本地代理" : "局域网共享",
+                             domainSource: numeric ? nil : source,
                              origin: origin, rule: rule, ruleID: ruleID, ruleDetail: detail,
-                             exit: exit, revision: context.revision, profile: context.profile)
+                             exit: exit, revision: context.revision, profile: context.profile, source: client)
         row.sniffHost = sniffed
         if ambiguous {
             let matches = context.rules.filter { $0.addresses.contains(request.host) }

@@ -66,10 +66,10 @@ struct ConnectionFilterMenu: NSViewRepresentable {
         choices(String(localized: "协议"), $filter.transport, ["TCP", "UDP"].map { ($0, $0) })
 
         let visible = source.filter(filter.includesInTab)
-        var apps = [String: String]()
-        for row in visible { apps[row.process.key] = row.process.label }
-        let options = apps.map { ($0.value, $0.key) }.sorted { $0 < $1 }
-        choices(String(localized: "应用"), $filter.application, options)
+        var sources = [String: String]()
+        for row in visible { sources[row.sourceKey] = row.sourceLabel }
+        let options = sources.map { ($0.value, $0.key) }.sorted { $0 < $1 }
+        choices(String(localized: "来源"), $filter.sourceKey, options)
         let exits = menu.branch(String(localized: "出口"))
         exits.command(String(localized: "全部"), checked: filter.exit == nil) { filter.exit = nil }
         // The filter key is the raw name. Same-name exits can have different recorded regions.

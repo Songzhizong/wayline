@@ -6,9 +6,9 @@ struct ConnectionRow: Identifiable {
     let item: Connection
     let elapsed: Int
     var children: [Self]?
-    var groupID: String { "app:" + item.process.key }
+    var groupID: String { "source:" + item.sourceKey }
     var id: String { children == nil ? item.id.uuidString : groupID }
-    var app: String { item.process.label }
+    var source: String { item.sourceLabel }
     var down: Int { children?.reduce(0) { $0 + $1.down } ?? item.down }
     var up: Int { children?.reduce(0) { $0 + $1.up } ?? item.up }
     var received: Int { children?.reduce(0) { $0 + $1.received } ?? item.downloaded }
@@ -26,19 +26,19 @@ struct ConnectionRow: Identifiable {
     }
 
     static func groups(_ rows: [Self], preservingOrder: Bool) -> [Self] {
-        let buckets = Dictionary(grouping: rows, by: { $0.item.process.key })
+        let buckets = Dictionary(grouping: rows, by: { $0.groupID })
         var seen = Set<String>()
         let groups: [Self] = rows.compactMap { row in
-            let key = row.item.process.key
+            let key = row.groupID
             guard seen.insert(key).inserted else { return nil }
             var group = row
             group.children = buckets[key]
             return group
         }
-        // New flows arrive first. Keep other apps in place unless the user chose a sort.
+        // New flows arrive first. Keep other sources in place unless the user chose a sort.
         if preservingOrder { return groups }
         return groups.sorted {
-            let comparison = $0.app.localizedStandardCompare($1.app)
+            let comparison = $0.source.localizedStandardCompare($1.source)
             return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
         }
     }
@@ -55,6 +55,51 @@ struct ConnectionRow: Identifiable {
         if n < 1000 { return "\(n) B/s" }
         if n < 1_000_000 { return "\(n / 1000) KB/s" }
         return String(format: "%.1f MB/s", Double(n) / 1_000_000)
+    }
+}
+
+extension Connection.Source.Kind {
+    var title: String {
+        switch self {
+        case .lan: String(localized: "局域网", table: "Connections")
+        case .local: String(localized: "本机")
+        case .core: String(localized: "内核内部")
+        case .unknown: String(localized: "来源未知", table: "Connections")
+        }
+    }
+}
+
+struct ConnectionSourceIcon: View {
+    let item: Connection
+    let size: CGFloat
+
+    var body: some View {
+        if item.source.kind == .lan {
+            LANSourceIcon(size: size)
+        } else {
+            ConnectionIcon(process: item.process, size: size)
+        }
+    }
+}
+
+struct LANSourceIcon: View {
+    let size: CGFloat
+
+    var body: some View {
+        // Three linked displays represent the LAN without implying a device type.
+        Path { path in
+            for origin in [CGPoint(x: 7, y: 2), CGPoint(x: 1, y: 15), CGPoint(x: 13, y: 15)] {
+                path.addRoundedRect(in: CGRect(origin: origin, size: CGSize(width: 10, height: 7)),
+                                    cornerSize: CGSize(width: 1, height: 1))
+            }
+            path.move(to: CGPoint(x: 12, y: 9))
+            path.addLine(to: CGPoint(x: 12, y: 12))
+            path.addLines([CGPoint(x: 6, y: 15), CGPoint(x: 6, y: 12),
+                           CGPoint(x: 18, y: 12), CGPoint(x: 18, y: 15)])
+        }
+        .stroke(.tint, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+        .frame(width: 24, height: 24).scaleEffect(size / 24)
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 
@@ -160,14 +205,14 @@ struct ConnectionTable: View {
         }
     }
 
-    private func application(_ row: Row) -> some View {
+    private func source(_ row: Row) -> some View {
         let group = row.children != nil
         let size: CGFloat = detailed ? (group ? 24 : grouped ? 20 : 26) : 22
         return HStack(spacing: detailed ? 8 : 6) {
-            ConnectionIcon(process: row.item.process, size: size)
+            ConnectionSourceIcon(item: row.item, size: size)
             if let children = row.children {
                 let count = ConnectionRow.countLabel(children.count)
-                let name = Text(verbatim: row.app).fontWeight(.semibold).truncationMode(.middle)
+                let name = Text(verbatim: row.source).fontWeight(.semibold).truncationMode(.middle)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         name
@@ -180,16 +225,20 @@ struct ConnectionTable: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: row.app).fontWeight(.medium).truncationMode(.middle)
-                    if detailed, let name = row.item.process.name, !name.isEmpty, name != row.app {
-                        caption(name)
+                    Text(verbatim: row.source).fontWeight(.medium).truncationMode(.middle)
+                    if detailed {
+                        if row.item.source.kind == .lan || (row.item.source.kind == .local && row.item.process.name == nil) {
+                            caption(row.item.source.kind.title)
+                        } else if let name = row.item.process.name, !name.isEmpty, name != row.source {
+                            caption(name)
+                        }
                     }
                 }
             }
         }
         // AppKit adds 4 pt above and below the cell in the inset table.
         .frame(minHeight: detailed && grouped && !group ? 42 : nil)
-        .help(row.item.process.path ?? row.app)
+        .help(row.item.source.kind == .lan ? row.item.source.kind.title + " · " + row.source : row.item.process.path ?? row.source)
         .background {
             ConnectionTableAnchor(layout: layout)
             WaylineRowSelection.SelectionAnchor(accent: theme.colors.accent, joinsAbove: false, joinsBelow: false,
@@ -306,7 +355,7 @@ struct ConnectionTable: View {
 
     var body: some View {
         Table(of: Row.self, selection: $selection, sortOrder: $order, columnCustomization: $columns) {
-            TableColumn("应用", value: \.app, content: application)
+            TableColumn("来源", value: \.source, content: source)
                 .width(min: 102, ideal: 124).customizationID("application")
             TableColumn("目标地址", value: \.item.target, content: target)
                 .width(min: 112, ideal: 216).customizationID("target")
